@@ -93,7 +93,8 @@ function processes() {
     grew = false
     for (const p of all) if (!mine.has(p.IDProcess) && mine.has(p.CreatingProcessID)) grew = !!mine.add(p.IDProcess)
   }
-  return all.filter((p) => mine.has(p.IDProcess))
+  // O Windows reaproveita números de processo: um programa antigo pode parecer aberto pelo app.
+  return all.filter((p) => mine.has(p.IDProcess) && /^(alkaline|msedgewebview2)/i.test(p.Name))
 }
 
 async function usage(label, seconds = 20) {

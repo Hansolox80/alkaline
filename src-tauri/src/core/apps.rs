@@ -51,9 +51,16 @@ fn title(path: &str, exe: &str) -> String {
 /// Peças do Windows instaladas fora da pasta dele e ferramentas de linha de comando.
 fn is_system(path: &str) -> bool {
     let p = path.to_lowercase();
-    [r"\windows defender\", r"\windowsapps\microsoftwindows.", r"\usr\bin\", r"\gameinput\", r"\microsoft gameinput\"]
-        .iter()
-        .any(|x| p.contains(x))
+    // Sem o GameInput e o serviço do Xbox, jogos deixam de receber os comandos do controle.
+    let parts = [
+        r"\windows defender\",
+        r"\windowsapps\microsoftwindows.",
+        r"\usr\bin\",
+        r"\gameinput\",
+        r"\microsoft gameinput\",
+        r"\xboxservice\",
+    ];
+    parts.iter().any(|x| p.contains(x))
 }
 
 pub fn running() -> Vec<App> {
@@ -192,6 +199,7 @@ mod tests {
     fn partes_do_windows_ficam_de_fora() {
         assert!(is_system(r"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18\x.exe"));
         assert!(is_system(r"C:\Program Files\WindowsApps\MicrosoftWindows.Client.WebExperience_1_x64__c\Widgets.exe"));
+        assert!(is_system(r"C:\Program Files\XboxService\x64\XboxService.exe"));
         assert!(!is_system(r"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1_x64__z\Spotify.exe"));
         assert_eq!(title(r"C:\nao\existe.exe", "existe.exe"), "existe");
     }

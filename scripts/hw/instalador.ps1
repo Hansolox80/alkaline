@@ -82,7 +82,7 @@ function Run([string]$File, [string]$Arguments) {
     $p.WaitForExit()
     '{0} em {1:n1} s' -f $p.ExitCode, $t.Elapsed.TotalSeconds
 }
-function Cli([string]$Arguments) {
+function Ask([string]$Arguments) {
     $f = Join-Path $Out 'cli.txt'
     $p = Start-Process $exe -ArgumentList "--cli $Arguments" -RedirectStandardOutput $f -NoNewWindow -PassThru
     $null = $p.Handle
@@ -117,12 +117,12 @@ $info = Get-ItemProperty $key
 Check 'registro' ($info.DisplayName -eq 'alkaline' -and $info.InstallLocation -eq $dir) "$($info.DisplayName) $($info.DisplayVersion), $([math]::Round($info.EstimatedSize / 1KB, 1)) MB"
 $shell = New-Object -ComObject WScript.Shell
 foreach ($l in $desktop, $menu) { Check "atalho $(Split-Path (Split-Path $l) -Leaf)" ((Test-Path $l) -and $shell.CreateShortcut($l).TargetPath -eq $exe) }
-Check 'app responde' ((Cli 'app.info') -match '"version"')
-Write-Host "       fontes de sensores: $(Cli 'sensors.providers --warm 6')"
+Check 'app responde' ((Ask 'app.info') -match '"version"')
+Write-Host "       fontes de sensores: $(Ask 'sensors.providers --warm 6')"
 
 Write-Host '== Ajustes que a remoção precisa desfazer'
-Write-Host "       $(Cli 'app.setAutostart {\"mode\":\"normal\"}')"
-Write-Host "       $(Cli 'optimizer.set {\"tweaks\":[\"disable_game_dvr\"],\"on\":true}')"
+Write-Host "       $(Ask 'app.setAutostart {\"mode\":\"normal\"}')"
+Write-Host "       $(Ask 'optimizer.set {\"tweaks\":[\"disable_game_dvr\"],\"on\":true}')"
 Check 'o app escreveu a entrada de inicialização' ((Values 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run') -match 'alkaline')
 
 if (-not $Quiet) {

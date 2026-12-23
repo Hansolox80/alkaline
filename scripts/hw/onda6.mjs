@@ -56,7 +56,7 @@ export default async function run({ api, go, shot, usage, close, sleep, log, eva
     await sleep(1600)
     const file = join(resolve(process.argv[4] ?? 'alkaline-val'), `widget-${size}.png`)
     log('widget', size, ps(`${NATIVE}
-$h = [W.U]::FindWindow('alkaline-widget', $null); if ($h -eq 0) { 'janela não encontrada'; exit }
+$h = [W.U]::FindWindow('alkaline-widget', [NullString]::Value); if ($h -eq 0) { 'janela não encontrada'; exit }
 $r = New-Object W.U+RECT; [void][W.U]::GetWindowRect($h, [ref]$r)
 $b = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T); $g = [Drawing.Graphics]::FromImage($b); $dc = $g.GetHdc()
 $ok = [W.U]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc); $b.Save('${file}'); "$($b.Width)x$($b.Height) em $($r.L),$($r.T) captura=$ok"`))
@@ -64,7 +64,7 @@ $ok = [W.U]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc); $b.Save('${file}'); "$
   await usage('mini-widget ligado', 15)
   await read('widget.enable', { on: false })
   await sleep(800)
-  log('widget desligado', ps(`${NATIVE} if ([W.U]::FindWindow('alkaline-widget', $null) -eq 0) { 'janela fechada' } else { 'AINDA ABERTA' }`))
+  log('widget desligado', ps(`${NATIVE} if ([W.U]::FindWindow('alkaline-widget', [NullString]::Value) -eq 0) { 'janela fechada' } else { 'AINDA ABERTA' }`))
 
   // Três voltas por todas as telas: recursos do Windows não podem crescer de uma volta para outra
   const counts = () =>

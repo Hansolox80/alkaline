@@ -10,7 +10,7 @@ interface Tip {
 
 /**
  * Um único tooltip para o app inteiro. Qualquer elemento com `data-tip` ganha explicação ao passar o
- * mouse ou focar pelo teclado, sem custo por componente.
+ * mouse ou focar pelo teclado, sem custo por componente. Um texto cortado por falta de espaço mostra a versão inteira.
  */
 export function TooltipHost() {
   const [tip, setTip] = useState<Tip | null>(null)
@@ -19,21 +19,23 @@ export function TooltipHost() {
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
-    const find = (t: EventTarget | null) => (t instanceof Element ? t.closest<HTMLElement>('[data-tip]') : null)
+    const find = (t: EventTarget | null) => {
+      if (!(t instanceof Element)) return null
+      const cut = t.closest<HTMLElement>('.truncate')
+      return t.closest<HTMLElement>('[data-tip]') ?? (cut && cut.scrollWidth > cut.clientWidth ? cut : null)
+    }
     let current: HTMLElement | null = null
     const show = (e: Event) => {
       const el = find(e.target)
       if (el === current) return
       current = el
       clearTimeout(timer)
-      if (!el?.dataset.tip) {
+      const text = el && (el.dataset.tip ?? el.innerText)
+      if (!text) {
         setTip(null)
         return
       }
-      timer = setTimeout(
-        () => el.isConnected && setTip({ text: el.dataset.tip ?? '', rect: el.getBoundingClientRect() }),
-        e.type === 'focusin' ? 0 : 280,
-      )
+      timer = setTimeout(() => el.isConnected && setTip({ text, rect: el.getBoundingClientRect() }), e.type === 'focusin' ? 0 : 280)
     }
     const hide = () => {
       current = null

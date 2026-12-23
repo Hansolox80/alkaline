@@ -93,7 +93,7 @@ function Content({ s, g }: { s: GpuSheet; g: GpuLive | undefined }) {
       <div className="flex min-w-0 flex-col gap-5">
         <section className="card-surface flex items-center gap-4 p-5">
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-[19px] font-semibold">{s.name}</h2>
+            <h2 className="text-[19px] leading-6 font-semibold text-balance">{s.name}</h2>
             <div className="text-mute">{[VENDOR[s.vendor], s.architecture, s.vramBytes > 0 && `${mem(s.vramBytes)} ${s.vramType ?? ''}`].filter(Boolean).join(' · ')}</div>
           </div>
           <Badge>{s.integrated ? 'Integrada' : 'Dedicada'}</Badge>

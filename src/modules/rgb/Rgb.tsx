@@ -105,14 +105,21 @@ export default function RgbPage() {
 function Body({ s, run }: { s: RgbStatus; run: Run }) {
   const active = s.components.filter((c) => c.choice).length
   const missing = s.sources.every((x) => x.program === 'missing' && !x.serving)
+  const rivals = s.rivals.map((r) => r.name).join(', ')
+  const many = s.rivals.length > 1
   return (
     <>
       {s.held && <Note icon={Gamepad2}>Um perfil de jogo escolheu estas luzes. Quando o jogo fechar, voltam as de antes.</Note>}
-      {s.rivals.length > 0 && s.components.length > 0 && (
-        <Note tone="warn">
-          {s.rivals.map((r) => r.name).join(', ')} {s.rivals.length > 1 ? 'também controlam' : 'também controla'} luzes neste PC. Se as cores piscarem, feche {s.rivals.length > 1 ? 'esses programas' : 'esse programa'}.
-        </Note>
-      )}
+      {s.rivals.length > 0 &&
+        (s.components.length > 0 ? (
+          <Note tone="warn">
+            {rivals} {many ? 'também controlam' : 'também controla'} luzes neste PC. Se as cores piscarem, feche {many ? 'esses programas' : 'esse programa'}.
+          </Note>
+        ) : (
+          <Note>
+            {s.rivals.map((r) => `${r.name} (${r.controls})`).join(', ')} já {many ? 'controlam' : 'controla'} a iluminação deste PC. Para usar outro programa, feche {many ? 'esses' : 'esse'} antes: dois ao mesmo tempo fazem as cores piscarem.
+          </Note>
+        ))}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <Card
           title="Programas de iluminação"

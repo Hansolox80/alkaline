@@ -19,6 +19,13 @@ export function AuditCard({ className }: { className?: string }) {
     const asked = intentStore.get() === 'audit'
     if (asked) intentStore.set(null)
     void runAudit(asked)
+    // Quem volta depois de mexer no Windows encontra a verificação refeita, não a de antes.
+    const back = () => {
+      const last = auditStore.get().data?.ts
+      if (last && Date.now() - last > 5 * 60_000) void runAudit(true)
+    }
+    window.addEventListener('focus', back)
+    return () => window.removeEventListener('focus', back)
   }, [])
 
   const list = data ? bySeverity(data.findings) : []
@@ -30,14 +37,14 @@ export function AuditCard({ className }: { className?: string }) {
   return (
     <Card
       title="Auditoria de Saúde"
-      className={className ?? ''}
+      className={cn('@container', className)}
       action={
         data && (
           <>
             <Badge tone={tone(data.score)} tip={`Nota ${data.score} de 100. Cada pendência desconta pontos conforme a gravidade.`}>
               <span className="num">
                 {data.score}
-                <span className="max-[1340px]:hidden"> · {scoreLabel(data.score)}</span>
+                <span className="@max-[360px]:hidden"> · {scoreLabel(data.score)}</span>
               </span>
             </Badge>
             <IconButton
