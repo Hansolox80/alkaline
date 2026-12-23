@@ -1,0 +1,83 @@
+import { FolderOpen, Power } from 'lucide-react'
+import { Button, Card, KV, Loading, Page, Segmented, SettingRow, Toggle, ask } from '@/components/ui'
+import { setConfig, toggleTheme, useApp } from '@/lib/app'
+import { api, errorText } from '@/lib/ipc'
+import { useTheme } from '@/lib/theme'
+import { toast } from '@/lib/toast'
+
+const INTERVALS = [
+  { value: 500, label: '0,5 s' },
+  { value: 1000, label: '1 s' },
+  { value: 2000, label: '2 s' },
+  { value: 5000, label: '5 s' },
+]
+
+export default function Settings() {
+  const app = useApp()
+  const theme = useTheme()
+  if (!app) return <Loading />
+  const c = app.config
+  return (
+    <Page title="Configurações" subtitle="Tudo fica salvo só neste computador">
+      <Card title="Aparência">
+        <SettingRow title="Tema">
+          <Segmented
+            label="Tema"
+            options={[
+              { value: 'dark', label: 'Escuro' },
+              { value: 'light', label: 'Claro' },
+            ]}
+            value={theme}
+            onChange={(v) => v !== theme && void toggleTheme()}
+          />
+        </SettingRow>
+      </Card>
+
+      <Card title="Janela e bandeja">
+        <SettingRow title="Fechar para a bandeja" hint="O botão X esconde a janela e mantém a Caixa-Preta gravando. Na bandeja o alkaline usa o mínimo de memória.">
+          <Toggle label="Fechar para a bandeja" checked={c.closeToTray} onChange={(v) => void setConfig({ closeToTray: v })} />
+        </SettingRow>
+        <SettingRow title="Abrir minimizado" hint="Ao iniciar, o alkaline vai direto para a bandeja.">
+          <Toggle label="Abrir minimizado" checked={c.startMinimized} onChange={(v) => void setConfig({ startMinimized: v })} />
+        </SettingRow>
+      </Card>
+
+      <Card title="Telemetria">
+        <SettingRow title="Intervalo de leitura" hint="Intervalos maiores gastam menos CPU. O histórico da Caixa-Preta segue o mesmo ritmo.">
+          <Segmented label="Intervalo de leitura" options={INTERVALS} value={c.intervalMs} onChange={(v) => void setConfig({ intervalMs: v })} />
+        </SettingRow>
+        <SettingRow title="Ler a GPU dedicada em repouso" hint="Em notebooks, a leitura acorda a placa e gasta bateria. Desligado, o alkaline espera ela acordar por conta própria.">
+          <Toggle label="Ler a GPU dedicada em repouso" checked={c.wakeDgpu} onChange={(v) => void setConfig({ wakeDgpu: v })} />
+        </SettingRow>
+      </Card>
+
+      <Card title="Sobre">
+        <KV
+          rows={[
+            ['Versão', app.version],
+            ['Modo', app.elevated ? 'Completo (Administrador)' : 'Padrão'],
+            ['WebView2', app.webview],
+            ['Pasta de dados', app.dataDir],
+          ]}
+        />
+        <p className="mt-4 text-[13px] text-mute">
+          O alkaline não envia nada para a internet. Os testes de rede e a busca por drivers só se conectam quando você clica neles.
+        </p>
+        <div className="mt-4 flex gap-2">
+          <Button icon={FolderOpen} onClick={() => void api('app.reveal', { target: app.dataDir }).catch((e) => toast.error(errorText(e)))}>
+            Abrir pasta de dados
+          </Button>
+          <Button
+            icon={Power}
+            onClick={async () => {
+              const ok = await ask({ title: 'Encerrar o alkaline?', body: 'A gravação da Caixa-Preta para até você abrir de novo.', confirm: 'Encerrar' })
+              if (ok) void api('app.window', { action: 'quit' }).catch((e) => toast.error(errorText(e)))
+            }}
+          >
+            Encerrar por completo
+          </Button>
+        </div>
+      </Card>
+    </Page>
+  )
+}

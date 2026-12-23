@@ -31,6 +31,18 @@ pub struct Config {
     pub howmanyfps_key: String,
     pub howmanyfps_url: String,
     pub last_tab: String,
+    pub window: Option<WindowBounds>,
+}
+
+/// Posição e tamanho da janela, em pixels físicos.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -102,7 +114,8 @@ impl Default for Config {
             serial: SerialConfig::default(),
             howmanyfps_key: String::new(),
             howmanyfps_url: String::new(),
-            last_tab: "overview".into(),
+            last_tab: "overview.panel".into(),
+            window: None,
         }
     }
 }

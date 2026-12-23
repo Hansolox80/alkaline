@@ -1,11 +1,16 @@
 //! Infraestrutura compartilhada. Os módulos de funcionalidade dependem só daqui.
 
+pub mod anonymize;
+pub mod b64;
 pub mod config;
+pub mod cpuinfo;
 pub mod ctx;
 pub mod dialogs;
 pub mod elevation;
 pub mod error;
 pub mod eventlog;
+pub mod host;
+pub mod httpd;
 pub mod paths;
 pub mod pdh;
 pub mod providers;

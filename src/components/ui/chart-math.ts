@@ -1,0 +1,102 @@
+/** Tangentes de Fritsch–Carlson: a curva suave nunca passa dos valores medidos, ou seja, não inventa picos. */
+export function monotoneTangents(x: number[], y: number[]): number[] {
+  const n = x.length
+  if (n < 2) return new Array<number>(n).fill(0)
+  const d: number[] = []
+  for (let i = 0; i < n - 1; i++) d.push((y[i + 1]! - y[i]!) / (x[i + 1]! - x[i]! || 1))
+  const m: number[] = [d[0]!]
+  for (let i = 1; i < n - 1; i++) m.push(d[i - 1]! * d[i]! <= 0 ? 0 : (d[i - 1]! + d[i]!) / 2)
+  m.push(d[n - 2]!)
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) {
+      m[i] = 0
+      m[i + 1] = 0
+      continue
+    }
+    const a = m[i]! / d[i]!
+    const b = m[i + 1]! / d[i]!
+    const s = a * a + b * b
+    if (s > 9) {
+      const t = 3 / Math.sqrt(s)
+      m[i] = t * a * d[i]!
+      m[i + 1] = t * b * d[i]!
+    }
+  }
+  return m
+}
+
+/** Faixa "redonda" que contém os dados, com folga. */
+export function niceRange(lo: number, hi: number, ticks: number): { min: number; max: number; step: number } {
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return { min: 0, max: 1, step: 1 }
+  const span = Math.max(hi - lo, Math.abs(hi) * 0.05, 1e-6)
+  const raw = span / Math.max(1, ticks)
+  const mag = 10 ** Math.floor(Math.log10(raw))
+  const step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((s) => s >= raw * 0.999) ?? 10 * mag
+  const min = Math.floor(lo / step) * step
+  const max = Math.ceil(hi / step) * step
+  return { min, max: max === min ? min + step : max, step }
+}
+
+/** Divide uma série em trechos contínuos: valores nulos e saltos de tempo interrompem a linha. */
+export function segments(times: number[], values: (number | null)[], maxGap: number): { x: number[]; y: number[] }[] {
+  const out: { x: number[]; y: number[] }[] = []
+  let cur: { x: number[]; y: number[] } | null = null
+  let last = 0
+  for (let i = 0; i < times.length; i++) {
+    const v = values[i]
+    const t = times[i]!
+    if (v === null || v === undefined || !Number.isFinite(v)) {
+      cur = null
+      continue
+    }
+    if (!cur || t - last > maxGap) {
+      cur = { x: [], y: [] }
+      out.push(cur)
+    }
+    cur.x.push(t)
+    cur.y.push(v)
+    last = t
+  }
+  return out
+}
+
+/** Reduz a série mantendo mínimo e máximo de cada faixa, para que picos não sumam. */
+export function decimate(times: number[], values: (number | null)[], limit: number): { t: number[]; v: (number | null)[] } {
+  if (times.length <= limit) return { t: times, v: values }
+  const size = Math.ceil(times.length / (limit / 2))
+  const t: number[] = []
+  const v: (number | null)[] = []
+  for (let i = 0; i < times.length; i += size) {
+    let lo = -1
+    let hi = -1
+    const end = Math.min(i + size, times.length)
+    for (let j = i; j < end; j++) {
+      const x = values[j]
+      if (x === null || x === undefined) continue
+      if (lo < 0 || x < values[lo]!) lo = j
+      if (hi < 0 || x > values[hi]!) hi = j
+    }
+    if (lo < 0) {
+      t.push(times[i]!)
+      v.push(null)
+      continue
+    }
+    for (const j of lo === hi ? [lo] : [Math.min(lo, hi), Math.max(lo, hi)]) {
+      t.push(times[j]!)
+      v.push(values[j]!)
+    }
+  }
+  return { t, v }
+}
+
+/** Índice do instante mais próximo de `t` em uma lista crescente. */
+export function nearest(times: number[], t: number): number {
+  let lo = 0
+  let hi = times.length - 1
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (times[mid]! < t) lo = mid
+    else hi = mid
+  }
+  return Math.abs((times[hi] ?? 0) - t) < Math.abs((times[lo] ?? 0) - t) ? hi : lo
+}

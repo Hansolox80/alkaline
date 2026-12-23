@@ -1,0 +1,201 @@
+//! Características fixas da CPU: topologia, caches, instruções e virtualização.
+
+use super::reg::{self, Hive, RegValue};
+use super::win::read_pod;
+use serde::Serialize;
+use windows::Win32::System::SystemInformation::{GetLogicalProcessorInformationEx, RelationAll};
+use windows::Win32::System::Threading::{IsProcessorFeaturePresent, PF_VIRT_FIRMWARE_ENABLED};
+
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Topology {
+    pub packages: u32,
+    pub cores: u32,
+    pub threads: u32,
+    /// Núcleos de desempenho e de eficiência; zero quando a CPU não é híbrida.
+    pub p_cores: u32,
+    pub e_cores: u32,
+    pub l1d: u64,
+    pub l1i: u64,
+    pub l2: u64,
+    pub l3: u64,
+    /// Classe de eficiência de cada processador lógico (maior = mais rápido).
+    #[serde(skip)]
+    pub class_of: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CpuInfo {
+    pub name: String,
+    pub vendor: String,
+    pub family: u32,
+    pub model: u32,
+    pub stepping: u32,
+    pub microcode: Option<String>,
+    pub base_mhz: Option<u32>,
+    pub topology: Topology,
+    pub features: Vec<&'static str>,
+    /// Virtualização ativa na BIOS.
+    pub virtualization: bool,
+    /// O Windows já roda sobre o hipervisor (VBS, Hyper-V, WSL2).
+    pub hypervisor: bool,
+}
+
+pub fn topology() -> Topology {
+    unsafe {
+        let mut len = 0;
+        let _ = GetLogicalProcessorInformationEx(RelationAll, None, &mut len);
+        if len == 0 {
+            return Topology::default();
+        }
+        let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+        if GetLogicalProcessorInformationEx(RelationAll, Some(buf.as_mut_ptr() as *mut _), &mut len).is_err() {
+            return Topology::default();
+        }
+        parse_topology(std::slice::from_raw_parts(buf.as_ptr() as *const u8, len as usize))
+    }
+}
+
+/// Percorre SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX.
+fn parse_topology(b: &[u8]) -> Topology {
+    let mut t = Topology::default();
+    let mut classes: Vec<(u8, u64, u16)> = vec![];
+    let mut o = 0;
+    while let (Some(kind), Some(size)) = (read_pod::<u32>(b, o), read_pod::<u32>(b, o + 4)) {
+        if size < 8 || o + size as usize > b.len() {
+            break;
+        }
+        let r = &b[o..o + size as usize];
+        match kind {
+            // RelationProcessorCore: Flags, EfficiencyClass, 20 reservados, GroupCount, GROUP_AFFINITY[]
+            0 => {
+                t.cores += 1;
+                let mask = read_pod::<u64>(r, 32).unwrap_or(0);
+                let group = read_pod::<u16>(r, 40).unwrap_or(0);
+                t.threads += mask.count_ones();
+                classes.push((r[9], mask, group));
+            }
+            // RelationCache: Level, Associativity, LineSize, CacheSize, Type
+            2 => {
+                let size = read_pod::<u32>(r, 12).unwrap_or(0) as u64;
+                match (r[8], read_pod::<u32>(r, 16).unwrap_or(0)) {
+                    (1, 1) => t.l1i += size,
+                    (1, _) => t.l1d += size,
+                    (2, _) => t.l2 += size,
+                    (3, _) => t.l3 += size,
+                    _ => {}
+                }
+            }
+            3 => t.packages += 1,
+            _ => {}
+        }
+        o += size as usize;
+    }
+    t.class_of = vec![0; t.threads as usize];
+    for (class, mask, group) in &classes {
+        for bit in 0..64 {
+            if mask & (1 << bit) != 0 {
+                if let Some(c) = t.class_of.get_mut(*group as usize * 64 + bit) {
+                    *c = *class;
+                }
+            }
+        }
+    }
+    let top = classes.iter().map(|c| c.0).max().unwrap_or(0);
+    let low = classes.iter().map(|c| c.0).min().unwrap_or(0);
+    if top != low {
+        t.p_cores = classes.iter().filter(|c| c.0 == top).count() as u32;
+        t.e_cores = t.cores - t.p_cores;
+    }
+    t
+}
+
+const CPU_KEY: &str = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0";
+
+pub fn read() -> CpuInfo {
+    use std::arch::x86_64::__cpuid;
+    let l0 = __cpuid(0);
+    let vendor: Vec<u8> = [l0.ebx, l0.edx, l0.ecx].iter().flat_map(|v| v.to_le_bytes()).collect();
+    let l1 = __cpuid(1);
+    let (family, model, stepping) = signature(l1.eax);
+    let hypervisor = l1.ecx & (1 << 31) != 0;
+    let mut features = vec![];
+    macro_rules! feat {
+        ($($n:tt => $label:literal),* $(,)?) => { $( if std::is_x86_feature_detected!($n) { features.push($label); } )* };
+    }
+    feat!("sse4.2" => "SSE4.2", "aes" => "AES-NI", "avx" => "AVX", "avx2" => "AVX2", "fma" => "FMA3", "avx512f" => "AVX-512", "sha" => "SHA");
+    let microcode = match reg::read(Hive::Hklm, CPU_KEY, "Update Revision") {
+        // Os 4 bytes altos guardam a revisão.
+        Ok(Some(RegValue::Binary(b))) => read_pod::<u32>(&b, if b.len() >= 8 { 4 } else { 0 })
+            .filter(|v| *v != 0)
+            .or_else(|| read_pod::<u32>(&b, 0))
+            .map(|v| format!("0x{v:X}")),
+        _ => None,
+    };
+    CpuInfo {
+        name: super::providers::cpu::cpu_name(),
+        vendor: String::from_utf8_lossy(&vendor).into_owned(),
+        family,
+        model,
+        stepping,
+        microcode,
+        base_mhz: reg::read_u32(Hive::Hklm, CPU_KEY, "~MHz"),
+        topology: topology(),
+        features,
+        virtualization: hypervisor || unsafe { IsProcessorFeaturePresent(PF_VIRT_FIRMWARE_ENABLED).as_bool() },
+        hypervisor,
+    }
+}
+
+fn signature(eax: u32) -> (u32, u32, u32) {
+    let (base_f, base_m) = ((eax >> 8) & 0xF, (eax >> 4) & 0xF);
+    let family = if base_f == 0xF { base_f + ((eax >> 20) & 0xFF) } else { base_f };
+    let model = if base_f == 0x6 || base_f == 0xF { base_m | ((eax >> 12) & 0xF0) } else { base_m };
+    (family, model, eax & 0xF)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn assinatura_cpuid() {
+        // i7-11800H (Tiger Lake-H) e Ryzen 7 5800X (Vermeer)
+        assert_eq!(signature(0x0008_06D1), (6, 0x8D, 1));
+        assert_eq!(signature(0x00A2_0F12), (0x19, 0x21, 2));
+    }
+
+    #[test]
+    fn topologia_real_e_coerente() {
+        let t = topology();
+        assert!(t.cores >= 1 && t.threads >= t.cores, "{t:?}");
+        assert_eq!(t.class_of.len(), t.threads as usize);
+    }
+
+    #[test]
+    fn topologia_hibrida() {
+        let mut b = vec![];
+        let mut core = |class: u8, mask: u64| {
+            let mut r = vec![0u8; 48];
+            r[4..8].copy_from_slice(&48u32.to_le_bytes());
+            r[9] = class;
+            r[30] = 1;
+            r[32..40].copy_from_slice(&mask.to_le_bytes());
+            b.extend(r);
+        };
+        core(1, 0b11);
+        core(0, 0b100);
+        core(0, 0b1000);
+        let t = parse_topology(&b);
+        assert_eq!((t.cores, t.threads, t.p_cores, t.e_cores), (3, 4, 1, 2));
+        assert_eq!(t.class_of, vec![1, 1, 0, 0]);
+    }
+
+    #[test]
+    fn leitura_completa() {
+        let c = read();
+        assert!(!c.name.is_empty());
+        assert!(c.family > 0);
+    }
+}

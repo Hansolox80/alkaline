@@ -1,0 +1,29 @@
+import type { ReactNode } from 'react'
+import { cn } from './cn'
+
+export type Row = [label: ReactNode, value: ReactNode]
+
+/** Lista de pares rótulo/valor. Valores ausentes aparecem como "Não informado". */
+export function KV({ rows, cols = 1, className }: { rows: (Row | false | null | undefined)[]; cols?: 1 | 2 | 3; className?: string }) {
+  return (
+    <dl
+      className={cn(
+        'grid gap-x-10',
+        cols === 2 && 'lg:grid-cols-2',
+        cols === 3 && 'lg:grid-cols-2 xl:grid-cols-3',
+        className,
+      )}
+    >
+      {rows
+        .filter((r): r is Row => Boolean(r))
+        .map(([k, v], i) => (
+          <div key={i} className="flex min-w-0 items-baseline justify-between gap-6 border-b border-line-soft py-[7px]">
+            <dt className="shrink-0 text-mute">{k}</dt>
+            <dd className="num selectable min-w-0 truncate text-right">
+              {v === null || v === undefined || v === '' ? <span className="text-mute">Não informado</span> : v}
+            </dd>
+          </div>
+        ))}
+    </dl>
+  )
+}

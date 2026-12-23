@@ -121,6 +121,32 @@ pub fn write_setting(scheme: &str, sub: &str, setting: &str, ac: u32, dc: u32) -
     Ok(())
 }
 
+/// Modo de energia do Windows 10/11 (Configurações > Sistema > Energia), aplicado por cima do plano.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerMode {
+    Efficiency,
+    Balanced,
+    Performance,
+}
+
+pub fn mode() -> Option<PowerMode> {
+    // Exportada por powrprof.dll desde o Windows 10 1709, sem declaração nos cabeçalhos públicos.
+    type Get = unsafe extern "system" fn(*mut GUID) -> u32;
+    let g = unsafe {
+        let lib = libloading::Library::new("powrprof.dll").ok()?;
+        let f: libloading::Symbol<Get> = lib.get(b"PowerGetEffectiveOverlayScheme\0").ok()?;
+        let mut g = GUID::zeroed();
+        (f(&mut g) == 0).then_some(g)?
+    };
+    match fmt_guid(&g).as_str() {
+        "961cc777-2547-4f9d-8174-7d86181b8a7a" => Some(PowerMode::Efficiency),
+        "ded574b5-45a0-4f42-8737-46345c09c238" => Some(PowerMode::Performance),
+        "00000000-0000-0000-0000-000000000000" | "3af9b8d9-7c97-431d-ad78-34a8bfea439f" => Some(PowerMode::Balanced),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct PowerStatus {

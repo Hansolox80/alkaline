@@ -1,0 +1,278 @@
+//! Janela, bandeja e ciclo de vida.
+//!
+//! O WebView2 roda em processos próprios e responde pela maior parte da memória. Por isso, ao ir para a
+//! bandeja a janela é destruída; só o backend continua ativo.
+
+use crate::core::config::WindowBounds;
+use crate::core::host::{self, Event};
+use crate::core::paths::Paths;
+use crate::core::win::{shell_open, wait_pid_exit, wide};
+use crate::core::{ApiError, Ctx, Res};
+use crate::{modules, routes};
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::menu::{MenuBuilder, MenuItemBuilder};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::PageLoadEvent;
+use tauri::{
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+};
+use windows::core::PCWSTR;
+use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONWARNING, MB_YESNO};
+
+const MAIN: &str = "main";
+
+/// Reduz processos e serviços do WebView2 que o app não usa.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msEdgeSidebarV2,\
+SpareRendererForSitePerProcess,Translate,MediaRouter,OptimizationHints --renderer-process-limit=1 \
+--disable-extensions --disable-background-networking --disable-component-update --disable-sync --no-pings \
+--autoplay-policy=no-user-gesture-required";
+
+#[derive(Default)]
+pub struct Launch {
+    pub tab: Option<String>,
+    pub wait_pid: Option<u32>,
+    pub minimized: bool,
+}
+
+struct State(Arc<Ctx>);
+
+#[tauri::command]
+async fn api(
+    state: tauri::State<'_, State>,
+    cmd: String,
+    args: Option<Value>,
+) -> Result<tauri::ipc::Response, ApiError> {
+    let ctx = state.0.clone();
+    // Nenhum comando roda na thread principal: um disco lento não pode travar a janela.
+    tauri::async_runtime::spawn_blocking(move || routes::dispatch(&ctx, &cmd, args.unwrap_or(Value::Null)))
+        .await
+        .map_err(|_| ApiError::new("O comando falhou inesperadamente."))?
+        .map(tauri::ipc::Response::new)
+}
+
+pub fn run(launch: Launch) {
+    if let Some(pid) = launch.wait_pid {
+        wait_pid_exit(pid, Duration::from_secs(15));
+    }
+    let Some(_instance) = host::claim() else {
+        return;
+    };
+    if tauri::webview_version().is_err() {
+        offer_webview2();
+        return;
+    }
+    host::start();
+    let ctx = Ctx::new(Paths::discover());
+    if let Some(t) = &launch.tab {
+        let _ = ctx.update_config(|c| c.last_tab = t.clone());
+    }
+    ctx.start_telemetry();
+    modules::start_background(&ctx);
+
+    let minimized = launch.minimized || (ctx.config().start_minimized && launch.tab.is_none());
+    let setup_ctx = ctx.clone();
+    let app = tauri::Builder::default()
+        .manage(State(ctx.clone()))
+        .invoke_handler(tauri::generate_handler![api])
+        .setup(move |app| {
+            let h = app.handle().clone();
+            setup_ctx.set_app(h.clone());
+            build_tray(&h)?;
+            let c = setup_ctx.clone();
+            host::on_event(move |e| match e {
+                Event::Show => show_window(&h, &c),
+                Event::EndSession => shutdown(&c),
+                _ => {}
+            });
+            if !minimized {
+                show_window(app.handle(), &setup_ctx);
+            }
+            Ok(())
+        })
+        .on_window_event(|w, e| {
+            if w.label() != MAIN {
+                return;
+            }
+            if let WindowEvent::CloseRequested { .. } = e {
+                let ctx = w.state::<State>().0.clone();
+                save_bounds(w.app_handle(), &ctx);
+                if !ctx.config().close_to_tray {
+                    w.app_handle().exit(0);
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("falha ao iniciar a janela");
+    app.run(move |_, e| match e {
+        // Sem código de saída: a última janela foi destruída, mas o app continua na bandeja.
+        RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+        RunEvent::Exit => shutdown(&ctx),
+        _ => {}
+    });
+}
+
+fn shutdown(ctx: &Arc<Ctx>) {
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if DONE.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    modules::shutdown(ctx);
+    ctx.hub.shutdown();
+    ctx.hub.sidecar.lock().stop();
+}
+
+/// Mostra a janela, criando-a se estiver só na bandeja.
+pub fn show_window(app: &AppHandle, ctx: &Arc<Ctx>) {
+    if let Some(w) = app.get_webview_window(MAIN) {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    static CREATING: AtomicBool = AtomicBool::new(false);
+    if CREATING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let (app, ctx) = (app.clone(), ctx.clone());
+    // Criar a janela dentro de um manipulador de eventos trava o WebView2; uma thread própria evita isso.
+    std::thread::spawn(move || {
+        let r = create_window(&app, &ctx);
+        CREATING.store(false, Ordering::SeqCst);
+        if let Err(e) = r {
+            eprintln!("alkaline: falha ao criar a janela: {e}");
+        }
+    });
+}
+
+fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
+    let cfg = ctx.config();
+    let light = cfg.theme == "light";
+    let boot = json!({ "theme": cfg.theme, "tab": cfg.last_tab, "elevated": ctx.elevated });
+    let bg = if light { (0xF4, 0xF5, 0xF7) } else { (0x1A, 0x1D, 0x20) };
+    let w = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
+        .title("alkaline")
+        .inner_size(1360.0, 880.0)
+        .min_inner_size(1040.0, 680.0)
+        .center()
+        .decorations(false)
+        .shadow(true)
+        .visible(false)
+        .background_color(tauri::window::Color(bg.0, bg.1, bg.2, 255))
+        .zoom_hotkeys_enabled(false)
+        .disable_drag_drop_handler()
+        .additional_browser_args(BROWSER_ARGS)
+        .initialization_script(format!("window.__ALKALINE__ = {boot};"))
+        .on_page_load(|w, p| {
+            // Só aparece depois de carregar, para não piscar uma janela vazia.
+            if p.event() == PageLoadEvent::Finished {
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        })
+        .build()?;
+    if let Some(b) = cfg.window.filter(|b| is_visible(&w, b)) {
+        let _ = w.set_size(PhysicalSize::new(b.width, b.height));
+        let _ = w.set_position(PhysicalPosition::new(b.x, b.y));
+        if b.maximized {
+            let _ = w.maximize();
+        }
+    }
+    Ok(())
+}
+
+/// Ignora uma posição salva em um monitor que não está mais conectado.
+fn is_visible(w: &tauri::WebviewWindow, b: &WindowBounds) -> bool {
+    let (cx, cy) = (b.x + b.width as i32 / 2, b.y + 20);
+    b.width >= 400
+        && b.height >= 300
+        && w.available_monitors().unwrap_or_default().iter().any(|m| {
+            let (p, s) = (m.position(), m.size());
+            cx >= p.x && cx < p.x + s.width as i32 && cy >= p.y && cy < p.y + s.height as i32
+        })
+}
+
+fn save_bounds(app: &AppHandle, ctx: &Ctx) {
+    let Some(w) = app.get_webview_window(MAIN) else {
+        return;
+    };
+    if w.is_minimized().unwrap_or(false) {
+        return;
+    }
+    let maximized = w.is_maximized().unwrap_or(false);
+    let _ = ctx.update_config(|c| {
+        if maximized {
+            // Mantém o tamanho normal anterior para quando a janela for restaurada.
+            if let Some(b) = c.window.as_mut() {
+                b.maximized = true;
+            }
+        } else if let (Ok(p), Ok(s)) = (w.outer_position(), w.inner_size()) {
+            c.window = Some(WindowBounds { x: p.x, y: p.y, width: s.width, height: s.height, maximized: false });
+        }
+    });
+}
+
+/// Ações da barra de título própria. Devolve se a janela está maximizada.
+pub fn window_action(app: &AppHandle, ctx: &Arc<Ctx>, action: &str) -> Res<bool> {
+    let w = app.get_webview_window(MAIN).ok_or_else(|| ApiError::new("A janela não está aberta"))?;
+    let r = match action {
+        "minimize" => w.minimize(),
+        "toggleMaximize" => match w.is_maximized() {
+            Ok(true) => w.unmaximize(),
+            _ => {
+                save_bounds(app, ctx);
+                w.maximize()
+            }
+        },
+        "close" => w.close(),
+        "quit" => {
+            app.exit(0);
+            Ok(())
+        }
+        "state" => Ok(()),
+        _ => return Err(ApiError::invalid("Ação de janela desconhecida")),
+    };
+    r.map_err(|e| ApiError::new(e.to_string()))?;
+    Ok(w.is_maximized().unwrap_or(false))
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItemBuilder::with_id("open", "Abrir alkaline").build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", "Sair").build(app)?;
+    let menu = MenuBuilder::new(app).item(&open).separator().item(&quit).build()?;
+    let mut t = TrayIconBuilder::with_id("tray")
+        .tooltip("alkaline")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id().as_ref() {
+            "open" => show_window(app, &app.state::<State>().0.clone()),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|t, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                let app = t.app_handle();
+                show_window(app, &app.state::<State>().0.clone());
+            }
+        });
+    if let Some(i) = app.default_window_icon() {
+        t = t.icon(i.clone());
+    }
+    t.build(app)?;
+    Ok(())
+}
+
+/// O Windows 11 já traz o WebView2; em alguns Windows 10 ele precisa ser instalado.
+fn offer_webview2() {
+    let text = wide(
+        "O alkaline usa o Microsoft Edge WebView2 para desenhar a interface, e ele não está instalado neste PC.\n\n\
+         Abrir a página oficial da Microsoft para baixar?",
+    );
+    let title = wide("alkaline");
+    let r = unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_YESNO | MB_ICONWARNING) };
+    if r == IDYES {
+        let _ = shell_open("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
+    }
+}

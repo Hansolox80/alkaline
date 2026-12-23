@@ -198,7 +198,13 @@ const MAX_REVERTED: usize = 200;
 impl Rollback {
     pub fn load(paths: &Paths) -> Self {
         let file = paths.file("rollback_history.json");
-        let data = read_json::<History>(&file).unwrap_or_default();
+        let data = read_json::<History>(&file).unwrap_or_else(|| {
+            // Um histórico ilegível ainda pode conter valores originais: guarda uma cópia em vez de sobrescrever.
+            if file.exists() {
+                let _ = std::fs::rename(&file, file.with_extension(format!("ilegivel-{}.json", now_ms())));
+            }
+            History::default()
+        });
         Self { file, data: Mutex::new(data) }
     }
 

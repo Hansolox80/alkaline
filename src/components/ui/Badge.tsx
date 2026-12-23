@@ -1,0 +1,41 @@
+import { CircleAlert, CircleCheck, CircleHelp, Info, TriangleAlert, type LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
+import type { Severity } from '@/types/ipc'
+import { cn } from './cn'
+
+export type BadgeTone = 'ok' | 'warn' | 'crit' | 'neutral'
+
+const tones: Record<BadgeTone, string> = {
+  ok: 'text-ok border-ok/25 bg-ok/8',
+  warn: 'text-warn border-warn/25 bg-warn/8',
+  crit: 'text-crit border-crit/30 bg-crit/8',
+  neutral: 'text-mute border-line bg-pill-hover',
+}
+
+export function Badge({ tone = 'neutral', icon: Icon, children, tip }: { tone?: BadgeTone; icon?: LucideIcon; children: ReactNode; tip?: string }) {
+  return (
+    <span
+      data-tip={tip}
+      className={cn(
+        'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium whitespace-nowrap',
+        tones[tone],
+      )}
+    >
+      {Icon && <Icon size={13} strokeWidth={2} aria-hidden />}
+      {children}
+    </span>
+  )
+}
+
+const sev: Record<Severity, { icon: LucideIcon; cls: string; label: string }> = {
+  critical: { icon: CircleAlert, cls: 'text-crit', label: 'Crítico' },
+  warn: { icon: TriangleAlert, cls: 'text-warn', label: 'Atenção' },
+  info: { icon: Info, cls: 'text-fill-2', label: 'Sugestão' },
+  unknown: { icon: CircleHelp, cls: 'text-faint', label: 'Sem dados' },
+  ok: { icon: CircleCheck, cls: 'text-ok-2', label: 'Certo' },
+}
+
+export function SeverityIcon({ severity, size = 16 }: { severity: Severity; size?: number }) {
+  const { icon: Icon, cls, label } = sev[severity]
+  return <Icon size={size} strokeWidth={1.9} className={cn('shrink-0', cls)} aria-label={label} />
+}

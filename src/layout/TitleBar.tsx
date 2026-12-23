@@ -1,0 +1,92 @@
+import { Copy, Minus, Moon, Search, ShieldCheck, ShieldOff, Square, Sun, X } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { IconButton, Logo, cn } from '@/components/ui'
+import { toggleTheme, useApp } from '@/lib/app'
+import { api } from '@/lib/ipc'
+import { elevate } from '@/lib/nav'
+import { useTheme } from '@/lib/theme'
+import { paletteOpen } from './CommandPalette'
+
+function WindowButton({ label, onClick, danger, children }: { label: string; onClick: () => void; danger?: boolean; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      className={cn(
+        'flex h-full w-[46px] items-center justify-center text-mute transition-colors duration-100',
+        danger ? 'hover:bg-[#c42b1c] hover:text-white' : 'hover:bg-pill hover:text-ink',
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+export function TitleBar() {
+  const app = useApp()
+  const theme = useTheme()
+  const [maximized, setMaximized] = useState(false)
+
+  useEffect(() => {
+    // O redimensionamento cobre maximizar pelo teclado, encaixe do Windows e clique duplo na barra.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const sync = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => void api('app.window', { action: 'state' }).then(setMaximized, () => undefined), 80)
+    }
+    sync()
+    window.addEventListener('resize', sync)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('resize', sync)
+    }
+  }, [])
+
+  const act = (action: 'minimize' | 'toggleMaximize' | 'close') => () =>
+    void api('app.window', { action }).then((m) => action === 'toggleMaximize' && setMaximized(m), () => undefined)
+
+  return (
+    <header data-tauri-drag-region className="relative z-30 grid h-11 shrink-0 grid-cols-[1fr_minmax(280px,460px)_1fr] items-center border-b border-line bg-chrome">
+      <div data-tauri-drag-region className="flex h-full items-center gap-2.5 pl-4 text-[13px] text-mute">
+        <Logo size={16} stroke={1.7} />
+        <span className="pointer-events-none">alkaline</span>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => paletteOpen.set(true)}
+        className="flex h-[30px] w-full items-center gap-2.5 rounded-lg border border-line bg-canvas/60 px-3 text-[13px] text-mute transition-colors hover:border-line-strong"
+      >
+        <Search size={14} strokeWidth={1.9} aria-hidden />
+        <span className="flex-1 text-left">Buscar ferramentas...</span>
+        <kbd className="rounded-md border border-line bg-pill px-1.5 py-px font-sans text-[11px]">Ctrl + K</kbd>
+      </button>
+
+      <div data-tauri-drag-region className="flex h-full items-center justify-end">
+        {app && (
+          <button
+            type="button"
+            disabled={app.elevated}
+            onClick={() => void elevate()}
+            data-tip={app.elevated ? 'Modo completo: todos os recursos liberados.' : 'Modo padrão. Clique para desbloquear o modo completo (Reiniciar como Admin).'}
+            className="mr-1 inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12.5px] text-mute hover:bg-pill-hover hover:text-ink disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-mute"
+          >
+            {app.elevated ? <ShieldCheck size={15} className="text-ok-2" aria-hidden /> : <ShieldOff size={15} aria-hidden />}
+            {app.elevated ? 'Admin' : 'Padrão'}
+          </button>
+        )}
+        <IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Tema claro' : 'Tema escuro'} onClick={() => void toggleTheme()} className="mr-1.5" />
+        <WindowButton label="Minimizar" onClick={act('minimize')}>
+          <Minus size={16} strokeWidth={1.5} />
+        </WindowButton>
+        <WindowButton label={maximized ? 'Restaurar' : 'Maximizar'} onClick={act('toggleMaximize')}>
+          {maximized ? <Copy size={13} strokeWidth={1.6} className="-scale-x-100" /> : <Square size={13} strokeWidth={1.6} />}
+        </WindowButton>
+        <WindowButton label="Fechar" onClick={act('close')} danger>
+          <X size={16} strokeWidth={1.5} />
+        </WindowButton>
+      </div>
+    </header>
+  )
+}

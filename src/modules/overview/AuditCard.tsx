@@ -1,0 +1,146 @@
+import { ChevronRight, RefreshCw } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Badge, Button, Card, ErrorNote, IconButton, Loading, Modal, SeverityIcon, cn } from '@/components/ui'
+import { useApp } from '@/lib/app'
+import { ago, plural } from '@/lib/format'
+import { intentStore } from '@/lib/nav'
+import { useStore } from '@/lib/store'
+import type { Finding } from '@/types/ipc'
+import { applyWithGuard, auditStore, bySeverity, isIssue, runAudit, scoreLabel } from './audit'
+
+const tone = (n: number) => (n >= 75 ? 'ok' : n >= 50 ? 'warn' : 'crit')
+const ROWS = 5
+
+export function AuditCard({ className }: { className?: string }) {
+  const { data, busy, error } = useStore(auditStore)
+  const [open, setOpen] = useState<string | null>(null)
+
+  useEffect(() => {
+    const asked = intentStore.get() === 'audit'
+    if (asked) intentStore.set(null)
+    void runAudit(asked)
+  }, [])
+
+  const list = data ? bySeverity(data.findings) : []
+  const issues = list.filter(isIssue)
+  // Sem pendências, mostra o que está certo, como confirmação.
+  const shown = (issues.length ? issues : list).slice(0, ROWS)
+  const rest = list.length - shown.length
+
+  return (
+    <Card
+      title="Auditoria de Saúde"
+      className={className ?? ''}
+      action={
+        data && (
+          <>
+            <Badge tone={tone(data.score)} tip={`Nota ${data.score} de 100. Cada pendência desconta pontos conforme a gravidade.`}>
+              <span className="num">{data.score}</span> · {scoreLabel(data.score)}
+            </Badge>
+            <IconButton
+              icon={RefreshCw}
+              label={`Verificar de novo (última: ${ago(data.ts)})`}
+              className={cn('-mr-1 size-7', busy && '[&>svg]:animate-spin')}
+              disabled={busy}
+              onClick={() => void runAudit(true)}
+            />
+          </>
+        )
+      }
+    >
+      {!data && (error ? <ErrorNote error={error} onRetry={() => void runAudit(true)} /> : <Loading text="Verificando o PC" />)}
+      {data && (
+        <>
+          <ul className="-mx-2 flex flex-1 flex-col">
+            {shown.map((f) => (
+              <li key={f.id}>
+                <button
+                  type="button"
+                  onClick={() => setOpen(f.id)}
+                  className="group flex w-full items-center gap-3 rounded-lg px-2 py-[7px] text-left hover:bg-pill-hover"
+                >
+                  <SeverityIcon severity={f.severity} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14px] leading-5">{f.title}</span>
+                    <span className="num block truncate text-[12.5px] leading-[18px] text-mute">{f.summary}</span>
+                  </span>
+                  <ChevronRight size={14} className="shrink-0 text-faint opacity-0 group-hover:opacity-100" aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+          {rest > 0 && (
+            <Button variant="ghost" size="sm" className="mt-1 -ml-2 self-start" onClick={() => setOpen('')}>
+              {issues.length ? `Ver todos os ${list.length} itens` : `Ver mais ${plural(rest, 'item', 'itens')}`}
+            </Button>
+          )}
+        </>
+      )}
+      {open !== null && data && <AuditDialog findings={list} focus={open} score={data.score} onClose={() => setOpen(null)} />}
+    </Card>
+  )
+}
+
+function AuditDialog({ findings, focus, score, onClose }: { findings: Finding[]; focus: string; score: number; onClose: () => void }) {
+  const [sel, setSel] = useState(focus)
+  const issues = findings.filter(isIssue)
+  const rest = findings.filter((f) => !isIssue(f))
+  return (
+    <Modal title={`Auditoria de Saúde · nota ${score}`} onClose={onClose} width={640} footer={<Button onClick={onClose}>Fechar</Button>}>
+      {issues.length > 0 && <Group title={plural(issues.length, 'ponto a melhorar', 'pontos a melhorar')} list={issues} sel={sel} onSel={setSel} onClose={onClose} />}
+      {rest.length > 0 && <Group title="Tudo certo" list={rest} sel={sel} onSel={setSel} onClose={onClose} />}
+    </Modal>
+  )
+}
+
+function Group({ title, list, sel, onSel, onClose }: { title: string; list: Finding[]; sel: string; onSel: (id: string) => void; onClose: () => void }) {
+  return (
+    <section className="mb-4 last:mb-0">
+      <h3 className="mb-1 text-[12.5px] text-mute">{title}</h3>
+      <div className="flex flex-col gap-1.5">
+        {list.map((f) => (
+          <Item key={f.id} f={f} open={sel === f.id} onToggle={() => onSel(sel === f.id ? '' : f.id)} onClose={onClose} />
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function Item({ f, open, onToggle, onClose }: { f: Finding; open: boolean; onToggle: () => void; onClose: () => void }) {
+  const elevated = useApp()?.elevated ?? false
+  const [busy, setBusy] = useState(false)
+  const act = async () => {
+    if (!f.action) return
+    if (f.action.kind !== 'fix' || f.action.target.startsWith('display:')) onClose()
+    setBusy(true)
+    await applyWithGuard(f, elevated)
+    setBusy(false)
+  }
+  const locked = f.action?.kind === 'fix' && f.action.needsAdmin && !elevated
+  return (
+    <div className={cn('rounded-lg border border-line text-ink', open && 'bg-pill-hover/60')}>
+      <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full items-center gap-3 px-3 py-2.5 text-left">
+        <SeverityIcon severity={f.severity} />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">{f.title}</span>
+          <span className="num block text-[12.5px] text-mute">{f.summary}</span>
+        </span>
+        {f.action && !open && isIssue(f) && <span className="shrink-0 text-[12.5px] text-mute">{f.action.label}</span>}
+      </button>
+      {open && (f.impact || f.action) && (
+        <div className="px-3 pb-3 pl-10">
+          {f.impact && <p className="selectable text-[13px] text-mute">{f.impact}</p>}
+          {f.action && (
+            <div className="mt-3 flex items-center gap-3">
+              <Button size="sm" variant={isIssue(f) ? 'primary' : 'secondary'} busy={busy} onClick={() => void act()}>
+                {locked ? 'Reiniciar como Admin' : f.action.label}
+              </Button>
+              {locked && <span className="text-[12.5px] text-mute">Este ajuste exige o modo completo.</span>}
+              {f.action.needsReboot && !locked && <span className="text-[12.5px] text-mute">Vale depois de reiniciar o PC.</span>}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

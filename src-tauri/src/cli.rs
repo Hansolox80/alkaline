@@ -1,0 +1,142 @@
+//! Modos sem janela: linha de comando para diagnóstico e testes, e ponte HTTP de desenvolvimento.
+
+use crate::core::paths::Paths;
+use crate::core::{host, Ctx};
+use crate::{modules, routes};
+use serde::Deserialize;
+use serde_json::Value;
+use std::sync::Arc;
+use std::time::Duration;
+
+const HELP: &str = "\
+Uso:
+  alkaline.exe --cli list                        lista os comandos
+  alkaline.exe --cli <comando> [json] [--warm s] executa um comando e mostra o JSON
+  alkaline.exe --cli @passos.json                executa uma sequência no mesmo processo
+
+Passos: [{\"cmd\": \"app.live\", \"args\": {}, \"wait\": 1000}, ...]; `wait` é a pausa em ms antes do comando.
+`--warm s` espera a telemetria coletar por s segundos antes de executar (padrão: 0 em um comando, 2 em passos).";
+
+#[derive(Deserialize)]
+struct Step {
+    cmd: String,
+    #[serde(default)]
+    args: Value,
+    #[serde(default)]
+    wait: u64,
+}
+
+/// Contexto completo, sem janela, usando a pasta de dados normal do usuário.
+fn context() -> Arc<Ctx> {
+    host::start();
+    let ctx = Ctx::new(Paths::discover());
+    ctx.start_telemetry();
+    modules::start_background(&ctx);
+    ctx
+}
+
+fn finish(ctx: &Arc<Ctx>) {
+    modules::shutdown(ctx);
+    ctx.hub.shutdown();
+    ctx.hub.sidecar.lock().stop();
+}
+
+pub fn run(mut args: Vec<String>) -> i32 {
+    attach_console();
+    let mut warm = None;
+    if let Some(i) = args.iter().position(|a| a == "--warm") {
+        warm = args.get(i + 1).and_then(|s| s.parse::<f64>().ok());
+        args.drain(i..(i + 2).min(args.len()));
+    }
+    let Some(cmd) = args.first().cloned() else {
+        println!("{HELP}");
+        return 2;
+    };
+    if cmd == "list" {
+        routes::COMMANDS.iter().for_each(|c| println!("{c}"));
+        return 0;
+    }
+    let steps = match cmd.strip_prefix('@') {
+        Some(file) => match std::fs::read_to_string(file).map_err(|e| e.to_string()).and_then(|t| {
+            serde_json::from_str::<Vec<Step>>(t.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())
+        }) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("Não foi possível ler {file}: {e}");
+                return 2;
+            }
+        },
+        None => {
+            let json = args.get(1).map(String::as_str).unwrap_or("null");
+            let Ok(a) = serde_json::from_str(json) else {
+                eprintln!("Argumentos não são JSON válido: {json}");
+                return 2;
+            };
+            vec![Step { cmd, args: a, wait: 0 }]
+        }
+    };
+    let ctx = context();
+    let multi = steps.len() > 1;
+    std::thread::sleep(Duration::from_secs_f64(warm.unwrap_or(if multi { 2.0 } else { 0.0 }).clamp(0.0, 600.0)));
+    let mut code = 0;
+    for s in steps {
+        std::thread::sleep(Duration::from_millis(s.wait));
+        let t = std::time::Instant::now();
+        let r = routes::dispatch(&ctx, &s.cmd, s.args);
+        if multi {
+            println!("### {} ({} ms)", s.cmd, t.elapsed().as_millis());
+        }
+        match r {
+            Ok(j) => println!("{j}"),
+            Err(e) => {
+                println!("{}", serde_json::json!({ "error": e }));
+                code = 1;
+            }
+        }
+    }
+    finish(&ctx);
+    code
+}
+
+/// O executável de versão final não tem console; aproveita o do terminal que o chamou.
+fn attach_console() {
+    use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+    unsafe {
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
+/// Serve o mesmo `dispatch` por HTTP em 127.0.0.1, para abrir a interface em um navegador comum.
+#[cfg(debug_assertions)]
+pub fn devbridge(port: u16) -> i32 {
+    use crate::core::httpd::{serve, Reply, Response};
+    let ctx = context();
+    let l = match std::net::TcpListener::bind(("127.0.0.1", port)) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("Porta {port}: {e}");
+            return 1;
+        }
+    };
+    println!("ponte de desenvolvimento em http://127.0.0.1:{port}");
+    serve(l, Arc::default(), move |r, _| {
+        let cors = |mut x: Response| {
+            x.headers.push(("Access-Control-Allow-Origin", "*".into()));
+            x.headers.push(("Access-Control-Allow-Headers", "content-type".into()));
+            Reply::Http(x)
+        };
+        if r.method != "POST" {
+            return cors(Response::text(204, ""));
+        }
+        let Ok(s) = serde_json::from_slice::<Step>(&r.body) else {
+            return cors(Response::text(400, "json inválido"));
+        };
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| routes::dispatch(&ctx, &s.cmd, s.args)));
+        cors(match out {
+            Ok(Ok(j)) => Response::json(j),
+            Ok(Err(e)) => Response { status: 400, ..Response::json(serde_json::to_string(&e).unwrap_or_default()) },
+            Err(_) => Response::text(500, "pânico no comando"),
+        })
+    });
+    0
+}

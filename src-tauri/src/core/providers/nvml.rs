@@ -75,6 +75,7 @@ table! {
     set_fan: "nvmlDeviceSetFanSpeed_v2" => fn(Dev, c_uint, c_uint),
     default_fan: "nvmlDeviceSetDefaultFanSpeed_v2" => fn(Dev, c_uint),
     memory: "nvmlDeviceGetMemoryInfo" => fn(Dev, *mut Memory),
+    bar1: "nvmlDeviceGetBAR1MemoryInfo" => fn(Dev, *mut Memory),
     reasons: "nvmlDeviceGetCurrentClocksThrottleReasons" => fn(Dev, *mut c_ulonglong),
     pcie_gen: "nvmlDeviceGetCurrPcieLinkGeneration" => fn(Dev, *mut c_uint),
     pcie_width: "nvmlDeviceGetCurrPcieLinkWidth" => fn(Dev, *mut c_uint),
@@ -300,6 +301,13 @@ impl Nvml {
         let mut m = Memory::default();
         let f = self.f.memory.as_ref()?;
         (unsafe { f(self.devices.get(i)?.0, &mut m) } == OK).then_some((m.used as f64, m.total as f64))
+    }
+
+    /// Tamanho da janela BAR1 em bytes. Com Resizable BAR ativo ela cobre a VRAM inteira.
+    pub fn bar1_total(&self, i: usize) -> Option<f64> {
+        let mut m = Memory::default();
+        let f = self.f.bar1.as_ref()?;
+        (unsafe { f(self.devices.get(i)?.0, &mut m) } == OK && m.total > 0).then_some(m.total as f64)
     }
 
     pub fn throttle_reasons(&self, i: usize) -> Option<u64> {

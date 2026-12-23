@@ -1,7 +1,9 @@
 //! Cliente do sidecar opcional `alkaline-sensors.exe` (LibreHardwareMonitorLib).
 //!
-//! Uma linha JSON por mensagem. O processo vive em um Job Object: se o alkaline fechar ou cair,
-//! o Windows encerra o sidecar. Ao perder o stdin, ele também devolve as ventoinhas ao automático.
+//! Uma linha JSON por mensagem. Ao perder o stdin (saída ou queda do alkaline), o sidecar devolve as
+//! ventoinhas ao automático e termina. O processo vive em um Job Object, usado para encerrá-lo à força
+//! se ele travar. O próprio sidecar guarda uma referência ao job, para que uma queda do app não o mate
+//! antes de restaurar as ventoinhas.
 
 use super::{HardwareSensorProvider, Kind, Limit, ProviderState, ProviderStatus, Reading};
 use crate::core::error::{ApiError, Res};
@@ -16,8 +18,9 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Arc;
-use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS, HANDLE};
 use windows::Win32::System::JobObjects::*;
+use windows::Win32::System::Threading::GetCurrentProcess;
 
 const SRC: &str = "LibreHardwareMonitor";
 /// Sem mensagens por este tempo, as leituras são consideradas velhas.
@@ -95,7 +98,7 @@ pub struct Sidecar {
 struct Proc {
     child: Child,
     stdin: ChildStdin,
-    _job: Handle,
+    job: Handle,
 }
 
 /// Local do executável: ao lado do app (portátil e instalado) ou nos recursos de desenvolvimento.
@@ -165,7 +168,12 @@ impl Sidecar {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
-        unsafe { AssignProcessToJobObject(job.raw(), HANDLE(child.as_raw_handle()))? };
+        let proc = HANDLE(child.as_raw_handle());
+        unsafe {
+            AssignProcessToJobObject(job.raw(), proc)?;
+            let mut remote = HANDLE::default();
+            DuplicateHandle(GetCurrentProcess(), job.raw(), proc, &mut remote, 0, false, DUPLICATE_SAME_ACCESS)?;
+        }
         let stdin = child.stdin.take().expect("stdin redirecionado");
         let stdout = child.stdout.take().expect("stdout redirecionado");
         let shared = self.shared.clone();
@@ -174,7 +182,7 @@ impl Sidecar {
                 handle_line(&shared, &line);
             }
         })?;
-        self.proc = Some(Proc { child, stdin, _job: job });
+        self.proc = Some(Proc { child, stdin, job });
         Ok(())
     }
 
@@ -238,20 +246,28 @@ impl Sidecar {
     }
 }
 
-impl Drop for Sidecar {
-    fn drop(&mut self) {
+impl Sidecar {
+    /// Encerra em ordem: fechar o stdin faz o sidecar restaurar as ventoinhas e sair.
+    pub fn stop(&mut self) {
         if let Some(p) = self.proc.take() {
-            let Proc { mut child, stdin, _job } = p;
-            // Fechar o stdin pede a saída ordenada, que restaura as ventoinhas.
+            let Proc { mut child, stdin, job } = p;
             drop(stdin);
-            for _ in 0..30 {
+            for _ in 0..60 {
                 if matches!(child.try_wait(), Ok(Some(_))) {
                     return;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
-            let _ = child.kill();
+            unsafe {
+                let _ = TerminateJobObject(job.raw(), 1);
+            }
         }
+    }
+}
+
+impl Drop for Sidecar {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 

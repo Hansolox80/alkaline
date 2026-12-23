@@ -27,6 +27,21 @@ pub struct Device {
     pub last_arrival_ms: Option<u64>,
 }
 
+/// Propriedades de `pciprop.h`, ausentes da crate `windows`.
+pub mod pci {
+    use windows::core::GUID;
+    use windows::Win32::Foundation::DEVPROPKEY;
+    const fn key(pid: u32) -> DEVPROPKEY {
+        DEVPROPKEY { fmtid: GUID::from_u128(0x3ab22e31_8264_4b4e_9af5_a8d2d8e33e62), pid }
+    }
+    pub const DEVICE_TYPE: DEVPROPKEY = key(1);
+    pub const BASE_CLASS: DEVPROPKEY = key(3);
+    pub const LINK_SPEED: DEVPROPKEY = key(9);
+    pub const LINK_WIDTH: DEVPROPKEY = key(10);
+    pub const MAX_LINK_SPEED: DEVPROPKEY = key(11);
+    pub const MAX_LINK_WIDTH: DEVPROPKEY = key(12);
+}
+
 pub struct InfoSet(pub HDEVINFO);
 impl Drop for InfoSet {
     fn drop(&mut self) {
@@ -105,6 +120,16 @@ pub fn status(dev: u32) -> Option<(u32, u32)> {
     let mut st = CM_DEVNODE_STATUS_FLAGS(0);
     let mut pr = CM_PROB(0);
     (unsafe { CM_Get_DevNode_Status(&mut st, &mut pr, dev, 0) } == CR_SUCCESS).then_some((st.0, pr.0))
+}
+
+pub fn parent(dev: u32) -> Option<u32> {
+    let mut p = 0;
+    (unsafe { CM_Get_Parent(&mut p, dev, 0) } == CR_SUCCESS).then_some(p)
+}
+
+pub fn instance_id(dev: u32) -> Option<String> {
+    let mut b = [0u16; 512];
+    (unsafe { CM_Get_Device_IDW(dev, &mut b, 0) } == CR_SUCCESS).then(|| from_wide(&b))
 }
 
 /// Estado de energia atual (1 = D0, 4 = D3). Consultar isto não acorda o dispositivo.

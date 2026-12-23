@@ -1,0 +1,124 @@
+//! Tabela única de comandos. A interface, a linha de comando e a ponte de desenvolvimento passam por aqui.
+
+use crate::core::{ApiError, Ctx, Res};
+use crate::modules::*;
+use serde::{de::DeserializeOwned, Serialize};
+use serde_json::{Map, Value};
+use std::sync::Arc;
+
+macro_rules! routes {
+    ($($name:literal => $handler:path),* $(,)?) => {
+        pub const COMMANDS: &[&str] = &[$($name),*];
+
+        /// Executa um comando e devolve o resultado já em JSON.
+        pub fn dispatch(ctx: &Arc<Ctx>, cmd: &str, args: Value) -> Res<String> {
+            match cmd {
+                $($name => call(ctx, args, $handler),)*
+                _ => Err(ApiError::invalid(format!("Comando desconhecido: {cmd}"))),
+            }
+        }
+    };
+}
+
+routes! {
+    "app.info" => app::info,
+    "app.live" => app::live,
+    "app.setConfig" => app::set_config,
+    "app.elevate" => app::elevate,
+    "app.window" => app::window,
+    "app.open" => app::open,
+    "app.reveal" => app::reveal_path,
+    "app.changes" => app::changes,
+    "app.revert" => app::revert,
+    "app.revertAll" => app::revert_all,
+
+    "overview.audit" => overview::audit,
+    "overview.fix" => overview::fix,
+    "blackbox.status" => blackbox::status,
+    "blackbox.history" => blackbox::history,
+    "blackbox.enable" => blackbox::enable,
+    "blackbox.incidents" => blackbox::incidents,
+    "blackbox.incident" => blackbox::incident,
+    "blackbox.deleteIncident" => blackbox::delete_incident,
+
+    "system.info" => system::info,
+    "system.buses" => system::buses,
+    "sensors.list" => sensors::list,
+    "sensors.reset" => sensors::reset,
+    "sensors.history" => sensors::history,
+    "sensors.providers" => sensors::providers,
+    "gpu.list" => gpu::list,
+    "disks.list" => disks::list,
+    "energy.status" => energy::status,
+
+    "export.report" => export::report,
+    "export.save" => export::save,
+}
+
+fn call<A: DeserializeOwned, T: Serialize>(
+    ctx: &Arc<Ctx>,
+    args: Value,
+    f: impl FnOnce(&Arc<Ctx>, A) -> Res<T>,
+) -> Res<String> {
+    let r = f(ctx, parse_args(args)?)?;
+    serde_json::to_string(&r).map_err(|e| ApiError::new(format!("Falha ao montar a resposta: {e}")))
+}
+
+/// Aceita `null`, `{}` ou ausência de argumentos tanto para `()` quanto para structs com campos opcionais.
+fn parse_args<A: DeserializeOwned>(args: Value) -> Res<A> {
+    let empty = args.is_null() || args.as_object().is_some_and(Map::is_empty);
+    let r = if empty {
+        serde_json::from_value(Value::Null).or_else(|_| serde_json::from_value(Value::Object(Map::new())))
+    } else {
+        serde_json::from_value(args)
+    };
+    r.map_err(|e| ApiError::invalid(format!("Argumentos inválidos: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::paths::{temp_dir, Paths};
+    use serde_json::json;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn argumentos_vazios() {
+        assert!(parse_args::<()>(Value::Null).is_ok());
+        assert!(parse_args::<()>(json!({})).is_ok());
+        assert!(parse_args::<disks::Args>(Value::Null).is_ok());
+        assert!(parse_args::<app::RevertArgs>(Value::Null).is_err());
+    }
+
+    /// O contrato em TypeScript precisa declarar exatamente os comandos registrados aqui.
+    #[test]
+    fn contract_types_ipc_ts() {
+        let ts = include_str!("../../src/types/ipc.ts");
+        let body =
+            ts.split("export interface Commands {").nth(1).expect("interface Commands").split("\n}").next().unwrap();
+        let declared: BTreeSet<&str> = body
+            .lines()
+            .filter_map(|l| {
+                l.trim().strip_prefix('\'')?.split_once('\'').filter(|(_, r)| r.starts_with(':')).map(|x| x.0)
+            })
+            .collect();
+        let real: BTreeSet<&str> = COMMANDS.iter().copied().collect();
+        assert_eq!(real.len(), COMMANDS.len(), "comando duplicado");
+        assert_eq!(declared.difference(&real).collect::<Vec<_>>(), Vec::<&&str>::new(), "só no TypeScript");
+        assert_eq!(real.difference(&declared).collect::<Vec<_>>(), Vec::<&&str>::new(), "só no Rust");
+    }
+
+    /// Todo comando de leitura precisa responder sem pânico em um PC sem nenhum sensor (Wine).
+    #[test]
+    fn leituras_respondem_sem_hardware() {
+        let ctx = Ctx::new(Paths::at(temp_dir("rotas")));
+        for cmd in COMMANDS.iter().filter(|c| {
+            [".info", ".list", ".status", ".audit", ".buses", ".providers", ".changes"].iter().any(|s| c.ends_with(s))
+        }) {
+            let r = dispatch(&ctx, cmd, Value::Null);
+            if let Err(e) = r {
+                assert_ne!(e.code, "invalid", "{cmd}: {e}");
+            }
+        }
+    }
+}

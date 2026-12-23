@@ -4,6 +4,7 @@ pub mod devices;
 pub mod display;
 pub mod mouse;
 pub mod power;
+pub mod storage;
 pub mod tasks;
 pub mod tweaks;
 

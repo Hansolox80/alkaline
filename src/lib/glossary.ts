@@ -1,0 +1,32 @@
+/** Explicações curtas exibidas em tooltips. */
+export const GLOSSARY = {
+  XMP: 'Perfil gravado na memória que ativa a velocidade anunciada na embalagem. Fica desligado até você ativar na BIOS. Em placas AMD o equivalente é o EXPO.',
+  HAGS: 'Agendamento de GPU acelerado por hardware: a própria placa de vídeo organiza a fila de quadros, aliviando a CPU.',
+  DPC: 'Chamada de procedimento adiada: tarefas urgentes que os drivers pedem à CPU. Quando uma demora demais, o som estala e o jogo engasga.',
+  WHEA: 'Registro do Windows para erros informados pelo próprio hardware, como CPU, memória ou PCIe.',
+  TBW: 'Total de terabytes gravados no SSD desde novo. Cada modelo tem um limite garantido pelo fabricante.',
+  Bufferbloat: 'Aumento da latência quando a internet está em uso pesado. É a causa comum de lag quando alguém baixa algo na rede.',
+  Throttling: 'Redução automática de clock para respeitar um limite de temperatura, energia ou corrente.',
+  Hotspot: 'O ponto mais quente do chip da GPU. É normal ficar de 10 a 20 °C acima da temperatura média do núcleo.',
+  'S.M.A.R.T.': 'Autodiagnóstico do disco: contadores de desgaste, erros e temperatura mantidos por ele mesmo.',
+  'Resizable BAR': 'Permite que a CPU acesse toda a memória da GPU de uma vez. Aumenta o FPS em parte dos jogos.',
+  '1% low': 'Média dos quadros mais lentos (1% deles). Mostra as engasgadas que a média de FPS esconde.',
+  Frametime: 'Tempo que cada quadro leva para ficar pronto. 60 FPS equivalem a 16,7 ms por quadro.',
+  VRAM: 'Memória da placa de vídeo. Quando acaba, texturas vão para a RAM e o jogo engasga.',
+  TDP: 'Potência térmica de referência do chip, em watts.',
+  VRM: 'Circuito que alimenta a CPU ou a GPU. Se esquenta demais, também força a redução de clock.',
+  Jitter: 'Variação da latência entre um pacote e outro. Valores altos deixam o jogo online irregular.',
+  PSU: 'Fonte de alimentação. A eficiência diz quanto da energia da tomada chega de fato aos componentes.',
+  PCIe: 'Barramento que liga GPU e SSDs à CPU. A geração define a velocidade e o "x" define o número de pistas.',
+  VBS: 'Segurança baseada em virtualização: isola partes do Windows. Pode custar alguns por cento de desempenho em jogos.',
+  TPM: 'Chip de segurança exigido pelo Windows 11, usado para guardar chaves de criptografia.',
+  NVMe: 'Protocolo de SSDs ligados direto ao PCIe, muito mais rápidos que os SATA.',
+  'DWM/WDDM': 'Modelo de driver de vídeo do Windows. Versões novas trazem recursos como o HAGS.',
+  PawnIO: 'Driver assinado e de código aberto que permite ler sensores internos da CPU e da placa-mãe.',
+  Overlay: 'Painel desenhado por cima do jogo, sem capturar mouse nem teclado.',
+  NKRO: 'Reconhecimento simultâneo de todas as teclas, sem perder toques em combinações.',
+  'Polling rate': 'Quantas vezes por segundo o mouse informa a posição ao PC. 1000 Hz equivalem a uma vez por milissegundo.',
+  Chatter: 'Defeito em que um toque é registrado duas vezes por desgaste do contato.',
+} as const
+
+export type Term = keyof typeof GLOSSARY

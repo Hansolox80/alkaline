@@ -1,0 +1,368 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { num, time as clockText } from '@/lib/format'
+import { token, useTheme } from '@/lib/theme'
+import { decimate, monotoneTangents, nearest, niceRange, segments } from './chart-math'
+import { cn } from './cn'
+
+export interface ChartSeries {
+  id: string
+  label: string
+  values: (number | null)[]
+  /** Token de cor sem os hifens. Por padrão segue a ordem das séries. */
+  color?: string
+  /** Preenchimento translúcido abaixo da linha. */
+  area?: boolean
+  dash?: number[]
+}
+
+interface Props {
+  times: number[]
+  series: ChartSeries[]
+  /** Descrição para leitores de tela. */
+  label: string
+  height?: number
+  /** Limites fixos do eixo Y. Sem eles, a faixa acompanha os dados. */
+  min?: number
+  max?: number
+  unit?: string
+  digits?: number
+  /** Janela de tempo fixa em ms; o gráfico rola da direita para a esquerda. */
+  windowMs?: number
+  yAxis?: boolean
+  xAxis?: 'ago' | 'clock' | 'elapsed' | false
+  refs?: { value: number; label: string }[]
+  marks?: { t: number; label: string; tone?: 'warn' | 'crit' }[]
+  /** Intervalo sem dados que interrompe a linha. */
+  maxGap?: number
+  className?: string
+}
+
+const DEFAULT_COLORS = ['series-1', 'series-2', 'series-3', 'series-4']
+// Sem matiz para diferenciar, a partir da terceira série o traço também muda.
+const DEFAULT_DASH: (number[] | undefined)[] = [undefined, undefined, [6, 4], [2, 4]]
+
+function alpha(color: string, a: number): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(color)
+  if (!m) return color
+  const n = parseInt(m[1]!, 16)
+  return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`
+}
+
+export const seriesColor = (s: ChartSeries, i: number) => s.color ?? DEFAULT_COLORS[i % DEFAULT_COLORS.length]!
+
+interface Geometry {
+  left: number
+  right: number
+  top: number
+  bottom: number
+  t0: number
+  t1: number
+  min: number
+  max: number
+}
+
+export function LineChart({
+  times,
+  series,
+  label,
+  height = 200,
+  min,
+  max,
+  unit = '',
+  digits = 0,
+  windowMs,
+  yAxis = true,
+  xAxis = 'ago',
+  refs,
+  marks,
+  maxGap = 6000,
+  className,
+}: Props) {
+  const wrap = useRef<HTMLDivElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const geo = useRef<Geometry | null>(null)
+  const [width, setWidth] = useState(0)
+  const [hover, setHover] = useState<number | null>(null)
+  const theme = useTheme()
+  const tipId = useId()
+
+  useEffect(() => {
+    const el = wrap.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => e && setWidth(Math.floor(e.contentRect.width)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const range = useMemo(() => {
+    let lo = Infinity
+    let hi = -Infinity
+    const from = windowMs && times.length ? times.at(-1)! - windowMs : -Infinity
+    for (const s of series) {
+      s.values.forEach((v, i) => {
+        if (v === null || !Number.isFinite(v) || (times[i] ?? 0) < from) return
+        if (v < lo) lo = v
+        if (v > hi) hi = v
+      })
+    }
+    for (const r of refs ?? []) hi = Math.max(hi, r.value)
+    const nice = niceRange(min ?? lo, max ?? hi, 4)
+    return { min: min ?? nice.min, max: max ?? nice.max, step: nice.step, empty: lo === Infinity }
+  }, [times, series, min, max, windowMs, refs])
+
+  useEffect(() => {
+    const c = canvas.current
+    const g = c?.getContext('2d')
+    if (!c || !g || width < 10) return
+    const dpr = window.devicePixelRatio || 1
+    c.width = Math.round(width * dpr)
+    c.height = Math.round(height * dpr)
+    g.setTransform(dpr, 0, 0, dpr, 0, 0)
+    g.clearRect(0, 0, width, height)
+    g.font = '11px Inter, "Segoe UI", sans-serif'
+    const { min: y0, max: y1, step } = range
+    const ticks: number[] = []
+    for (let v = y0; v <= y1 + step / 1000; v += step) ticks.push(v)
+    while (ticks.length > 6) ticks.splice(1, ticks.length - 2, ...ticks.slice(1, -1).filter((_, i) => i % 2 === 1))
+    const tickDigits = step < 1 ? Math.min(2, Math.ceil(-Math.log10(step))) : 0
+    const texts = ticks.map((t) => num(t, tickDigits) + (unit === '%' || unit === '°C' ? unit.replace('°C', '°') : ''))
+    const left = yAxis ? Math.max(...texts.map((t) => g.measureText(t).width)) + 12 : 0
+    const bottom = height - (xAxis ? 22 : 3)
+    const top = 8
+    const right = width - 5
+    const t1 = times.at(-1) ?? 0
+    const t0 = windowMs ? t1 - windowMs : (times[0] ?? 0)
+    geo.current = { left, right, top, bottom, t0, t1, min: y0, max: y1 }
+    const X = (t: number) => left + ((t - t0) / (t1 - t0 || 1)) * (right - left)
+    const Y = (v: number) => bottom - ((v - y0) / (y1 - y0 || 1)) * (bottom - top)
+
+    g.lineWidth = 1
+    g.strokeStyle = token('line')
+    g.fillStyle = token('mute')
+    g.textBaseline = 'middle'
+    g.textAlign = 'right'
+    g.setLineDash([4, 5])
+    ticks.forEach((t, i) => {
+      const y = Math.round(Y(t)) + 0.5
+      g.beginPath()
+      g.moveTo(left, y)
+      g.lineTo(right, y)
+      g.stroke()
+      if (yAxis) g.fillText(texts[i]!, left - 8, y)
+    })
+    g.setLineDash([])
+
+    if (xAxis && t1 > t0) {
+      g.textBaseline = 'alphabetic'
+      const n = Math.max(2, Math.min(6, Math.floor((right - left) / 130)))
+      for (let i = 0; i <= n; i++) {
+        const t = t0 + ((t1 - t0) * i) / n
+        g.textAlign = i === 0 ? 'left' : i === n ? 'right' : 'center'
+        g.fillText(xLabel(xAxis, t, t0, t1), X(t), height - 5)
+      }
+    }
+
+    g.save()
+    g.beginPath()
+    g.rect(left, 0, right - left + 5, bottom + 2)
+    g.clip()
+    g.lineJoin = 'round'
+    g.lineCap = 'round'
+    series.forEach((s, si) => {
+      const color = token(seriesColor(s, si))
+      const d = decimate(times, s.values, Math.max(200, (right - left) * 1.5))
+      for (const seg of segments(d.t, d.v, maxGap)) {
+        const xs = seg.x.map(X)
+        const ys = seg.y.map(Y)
+        if (xs.at(-1)! < left) continue
+        if (xs.length === 1) {
+          g.fillStyle = color
+          g.beginPath()
+          g.arc(xs[0]!, ys[0]!, 1.5, 0, Math.PI * 2)
+          g.fill()
+          continue
+        }
+        const m = monotoneTangents(xs, ys)
+        const path = new Path2D()
+        path.moveTo(xs[0]!, ys[0]!)
+        for (let i = 0; i < xs.length - 1; i++) {
+          const h = (xs[i + 1]! - xs[i]!) / 3
+          path.bezierCurveTo(xs[i]! + h, ys[i]! + m[i]! * h, xs[i + 1]! - h, ys[i + 1]! - m[i + 1]! * h, xs[i + 1]!, ys[i + 1]!)
+        }
+        if (s.area) {
+          const fill = new Path2D(path)
+          fill.lineTo(xs.at(-1)!, bottom)
+          fill.lineTo(xs[0]!, bottom)
+          fill.closePath()
+          const grad = g.createLinearGradient(0, Math.min(...ys), 0, bottom)
+          grad.addColorStop(0, alpha(color, 0.2))
+          grad.addColorStop(1, alpha(color, 0.01))
+          g.fillStyle = grad
+          g.fill(fill)
+        }
+        g.strokeStyle = color
+        g.lineWidth = 2
+        g.setLineDash(s.dash ?? DEFAULT_DASH[si] ?? [])
+        g.stroke(path)
+        g.setLineDash([])
+      }
+    })
+
+    for (const mk of marks ?? []) {
+      const x = X(mk.t)
+      if (x < left || x > right) continue
+      g.strokeStyle = token(mk.tone ?? 'warn')
+      g.lineWidth = 1.5
+      g.beginPath()
+      g.moveTo(x, top)
+      g.lineTo(x, bottom)
+      g.stroke()
+    }
+    g.restore()
+
+    g.textBaseline = 'alphabetic'
+    for (const r of refs ?? []) {
+      const y = Math.round(Y(r.value)) + 0.5
+      g.strokeStyle = token('mute')
+      g.lineWidth = 1.5
+      g.setLineDash([6, 4])
+      g.beginPath()
+      g.moveTo(left, y)
+      g.lineTo(right, y)
+      g.stroke()
+      g.setLineDash([])
+      g.fillStyle = token('mute')
+      g.textAlign = 'right'
+      g.fillText(r.label, right, y - 5)
+    }
+
+    if (hover !== null && times[hover] !== undefined) {
+      const x = X(times[hover]!)
+      g.strokeStyle = token('line-strong')
+      g.lineWidth = 1
+      g.beginPath()
+      g.moveTo(Math.round(x) + 0.5, top)
+      g.lineTo(Math.round(x) + 0.5, bottom)
+      g.stroke()
+      series.forEach((s, si) => {
+        const v = s.values[hover]
+        if (v === null || v === undefined) return
+        g.beginPath()
+        g.arc(x, Y(v), 4, 0, Math.PI * 2)
+        g.fillStyle = token(seriesColor(s, si))
+        g.strokeStyle = token('card-bottom')
+        g.lineWidth = 2
+        g.fill()
+        g.stroke()
+      })
+    }
+  }, [times, series, width, height, range, unit, windowMs, yAxis, xAxis, refs, marks, maxGap, hover, theme])
+
+  const pick = (clientX: number) => {
+    const r = geo.current
+    const box = canvas.current?.getBoundingClientRect()
+    if (!r || !box || !times.length || range.empty) return
+    const p = (clientX - box.left - r.left) / (r.right - r.left)
+    if (p < -0.02 || p > 1.02) return setHover(null)
+    setHover(nearest(times, r.t0 + Math.min(1, Math.max(0, p)) * (r.t1 - r.t0)))
+  }
+
+  const g = geo.current
+  const at = hover !== null ? times[hover] : undefined
+  const tipX = g && at !== undefined ? g.left + ((at - g.t0) / (g.t1 - g.t0 || 1)) * (g.right - g.left) : 0
+  const last = series
+    .map((s) => {
+      const v = s.values.findLast((x) => x !== null)
+      return `${s.label}: ${v === undefined || v === null ? 'sem dados' : num(v, digits) + ' ' + unit}`
+    })
+    .join('; ')
+
+  return (
+    <div ref={wrap} className={cn('relative w-full min-w-0', className)} style={{ height }}>
+      <canvas
+        ref={canvas}
+        role="img"
+        aria-label={`${label}. ${last}`}
+        aria-describedby={at !== undefined ? tipId : undefined}
+        tabIndex={0}
+        style={{ width: '100%', height }}
+        className="block rounded-md"
+        onPointerMove={(e) => pick(e.clientX)}
+        onPointerLeave={() => setHover(null)}
+        onBlur={() => setHover(null)}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+          e.preventDefault()
+          const step = (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1)
+          setHover((h) => Math.min(times.length - 1, Math.max(0, (h ?? times.length - 1) + step)))
+        }}
+      />
+      {range.empty && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[13px] text-mute">
+          Sem dados neste período
+        </div>
+      )}
+      {at !== undefined && hover !== null && (
+        <div
+          id={tipId}
+          className="pointer-events-none absolute top-1 z-20 rounded-lg border border-line-strong bg-raised px-3 py-2 text-[12.5px] whitespace-nowrap shadow-pop"
+          style={tipX > width / 2 ? { right: width - tipX + 12 } : { left: tipX + 12 }}
+        >
+          <div className="num mb-1 text-mute">{xAxis === 'elapsed' ? elapsed(at - (g?.t0 ?? 0)) : clockText(at)}</div>
+          {series.map((s, i) => {
+            const v = s.values[hover]
+            return (
+              <div key={s.id} className="flex items-center gap-2">
+                <span className="h-0.5 w-3 rounded-full" style={{ background: `var(--${seriesColor(s, i)})` }} />
+                <span className="num font-semibold">{v === null || v === undefined ? '—' : `${num(v, digits)} ${unit}`}</span>
+                <span className="text-mute">{s.label}</span>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+const elapsed = (ms: number) => {
+  const s = Math.round(ms / 1000)
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+function xLabel(kind: 'ago' | 'clock' | 'elapsed', t: number, t0: number, t1: number): string {
+  if (kind === 'clock') return clockText(t).slice(0, 5)
+  if (kind === 'elapsed') return elapsed(t - t0)
+  const s = Math.round((t1 - t) / 1000)
+  if (s <= 0) return 'agora'
+  return s < 90 ? `−${s} s` : `−${num(s / 60, 1, 0)} min`
+}
+
+/** Legenda no mesmo traço das linhas. */
+export function Legend({ series, format }: { series: ChartSeries[]; format?: (v: number) => string }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px] text-mute">
+      {series.map((s, i) => {
+        const v = s.values.at(-1)
+        return (
+          <span key={s.id} className="inline-flex items-center gap-2">
+            <svg width="16" height="8" aria-hidden>
+              <line
+                x1="1"
+                x2="15"
+                y1="4"
+                y2="4"
+                stroke={`var(--${seriesColor(s, i)})`}
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeDasharray={(s.dash ?? DEFAULT_DASH[i] ?? []).join(' ')}
+              />
+            </svg>
+            {s.label}
+            {format && v !== null && v !== undefined && <span className="num text-ink">{format(v)}</span>}
+          </span>
+        )
+      })}
+    </div>
+  )
+}

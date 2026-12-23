@@ -1,0 +1,214 @@
+@import 'tailwindcss';
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2-variations');
+}
+
+:root {
+  --canvas: #1a1d20;
+  --chrome: #1f2327;
+  --card-top: #24282d;
+  --card-bottom: #21252a;
+  --raised: #2a2f35;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-soft: rgba(255, 255, 255, 0.05);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --edge: rgba(255, 255, 255, 0.09);
+  --pill: #30353b;
+  --pill-hover: #282d32;
+  --ink: #f3f5f7;
+  --mute: #949ca5;
+  --faint: #878f99;
+  --track: #16191c;
+  --fill: #8e97a2;
+  --fill-2: #b4bcc6;
+  --ok: #6ee7b7;
+  --ok-2: #5ca984;
+  --warn: #e5b567;
+  --crit: #e06c75;
+  --series-1: #d9dee4;
+  --series-2: #7e8793;
+  --series-3: #aab2bc;
+  --series-4: #636b75;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 8px 24px -12px rgba(0, 0, 0, 0.35);
+  --shadow-pop: 0 12px 40px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}
+
+[data-theme='light'] {
+  --canvas: #f4f5f7;
+  --chrome: #eceef1;
+  --card-top: #ffffff;
+  --card-bottom: #ffffff;
+  --raised: #ffffff;
+  --line: #e2e5e9;
+  --line-soft: #eceff2;
+  --line-strong: #c9ced5;
+  --edge: rgba(255, 255, 255, 0);
+  --pill: #dde1e6;
+  --pill-hover: #e5e8ec;
+  --ink: #181b1f;
+  --mute: #5b636d;
+  --faint: #666e78;
+  --track: #e6e9ed;
+  --fill: #6b7480;
+  --fill-2: #4b535d;
+  --ok: #1b7f57;
+  --ok-2: #2f9a6c;
+  --warn: #9a6a12;
+  --crit: #c0414c;
+  --series-1: #3b424b;
+  --series-2: #8a929c;
+  --series-3: #626a74;
+  --series-4: #a9b0b9;
+  --shadow: 0 1px 2px rgba(24, 27, 31, 0.04), 0 6px 20px -12px rgba(24, 27, 31, 0.12);
+  --shadow-pop: 0 12px 40px rgba(24, 27, 31, 0.18);
+  color-scheme: light;
+}
+
+@theme inline {
+  --font-sans: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
+  --color-canvas: var(--canvas);
+  --color-chrome: var(--chrome);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-line-strong: var(--line-strong);
+  --color-pill: var(--pill);
+  --color-pill-hover: var(--pill-hover);
+  --color-ink: var(--ink);
+  --color-mute: var(--mute);
+  --color-faint: var(--faint);
+  --color-track: var(--track);
+  --color-fill: var(--fill);
+  --color-fill-2: var(--fill-2);
+  --color-ok: var(--ok);
+  --color-ok-2: var(--ok-2);
+  --color-warn: var(--warn);
+  --color-crit: var(--crit);
+  --shadow-card: var(--shadow);
+  --shadow-pop: var(--shadow-pop);
+}
+
+@layer base {
+  * {
+    border-color: var(--line);
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+    line-height: 1.5;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    cursor: default;
+  }
+  button {
+    cursor: default;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--fill);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--fill) 45%, transparent);
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--pill);
+    border: 3px solid transparent;
+    border-radius: 99px;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--fill);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+@utility num {
+  font-variant-numeric: tabular-nums;
+}
+
+@utility selectable {
+  user-select: text;
+  cursor: text;
+}
+
+@utility card-surface {
+  background: linear-gradient(to bottom, var(--card-top), var(--card-bottom));
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  /* Filete de luz no topo, como na referência. */
+  box-shadow:
+    inset 0 1px 0 var(--edge),
+    var(--shadow);
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@utility animate-enter {
+  animation: enter 160ms ease-out;
+}
+@utility animate-fade {
+  animation: fade 120ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 99px;
+  background: var(--ink);
+  border: 3px solid var(--card-bottom);
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+/* Área de arrastar da barra de título: os botões dentro dela continuam clicáveis. */
+[data-tauri-drag-region] button,
+[data-tauri-drag-region] input {
+  app-region: no-drag;
+}

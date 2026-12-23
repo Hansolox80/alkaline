@@ -1,0 +1,579 @@
+/**
+ * Contrato com o backend. Cada comando aqui existe em `src-tauri/src/routes.rs`;
+ * `cargo test contract` falha se as duas listas divergirem.
+ */
+
+export type SensorValue =
+  | { state: 'available'; value: number }
+  | { state: 'requires_admin' }
+  | { state: 'unsupported' }
+  /** `value` traz o motivo, pronto para exibir. */
+  | { state: 'unavailable'; value: string }
+
+export interface ApiError {
+  code: 'error' | 'requires_admin' | 'unsupported' | 'invalid'
+  message: string
+}
+
+/* ───────────── Aplicativo ───────────── */
+
+export interface PingTarget {
+  name: string
+  host: string
+}
+
+export interface Config {
+  theme: 'dark' | 'light'
+  sidebarCollapsed: boolean
+  intervalMs: number
+  closeToTray: boolean
+  startMinimized: boolean
+  blackboxEnabled: boolean
+  kwhPrice: number
+  psuEfficiency: number
+  hoursPerDay: number
+  baseWatts: number
+  wakeDgpu: boolean
+  pingTargets: PingTarget[]
+  overlay: { corner: 'tl' | 'tr' | 'bl' | 'br'; size: 'small' | 'medium' | 'large'; opacity: number; metrics: string[] }
+  widget: { opacity: number; x: number | null; y: number | null; alwaysOnTop: boolean; restoreOnStart: boolean }
+  remote: { port: number }
+  serial: { port: string; baud: number }
+  howmanyfpsKey: string
+  howmanyfpsUrl: string
+  lastTab: string
+  window: { x: number; y: number; width: number; height: number; maximized: boolean } | null
+}
+
+type DeepPartial<T> = { [K in keyof T]?: T[K] extends (infer U)[] ? U[] : T[K] extends object ? DeepPartial<T[K]> : T[K] }
+export type ConfigPatch = DeepPartial<Config>
+
+export interface AppInfo {
+  version: string
+  elevated: boolean
+  dataDir: string
+  startedMs: number
+  webview: string | null
+  config: Config
+  activeChanges: number
+}
+
+export type Limit = 'thermal' | 'power' | 'current' | 'vrm' | 'reliability' | 'policy'
+
+export interface CpuLive {
+  name: string
+  load: SensorValue
+  cores: number[]
+  topCore: number
+  clockMhz: SensorValue
+  clockAvgMhz: SensorValue
+  coreClocks: number[]
+  powerW: SensorValue
+  temp: SensorValue
+  tempSource: string | null
+  limits: Limit[]
+  limitsKnown: boolean
+  perfLimit: SensorValue
+  dpc: number
+  isr: number
+}
+
+export type GpuVendor = 'nvidia' | 'amd' | 'intel' | 'other'
+
+export interface GpuLive {
+  id: string
+  name: string
+  vendor: GpuVendor
+  integrated: boolean
+  asleep: boolean
+  temp: SensorValue
+  hotspot: SensorValue
+  memTemp: SensorValue
+  load: SensorValue
+  memLoad: SensorValue
+  videoLoad: SensorValue
+  coreMhz: SensorValue
+  memMhz: SensorValue
+  powerW: SensorValue
+  powerLimitW: SensorValue
+  voltage: SensorValue
+  fanPct: SensorValue
+  fanRpm: SensorValue
+  vramUsed: SensorValue
+  vramTotal: SensorValue
+  limits: Limit[]
+  limitsKnown: boolean
+  idle: boolean
+}
+
+export interface Power {
+  measuredW: SensorValue
+  source: 'battery' | 'components'
+  wallW: SensorValue
+  missing: string[]
+  costHour: SensorValue
+  costMonth: SensorValue
+}
+
+export interface Fps {
+  process: string
+  pid: number
+  fps: number
+  frametimeMs: number
+  low1: number | null
+  low01: number | null
+}
+
+export interface Snapshot {
+  ts: number
+  cpu: CpuLive
+  gpus: GpuLive[]
+  primaryGpu: number
+  ram: { used: number; total: number; load: number }
+  net: { down: SensorValue; up: SensorValue }
+  disk: { down: SensorValue; up: SensorValue }
+  diskActive: SensorValue
+  power: Power
+  batteryPercent: number | null
+  onAc: boolean | null
+  fps: Fps | null
+}
+
+export interface Point {
+  ts: number
+  cpuTemp: number | null
+  gpuTemp: number | null
+  gpuHotspot: number | null
+  cpuLoad: number | null
+  gpuLoad: number | null
+  ramLoad: number
+  wallW: number | null
+}
+
+export interface ChangeEntry {
+  id: number
+  ts: number
+  module: string
+  title: string
+  target: string
+  status: 'pending' | 'applied' | 'reverted'
+  revertedTs: number | null
+  needsReboot: boolean
+}
+
+/* ───────────── Visão geral ───────────── */
+
+export type Severity = 'critical' | 'warn' | 'info' | 'unknown' | 'ok'
+
+export interface FindingAction {
+  label: string
+  kind: 'fix' | 'tab' | 'uri'
+  target: string
+  needsAdmin: boolean
+  needsReboot: boolean
+}
+
+export interface Finding {
+  id: string
+  severity: Severity
+  title: string
+  summary: string
+  impact: string
+  action: FindingAction | null
+}
+
+export interface Audit {
+  ts: number
+  score: number
+  findings: Finding[]
+}
+
+/* ───────────── Caixa-Preta ───────────── */
+
+export interface Anomaly {
+  ts: number
+  kind: 'cpu_hot' | 'gpu_hot' | 'hotspot_hot' | 'ram_full' | 'vram_full'
+  peak: number
+}
+
+export interface BlackboxStatus {
+  recording: boolean
+  error: string | null
+  coveredMs: number
+  anomalies: Anomaly[]
+  incidents: number
+  recentIncident: number | null
+}
+
+type Track = (number | null)[]
+
+export interface BlackboxSeries {
+  ts: number[]
+  cpuTemp: Track
+  gpuTemp: Track
+  gpuHotspot: Track
+  cpuClock: Track
+  gpuClock: Track
+  cpuLoad: Track
+  gpuLoad: Track
+  ramLoad: Track
+  vramLoad: Track
+  cpuPower: Track
+  gpuPower: Track
+  wallPower: Track
+  fps: Track
+}
+
+export interface Incident {
+  id: number
+  ts: number
+  confirmed: boolean
+  bugcheck: string | null
+  clues: { level: 'crit' | 'warn' | 'info'; text: string }[]
+  series: BlackboxSeries
+}
+
+/* ───────────── Hardware ───────────── */
+
+export interface PcieLink {
+  gen: number
+  width: number
+  maxGen: number
+  maxWidth: number
+}
+
+export interface PhysicalDisk {
+  index: number
+  model: string
+  serial: string | null
+  firmware: string | null
+  bus: string
+  media: 'ssd' | 'hdd' | 'unknown'
+  size: number
+  removable: boolean
+  letters: string[]
+  link: PcieLink | null
+  system: boolean
+}
+
+export interface Volume {
+  letter: string
+  label: string
+  fs: string
+  total: number
+  free: number
+  kind: 'fixed' | 'removable' | 'network' | 'cdrom' | 'ram'
+  disk: number | null
+  system: boolean
+}
+
+export type Health = 'healthy' | 'warning' | 'critical' | 'unknown'
+
+export interface SmartAttr {
+  id: number
+  name: string
+  current: number
+  worst: number
+  threshold: number
+  raw: number
+}
+
+export interface Smart {
+  status: Health
+  reasons: string[]
+  lifePct: SensorValue
+  temp: SensorValue
+  hours: SensorValue
+  cycles: SensorValue
+  written: SensorValue
+  read: SensorValue
+  errors: SensorValue
+  unsafeShutdowns: SensorValue
+  sparePct: SensorValue
+  attrs: SmartAttr[]
+  source: string
+}
+
+export interface Disks {
+  disks: { disk: PhysicalDisk; smart: Smart }[]
+  volumes: Volume[]
+}
+
+export interface Monitor {
+  device: string
+  name: string
+  adapter: string
+  primary: boolean
+  current: { width: number; height: number; hz: number; bpp: number }
+  maxHz: number
+  native: [number, number] | null
+  rates: number[]
+  hdr: 'on' | 'off' | 'unsupported' | null
+}
+
+export interface Dimm {
+  slot: string
+  bank: string
+  size: number | null
+  kind: string | null
+  form: string | null
+  speed: number | null
+  configured: number | null
+  voltage: number | null
+  manufacturer: string | null
+  part: string | null
+  serial: string | null
+  rank: number | null
+  channel: string | null
+}
+
+export interface SystemInfo {
+  os: {
+    name: string
+    version: string | null
+    build: string
+    arch: string
+    hostname: string
+    username: string
+    installMs: number | null
+    bootMs: number
+    uptimeMs: number
+    uefi: boolean | null
+    secureBoot: boolean | null
+    tpm: string | null
+    vbs: boolean | null
+    hvci: boolean | null
+  }
+  cpu: {
+    name: string
+    vendor: string
+    family: number
+    model: number
+    stepping: number
+    microcode: string | null
+    baseMhz: number | null
+    topology: {
+      packages: number
+      cores: number
+      threads: number
+      pCores: number
+      eCores: number
+      l1d: number
+      l1i: number
+      l2: number
+      l3: number
+    }
+    features: string[]
+    virtualization: boolean
+    hypervisor: boolean
+  }
+  smbios: {
+    version: string
+    biosVendor: string | null
+    biosVersion: string | null
+    biosDate: string | null
+    systemMaker: string | null
+    systemProduct: string | null
+    systemSerial: string | null
+    boardMaker: string | null
+    boardProduct: string | null
+    boardVersion: string | null
+    boardSerial: string | null
+    chassis: string | null
+    isPortable: boolean
+    cpuSocket: string | null
+    cpuMaxMhz: number | null
+    memory: Dimm[]
+    memoryMax: number | null
+    slots: { name: string; kind: string; inUse: boolean | null; bus: number | null; device: number | null }[]
+  }
+  memory: {
+    total: number
+    installed: number
+    kind: string | null
+    configured: number | null
+    channels: number | null
+    timings: { slot: string; text: string }[]
+  }
+  gpus: {
+    id: string
+    name: string
+    integrated: boolean
+    vram: number
+    driverVersion: string | null
+    driverDateMs: number | null
+  }[]
+  monitors: Monitor[]
+  disks: PhysicalDisk[]
+  volumes: Volume[]
+  nics: { name: string; description: string; mac: string | null; up: boolean; linkBps: number; kind: string }[]
+}
+
+export interface PciDevice {
+  instanceId: string
+  name: string
+  class: string
+  location: string | null
+  link: PcieLink
+  narrow: boolean
+  slow: boolean
+}
+
+export interface UsbDevice {
+  instanceId: string | null
+  name: string
+  class: string
+  hub: string
+  port: number
+  vid: number
+  pid: number
+  version: string
+  speedMbps: number | null
+  isHub: boolean
+  belowCapability: boolean
+}
+
+export type SensorKind =
+  | 'temperature'
+  | 'load'
+  | 'clock'
+  | 'power'
+  | 'voltage'
+  | 'current'
+  | 'fan'
+  | 'control'
+  | 'data'
+  | 'throughput'
+
+export interface SensorRow {
+  id: string
+  hw: string
+  name: string
+  kind: SensorKind
+  value: SensorValue
+  source: string
+  unit: string
+  min: number | null
+  max: number | null
+}
+
+export interface ProviderStatus {
+  id: string
+  name: string
+  state: 'active' | 'requires_admin' | 'missing_component' | 'not_present' | 'failed'
+  detail: string
+}
+
+export interface GpuSheet {
+  id: string
+  name: string
+  vendor: GpuVendor
+  integrated: boolean
+  asleep: boolean
+  architecture: string | null
+  cores: number | null
+  deviceId: string
+  boardMaker: string | null
+  revision: string
+  vramBytes: number
+  sharedBytes: number
+  vramType: string | null
+  busWidth: number | null
+  bandwidthGbs: number | null
+  clocks: { baseMhz: number | null; boostMhz: number | null; maxCoreMhz: number | null; memMhz: number | null }
+  driverVersion: string | null
+  driverPublic: string | null
+  driverDateMs: number | null
+  wddm: string | null
+  featureLevel: string | null
+  vbios: string | null
+  link: PcieLink | null
+  rebar: boolean | null
+  hags: boolean | null
+  limits: { currentW: number; defaultW: number; minW: number; maxW: number } | null
+  tempSlowdown: number | null
+  tempShutdown: number | null
+  instanceId: string | null
+}
+
+export interface Battery {
+  name: string
+  manufacturer: string | null
+  chemistry: string
+  designMwh: SensorValue
+  fullMwh: SensorValue
+  currentMwh: SensorValue
+  wearPct: SensorValue
+  cycles: SensorValue
+  voltageV: SensorValue
+  rateW: SensorValue
+  charging: boolean
+  onAc: boolean
+}
+
+export interface Energy {
+  hasBattery: boolean
+  onAc: boolean | null
+  power: Power
+  components: { name: string; watts: SensorValue }[]
+  rails: { name: string; volts: SensorValue }[]
+  batteries: Battery[]
+}
+
+/** Uma seção que falhou traz `error` no lugar dos dados. */
+export type Section<T> = T | { error: string }
+
+export interface Report {
+  app: string
+  version: string
+  generatedMs: number
+  anonymized: boolean
+  elevated: boolean
+  system: Section<SystemInfo>
+  buses: Section<{ pcie: PciDevice[]; usb: UsbDevice[] }>
+  gpus: Section<GpuSheet[]>
+  disks: Section<Disks>
+  energy: Section<Energy>
+  sensors: Section<SensorRow[]>
+  audit: Section<Audit>
+}
+
+/* ───────────── Tabela de comandos ───────────── */
+
+export interface Commands {
+  'app.info': { args: void; res: AppInfo }
+  'app.live': { args: { since: number }; res: { snapshot: Snapshot; points: Point[] } }
+  'app.setConfig': { args: ConfigPatch; res: Config }
+  'app.elevate': { args: { tab: string }; res: null }
+  'app.window': { args: { action: 'minimize' | 'toggleMaximize' | 'close' | 'quit' | 'state' }; res: boolean }
+  'app.open': { args: { target: string }; res: null }
+  'app.reveal': { args: { target: string }; res: null }
+  'app.changes': { args: void; res: ChangeEntry[] }
+  'app.revert': { args: { id: number }; res: null }
+  'app.revertAll': { args: void; res: { count: number; errors: string[] } }
+
+  'overview.audit': { args: { force?: boolean } | void; res: Audit }
+  'overview.fix': { args: { target: string }; res: { changed: number; needsReboot: boolean } }
+
+  'blackbox.status': { args: void; res: BlackboxStatus }
+  'blackbox.history': { args: void; res: BlackboxSeries }
+  'blackbox.enable': { args: { on: boolean }; res: null }
+  'blackbox.incidents': { args: void; res: { id: number; ts: number }[] }
+  'blackbox.incident': { args: { id: number }; res: Incident }
+  'blackbox.deleteIncident': { args: { id: number }; res: null }
+
+  'system.info': { args: void; res: SystemInfo }
+  'system.buses': { args: void; res: { pcie: PciDevice[]; usb: UsbDevice[] } }
+  'sensors.list': { args: void; res: SensorRow[] }
+  'sensors.reset': { args: void; res: null }
+  'sensors.history': { args: { ids: string[] }; res: (number | null)[][] }
+  'sensors.providers': { args: void; res: ProviderStatus[] }
+  'gpu.list': { args: void; res: GpuSheet[] }
+  'disks.list': { args: { force?: boolean } | void; res: Disks }
+  'energy.status': { args: void; res: Energy }
+
+  'export.report': { args: { anonymize: boolean }; res: Report }
+  'export.save': { args: { ext: 'html' | 'json' | 'png' | 'csv' | 'txt'; name: string; data: string }; res: { path: string | null } }
+}
+
+export type Command = keyof Commands

@@ -16,6 +16,7 @@ use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
 };
+use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -76,6 +77,24 @@ pub fn read_pod<T: Copy>(buf: &[u8], offset: usize) -> Option<T> {
         return None;
     }
     Some(unsafe { std::ptr::read_unaligned(buf.as_ptr().add(offset) as *const T) })
+}
+
+/// DeviceIoControl síncrono; devolve quantos bytes foram escritos em `out`.
+pub fn ioctl(h: &Handle, code: u32, input: &[u8], out: &mut [u8]) -> windows::core::Result<usize> {
+    let mut n = 0;
+    unsafe {
+        DeviceIoControl(
+            h.raw(),
+            code,
+            (!input.is_empty()).then_some(input.as_ptr() as *const _),
+            input.len() as u32,
+            (!out.is_empty()).then_some(out.as_mut_ptr() as *mut _),
+            out.len() as u32,
+            Some(&mut n),
+            None,
+        )?;
+    }
+    Ok(n as usize)
 }
 
 pub fn now_ms() -> u64 {
