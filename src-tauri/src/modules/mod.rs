@@ -28,6 +28,7 @@ pub mod overview;
 pub mod peripherals;
 pub mod profiles;
 pub mod ramtest;
+pub mod remote;
 pub mod rgb;
 pub mod sensors;
 pub mod snapshots;
@@ -37,6 +38,7 @@ pub mod system;
 pub mod throttling;
 pub mod tuning;
 pub mod usbcom;
+pub mod widget;
 
 use crate::core::Ctx;
 use std::sync::Arc;
@@ -51,6 +53,8 @@ pub fn start_background(ctx: &Arc<Ctx>) {
     fans::start(ctx);
     rgb::start(ctx);
     profiles::start(ctx);
+    widget::start(ctx);
+    remote::start(ctx);
 }
 
 /// Interrompe cargas pesadas quando a janela principal fecha.
@@ -73,6 +77,8 @@ pub fn shutdown(ctx: &Arc<Ctx>) {
     profiles::stop(ctx);
     fans::stop();
     rgb::stop();
+    remote::stop();
+    widget::stop();
     blackbox::stop();
     latency::stop();
     activity::stop();

@@ -51,6 +51,6 @@ O número entre parênteses é o do catálogo de 32 funcionalidades.
 ## Onda 6 — Ecossistema, auditoria e empacotamento
 - [x] (30) Central de drivers
 - [x] (31) RGB por OpenRGB, iCUE e Chroma
-- [ ] (32) Painel remoto, saída serial, mini-widget
+- [x] (32) Painel remoto, saída serial, mini-widget
 - [ ] Auditoria de desempenho, memória e bugs
 - [ ] `scripts/build-release.ps1`: portátil + instalador NSIS

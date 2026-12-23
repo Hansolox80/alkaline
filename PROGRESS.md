@@ -81,11 +81,16 @@ Limitações conhecidas do ambiente: sem hardware AMD, sem driver PawnIO e sem c
 **Implementado**
 - Central de Drivers: versão instalada de GPU, chipset, rede e áudio, comparação com as páginas oficiais só depois de um clique, dispositivos com erro explicados e busca de drivers pelo Windows Update.
 - RGB por OpenRGB (protocolo 0 a 5), Corsair iCUE (biblioteca oficial carregada em runtime) e Razer Chroma (serviço local). Cada componente, ou cada zona dele, tem efeito, cor, brilho e velocidade. Predefinições podem ser escolhidas em um perfil de jogo.
+- Painel remoto (desligado por padrão): página para o celular com leituras ao vivo, aberta por QR Code, só de leitura e só para a mesma rede. Trocar o código desconecta os aparelhos. A regra do firewall é criada com um clique e aparece em "Restaurar".
+- Display externo: uma linha de JSON por segundo na porta COM, com reconexão quando o cabo volta.
+- Mini-widget: janela nativa translúcida com CPU, GPU, RAM e rede. Arrasta, encosta nas bordas, some em tela cheia e continua com o app só na bandeja.
 
 **Devolução das luzes**: o estado anterior é gravado em disco antes da primeira cor. Desligar, sair ou reabrir depois de uma queda devolve exatamente as cores de antes, zona por zona.
 
 **Validado**
 - OpenRGB 1.1 compilado do código oficial, com três componentes de teste dele: cor fixa, cor por zona, arco-íris a 25 quadros por segundo, conector ARGB com outro número de LEDs, queda do servidor, queda do alkaline e perfil de jogo. As cores finais ficaram iguais às iniciais em todos os casos.
 - iCUE e Chroma: só a sequência de chamadas, contra substitutos escritos a partir da documentação oficial. A biblioteca da Corsair carrega e responde que o iCUE não está aberto. **Falta validar com hardware Corsair e Razer.**
+- Painel remoto no Chrome com tela de celular, nos dois temas e deitado; QR Code lido por um leitor independente a partir da tela. Código errado, código trocado, porta ocupada e desligamento conferidos com um cliente WebSocket.
+- Porta serial com um cabo virtual: envio, retirada do cabo, volta e desligamento. **Falta validar com um display de verdade.**
 
 **Corrigido**: mudar o número de LEDs de um conector fazia a devolução perder as cores antigas; as datas dos drivers caíam um dia antes no fuso do Brasil.

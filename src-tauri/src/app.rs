@@ -428,6 +428,11 @@ pub fn window_action(app: &AppHandle, ctx: &Arc<Ctx>, action: &str) -> Res<bool>
             }
         },
         "close" => w.close(),
+        // Fica só na bandeja, mesmo quando o botão fechar encerra o app.
+        "tray" => {
+            save_bounds(app, ctx);
+            w.destroy()
+        }
         "quit" => {
             app.exit(0);
             Ok(())
@@ -441,6 +446,8 @@ pub fn window_action(app: &AppHandle, ctx: &Arc<Ctx>, action: &str) -> Res<bool>
 
 /// Estado do Modo Eco desenhado no menu da bandeja; 2 = precisa redesenhar.
 static ECO_SHOWN: AtomicU8 = AtomicU8::new(2);
+/// O mesmo para o mini-widget.
+static WIDGET_SHOWN: AtomicU8 = AtomicU8::new(2);
 
 /// Chamado pelo menu da bandeja. Se não der certo, abre a tela do modo, que explica o motivo.
 fn toggle_eco(app: AppHandle) {
@@ -458,14 +465,17 @@ fn toggle_eco(app: AppHandle) {
 fn build_tray(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
     let open = MenuItemBuilder::with_id("open", "Abrir alkaline").build(app)?;
     let eco = CheckMenuItemBuilder::with_id("eco", "Modo Eco").checked(modules::eco::is_on(ctx)).build(app)?;
+    let widget = CheckMenuItemBuilder::with_id("widget", "Mini-widget").checked(modules::widget::is_on()).build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Sair").build(app)?;
-    let menu = MenuBuilder::new(app).item(&open).item(&eco).separator().item(&quit).build()?;
-    // O modo também muda pela tela e pelo histórico de alterações.
+    let menu = MenuBuilder::new(app).item(&open).item(&widget).item(&eco).separator().item(&quit).build()?;
+    // Os dois também mudam por outros caminhos: telas, histórico de alterações e o menu do próprio widget.
     let weak = Arc::downgrade(ctx);
     ctx.hub.subscribe(move |_| {
-        let now = weak.upgrade().is_some_and(|c| modules::eco::is_on(&c)) as u8;
-        if ECO_SHOWN.swap(now, Ordering::Relaxed) != now {
-            let _ = eco.set_checked(now == 1);
+        let on = weak.upgrade().is_some_and(|c| modules::eco::is_on(&c));
+        for (item, shown, on) in [(&eco, &ECO_SHOWN, on), (&widget, &WIDGET_SHOWN, modules::widget::is_on())] {
+            if shown.swap(on as u8, Ordering::Relaxed) != on as u8 {
+                let _ = item.set_checked(on);
+            }
         }
     });
     let mut t = TrayIconBuilder::with_id("tray")
@@ -475,6 +485,10 @@ fn build_tray(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
         .on_menu_event(|app, e| match e.id().as_ref() {
             "open" => show_window(app, &app.state::<State>().0.clone()),
             "eco" => toggle_eco(app.clone()),
+            "widget" => {
+                modules::widget::turn(&app.state::<State>().0, !modules::widget::is_on());
+                WIDGET_SHOWN.store(2, Ordering::Relaxed);
+            }
             "quit" => app.exit(0),
             _ => {}
         })

@@ -69,5 +69,7 @@
   {"cmd": "drivers.info"},
   {"cmd": "drivers.status"},
   {"cmd": "rgb.status"},
-  {"cmd": "rgb.console"}
+  {"cmd": "rgb.console"},
+  {"cmd": "remote.status"},
+  {"cmd": "widget.status"}
 ]

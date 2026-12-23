@@ -7,10 +7,13 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use tungstenite::protocol::{Role, WebSocketConfig};
+use tungstenite::WebSocket;
 
 const MAX_HEAD: u64 = 16 * 1024;
-const MAX_BODY: usize = 32 * 1024 * 1024;
 const MAX_CONN: usize = 32;
+/// Maior mensagem aceita de um WebSocket.
+const MAX_MESSAGE: usize = 4096;
 
 #[derive(Debug, Default)]
 pub struct Request {
@@ -82,7 +85,26 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-pub fn read_request(s: &TcpStream) -> std::io::Result<Request> {
+/// Completa a troca para WebSocket. `None` = a requisição não pedia isso.
+pub fn websocket(r: &Request, mut s: &TcpStream) -> Option<WebSocket<TcpStream>> {
+    let key = r.headers.get("sec-websocket-key")?;
+    r.headers.get("upgrade").filter(|u| u.eq_ignore_ascii_case("websocket"))?;
+    let accept = tungstenite::handshake::derive_accept_key(key.as_bytes());
+    let head = format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
+    );
+    s.write_all(head.as_bytes()).ok()?;
+    // O padrão da biblioteca reserva 128 KB para cada sentido.
+    let limits = WebSocketConfig::default()
+        .read_buffer_size(MAX_MESSAGE)
+        .write_buffer_size(0)
+        .max_message_size(Some(MAX_MESSAGE))
+        .max_frame_size(Some(MAX_MESSAGE));
+    Some(WebSocket::from_raw_socket(s.try_clone().ok()?, Role::Server, Some(limits)))
+}
+
+/// `max_body` limita o corpo aceito: a memória é reservada antes de ele chegar.
+pub fn read_request(s: &TcpStream, max_body: usize) -> std::io::Result<Request> {
     let bad = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, m.to_string());
     let mut r = BufReader::new(s.take(MAX_HEAD));
     let mut line = String::new();
@@ -112,7 +134,7 @@ pub fn read_request(s: &TcpStream) -> std::io::Result<Request> {
         }
     }
     let len: usize = req.headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
-    if len > MAX_BODY {
+    if len > max_body {
         return Err(bad("corpo grande demais"));
     }
     if len > 0 {
@@ -156,6 +178,7 @@ pub fn write_response(mut s: &TcpStream, r: &Response) -> std::io::Result<()> {
 pub fn serve(
     listener: TcpListener,
     stop: Arc<AtomicBool>,
+    max_body: usize,
     handler: impl Fn(Request, &TcpStream) -> Reply + Send + Sync + 'static,
 ) {
     let handler = Arc::new(handler);
@@ -184,7 +207,7 @@ pub fn serve(
         let slot = Slot(a);
         let _ = std::thread::Builder::new().name("http".into()).spawn(move || {
             let _slot = slot;
-            let reply = match read_request(&s) {
+            let reply = match read_request(&s, max_body) {
                 Ok(r) => h(r, &s),
                 Err(_) => Reply::Http(Response::text(400, "Requisição inválida")),
             };
@@ -218,7 +241,9 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let st = stop.clone();
         let t = std::thread::spawn(move || {
-            serve(l, st, |r, _| Reply::Http(Response::json(format!("{}:{}:{}", r.method, r.path, r.body.len()))))
+            serve(l, st, 1 << 20, |r, _| {
+                Reply::Http(Response::json(format!("{}:{}:{}", r.method, r.path, r.body.len())))
+            })
         });
         let mut s = TcpStream::connect(addr).unwrap();
         let body = vec![b'x'; 100_000];

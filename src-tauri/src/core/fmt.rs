@@ -33,6 +33,17 @@ pub fn size(bytes: u64) -> String {
     format!("{} {}", num(v, if i == 0 || v >= 100.0 { 0 } else { 1 }), U[i])
 }
 
+/// Taxa em base 1000, como `rate` na interface: ("1,2", "MB/s").
+pub fn rate(bytes_per_s: f64) -> (String, &'static str) {
+    if bytes_per_s >= 1e9 {
+        (num(bytes_per_s / 1e9, 2), "GB/s")
+    } else if bytes_per_s >= 1e6 {
+        (num(bytes_per_s / 1e6, 1), "MB/s")
+    } else {
+        (num(bytes_per_s / 1e3, 0), "KB/s")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -44,6 +55,8 @@ mod tests {
         assert_eq!(num(-0.04, 1), "0,0");
         assert_eq!(num(-3.24, 1), "-3,2");
         assert_eq!(num(999.0, 0), "999");
+        assert_eq!(rate(1_260_000.0), ("1,3".into(), "MB/s"));
+        assert_eq!(rate(900.0), ("1".into(), "KB/s"));
         assert_eq!(size(512), "512 B");
         assert_eq!(size(1536), "1,5 KB");
         assert_eq!(size(250 * 1024 * 1024), "250 MB");

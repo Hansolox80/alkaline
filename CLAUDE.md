@@ -23,10 +23,10 @@ src-tauri/src/
                      wmi (thread COM própria), etw, reg, http, providers/* (fontes de sensores),
                      worker (trabalhos longos), heavy (um teste pesado por vez), load (carga de CPU),
                      hwwatch (erros WHEA), frames (imagem ao vivo), frametimes (1% low), sys/* (Windows),
-                     fps (medidor por ETW), hud (painel nativo em camadas), scan (varredura paralela de pastas),
+                     fps (medidor por ETW), hud (painéis nativos: overlay e mini-widget), scan (varredura paralela de pastas),
                      wipe (limpeza que preserva arquivos em uso), store (nomes de apps da Loja), autostart,
                      gpuctl (limite de watts ou clock da GPU), tweaks (ajustes do Windows reversíveis), folders, fmt,
-                     audio (volume da saída), ip (conexões e portas), httpd (servidor local)
+                     audio (volume da saída), ip (conexões e portas), httpd (HTTP e WebSocket locais), serial (portas COM)
   modules/<modulo>/  um diretório por funcionalidade; não importam uns aos outros, só `core`
                      (exceção documentada: módulos agregadores `overview`, `export`, `snapshots`, `profiles`, `assistant`)
 src/
@@ -105,6 +105,10 @@ scripts/build-release.ps1   gera portátil e instalador
 - **Páginas de driver**: Intel e MSI respondem 403 a programas. Nesses casos só há link e aviso, nunca versão suposta.
 - **RGB**: uma thread só (`rgb::engine`) fala com OpenRGB, iCUE e Chroma. `rgb_original.json` guarda as cores de antes e some
   ao devolver. Componentes `slow` gravam na própria memória: nada de animação neles. A biblioteca `icue\` (MIT) vai ao lado do exe.
+- **Painel remoto**: só leitura, por princípio; nenhuma rota pode alterar o PC. O código vai no QR Code depois do `#`, e só
+  aparelhos da mesma sub-rede entram. A página é `modules/remote/page.html`, sem nada de fora.
+- **Firewall do Windows**: bloquear vence permitir. Quem cancela a pergunta do Windows fica com regras de bloqueio ligadas.
+- **Janela sem foco** (`WS_EX_NOACTIVATE`) não acompanha o mouse na movimentação padrão; `core::hud` arrasta por conta própria.
 - **Conectar em porta fechada de localhost** demora mais de 1 s no Windows; confira antes com `core::ip::is_listening`.
 
 ## Verificações

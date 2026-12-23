@@ -1,0 +1,232 @@
+//! Mini-widget: um painel pequeno e translúcido na área de trabalho, com CPU, GPU, RAM e rede.
+//! É uma janela nativa: continua na tela com o alkaline só na bandeja, sem abrir o WebView2.
+
+use crate::core::fmt::{num, rate, size};
+use crate::core::hud::{self, Act, Cell, Item, Place, Spec, Tone};
+use crate::core::telemetry::Snapshot;
+use crate::core::{Ctx, Res, SensorValue};
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+const PANEL: &str = "widget";
+const SIZES: [&str; 3] = ["small", "medium", "large"];
+
+/// Fica preso enquanto um quadro é enviado, para o painel não voltar depois de desligado.
+static ON: Mutex<bool> = Mutex::new(false);
+
+pub fn start(ctx: &Arc<Ctx>) {
+    let c = Arc::downgrade(ctx);
+    hud::on_act(move |a| {
+        if let Some(c) = c.upgrade() {
+            act(&c, a);
+        }
+    });
+    let c = Arc::downgrade(ctx);
+    ctx.hub.subscribe(move |s| {
+        let on = ON.lock();
+        if let Some(c) = c.upgrade().filter(|_| *on) {
+            show(&c, s);
+        }
+    });
+    // A primeira leitura da telemetria já mostra o painel.
+    *ON.lock() = ctx.config().widget.restore_on_start;
+}
+
+pub fn stop() {
+    set(false);
+}
+
+pub fn is_on() -> bool {
+    *ON.lock()
+}
+
+fn set(on: bool) {
+    let mut g = ON.lock();
+    *g = on;
+    if !on {
+        hud::hide(PANEL);
+    }
+}
+
+pub fn turn(ctx: &Arc<Ctx>, on: bool) {
+    set(on);
+    if on {
+        show(ctx, &ctx.hub.latest());
+    }
+}
+
+fn act(ctx: &Arc<Ctx>, a: Act) {
+    match a {
+        Act::Moved(x, y) => {
+            let _ = ctx.update_config(|c| (c.widget.x, c.widget.y) = (Some(x), Some(y)));
+        }
+        Act::Open => {
+            if let Some(app) = ctx.app() {
+                crate::app::show_window(app, ctx);
+            }
+        }
+        Act::ToggleTop => {
+            let _ = ctx.update_config(|c| c.widget.always_on_top ^= true);
+            show(ctx, &ctx.hub.latest());
+        }
+        Act::Close => set(false),
+    }
+}
+
+fn show(ctx: &Ctx, s: &Snapshot) {
+    let c = ctx.config().widget;
+    let px = match c.size.as_str() {
+        "small" => 11.0,
+        "large" => 16.0,
+        _ => 13.0,
+    };
+    let place = Place::Free { at: c.x.zip(c.y), on_top: c.always_on_top };
+    hud::show(PANEL, Spec { items: items(s), px, opacity: c.opacity as f32, place });
+}
+
+fn items(s: &Snapshot) -> Vec<Item> {
+    let cell = |v: &SensorValue, unit, tone: fn(f64) -> Tone| match v.get() {
+        Some(v) => Cell::new(num(v, 0), unit, tone(v)),
+        None => Cell::new("—".into(), "", Tone::Dim),
+    };
+    let chip = |label: &str, load: &SensorValue, temp: &SensorValue, tone: fn(f64) -> Tone| Item::Bar {
+        label: label.into(),
+        part: load.get().map(|v| (v / 100.0) as f32),
+        tone: Tone::Text,
+        cells: vec![cell(load, "%", |_| Tone::Text), cell(temp, "°C", tone)],
+    };
+    let mut out = vec![chip("CPU", &s.cpu.load, &s.cpu.temp, |v| Tone::at(v, 88.0, 95.0))];
+    if let Some(g) = s.gpu() {
+        out.push(chip("GPU", &g.load, &g.temp, |v| Tone::at(v, 82.0, 88.0)));
+    }
+    if s.ram.total > 0.0 {
+        let p = s.ram.used / s.ram.total * 100.0;
+        let tone = Tone::at(p, 90.0, 96.0);
+        let used = size(s.ram.used as u64);
+        let (used, unit) = used.rsplit_once(' ').map_or(("—", ""), |(v, u)| (v, if u == "GB" { "GB" } else { "MB" }));
+        out.push(Item::Bar {
+            label: "RAM".into(),
+            part: Some((p / 100.0) as f32),
+            tone,
+            cells: vec![Cell::new(num(p, 0), "%", tone), Cell::new(used.into(), unit, Tone::Text)],
+        });
+    }
+    let flow = |arrow: &str, v: &SensorValue| {
+        let (value, unit) = v.get().map_or(("—".into(), ""), rate);
+        Cell { value: format!("{arrow} {value}"), unit, tone: Tone::Text }
+    };
+    out.push(Item::Loose { label: "Rede".into(), cells: vec![flow("↓", &s.net.down), flow("↑", &s.net.up)] });
+    out
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    on: bool,
+    size: String,
+    opacity: f64,
+    always_on_top: bool,
+    restore_on_start: bool,
+}
+
+pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
+    let c = ctx.config().widget;
+    Ok(Status {
+        on: is_on(),
+        size: c.size,
+        opacity: c.opacity,
+        always_on_top: c.always_on_top,
+        restore_on_start: c.restore_on_start,
+    })
+}
+
+#[derive(Deserialize)]
+pub struct OnArgs {
+    on: bool,
+}
+
+pub fn enable(ctx: &Arc<Ctx>, a: OnArgs) -> Res<Status> {
+    turn(ctx, a.on);
+    status(ctx, ())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigArgs {
+    #[serde(default)]
+    size: Option<String>,
+    #[serde(default)]
+    opacity: Option<f64>,
+    #[serde(default)]
+    always_on_top: Option<bool>,
+    #[serde(default)]
+    restore_on_start: Option<bool>,
+    /// Volta ao canto inferior direito.
+    #[serde(default)]
+    recenter: bool,
+}
+
+pub fn config(ctx: &Arc<Ctx>, a: ConfigArgs) -> Res<Status> {
+    ctx.update_config(|c| {
+        let w = &mut c.widget;
+        if let Some(s) = a.size.filter(|s| SIZES.contains(&s.as_str())) {
+            w.size = s;
+        }
+        w.opacity = a.opacity.unwrap_or(w.opacity);
+        w.always_on_top = a.always_on_top.unwrap_or(w.always_on_top);
+        w.restore_on_start = a.restore_on_start.unwrap_or(w.restore_on_start);
+        if a.recenter {
+            (w.x, w.y) = (None, None);
+        }
+    })?;
+    let on = ON.lock();
+    if *on {
+        show(ctx, &ctx.hub.latest());
+    }
+    drop(on);
+    status(ctx, ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::paths::{temp_dir, Paths};
+    use crate::core::providers::gpu::GpuLive;
+    use crate::core::telemetry::Ram;
+
+    #[test]
+    fn quatro_linhas_com_dados_reais() {
+        let mut s = Snapshot::default();
+        s.cpu.load = SensorValue::of(48.4);
+        s.cpu.temp = SensorValue::RequiresAdmin;
+        s.ram = Ram { used: 9.9 * 1073741824.0, total: 16.0 * 1073741824.0, load: 61.9 };
+        s.net.down = SensorValue::of(1_260_000.0);
+        s.net.up = SensorValue::of(120_000.0);
+        s.gpus.push(GpuLive { load: SensorValue::of(97.0), temp: SensorValue::of(90.0), ..GpuLive::for_test() });
+        let l = items(&s);
+        let [Item::Bar { cells: cpu, .. }, Item::Bar { cells: gpu, part, .. }, Item::Bar { cells: ram, .. }, Item::Loose { cells: net, .. }] =
+            l.as_slice()
+        else {
+            panic!("{l:?}")
+        };
+        // Sem leitura aparece um traço, nunca um zero.
+        assert_eq!(cpu[1].as_ref().unwrap().value, "—");
+        assert_eq!((gpu[1].as_ref().unwrap().tone, *part), (Tone::Crit, Some(0.97)));
+        assert_eq!((ram[0].as_ref().unwrap().value.as_str(), ram[1].as_ref().unwrap().value.as_str()), ("62", "9,9"));
+        assert_eq!((net[0].value.as_str(), net[1].unit), ("↓ 1,3", "KB/s"));
+    }
+
+    #[test]
+    fn ajustes_ficam_salvos_e_dentro_do_limite() {
+        let ctx = Ctx::new(Paths::at(temp_dir("widget")));
+        let a = |j: &str| serde_json::from_str::<ConfigArgs>(j).unwrap();
+        let s = config(&ctx, a(r#"{"size":"large","opacity":0.01,"alwaysOnTop":false}"#)).unwrap();
+        assert_eq!((s.size.as_str(), s.opacity, s.always_on_top, s.on), ("large", 0.3, false, false));
+        assert_eq!(config(&ctx, a(r#"{"size":"enorme"}"#)).unwrap().size, "large");
+        act(&ctx, Act::Moved(10, -20));
+        assert_eq!(ctx.config().widget.x.zip(ctx.config().widget.y), Some((10, -20)));
+        config(&ctx, a(r#"{"recenter":true}"#)).unwrap();
+        assert_eq!(ctx.config().widget.x, None);
+    }
+}

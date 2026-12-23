@@ -119,7 +119,7 @@ pub fn devbridge(port: u16) -> i32 {
         }
     };
     println!("ponte de desenvolvimento em http://127.0.0.1:{port}");
-    serve(l, Arc::default(), move |r, _| {
+    serve(l, Arc::default(), 32 << 20, move |r, _| {
         let cors = |mut x: Response| {
             x.headers.push(("Access-Control-Allow-Origin", "*".into()));
             x.headers.push(("Access-Control-Allow-Headers", "content-type".into()));

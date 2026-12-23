@@ -396,11 +396,20 @@ pub fn tcp_owners() -> std::collections::HashMap<u32, u32> {
     out
 }
 
-/// Algum programa deste PC espera conexões nesta porta? Tentar conectar em uma porta fechada custa mais de um segundo.
-pub fn is_listening(port: u16) -> bool {
-    let mut found = false;
-    tcp_rows(TCP_TABLE_OWNER_PID_LISTENER, |p, _, _| found |= p == port);
+/// O processo deste PC que espera conexões nesta porta.
+pub fn listener(port: u16) -> Option<u32> {
+    let mut found = None;
+    tcp_rows(TCP_TABLE_OWNER_PID_LISTENER, |p, _, pid| {
+        if p == port {
+            found = Some(pid);
+        }
+    });
     found
+}
+
+/// Tentar conectar em uma porta fechada custa mais de um segundo no Windows; pergunte aqui antes.
+pub fn is_listening(port: u16) -> bool {
+    listener(port).is_some()
 }
 
 #[cfg(test)]

@@ -40,6 +40,7 @@ pub mod reg;
 pub mod restore;
 pub mod rollback;
 pub mod scan;
+pub mod serial;
 pub mod smbios;
 pub mod store;
 pub mod sys;

@@ -58,9 +58,9 @@ export interface Config {
   wakeDgpu: boolean
   pingTargets: PingTarget[]
   overlay: OverlayConfig
-  widget: { opacity: number; x: number | null; y: number | null; alwaysOnTop: boolean; restoreOnStart: boolean }
-  remote: { port: number }
-  serial: { port: string; baud: number }
+  widget: { size: WidgetStatus['size']; opacity: number; x: number | null; y: number | null; alwaysOnTop: boolean; restoreOnStart: boolean }
+  remote: { port: number; code: string; restoreOnStart: boolean }
+  serial: { port: string; baud: number; restoreOnStart: boolean }
   howmanyfpsKey: string
   howmanyfpsUrl: string
   howmanyfpsAuth: 'bearer' | 'x-api-key'
@@ -1599,6 +1599,36 @@ export interface RgbSourceInfo {
   version: string | null
   error: string | null
 }
+export interface RemoteStatus {
+  phone: {
+    on: boolean
+    port: number
+    restoreOnStart: boolean
+    /** O melhor endereço primeiro. Vazio com o painel desligado ou sem rede. */
+    addresses: { name: string; kind: string; url: string; qr: { size: number; path: string } | null }[]
+    clients: { id: number; ip: string; device: string; since: number }[]
+    /** `null` = o Windows não informou. */
+    firewall: 'open' | 'blocked' | 'ask' | null
+  }
+  display: {
+    port: string
+    baud: number
+    restoreOnStart: boolean
+    ports: { name: string; label: string | null }[]
+    bauds: number[]
+    /** `null` = desligado. */
+    live: { connected: boolean; error: string | null; last: string | null; sent: number } | null
+  }
+}
+
+export interface WidgetStatus {
+  on: boolean
+  size: 'small' | 'medium' | 'large'
+  opacity: number
+  alwaysOnTop: boolean
+  restoreOnStart: boolean
+}
+
 export interface RgbStatus {
   on: boolean
   restoreOnStart: boolean
@@ -1627,7 +1657,7 @@ export interface Commands {
   'app.live': { args: { since: number }; res: { snapshot: Snapshot; points: Point[] } }
   'app.setConfig': { args: ConfigPatch; res: Config }
   'app.elevate': { args: { tab: string }; res: null }
-  'app.window': { args: { action: 'minimize' | 'toggleMaximize' | 'close' | 'quit' | 'state' }; res: boolean }
+  'app.window': { args: { action: 'minimize' | 'toggleMaximize' | 'close' | 'tray' | 'quit' | 'state' }; res: boolean }
   'app.lab': { args: LabBoot; res: null }
   'app.labClose': { args: void; res: null }
   'app.open': { args: { target: string }; res: null }
@@ -1741,6 +1771,15 @@ export interface Commands {
 
   'tuning.status': { args: void; res: GpuTuning[] }
   'tuning.set': { args: { gpu: string; value: number | null; keep: boolean }; res: GpuTuning[] }
+  'remote.status': { args: void; res: RemoteStatus }
+  'remote.enable': { args: { on: boolean }; res: RemoteStatus }
+  'remote.config': { args: { port?: number; restoreOnStart?: boolean }; res: RemoteStatus }
+  'remote.renew': { args: void; res: RemoteStatus }
+  'remote.allow': { args: void; res: RemoteStatus }
+  'remote.display': { args: { on?: boolean; port?: string; baud?: number; restoreOnStart?: boolean }; res: RemoteStatus }
+  'widget.status': { args: void; res: WidgetStatus }
+  'widget.enable': { args: { on: boolean }; res: WidgetStatus }
+  'widget.config': { args: { size?: WidgetStatus['size']; opacity?: number; alwaysOnTop?: boolean; restoreOnStart?: boolean; recenter?: boolean }; res: WidgetStatus }
   'rgb.status': { args: void; res: RgbStatus }
   'rgb.enable': { args: { on: boolean }; res: RgbStatus }
   'rgb.set': { args: { key?: string; zone?: number; look?: RgbLook }; res: RgbStatus }

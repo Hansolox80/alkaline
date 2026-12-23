@@ -81,7 +81,10 @@ impl OverlayConfig {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WidgetConfig {
+    /// "small" | "medium" | "large"
+    pub size: String,
     pub opacity: f64,
+    /// Canto superior esquerdo, em pixels físicos. Ausente = canto inferior direito da tela principal.
     pub x: Option<i32>,
     pub y: Option<i32>,
     pub always_on_top: bool,
@@ -92,6 +95,9 @@ pub struct WidgetConfig {
 #[serde(default, rename_all = "camelCase")]
 pub struct RemoteConfig {
     pub port: u16,
+    /// Vai no QR Code. Sem ele, o painel não entrega nenhuma leitura.
+    pub code: String,
+    pub restore_on_start: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -99,6 +105,7 @@ pub struct RemoteConfig {
 pub struct SerialConfig {
     pub port: String,
     pub baud: u32,
+    pub restore_on_start: bool,
 }
 
 impl Default for Config {
@@ -156,19 +163,19 @@ impl Default for OverlayConfig {
 
 impl Default for WidgetConfig {
     fn default() -> Self {
-        Self { opacity: 0.85, x: None, y: None, always_on_top: true, restore_on_start: false }
+        Self { size: "medium".into(), opacity: 0.85, x: None, y: None, always_on_top: true, restore_on_start: false }
     }
 }
 
 impl Default for RemoteConfig {
     fn default() -> Self {
-        Self { port: 7070 }
+        Self { port: 7070, code: String::new(), restore_on_start: false }
     }
 }
 
 impl Default for SerialConfig {
     fn default() -> Self {
-        Self { port: String::new(), baud: 115_200 }
+        Self { port: String::new(), baud: 115_200, restore_on_start: false }
     }
 }
 

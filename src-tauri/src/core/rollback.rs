@@ -7,7 +7,7 @@ use super::error::{ApiError, Res};
 use super::gpuctl;
 use super::paths::{read_json, write_json, Paths};
 use super::reg::{self, Hive, RegValue};
-use super::sys::{devices, display, mouse, power, tasks};
+use super::sys::{devices, display, firewall, mouse, power, tasks};
 use super::win::{boot_id, boot_time_ms, now_ms};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -68,6 +68,12 @@ pub enum Change {
         before: Option<f64>,
         after: Option<f64>,
     },
+    /// Entrada da rede local liberada no Firewall do Windows para um programa.
+    Firewall {
+        app: String,
+        /// Havia regras ligadas que o bloqueavam.
+        blocked: bool,
+    },
 }
 
 impl Change {
@@ -121,6 +127,10 @@ impl Change {
             .collect())
     }
 
+    pub fn firewall(app: &str) -> Res<Self> {
+        Ok(Self::Firewall { app: app.into(), blocked: firewall::has_blocks(app)? })
+    }
+
     /// Some sozinha quando o PC reinicia.
     fn is_volatile(&self) -> bool {
         matches!(self, Self::GpuLimit { .. })
@@ -137,6 +147,7 @@ impl Change {
             Self::TaskDefinition { before, after, .. } => before == after,
             Self::Device { .. } => false,
             Self::GpuLimit { before, after, .. } => before == after,
+            Self::Firewall { .. } => false,
         }
     }
 
@@ -156,6 +167,7 @@ impl Change {
                 devices::remove(instance_id)
             }
             Self::GpuLimit { gpu, after, .. } => gpuctl::set_limit(gpu, *after),
+            Self::Firewall { app, .. } => firewall::allow(app),
         }
     }
 
@@ -176,6 +188,7 @@ impl Change {
             Self::TaskDefinition { path, before, .. } => tasks::define(path, before.as_deref()),
             Self::Device { instance_id, backup, .. } => devices::restore(instance_id, backup),
             Self::GpuLimit { gpu, before, .. } => gpuctl::set_limit(gpu, *before),
+            Self::Firewall { app, blocked } => firewall::disallow(app, *blocked),
         }
     }
 
@@ -197,6 +210,7 @@ impl Change {
             Self::ScheduledTask { path, .. } | Self::TaskDefinition { path, .. } => format!("Tarefa agendada {path}"),
             Self::Device { instance_id, .. } => instance_id.clone(),
             Self::GpuLimit { name, .. } => format!("Limite da {name}"),
+            Self::Firewall { app, .. } => format!("Firewall do Windows, entrada de {app}"),
         }
     }
 }

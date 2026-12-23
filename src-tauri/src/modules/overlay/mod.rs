@@ -3,7 +3,7 @@
 use crate::core::config::OverlayConfig;
 use crate::core::fmt::{num, size};
 use crate::core::host::{self, Event};
-use crate::core::hud::{self, Cell, Item, Painter, Spec, Tone};
+use crate::core::hud::{self, Cell, Item, Painter, Place, Spec, Tone};
 use crate::core::telemetry::{Fps, Snapshot};
 use crate::core::{elevation, fps, win, ApiError, Ctx, Res, SensorValue};
 use parking_lot::Mutex;
@@ -162,7 +162,7 @@ fn spec(cfg: &OverlayConfig, items: Vec<Item>) -> Spec {
         "large" => 18.0,
         _ => 14.0,
     };
-    Spec { items, px, opacity: cfg.opacity as f32, corner: cfg.corner.clone() }
+    Spec { items, px, opacity: cfg.opacity as f32, place: Place::Corner(cfg.corner.clone()) }
 }
 
 /// O painel como ficaria na tela agora, para a página de ajustes.
@@ -293,6 +293,7 @@ mod tests {
                 }
                 Item::Graph(_) => "gráfico".into(),
                 Item::Note(t) => t.clone(),
+                Item::Bar { .. } | Item::Loose { .. } => unreachable!("só no mini-widget"),
             })
             .collect()
     }

@@ -26,6 +26,7 @@ import {
   Library,
   Lightbulb,
   ListChecks,
+  type LucideIcon,
   MemoryStick,
   Microchip,
   Monitor,
@@ -39,6 +40,7 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Thermometer,
   Timer,
@@ -49,7 +51,6 @@ import {
   Wifi,
   Wrench,
   Zap,
-  type LucideIcon,
 } from 'lucide-react'
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
 
@@ -472,6 +473,14 @@ export const PILLARS: Pillar[] = [
         icon: Lightbulb,
         words: 'rgb led luz luzes cor cores iluminacao arco iris openrgb icue corsair razer chroma aura mystic fita argb teclado',
         view: lazy(() => import('./rgb/Rgb')),
+      },
+      {
+        id: 'tools.remote',
+        title: 'Painel remoto',
+        about: 'O PC no celular por QR Code, em um mini-widget ou em um display na porta serial',
+        icon: Smartphone,
+        words: 'celular telefone qr code wifi mini widget janela flutuante area de trabalho display oled lcd arduino esp32 serial json segunda tela',
+        view: lazy(() => import('./remote/Remote')),
       },
       {
         id: 'tools.changes',
