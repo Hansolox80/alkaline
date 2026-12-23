@@ -34,7 +34,7 @@ impl Level {
             Self::Minimum => 50,
         }
     }
-    /// Fração do limite de fábrica da placa de vídeo.
+    /// Fração do consumo de fábrica da placa de vídeo.
     fn gpu(self) -> f64 {
         match self {
             Self::Light => 0.85,

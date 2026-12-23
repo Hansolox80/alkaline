@@ -176,16 +176,18 @@ async function fps() {
 
 const smi = () => run('nvidia-smi', ['--query-gpu=name,power.limit,enforced.power.limit,power.default_limit,clocks.max.graphics', '--format=csv,noheader'])
 
-/** Maior clock da placa NVIDIA, em MHz, com a GPU ocupada por inteiro durante alguns segundos. */
-async function topClock() {
+/** Maior clock e consumo típico da placa NVIDIA com a GPU ocupada por inteiro durante alguns segundos. */
+async function fullLoad() {
   const p = spawn(resolve(frames), ['carga', '6'], { stdio: 'ignore' })
   const over = new Promise((r) => p.on('exit', r))
-  let top = 0
+  const seen = []
   while (p.exitCode === null && p.signalCode === null) {
-    top = Math.max(top, ...run('nvidia-smi', ['--query-gpu=clocks.gr', '--format=csv,noheader,nounits']).split(/\s+/).map(Number))
+    const [mhz, w] = run('nvidia-smi', ['--query-gpu=clocks.gr,power.draw', '--format=csv,noheader,nounits']).split(',').map(Number)
+    seen.push({ mhz, w })
     await Promise.race([sleep(200), over])
   }
-  return top
+  const half = seen.slice(seen.length >> 1).map((x) => x.w).sort((a, b) => a - b)
+  return { mhz: Math.max(...seen.map((x) => x.mhz)), w: half[half.length >> 1] }
 }
 
 async function gpu() {
@@ -197,22 +199,23 @@ async function gpu() {
     // O driver não informa o limite de clock em vigor. A prova é o clock que a placa alcança com carga total.
     const clock = g.limit.unit === 'mhz'
     const before = smi()
-    const free = clock && (await topClock())
+    const free = clock && (await fullLoad())
     const set = (value) => read('tuning.set', { gpu: g.key, value, unit: g.limit.unit, keep: false }).then((r) => r?.find((x) => x.key === g.key))
     const now = await set(level.value)
     log('  com', level.value, g.limit.unit, '| no app', now?.limit.current, '|', smi())
     if (now && !near(now.limit.current, level.value, g.limit.step)) fail(`${g.name}: o limite não foi aplicado`)
-    const held = clock && (await topClock())
+    const held = clock && (await fullLoad())
     if (!clock) await sleep(1500)
     const back = await set(null)
     log('  devolvido:', back?.limit.current, '|', smi())
     if (smi() !== before || (back && !near(back.limit.current, g.limit.current, g.limit.step))) fail(`${g.name}: o limite não voltou ao original`)
     if (!clock) continue
-    const after = await topClock()
-    log('  clock com carga total:', free, 'MHz antes,', held, 'com o limite,', after, 'depois')
-    if (now && held > level.value + g.limit.step) fail(`${g.name}: a placa passou do limite de clock`)
-    if (free <= level.value) log('  a placa não passa do limite nem sem ele: a conferência não prova nada')
-    if (near(held, after, g.limit.step) && free > level.value) fail(`${g.name}: o clock não voltou a subir`)
+    const after = await fullLoad()
+    const text = (x) => `${x.mhz} MHz e ${x.w} W`
+    log('  com carga total:', text(free), 'antes,', text(held), 'com o limite,', text(after), 'depois')
+    if (now && held.mhz > level.value + g.limit.step) fail(`${g.name}: a placa passou do limite de clock`)
+    if (free.mhz <= level.value) log('  a placa não passa do limite nem sem ele: a conferência não prova nada')
+    else if (after.mhz <= held.mhz + g.limit.step) fail(`${g.name}: o clock não voltou a subir`)
   }
 }
 

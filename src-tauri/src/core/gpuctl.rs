@@ -39,11 +39,14 @@ pub struct Limit {
 }
 
 impl Limit {
-    /// Valor que corresponde a uma fração do limite de fábrica (0,7 = 70%).
+    /// Valor que corresponde a uma fração do consumo de fábrica (0,7 = 70%).
     pub fn at(&self, fraction: f64) -> f64 {
         let v = match self.unit {
-            Unit::Watts | Unit::Mhz => self.default * fraction,
+            Unit::Watts => self.default * fraction,
             Unit::Percent => (fraction - 1.0) * 100.0,
+            // Estimativa: com carga total uma placa trabalha perto de 79% do clock máximo, e o consumo acompanha o cubo
+            // do clock. Uma fração simples do máximo daria níveis que a placa nem alcança.
+            Unit::Mhz => self.default * 0.79 * fraction.cbrt(),
         };
         self.fit(v)
     }
@@ -401,7 +404,7 @@ mod tests {
         let p = limit(Unit::Percent, -10.0, 15.0, 0.0, 1.0);
         assert_eq!((p.at(1.0), p.at(0.95), p.at(0.7)), (0.0, -5.0, -10.0));
         let m = limit(Unit::Mhz, 300.0, 2100.0, 2100.0, 15.0);
-        assert_eq!(m.at(0.7), 1470.0);
+        assert_eq!((m.at(0.85), m.at(0.7), m.at(0.5)), (1575.0, 1470.0, 1320.0));
         assert_eq!(m.fit(1473.0), 1470.0);
     }
 
