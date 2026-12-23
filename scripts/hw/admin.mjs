@@ -58,7 +58,8 @@ async function sensors() {
   await sleep(15000)
   for (const p of (await read('sensors.providers')) ?? []) {
     log(p.id, p.state, '|', p.detail)
-    if (['sidecar', 'windows', 'nvml'].includes(p.id) && p.state !== 'active') fail(`a fonte ${p.id} não está ativa`)
+    // Sem o driver PawnIO, o componente de sensores profundos avisa e o resto continua.
+    if (p.state === 'requires_admin' || p.state === 'failed') fail(`a fonte ${p.id} não está ativa`)
   }
   const rows = (await read('sensors.list')) ?? []
   save('sensores.json', rows)
