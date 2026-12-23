@@ -1,26 +1,38 @@
-import { FolderOpen, Power, TriangleAlert } from 'lucide-react'
-import { useState } from 'react'
+import { ExternalLink, FolderOpen, Power, TriangleAlert } from 'lucide-react'
 import { Button, Card, KV, Loading, Note, Page, Segmented, SettingRow, Toggle, ask } from '@/components/ui'
-import { useI18n } from '@/i18n'
-import { setConfig, toggleTheme, useApp } from '@/lib/app'
-import { fail } from '@/lib/fail'
+import { LANGUAGES, useI18n } from '@/i18n'
+import { openExternal, setConfig, setLang, toggleTheme, useApp } from '@/lib/app'
+import { useAutostart } from '@/lib/autostart'
 import { num } from '@/lib/format'
-import { api, errorText, useApi } from '@/lib/ipc'
+import { api, errorText } from '@/lib/ipc'
+import { fadeTo, setupStore } from '@/lib/setup'
 import { useTheme } from '@/lib/theme'
 import { toast } from '@/lib/toast'
-import type { Autostart } from '@/types/ipc'
+import { CURRENCIES, TEMP_UNITS } from '@/lib/units'
 
 /** In milliseconds. */
 const INTERVALS = [500, 1000, 2000, 5000]
 
 export default function Settings() {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const app = useApp()
   const theme = useTheme()
   if (!app) return <Loading />
   const c = app.config
   return (
     <Page title={t('settings.title')} subtitle={t('settings.subtitle')}>
+      <Card title={t('settings.units')}>
+        <SettingRow title={t('settings.language')}>
+          <Segmented label={t('settings.language')} options={LANGUAGES.map((l) => ({ value: l.id, label: l.name }))} value={lang} onChange={(v) => void setLang(v)} />
+        </SettingRow>
+        <SettingRow title={t('settings.temperature')}>
+          <Segmented label={t('settings.temperature')} options={TEMP_UNITS} value={c.temperatureUnit} onChange={(v) => void setConfig({ temperatureUnit: v })} />
+        </SettingRow>
+        <SettingRow title={t('settings.currency')} hint={t('settings.currencyHint')}>
+          <Segmented label={t('settings.currency')} options={CURRENCIES} value={c.currency} onChange={(v) => void setConfig({ currency: v })} />
+        </SettingRow>
+      </Card>
+
       <Card title={t('palette.themeHint')}>
         <SettingRow title={t('settings.theme')}>
           <Segmented
@@ -52,6 +64,15 @@ export default function Settings() {
         <SettingRow title={t('settings.wakeDgpu')} hint={t('settings.wakeDgpuHint')}>
           <Toggle label={t('settings.wakeDgpu')} checked={c.wakeDgpu} onChange={(v) => void setConfig({ wakeDgpu: v })} />
         </SettingRow>
+        <SettingRow title={t('settings.auditOnOpen')} hint={t('settings.auditOnOpenHint')}>
+          <Toggle label={t('settings.auditOnOpen')} checked={c.auditOnOpen} onChange={(v) => void setConfig({ auditOnOpen: v })} />
+        </SettingRow>
+      </Card>
+
+      <Card>
+        <SettingRow title={t('settings.wizard')} hint={t('settings.wizardHint')}>
+          <Button onClick={() => fadeTo(() => setupStore.set(1))}>{t('settings.wizardAgain')}</Button>
+        </SettingRow>
       </Card>
 
       <Card title={t('settings.about')}>
@@ -81,6 +102,9 @@ export default function Settings() {
           </div>
         )}
         <div className="mt-4 flex gap-2">
+          <Button icon={ExternalLink} onClick={() => void openExternal(app.brand.repository)}>
+            {t('settings.project')}
+          </Button>
           <Button icon={FolderOpen} onClick={() => void api('app.reveal', { target: app.dataDir }).catch((e) => toast.error(errorText(e)))}>
             {t('settings.openData')}
           </Button>
@@ -102,26 +126,13 @@ export default function Settings() {
 /** Open with Windows. Full Mode uses a scheduled task, which doesn't show the Administrator prompt at every startup. */
 function WithWindows({ elevated }: { elevated: boolean }) {
   const { t } = useI18n()
-  const q = useApi('app.autostart')
-  const [busy, setBusy] = useState(false)
-  const mode = q.data?.mode
-  const set = async (m: Autostart['mode']) => {
-    if (m === mode && !q.data?.moved) return
-    setBusy(true)
-    try {
-      await api('app.setAutostart', { mode: m })
-    } catch (e) {
-      fail(e)
-    }
-    await q.refresh()
-    setBusy(false)
-  }
+  const { mode, moved, busy, set } = useAutostart()
   return (
     <>
       <SettingRow title={t('restore.autostart')} hint={t('settings.autostartHint')}>
         <Segmented
           label={t('restore.autostart')}
-          value={mode ?? 'off'}
+          value={mode}
           onChange={(m) => void set(m)}
           options={[
             { value: 'off', label: t('settings.no'), disabled: busy },
@@ -130,13 +141,13 @@ function WithWindows({ elevated }: { elevated: boolean }) {
           ]}
         />
       </SettingRow>
-      {q.data?.moved && (
+      {moved && (
         <div className="py-3">
           <Note
             tone="warn"
             icon={TriangleAlert}
             action={
-              <Button size="sm" busy={busy} onClick={() => void set(q.data!.mode)}>
+              <Button size="sm" busy={busy} onClick={() => void set(mode)}>
                 {t('settings.fix')}
               </Button>
             }

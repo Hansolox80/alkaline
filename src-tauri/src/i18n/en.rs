@@ -1402,6 +1402,30 @@ super::messages! {
     verdict_idle() = "CPU, GPU and video memory have headroom right now. The conclusion is only valid with a game running.";
     verdict_unknown() = "This PC doesn't report the GPU load, so the two sides can't be compared.";
 
+    web_connecting() = "Connecting";
+    web_live() = "Live";
+    web_disconnected() = "Disconnected";
+    web_off() = "Off";
+    web_offline() = "No connection";
+    web_expired_note() = "This code is no longer valid. On the PC, open alkaline's Remote dashboard and scan the QR code again.";
+    web_off_note() = "The dashboard was turned off on the PC. This page comes back by itself when it's turned on again.";
+    web_offline_note() = "The PC isn't answering. Check that it's on, with alkaline open, and that the phone is on the same Wi-Fi.";
+    web_no_code_note() = "Open this page with the QR code shown in alkaline's Remote dashboard, on the PC.";
+    web_network() = "Network";
+    web_drive() = "Drive";
+    web_battery() = "Battery";
+    web_cpu_chart() = "CPU usage in the last 2 minutes";
+    web_gpu_chart() = "GPU usage in the last 2 minutes";
+    web_usage() = "Usage in the last 2 min";
+    web_usage_at(load, s) = "{load}%, {s} s ago";
+    web_part(part, total) = "{part}% of {total}";
+    web_busy() = "% busy";
+    web_disk_rates(read, write) = "Reads {read}, writes {write}";
+    web_plugged() = "Plugged in";
+    web_unplugged() = "On battery";
+    web_frame_time(ms) = "{ms} ms per frame";
+    web_no_temp(why) = "Temperature: {why}";
+
     webview_ask() = "alkaline uses Microsoft's WebView2 to draw its interface, and it isn't installed on this PC.\\n\\nDownload and install it now? The download is over 100 MB and comes straight from Microsoft.";
     webview_nothing() = "The installer finished without installing the component.";
     webview_failed(why) = "Couldn't install WebView2.\\n\\n{why}\\n\\nOpen Microsoft's official page?";

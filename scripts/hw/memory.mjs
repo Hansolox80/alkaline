@@ -1,8 +1,8 @@
-// Memória privada e CPU da janela aberta, por tipo de processo, com variações de argumentos do WebView2.
-//   node scripts/hw/memoria.mjs <alkaline.exe> [nome=argumentos...]
-// Sem variações na linha de comando, usa a lista abaixo. Não altera nada no Windows.
+// Private memory and CPU of the open window, by type of process, with variations of the WebView2 arguments.
+//   node scripts/hw/memory.mjs <alkaline.exe> [name=arguments...]
+// Without variations on the command line, it uses the list below. It changes nothing in Windows.
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { cpus, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -10,13 +10,13 @@ const [exe, ...extra] = process.argv.slice(2)
 const VARIANTS = extra.length
   ? extra.map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)])
   : [
-      ['atual', ''],
+      ['current', ''],
       ['semi-space', '--js-flags=--max-semi-space-size=1'],
-      ['tamanho', '--js-flags="--optimize-for-size --max-semi-space-size=1"'],
+      ['size', '--js-flags="--optimize-for-size --max-semi-space-size=1"'],
       ['lite', '--js-flags=--lite-mode'],
-      ['gpu-no-processo', '--in-process-gpu'],
-      ['rede-no-processo', '--enable-features=NetworkServiceInProcess2'],
-      ['sem-crashpad', '--disable-breakpad --disable-crash-reporter'],
+      ['gpu-in-process', '--in-process-gpu'],
+      ['network-in-process', '--enable-features=NetworkServiceInProcess2'],
+      ['no-crashpad', '--disable-breakpad --disable-crash-reporter'],
     ]
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const ps = (c) => spawnSync('powershell', ['-NoProfile', '-Command', `[Console]::OutputEncoding=[Text.Encoding]::UTF8; ${c}`], { encoding: 'utf8', maxBuffer: 1 << 26 }).stdout
@@ -35,12 +35,14 @@ function processes(root) {
       const type = /--type=([\w-]+)/.exec(p.CommandLine ?? '')?.[1]
       const sub = /--utility-sub-type=([\w.]+)/.exec(p.CommandLine ?? '')?.[1]?.split('.').at(-1)
       const w = perf.get(p.ProcessId)
-      return { pid: p.ProcessId, name: p.Name.startsWith('msedge') ? (sub ?? type ?? 'navegador') : p.Name, mb: Number(w.WorkingSetPrivate) / 1048576, cpu: Number(w.PercentProcessorTime) }
+      return { pid: p.ProcessId, name: p.Name.startsWith('msedge') ? (sub ?? type ?? 'browser') : p.Name, mb: Number(w.WorkingSetPrivate) / 1048576, cpu: Number(w.PercentProcessorTime) }
     })
 }
 
 for (const [name, args] of VARIANTS) {
-  const app = spawn(resolve(exe), args ? ['--webview-args', args] : [], { env: { ...process.env, ALKALINE_DATA_DIR: mkdtempSync(join(tmpdir(), 'alkaline-mem-')) }, stdio: 'ignore' })
+  const data = mkdtempSync(join(tmpdir(), 'alkaline-mem-'))
+  writeFileSync(join(data, 'config.json'), JSON.stringify({ onboarding_completed: true }))
+  const app = spawn(resolve(exe), args ? ['--webview-args', args] : [], { env: { ...process.env, ALKALINE_DATA_DIR: data }, stdio: 'ignore' })
   await sleep(25000)
   const a = processes(app.pid)
   const t0 = performance.now()
@@ -50,7 +52,7 @@ for (const [name, args] of VARIANTS) {
   const cpu = b.reduce((s, p) => s + p.cpu - (a.find((x) => x.pid === p.pid)?.cpu ?? p.cpu), 0) / 1e4 / span / cpus().length
   console.log(`${name}: ${b.reduce((s, p) => s + p.mb, 0).toFixed(1)} MB, CPU ${(cpu * 100).toFixed(2)}% | ${b.map((p) => `${p.name} ${p.mb.toFixed(1)}`).join(' | ')}`)
   if (name === VARIANTS[0][0]) {
-    console.log('  módulos do alkaline.exe:', ps(`(Get-Process -Id ${app.pid}).Modules | Sort-Object ModuleMemorySize -Descending | Select-Object -First 45 | ForEach-Object { "$($_.ModuleName) $([math]::Round($_.ModuleMemorySize/1MB,1))" }`).trim().split(/\r?\n/).join(', '))
+    console.log('  modules of alkaline.exe:', ps(`(Get-Process -Id ${app.pid}).Modules | Sort-Object ModuleMemorySize -Descending | Select-Object -First 45 | ForEach-Object { "$($_.ModuleName) $([math]::Round($_.ModuleMemorySize/1MB,1))" }`).trim().split(/\r?\n/).join(', '))
     console.log('  threads:', ps(`(Get-Process -Id ${app.pid}).Threads.Count`).trim(), 'handles:', ps(`(Get-Process -Id ${app.pid}).HandleCount`).trim())
   }
   app.kill()

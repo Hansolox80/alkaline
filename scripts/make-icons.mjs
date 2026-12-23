@@ -1,5 +1,5 @@
-// Gera os ícones a partir do desenho do logotipo. Uso: node scripts/make-icons.mjs <chrome>
-// Cada tamanho é renderizado à parte: nos pequenos o traço engrossa e as diagonais saem, para manter a leitura.
+// Generates the icons from the drawing of the logo. Usage: node scripts/make-icons.mjs <chrome>
+// Each size is rendered separately: in the small ones the stroke gets thicker and the diagonals go away, to stay legible.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,7 +9,7 @@ const chrome = process.argv[2] ?? 'google-chrome'
 const out = new URL('../src-tauri/icons/', import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1')
 const dir = mkdtempSync(join(tmpdir(), 'alk-icon-'))
 
-/** `tile`: fundo escuro arredondado; sem ele sai só o traço (bandeja). */
+/** `tile`: rounded dark background; without it, only the stroke is drawn (tray). */
 function svg(size, { tile, ink }) {
   const small = size <= 24
   const stroke = size <= 16 ? 2.1 : small ? 1.8 : size <= 48 ? 1.5 : 1.3
@@ -32,7 +32,7 @@ function png(size, opts, name) {
   return readFileSync(file)
 }
 
-/** ICO com entradas PNG, aceitas pelo Windows desde o Vista. */
+/** ICO with PNG entries, accepted by Windows since Vista. */
 function ico(images) {
   const head = Buffer.alloc(6 + 16 * images.length)
   head.writeUInt16LE(1, 2)
@@ -55,7 +55,7 @@ const app = { tile: true, ink: '#f3f5f7' }
 const sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 writeFileSync(join(out, 'icon.ico'), ico(sizes.map((size) => ({ size, data: png(size, app, `app${size}`) }))))
 writeFileSync(join(out, 'icon.png'), png(512, app, 'app512'))
-// A bandeja troca conforme o tema da barra de tarefas.
+// The tray icon follows the theme of the taskbar.
 writeFileSync(join(out, 'tray-light.png'), png(32, { tile: false, ink: '#ffffff' }, 'tray-light'))
 writeFileSync(join(out, 'tray-dark.png'), png(32, { tile: false, ink: '#181b1f' }, 'tray-dark'))
-console.log('ícones gravados em', out)
+console.log('icons written to', out)

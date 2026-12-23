@@ -1,5 +1,6 @@
 import { answersStore, langStore, loadLang, type Lang } from '@/i18n'
 import { api, errorText } from './ipc'
+import { setupStore } from './setup'
 import { createStore, useStore } from './store'
 import { applyTheme, themeStore } from './theme'
 import { toast } from './toast'
@@ -15,6 +16,8 @@ export async function loadApp(): Promise<void> {
   const app = await api('app.info')
   appStore.set(app)
   await follow(app.config)
+  // In a browser (development) no window told whether the setup is due.
+  if (!window.__ALKALINE__ && !app.config.onboarding_completed && !setupStore.get()) setupStore.set(1)
 }
 
 /** The screen follows what the settings say about language and units. */
@@ -31,8 +34,11 @@ export function useConfig(): Config | null {
 export async function setConfig(patch: ConfigPatch): Promise<void> {
   try {
     const config = await api('app.setConfig', patch)
+    const before = appStore.get()?.config
     appStore.set((a) => a && { ...a, config })
     await follow(config)
+    // The backend also writes temperatures in its texts.
+    if (before && (before.language !== config.language || before.temperatureUnit !== config.temperatureUnit)) answersStore.set((n) => n + 1)
   } catch (e) {
     toast.error(errorText(e))
   }
@@ -43,7 +49,6 @@ export async function setLang(lang: Lang): Promise<void> {
   if (lang === langStore.get()) return
   await loadLang(lang)
   await setConfig({ language: lang })
-  answersStore.set((n) => n + 1)
 }
 
 export async function toggleTheme(): Promise<void> {

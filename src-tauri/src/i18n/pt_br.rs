@@ -1402,6 +1402,30 @@ super::translation! {
     verdict_idle = "CPU, GPU e memória de vídeo têm folga agora. A conclusão só vale com um jogo rodando.";
     verdict_unknown = "Este PC não informa o uso da GPU, então não dá para comparar os dois lados.";
 
+    web_connecting = "Conectando";
+    web_live = "Ao vivo";
+    web_disconnected = "Desconectado";
+    web_off = "Desligado";
+    web_offline = "Sem conexão";
+    web_expired_note = "Este código não vale mais. No PC, abra o Painel remoto do alkaline e leia o QR Code de novo.";
+    web_off_note = "O painel foi desligado no PC. Esta página volta sozinha quando ele for ligado.";
+    web_offline_note = "O PC não responde. Confira se ele está ligado, com o alkaline aberto, e se o celular está no mesmo Wi-Fi.";
+    web_no_code_note = "Abra esta página pelo QR Code que aparece no Painel remoto do alkaline, no PC.";
+    web_network = "Rede";
+    web_drive = "Disco";
+    web_battery = "Bateria";
+    web_cpu_chart = "Uso da CPU nos últimos 2 minutos";
+    web_gpu_chart = "Uso da GPU nos últimos 2 minutos";
+    web_usage = "Uso nos últimos 2 min";
+    web_usage_at = "{load}% há {s} s";
+    web_part = "{part}% de {total}";
+    web_busy = "% ocupado";
+    web_disk_rates = "Lê {read}, grava {write}";
+    web_plugged = "Na tomada";
+    web_unplugged = "Fora da tomada";
+    web_frame_time = "{ms} ms por quadro";
+    web_no_temp = "Temperatura: {why}";
+
     webview_ask = "O alkaline usa o WebView2, da Microsoft, para desenhar a interface, e ele não está instalado neste PC.\\n\\nBaixar e instalar agora? O download passa de 100 MB e vem direto da Microsoft.";
     webview_nothing = "O instalador terminou sem instalar o componente.";
     webview_failed = "Não foi possível instalar o WebView2.\\n\\n{why}\\n\\nAbrir a página oficial da Microsoft?";

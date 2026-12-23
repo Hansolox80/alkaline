@@ -1,6 +1,6 @@
 * text=auto eol=lf
 *.ps1 text eol=crlf
-scripts/LEIA-ME.txt text eol=crlf
+scripts/README.txt text eol=crlf
 *.ico binary
 *.png binary
 *.jpeg binary

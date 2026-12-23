@@ -9,6 +9,17 @@ export interface Units {
   currency: Currency
 }
 
+export const TEMP_UNITS = [
+  { value: 'c', label: '°C' },
+  { value: 'f', label: '°F' },
+] as const
+
+export const CURRENCIES = [
+  { value: 'USD', label: 'USD $' },
+  { value: 'BRL', label: 'BRL R$' },
+  { value: 'EUR', label: 'EUR €' },
+] as const
+
 const boot = typeof window === 'undefined' ? undefined : window.__ALKALINE__?.units
 
 export const unitsStore = createStore<Units>(boot ?? { temp: 'c', currency: 'USD' })

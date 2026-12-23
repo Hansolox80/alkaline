@@ -3,9 +3,10 @@ import { cn } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { go, useTab } from '@/lib/nav'
 import { pillarOf, titleOf } from '@/modules/registry'
+import type { Brand } from '@/types/ipc'
 
 /** Sub-tabs of the current pillar. Scrolls sideways when they don't fit. */
-export function TabBar({ version }: { version: string | undefined }) {
+export function TabBar({ brand }: { brand: Brand | undefined }) {
   const { t, lang } = useI18n()
   const tab = useTab()
   const { id: pillar, tabs } = pillarOf(tab)
@@ -77,7 +78,11 @@ export function TabBar({ version }: { version: string | undefined }) {
           )
         })}
       </div>
-      {version && <span className="num shrink-0 text-[13px] text-mute">v{version}</span>}
+      {brand && (
+        <span data-tip={`${brand.display} (${brand.version}, ${brand.channel})`} className="num shrink-0 text-[13px] text-mute">
+          {brand.display.replace(/^alkaline /, '')}
+        </span>
+      )}
     </div>
   )
 }

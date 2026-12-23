@@ -18,10 +18,10 @@ export function go(tab: string, intent: string | null = null): void {
 
 export const useTab = () => useStore(tabStore)
 
-/** Reopens alkaline as Administrator, on the same tab. */
-export async function elevate(): Promise<void> {
+/** Reopens alkaline as Administrator, on the same tab or, during the setup, on the step given. */
+export async function elevate(setup?: number): Promise<void> {
   try {
-    await api('app.elevate', { tab: tabStore.get() })
+    await api('app.elevate', { tab: tabStore.get(), ...(setup && { setup }) })
   } catch (e) {
     if (errorCode(e) !== 'requires_admin') toast.info(errorText(e))
   }

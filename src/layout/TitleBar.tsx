@@ -24,7 +24,8 @@ function WindowButton({ label, onClick, danger, children }: { label: string; onC
   )
 }
 
-export function TitleBar() {
+/** `plain` = without search and Full Mode, which make no sense during the setup. */
+export function TitleBar({ plain }: { plain: boolean }) {
   const { t } = useI18n()
   const app = useApp()
   const theme = useTheme()
@@ -55,18 +56,22 @@ export function TitleBar() {
         <span className="pointer-events-none">alkaline</span>
       </div>
 
-      <button
-        type="button"
-        onClick={() => paletteOpen.set(true)}
-        className="flex h-[30px] w-full items-center gap-2.5 rounded-lg border border-line bg-canvas/60 px-3 text-[13px] text-mute transition-colors hover:border-line-strong"
-      >
-        <Search size={14} strokeWidth={1.9} aria-hidden />
-        <span className="flex-1 text-left">{t('titlebar.search')}</span>
-        <kbd className="rounded-md border border-line bg-pill px-1.5 py-px font-sans text-[11px]">Ctrl + K</kbd>
-      </button>
+      {plain ? (
+        <div data-tauri-drag-region className="h-full" />
+      ) : (
+        <button
+          type="button"
+          onClick={() => paletteOpen.set(true)}
+          className="flex h-[30px] w-full items-center gap-2.5 rounded-lg border border-line bg-canvas/60 px-3 text-[13px] text-mute transition-colors hover:border-line-strong"
+        >
+          <Search size={14} strokeWidth={1.9} aria-hidden />
+          <span className="flex-1 text-left">{t('titlebar.search')}</span>
+          <kbd className="rounded-md border border-line bg-pill px-1.5 py-px font-sans text-[11px]">Ctrl + K</kbd>
+        </button>
+      )}
 
       <div data-tauri-drag-region className="flex h-full items-center justify-end">
-        {app && (
+        {app && !plain && (
           <button
             type="button"
             disabled={app.elevated}

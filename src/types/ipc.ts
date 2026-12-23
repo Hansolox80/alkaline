@@ -57,6 +57,8 @@ export interface Config {
   closeToTray: boolean
   startMinimized: boolean
   blackboxEnabled: boolean
+  /** The Health Audit runs by itself when the dashboard opens. */
+  auditOnOpen: boolean
   temperatureUnit: TempUnit
   currency: Currency
   /** In the chosen currency. */
@@ -1691,7 +1693,8 @@ export interface Commands {
   'app.info': { args: void; res: AppInfo }
   'app.live': { args: { since: number }; res: { snapshot: Snapshot; points: Point[] } }
   'app.setConfig': { args: ConfigPatch; res: Config }
-  'app.elevate': { args: { tab: string }; res: null }
+  /** `setup` = step of the Setup Wizard to go on from. */
+  'app.elevate': { args: { tab: string; setup?: number }; res: null }
   'app.window': { args: { action: 'minimize' | 'toggleMaximize' | 'close' | 'tray' | 'quit' | 'state' }; res: boolean }
   'app.lab': { args: LabBoot; res: null }
   'app.labClose': { args: void; res: null }

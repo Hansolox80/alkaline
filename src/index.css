@@ -8,7 +8,8 @@
   src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2-variations');
 }
 
-:root {
+:root,
+[data-theme='dark'] {
   --canvas: #1a1d20;
   --chrome: #1f2327;
   --card-top: #24282d;

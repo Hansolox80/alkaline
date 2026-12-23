@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -72,7 +72,7 @@ canvas { display: block; width: 100%; height: 64px; padding-top: 18px; touch-act
 <header>
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="4.5"/><path d="M12 6.9 17.1 12 12 17.1 6.9 12Z"/><path d="m4 4 5.4 5.4M20 4l-5.4 5.4M4 20l5.4-5.4M20 20l-5.4-5.4"/></svg>
   <div id="pc">alkaline</div>
-  <div id="state" role="status">Conectando</div>
+  <div id="state" role="status"></div>
 </header>
 <p id="msg" role="alert" hidden></p>
 <main id="grid" hidden>
@@ -84,13 +84,13 @@ canvas { display: block; width: 100%; height: 64px; padding-top: 18px; touch-act
     <h2>CPU <span id="cname"></span></h2>
     <div class="big"><b id="cload"></b><b id="ctemp"></b></div>
     <div class="sub" id="csub"></div>
-    <div class="past"><span id="cgraphcap"></span><canvas id="cgraph" role="img" aria-label="Uso da CPU nos últimos 2 minutos"></canvas></div>
+    <div class="past"><span id="cgraphcap"></span><canvas id="cgraph" role="img" data-label="web_cpu_chart"></canvas></div>
   </section>
   <section class="wide" id="gpu">
     <h2>GPU <span id="gpuname"></span></h2>
     <div class="big"><b id="gload"></b><b id="gtemp"></b></div>
     <div class="sub" id="gsub"></div>
-    <div class="past"><span id="ggraphcap"></span><canvas id="ggraph" role="img" aria-label="Uso da GPU nos últimos 2 minutos"></canvas></div>
+    <div class="past"><span id="ggraphcap"></span><canvas id="ggraph" role="img" data-label="web_gpu_chart"></canvas></div>
   </section>
   <section>
     <h2>RAM</h2>
@@ -105,17 +105,17 @@ canvas { display: block; width: 100%; height: 64px; padding-top: 18px; touch-act
     <div class="meter"><div id="vrambar"></div></div>
   </section>
   <section>
-    <h2>Rede</h2>
+    <h2 data-t="web_network"></h2>
     <div class="mid" id="down"></div>
     <div class="sub" id="up"></div>
   </section>
   <section>
-    <h2>Disco</h2>
+    <h2 data-t="web_drive"></h2>
     <div class="mid" id="disk"></div>
     <div class="sub" id="disksub"></div>
   </section>
   <section id="batbox" hidden>
-    <h2>Bateria</h2>
+    <h2 data-t="web_battery"></h2>
     <div class="mid" id="bat"></div>
     <div class="sub" id="batsub"></div>
   </section>
@@ -126,19 +126,26 @@ const $ = (id) => document.getElementById(id)
 const SPAN = 120
 const code = location.hash.slice(1)
 const past = { cgraph: [], ggraph: [] }
-/** Ponto tocado em cada gráfico, contado do fim. */
+/** Point touched on each chart, counted from the end. */
 const touched = {}
+/** Texts, language and temperature unit of the app. They change while the page is open, so nothing here is fixed. */
+let words = WORDS
+/** Last reading and last state shown, to be written again in another language. */
+let reading
+let shown = ['web_connecting', false, '']
 let last = 0
 let wait = 1000
 let ws
 let timer
 
-const num = (v, d = 0) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })
+const t = (key, args = {}) => words.t[key].replace(/\{(\w+)\}/g, (_, a) => args[a])
+const num = (v, d = 0) => v.toLocaleString(words.lang, { minimumFractionDigits: d, maximumFractionDigits: d })
 const size = (b) => { const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (b >= 1000 && i < 4) { b /= 1024; i++ } return [num(b, i > 2 || b < 10 ? 1 : 0), u[i]] }
 const rate = (b) => b >= 1e9 ? [num(b / 1e9, 2), 'GB/s'] : b >= 1e6 ? [num(b / 1e6, 1), 'MB/s'] : [num(b / 1e3), 'KB/s']
+const temp = (c) => [num(words.fahrenheit ? c * 1.8 + 32 : c), words.fahrenheit ? '°F' : '°C']
 const tone = (v, w, c) => (v >= c ? 'crit' : v >= w ? 'warn' : '')
 
-/** Número com a unidade menor ao lado. Sem leitura, um traço. */
+/** Number with the unit in smaller type beside it. Without a reading, a dash. */
 function put(id, pair, cls = '') {
   const el = $(id)
   el.className = el.className.replace(/ ?(warn|crit)/g, '') + (cls ? ' ' + cls : '')
@@ -153,10 +160,10 @@ function meter(id, part, w, c) {
 
 function chip(p, x, warn, crit) {
   put(p + 'load', x.load === null ? null : [num(x.load), '%'])
-  // Sem temperatura, o motivo aparece na linha de baixo.
+  // Without a temperature, the reason shows up on the line below.
   $(p + 'temp').hidden = x.temp === null
-  if (x.temp !== null) put(p + 'temp', [num(x.temp), '°C'], tone(x.temp, warn, crit))
-  const more = [x.clock !== null && num(x.clock) + ' MHz', x.power !== null && num(x.power) + ' W', x.why && 'Temperatura: ' + x.why]
+  if (x.temp !== null) put(p + 'temp', temp(x.temp), tone(x.temp, warn, crit))
+  const more = [x.clock !== null && num(x.clock) + ' MHz', x.power !== null && num(x.power) + ' W', x.why && t('web_no_temp', { why: x.why })]
   $(p + 'sub').textContent = more.filter(Boolean).join(' · ')
 }
 
@@ -191,7 +198,7 @@ function draw(id) {
   })
   g.stroke()
   if (mark) { g.beginPath(); g.arc(mark[0], mark[1], 4, 0, 7); g.fill() }
-  $(id + 'cap').textContent = mark ? `${num(list[i])}% há ${touched[id]} s` : list.some((v) => v !== null) ? 'Uso nos últimos 2 min' : ''
+  $(id + 'cap').textContent = mark ? t('web_usage_at', { load: num(list[i]), s: touched[id] }) : list.some((v) => v !== null) ? t('web_usage') : ''
 }
 
 for (const id of ['cgraph', 'ggraph']) {
@@ -212,50 +219,61 @@ function add(list, v) {
   if (list.length > SPAN) list.shift()
 }
 
+const part = (used, total) => t('web_part', { part: num((used / total) * 100), total: size(total).join(' ') })
+
 function show(d) {
   chip('c', d.cpu, 88, 95)
   $('gpu').hidden = !d.gpu
   if (d.gpu) chip('g', d.gpu, 82, 88)
-  add(past.cgraph, d.cpu.load)
-  add(past.ggraph, d.gpu ? d.gpu.load : null)
   const [used, total] = d.ram
   put('ram', total ? size(used) : null)
-  $('ramsub').textContent = total ? `${num((used / total) * 100)}% de ${size(total).join(' ')}` : ''
+  $('ramsub').textContent = total ? part(used, total) : ''
   meter('rambar', total ? used / total : 0, 90, 96)
   $('vrambox').hidden = !d.vram
   if (d.vram) {
     put('vram', size(d.vram[0]))
-    $('vramsub').textContent = `${num((d.vram[0] / d.vram[1]) * 100)}% de ${size(d.vram[1]).join(' ')}`
+    $('vramsub').textContent = part(...d.vram)
     meter('vrambar', d.vram[0] / d.vram[1], 92, 98)
   }
   put('down', d.net[0] === null ? null : ['↓ ' + rate(d.net[0])[0], rate(d.net[0])[1]])
   $('up').textContent = d.net[1] === null ? '' : '↑ ' + rate(d.net[1]).join(' ')
   const [read, write, busy] = d.disk
-  put('disk', busy === null ? null : [num(busy), '% ocupado'])
-  $('disksub').textContent = read === null || write === null ? '' : `Lê ${rate(read).join(' ')}, grava ${rate(write).join(' ')}`
+  put('disk', busy === null ? null : [num(busy), t('web_busy')])
+  $('disksub').textContent = read === null || write === null ? '' : t('web_disk_rates', { read: rate(read).join(' '), write: rate(write).join(' ') })
   $('batbox').hidden = d.battery === null
   if (d.battery !== null) {
     put('bat', [num(d.battery), '%'])
-    $('batsub').textContent = d.plugged ? 'Na tomada' : d.plugged === false ? 'Fora da tomada' : ''
+    $('batsub').textContent = d.plugged ? t('web_plugged') : d.plugged === false ? t('web_unplugged') : ''
   }
   $('game').hidden = !d.fps
   if (d.fps) {
     $('gname').textContent = d.fps.process.replace(/\.exe$/i, '')
     put('fps', [num(d.fps.fps), ''])
-    $('low').textContent = [d.fps.low1 !== null && `1% low ${num(d.fps.low1)}`, `${num(d.fps.frametimeMs, 1)} ms por quadro`].filter(Boolean).join(' · ')
+    $('low').textContent = [d.fps.low1 !== null && `1% low ${num(d.fps.low1)}`, t('web_frame_time', { ms: num(d.fps.frametimeMs, 1) })].filter(Boolean).join(' · ')
   }
   $('grid').hidden = false
   draw('cgraph')
   draw('ggraph')
 }
 
-function state(text, on, msg) {
-  $('state').textContent = text
+/** Keys of the state and of the sentence that explains it. */
+function state(text, on, note = '') {
+  shown = [text, on, note]
+  $('state').textContent = t(text)
   $('state').className = on ? 'on' : ''
-  // Número velho não pode parecer atual.
+  // An old number can't look current.
   $('grid').className = on ? '' : 'old'
-  $('msg').hidden = !msg
-  $('msg').textContent = msg || ''
+  $('msg').hidden = !note
+  $('msg').textContent = note && t(note)
+}
+
+/** Writes everything again. Runs at the start and when the language or the unit changes on the PC. */
+function speak() {
+  document.documentElement.lang = words.lang
+  for (const el of document.querySelectorAll('[data-t]')) el.textContent = t(el.dataset.t)
+  for (const el of document.querySelectorAll('[data-label]')) el.setAttribute('aria-label', t(el.dataset.label))
+  state(...shown)
+  if (reading) show(reading)
 }
 
 function connect() {
@@ -267,30 +285,37 @@ function connect() {
     const d = JSON.parse(e.data)
     last = Date.now()
     wait = 1000
+    if (d.words) {
+      words = d.words
+      speak()
+    }
     if (d.past) {
       $('pc').textContent = d.pc || 'alkaline'
       $('cname').textContent = d.cpu
       $('gpuname').textContent = d.gpu || ''
       past.cgraph = d.past.map((p) => p[0])
       past.ggraph = d.past.map((p) => p[1])
-      return
     }
-    state('Ao vivo', true)
-    show(d)
+    if (!d.ram) return
+    state('web_live', true)
+    add(past.cgraph, d.cpu.load)
+    add(past.ggraph, d.gpu ? d.gpu.load : null)
+    show((reading = d))
   }
   s.onclose = (e) => {
     if (s !== ws) return
-    if (e.code === 4001) return state('Desconectado', false, 'Este código não vale mais. No PC, abra o Painel remoto do alkaline e leia o QR Code de novo.')
-    if (e.code === 4002) state('Desligado', false, 'O painel foi desligado no PC. Esta página volta sozinha quando ele for ligado.')
-    else state('Sem conexão', false, 'O PC não responde. Confira se ele está ligado, com o alkaline aberto, e se o celular está no mesmo Wi-Fi.')
+    if (e.code === 4001) return state('web_disconnected', false, 'web_expired_note')
+    if (e.code === 4002) state('web_off', false, 'web_off_note')
+    else state('web_offline', false, 'web_offline_note')
     timer = setTimeout(connect, wait)
     wait = Math.min(wait * 1.6, 8000)
   }
 }
 
+speak()
 if (code) {
   connect()
-  // Ao desbloquear o celular, a conexão antiga pode ter morrido sem avisar.
+  // When the phone is unlocked, the old connection may have died without a word.
   const check = () => {
     if (document.hidden || !last || Date.now() - last < 6000 || ws.readyState !== 1) return
     const old = ws
@@ -304,7 +329,7 @@ if (code) {
     if (ws.readyState > 1) { wait = 1000; connect() } else check()
   })
 } else {
-  state('Desconectado', false, 'Abra esta página pelo QR Code que aparece no Painel remoto do alkaline, no PC.')
+  state('web_disconnected', false, 'web_no_code_note')
 }
 addEventListener('resize', () => { draw('cgraph'); draw('ggraph') })
 </script>

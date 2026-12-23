@@ -1,4 +1,4 @@
-import { Component, Suspense, useEffect, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { Button, Empty, Loading } from '@/components/ui'
 import { ConfirmHost } from '@/components/ui/Modal'
 import { Toasts } from '@/components/ui/Toasts'
@@ -12,6 +12,8 @@ import { TitleBar } from '@/layout/TitleBar'
 import { loadApp, useApp } from '@/lib/app'
 import { collectSoon } from '@/lib/memory'
 import { useTab } from '@/lib/nav'
+import { setupStore } from '@/lib/setup'
+import { useStore } from '@/lib/store'
 import { useTelemetryLoop } from '@/lib/telemetry'
 import { TABS, findTab } from '@/modules/registry'
 
@@ -34,26 +36,47 @@ class Guard extends Component<{ children: ReactNode; resetKey: string }, { error
   }
 }
 
+const Setup = lazy(() => import('@/setup/Setup'))
+
 export function App() {
   // Reading the language here draws the whole app again when it changes.
   useI18n()
-  useTelemetryLoop()
-  const app = useApp()
-  const tab = useTab()
-  const view = findTab(tab) ?? TABS[0]!
+  const setup = useStore(setupStore) > 0
 
   useEffect(() => {
     void loadApp().catch(() => undefined)
   }, [])
-  useEffect(collectSoon, [view.id])
 
   return (
     <div className="flex h-full flex-col">
-      <TitleBar />
+      <TitleBar plain={setup} />
+      {setup ? (
+        <Suspense>
+          <Setup />
+        </Suspense>
+      ) : (
+        <Screens />
+      )}
+      <ConfirmHost />
+      <Toasts />
+      <TooltipHost />
+    </div>
+  )
+}
+
+/** Everything below the title bar. It isn't there during the setup: no reading and no check runs behind it. */
+function Screens() {
+  useTelemetryLoop()
+  const app = useApp()
+  const tab = useTab()
+  const view = findTab(tab) ?? TABS[0]!
+  useEffect(collectSoon, [view.id])
+  return (
+    <>
       <div className="flex min-h-0 flex-1">
         <Sidebar />
         <div className="flex min-w-0 flex-1 flex-col">
-          <TabBar version={app?.brand.version} />
+          <TabBar brand={app?.brand} />
           <AdminBanner />
           {/* The key recreates the screen on every tab change, which guarantees that timers and queries are cleaned up. */}
           <main key={view.id} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -66,9 +89,6 @@ export function App() {
         </div>
       </div>
       <CommandPalette />
-      <ConfirmHost />
-      <Toasts />
-      <TooltipHost />
-    </div>
+    </>
   )
 }

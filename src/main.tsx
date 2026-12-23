@@ -1,8 +1,16 @@
 import { StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import { I18nProvider, isLang, loadLang } from './i18n'
+import { I18nProvider, isLang, loadLang, type Lang } from './i18n'
+import { applyUnits, type Units } from './lib/units'
 import type { LabBoot } from '@/types/ipc'
+
+declare global {
+  interface WindowEventMap {
+    /** Sent by the backend to the test windows (`words_changed` in `app.rs`). */
+    'alkaline-words': CustomEvent<{ lang: Lang; units: Units }>
+  }
+}
 
 if (import.meta.env.PROD) {
   // The app is not a page: blocks the context menu and the browser shortcuts that would lose its state.
@@ -36,5 +44,12 @@ const asked = window.__ALKALINE__?.lang ?? new URLSearchParams(location.search).
 // Each window loads only its own code, plus the dictionary of one language.
 const lab = labBoot()
 const words = loadLang(isLang(asked) ? asked : 'en')
-if (lab) void Promise.all([import('./lab/Lab'), words]).then(([{ Lab }]) => show(<Lab boot={lab} />))
+if (lab) {
+  void Promise.all([import('./lab/Lab'), words]).then(([{ Lab }]) => show(<Lab boot={lab} />))
+  // Changed in the main window while this one is open.
+  addEventListener('alkaline-words', (e) => {
+    void loadLang(e.detail.lang)
+    applyUnits(e.detail.units)
+  })
+}
 else void Promise.all([import('./App'), words]).then(([{ App }]) => show(<App />))

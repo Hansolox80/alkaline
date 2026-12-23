@@ -2,6 +2,7 @@ export { cn } from './cn'
 export { Badge, SeverityIcon, type BadgeTone } from './Badge'
 export { Button, IconButton } from './Button'
 export { Card, SectionTitle } from './Card'
+export { Choices, type Choice } from './Choices'
 export {
   Checkbox,
   NumberInput,

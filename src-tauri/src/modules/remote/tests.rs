@@ -57,6 +57,7 @@ fn phone_from_start_to_finish() {
     let mut ws = open(port, &code);
     let hello: serde_json::Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
     assert!(hello["past"].is_array() && hello["cpu"].is_string());
+    assert_eq!(hello["words"]["t"]["web_live"], "Live");
     let live: serde_json::Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
     assert!(live["ram"][1].as_f64().unwrap() > 0.0, "{live}");
     assert_eq!(status(&ctx, ()).unwrap().phone.clients.len(), 1);

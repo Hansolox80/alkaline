@@ -1,8 +1,8 @@
 import { ChevronRight, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Badge, Button, Card, ErrorNote, IconButton, Loading, Modal, SeverityIcon, cn } from '@/components/ui'
+import { Badge, Button, Card, Empty, ErrorNote, IconButton, Loading, Modal, SeverityIcon, cn } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { useApp } from '@/lib/app'
+import { useApp, useConfig } from '@/lib/app'
 import { ago } from '@/lib/format'
 import { intentStore } from '@/lib/nav'
 import { useStore } from '@/lib/store'
@@ -16,11 +16,15 @@ export function AuditCard({ className }: { className?: string }) {
   const { t } = useI18n()
   const { data, busy, error } = useStore(auditStore)
   const [open, setOpen] = useState<string | null>(null)
+  const auto = useConfig()?.auditOnOpen
 
   useEffect(() => {
     const asked = intentStore.get() === 'audit'
     if (asked) intentStore.set(null)
-    void runAudit(asked)
+    if (asked || auto) void runAudit(asked)
+  }, [auto])
+
+  useEffect(() => {
     // Anyone coming back after changing something in Windows finds a fresh check, not the old one.
     const back = () => {
       const last = auditStore.get().data?.ts
@@ -60,7 +64,7 @@ export function AuditCard({ className }: { className?: string }) {
         )
       }
     >
-      {!data && (error ? <ErrorNote error={error} onRetry={() => void runAudit(true)} /> : <Loading text={t('audit.checking')} />)}
+      {!data && <Before error={error} idle={!busy && auto === false} />}
       {data && (
         <>
           <ul className="-mx-2 flex flex-1 flex-col">
@@ -90,6 +94,18 @@ export function AuditCard({ className }: { className?: string }) {
       )}
       {open !== null && data && <AuditDialog findings={list} focus={open} score={data.score} onClose={() => setOpen(null)} />}
     </Card>
+  )
+}
+
+/** The card before the first result. */
+function Before({ error, idle }: { error: unknown; idle: boolean }) {
+  const { t } = useI18n()
+  if (error) return <ErrorNote error={error} onRetry={() => void runAudit(true)} />
+  if (!idle) return <Loading text={t('audit.checking')} />
+  return (
+    <Empty title={t('audit.idle')} action={<Button onClick={() => void runAudit(true)}>{t('audit.run')}</Button>}>
+      {t('audit.idleHint')}
+    </Empty>
   )
 }
 

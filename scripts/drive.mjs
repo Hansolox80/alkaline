@@ -1,16 +1,20 @@
-// Abre o alkaline de verdade, com a depuração do WebView2 ligada, e executa um roteiro contra ele.
-//   node scripts/drive.mjs <alkaline.exe> <roteiro.mjs> [pasta de saída]
-// O roteiro recebe { api, go, shot, usage, close, sleep, log, save }. Os dados do app ficam na pasta de saída,
-// então o histórico da pessoa não é tocado.
+// Opens the real alkaline, with WebView2 debugging turned on, and runs a script against it.
+//   node scripts/drive.mjs <alkaline.exe> <script.mjs> [output folder]
+// The script receives { api, go, shot, usage, close, sleep, log, save, evaluate, fail }. The data of the app stays in the
+// output folder, so the history of the person using the PC isn't touched.
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { cpus } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const [exe, script, out = 'alkaline-val'] = process.argv.slice(2)
 const dir = resolve(out)
-mkdirSync(join(dir, 'dados'), { recursive: true })
+const data = join(dir, 'data')
+mkdirSync(data, { recursive: true })
+// The scripts are about the app itself, not about the Setup Wizard of the first run.
+const config = join(data, 'config.json')
+if (!existsSync(config)) writeFileSync(config, JSON.stringify({ language: 'en', onboarding_completed: true }))
 const PORT = 9333
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -22,7 +26,7 @@ const log = (...a) => {
 }
 const save = (name, value) => writeFileSync(join(dir, name), typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value, null, 1))
 
-const app = spawn(resolve(exe), ['--webview-args', `--remote-debugging-port=${PORT}`], { env: { ...process.env, ALKALINE_DATA_DIR: join(dir, 'dados') }, stdio: 'ignore' })
+const app = spawn(resolve(exe), ['--webview-args', `--remote-debugging-port=${PORT}`], { env: { ...process.env, ALKALINE_DATA_DIR: data }, stdio: 'ignore' })
 let ws
 let id = 0
 const pending = new Map()
@@ -36,7 +40,7 @@ async function connect() {
       .then((l) => l.find((t) => t.type === 'page'))
       .catch(() => undefined)
   }
-  if (!target) throw new Error('A janela não abriu')
+  if (!target) throw new Error('The window did not open')
   ws = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((ok, fail) => Object.assign(ws, { onopen: ok, onerror: fail }))
   ws.onmessage = (m) => {
@@ -44,7 +48,7 @@ async function connect() {
     if (d.id) {
       pending.get(d.id)?.(d)
       pending.delete(d.id)
-    } else if (d.method === 'Runtime.exceptionThrown') log('ERRO NA PÁGINA', d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text)
+    } else if (d.method === 'Runtime.exceptionThrown') log('ERROR ON THE PAGE', d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text)
     else if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') log('console.error', d.params.args.map((a) => a.value ?? a.description).join(' '))
   }
   await cdp('Runtime.enable')
@@ -63,11 +67,11 @@ async function evaluate(expression) {
   return r.result?.result?.value
 }
 
-/** Chama um comando do backend. Erros da API voltam como `{ error }`. */
+/** Calls a command of the backend. API errors come back as `{ error }`. */
 const api = (cmd, args = null) =>
   evaluate(`try { return await window.__TAURI_INTERNALS__.invoke('api', { cmd: ${JSON.stringify(cmd)}, args: ${JSON.stringify(args)} }) } catch (e) { return { error: e } }`)
 
-/** Abre uma aba clicando nela, como a pessoa faria. */
+/** Opens a tab by clicking on it, as a person would. */
 const go = async (tab, wait = 1500) => {
   const found = await evaluate(`
     const pause = () => new Promise((r) => setTimeout(r, 120))
@@ -75,7 +79,7 @@ const go = async (tab, wait = 1500) => {
     if (hit()) return true
     for (const p of document.querySelectorAll('nav button')) { p.click(); await pause(); if (hit()) return true }
     return false`)
-  if (!found) log(`ABA NÃO ENCONTRADA: ${tab}`)
+  if (!found) log(`TAB NOT FOUND: ${tab}`)
   await sleep(wait)
 }
 
@@ -84,7 +88,7 @@ const shot = async (name) => {
   if (r.result?.data) save(`${name}.png`, Buffer.from(r.result.data, 'base64'))
 }
 
-/** Memória privada e CPU do app e dos processos do WebView2 abertos por ele. */
+/** Private memory and CPU of the app and of the WebView2 processes it opened. */
 function processes() {
   const ps = `[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_PerfRawData_PerfProc_Process | Select-Object Name,IDProcess,CreatingProcessID,WorkingSetPrivate,PercentProcessorTime | ConvertTo-Json -Compress`
   const all = JSON.parse(spawnSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', maxBuffer: 1 << 26 }).stdout)
@@ -93,7 +97,7 @@ function processes() {
     grew = false
     for (const p of all) if (!mine.has(p.IDProcess) && mine.has(p.CreatingProcessID)) grew = !!mine.add(p.IDProcess)
   }
-  // O Windows reaproveita números de processo: um programa antigo pode parecer aberto pelo app.
+  // Windows reuses process ids: an old program may look like one opened by the app.
   return all.filter((p) => mine.has(p.IDProcess) && /^(alkaline|msedgewebview2)/i.test(p.Name))
 }
 
@@ -110,16 +114,16 @@ async function usage(label, seconds = 20) {
   log(`${label}: ${mb(b.reduce((s, p) => s + Number(p.WorkingSetPrivate), 0))} MB, CPU ${(cpu * 100).toFixed(2)}%`, b.map((p) => `${p.Name}=${mb(p.WorkingSetPrivate)}`).join(' '))
 }
 
-/** Fecha a janela como o botão X: o app continua na bandeja. */
+/** Closes the window like the X button: the app stays in the tray. */
 const close = async () => {
   await evaluate(`setTimeout(() => window.__TAURI_INTERNALS__.invoke('api', { cmd: 'app.window', args: { action: 'close' } }), 50)`)
   await sleep(3000)
 }
 
 let code = 0
-/** Registra uma falha sem interromper o roteiro; o processo termina com código 1. */
+/** Records a failure without stopping the script; the process ends with exit code 1. */
 const fail = (text) => {
-  log('FALHOU', text)
+  log('FAILED', text)
   code = 1
 }
 try {
@@ -131,6 +135,6 @@ try {
   fail(e.stack ?? String(e))
 } finally {
   app.kill()
-  save('relatorio.txt', lines.join('\n'))
+  save('report.txt', lines.join('\n'))
 }
 process.exit(code)

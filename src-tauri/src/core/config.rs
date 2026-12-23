@@ -21,6 +21,8 @@ pub struct Config {
     pub close_to_tray: bool,
     pub start_minimized: bool,
     pub blackbox_enabled: bool,
+    /// The Health Audit runs by itself when the dashboard opens.
+    pub audit_on_open: bool,
     #[serde(deserialize_with = "temperature_unit")]
     pub temperature_unit: TempUnit,
     #[serde(deserialize_with = "currency")]
@@ -144,6 +146,7 @@ impl Default for Config {
             close_to_tray: true,
             start_minimized: false,
             blackbox_enabled: true,
+            audit_on_open: true,
             temperature_unit: TempUnit::C,
             currency: language.currency(),
             kwh_price: language.currency().kwh_price(),
