@@ -1,6 +1,7 @@
 // Opens the real alkaline, with WebView2 debugging turned on, and runs a script against it.
-//   node scripts/drive.mjs <alkaline.exe> <script.mjs> [output folder]
-// The script receives { api, go, shot, usage, close, sleep, log, save, evaluate, fail }. The data of the app stays in the
+//   node scripts/drive.mjs <alkaline.exe> <script.mjs> [output folder] [--allow-changes]
+// The script receives { api, go, shot, usage, close, sleep, log, save, evaluate, fail, changes }. The steps that change
+// Windows, even the ones undone right after, only run with --allow-changes and the go-ahead of the owner of the PC. The data of the app stays in the
 // output folder, so the history of the person using the PC isn't touched.
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -8,7 +9,9 @@ import { cpus } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const [exe, script, out = 'alkaline-val'] = process.argv.slice(2)
+const words = process.argv.slice(2)
+const [exe, script, out = 'alkaline-val'] = words.filter((w) => !w.startsWith('--'))
+const allowed = words.includes('--allow-changes')
 const dir = resolve(out)
 const data = join(dir, 'data')
 mkdirSync(data, { recursive: true })
@@ -23,6 +26,11 @@ const log = (...a) => {
   const t = a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')
   lines.push(t)
   console.log(t)
+}
+/** Asked before each step that changes Windows. */
+const changes = (step) => {
+  if (!allowed) log(`skipped: ${step} changes Windows (--allow-changes)`)
+  return allowed
 }
 const save = (name, value) => writeFileSync(join(dir, name), typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value, null, 1))
 
@@ -130,7 +138,7 @@ try {
   await connect()
   await sleep(2500)
   const run = (await import(pathToFileURL(resolve(script)))).default
-  await run({ api, go, shot, usage, close, sleep, log, save, evaluate, fail })
+  await run({ api, go, shot, usage, close, sleep, log, save, evaluate, fail, changes })
 } catch (e) {
   fail(e.stack ?? String(e))
 } finally {

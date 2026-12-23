@@ -1,9 +1,9 @@
 // On the validation PC: FPS estimate, bottleneck, overlay, profiles and game library.
-// It changes nothing for good: the power plan switches for a few seconds and goes back.
+// With --allow-changes, a profile switches the power plan for a few seconds and puts it back.
 import { spawn, spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 
-export default async function run({ api, go, shot, usage, sleep, log, save, evaluate, fail }) {
+export default async function run({ api, go, shot, usage, sleep, log, save, evaluate, fail, changes }) {
   await sleep(4000)
   const info = await api('app.info')
   log('version', info?.brand?.version, 'admin', info?.elevated)
@@ -60,29 +60,31 @@ export default async function run({ api, go, shot, usage, sleep, log, save, eval
   }
 
   // Profile with a harmless program in the role of the game
-  const plans = () => spawnSync('powercfg', ['/list'], { encoding: 'latin1' }).stdout
-  const before = plans()
-  const exe = join(process.env.WINDIR, 'System32', 'charmap.exe')
-  const st = await api('profiles.status')
-  const high = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
-  const r = await api('profiles.save', { id: 0, name: 'Test', exe, enabled: true, power: st.plans.find((p) => p.guid === high)?.guid ?? st.plans[0].guid, close: [], reopen: true, overlay: true })
-  if (r?.error) fail(`profiles.save: ${r.error.message}`)
-  else {
-    const p = spawn(exe, [], { stdio: 'ignore' })
-    await sleep(5000)
-    const on = await api('profiles.status')
-    log('profile in use', on.active, on.log[0]?.text)
-    log('overlay', (await api('overlay.status')).on, '| plans meanwhile', plans())
-    if (!on.active) fail('the profile did not start')
-    await go('games.profiles')
-    await shot('profiles')
-    p.kill()
-    await sleep(5000)
-    const off = await api('profiles.status')
-    log('afterwards', off.active, off.log[0]?.text)
-    if (off.active) fail('the profile did not stop')
-    if (plans() !== before) fail(`the list of power plans changed:\n${before}\n${plans()}`)
-    await api('profiles.delete', { id: off.profiles.at(-1).id })
+  if (changes('a game profile with a power plan')) {
+    const plans = () => spawnSync('powercfg', ['/list'], { encoding: 'latin1' }).stdout
+    const before = plans()
+    const exe = join(process.env.WINDIR, 'System32', 'charmap.exe')
+    const st = await api('profiles.status')
+    const high = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
+    const r = await api('profiles.save', { id: 0, name: 'Test', exe, enabled: true, power: st.plans.find((p) => p.guid === high)?.guid ?? st.plans[0].guid, close: [], reopen: true, overlay: true })
+    if (r?.error) fail(`profiles.save: ${r.error.message}`)
+    else {
+      const p = spawn(exe, [], { stdio: 'ignore' })
+      await sleep(5000)
+      const on = await api('profiles.status')
+      log('profile in use', on.active, on.log[0]?.text)
+      log('overlay', (await api('overlay.status')).on, '| plans meanwhile', plans())
+      if (!on.active) fail('the profile did not start')
+      await go('games.profiles')
+      await shot('profiles')
+      p.kill()
+      await sleep(5000)
+      const off = await api('profiles.status')
+      log('afterwards', off.active, off.log[0]?.text)
+      if (off.active) fail('the profile did not stop')
+      if (plans() !== before) fail(`the list of power plans changed:\n${before}\n${plans()}`)
+      await api('profiles.delete', { id: off.profiles.at(-1).id })
+    }
   }
   log('programs that can be closed', (await api('profiles.apps')).slice?.(0, 12).map((a) => `${a.title} (${a.exe})`))
   await go('overview.panel', 3000)

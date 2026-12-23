@@ -211,6 +211,7 @@ Known limits of the environment: no AMD hardware, no PawnIO driver and no RGB co
 
 - **The English build of 1.0.0 on the Alienware**: installer with windows, benchmarks, stress and games
   (`scripts/hw/installer.ps1`, `benchmarks.mjs`, `games.mjs` and `control.mjs`), with the PC free for about 30 minutes.
+  The scripts skip whatever changes Windows unless they get `--allow-changes`, so that a test never touches the person's settings.
 - The PawnIO driver (temperature of each core and RAM timings).
 - AMD cards, iCUE and Chroma with hardware, an external display on a serial port and the installation of WebView2 on a Windows 10 without it.
 - Without a digital signature, SmartScreen warns on the first run.

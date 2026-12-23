@@ -1,6 +1,6 @@
 // On the validation PC: optimizer, startup, USB and COM, cleaner and disk map.
-// Read-only, with two exceptions that the script itself undoes: a Windows tweak turned on and off, and a startup entry
-// created here only to test the switch.
+// Read-only. With --allow-changes, two exceptions that the script itself undoes: a Windows tweak turned on and off, and a
+// startup entry created here only to test the switch.
 import { spawnSync } from 'node:child_process'
 
 const ps = (command) =>
@@ -12,7 +12,7 @@ const TEST = 'alkaline-test'
 const gb = (b) => `${(b / 1024 ** 3).toFixed(2)} GB`
 const mb = (b) => `${(b / 1024 ** 2).toFixed(0)} MB`
 
-export default async function run({ api, go, shot, usage, sleep, log, save, fail }) {
+export default async function run({ api, go, shot, usage, sleep, log, save, fail, changes }) {
   await sleep(4000)
   const info = await api('app.info')
   log('version', info?.brand?.version, 'admin', info?.elevated)
@@ -38,7 +38,7 @@ export default async function run({ api, go, shot, usage, sleep, log, save, fail
   const rows = (await read('optimizer.status')) ?? []
   for (const r of rows) log('tweak', r.id, '| on', r.on, r.reason ?? '', r.pending ? '| waiting for a restart' : '')
   const pick = ['windowed_optimizations', 'disable_game_dvr', 'game_mode'].map((id) => rows.find((r) => r.id === id)).find((r) => r?.on === false && !r.needsAdmin)
-  if (pick) {
+  if (pick && changes(pick.id)) {
     const keys = ['HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences', 'HKCU\\System\\GameConfigStore', 'HKCU\\Software\\Microsoft\\GameBar', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR']
     const state = () => keys.map((k) => reg('query', k)).join('\n')
     const before = state()
@@ -47,7 +47,7 @@ export default async function run({ api, go, shot, usage, sleep, log, save, fail
     log('undo', await api('optimizer.undo', { tweak: pick.id }))
     if (state() !== before) fail(`the Registry did not go back to the original:\n${before}\n---\n${state()}`)
     else log('Registry identical to the original after undoing')
-  } else log('no tweak that is off and needs no Admin; the test of turning on and undoing was skipped')
+  } else if (!pick) log('no tweak that is off and needs no Admin; the test of turning on and undoing was skipped')
   const bg = await read('optimizer.apps')
   log('RAM', bg && `${gb(bg.ram.used)} of ${gb(bg.ram.total)}`, '| programs', bg?.apps.map((a) => `${a.title} ${mb(a.memory)}${a.loses ? ` (${a.loses})` : ''}`).join(' | '))
 
@@ -56,21 +56,23 @@ export default async function run({ api, go, shot, usage, sleep, log, save, fail
   log('startup', st?.items.length, '| boot', st?.boot, '| impact needs Admin', st?.impactNeedsAdmin)
   for (const i of st?.items ?? []) log(' ', i.enabled ? 'on ' : 'off', `[${i.source}${i.machine ? ', everyone' : ''}]`, i.name, '|', i.publisher, i.missing ? '| REMOVED' : '', i.impact ? `| ${i.impact.level}` : '', '|', i.command)
   save('startup-windows.txt', [RUN, 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'HKLM\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run', APPROVED, APPROVED.replace('HKCU', 'HKLM')].map((k) => reg('query', k)).join('\n\n'))
-  reg('add', RUN, '/v', TEST, '/t', 'REG_SZ', '/d', 'C:\\Windows\\System32\\charmap.exe', '/f')
-  try {
-    const find = (l) => l?.items?.find((i) => i.name.includes(TEST) || i.id.includes(TEST))
-    const item = find(await read('startup.list'))
-    if (!item) fail('the test entry did not show up')
-    else {
-      log('test entry', item)
-      if (find(await read('startup.set', { id: item.id, on: false }))?.enabled !== false) fail('the entry did not turn off')
-      log('off', reg('query', APPROVED, '/v', TEST).split(/\r?\n/).at(-1))
-      if (find(await read('startup.set', { id: item.id, on: true }))?.enabled !== true) fail('the entry did not turn on again')
-      log('on again', reg('query', APPROVED, '/v', TEST).split(/\r?\n/).at(-1) || '(no record, as in the beginning)')
+  if (changes('a test startup entry')) {
+    reg('add', RUN, '/v', TEST, '/t', 'REG_SZ', '/d', 'C:\\Windows\\System32\\charmap.exe', '/f')
+    try {
+      const find = (l) => l?.items?.find((i) => i.name.includes(TEST) || i.id.includes(TEST))
+      const item = find(await read('startup.list'))
+      if (!item) fail('the test entry did not show up')
+      else {
+        log('test entry', item)
+        if (find(await read('startup.set', { id: item.id, on: false }))?.enabled !== false) fail('the entry did not turn off')
+        log('off', reg('query', APPROVED, '/v', TEST).split(/\r?\n/).at(-1))
+        if (find(await read('startup.set', { id: item.id, on: true }))?.enabled !== true) fail('the entry did not turn on again')
+        log('on again', reg('query', APPROVED, '/v', TEST).split(/\r?\n/).at(-1) || '(no record, as in the beginning)')
+      }
+    } finally {
+      reg('delete', RUN, '/v', TEST, '/f')
+      reg('delete', APPROVED, '/v', TEST, '/f')
     }
-  } finally {
-    reg('delete', RUN, '/v', TEST, '/f')
-    reg('delete', APPROVED, '/v', TEST, '/f')
   }
   log('changes of alkaline still active', (await read('app.changes'))?.filter((e) => e.status === 'applied').map((e) => e.title))
 

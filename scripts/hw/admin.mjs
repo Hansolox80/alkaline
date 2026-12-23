@@ -1,7 +1,7 @@
 // Full Mode: checks on the validation PC what only works as Administrator.
-//   node scripts/hw/admin.mjs <alkaline.exe> <frames.exe> [output folder]     in an Administrator terminal
+//   node scripts/hw/admin.mjs <alkaline.exe> <frames.exe> [output folder] [--allow-changes]     in an Administrator terminal
 // `frames.exe` comes from `cargo build --release --example frames`.
-// Four changes, all undone and checked here: the limit of each GPU, one fan at a time at 100% for 6 s, HAGS in the
+// With --allow-changes and the go-ahead of the owner of the PC, four changes, all undone and checked here: the limit of each GPU, one fan at a time at 100% for 6 s, HAGS in the
 // Registry (which would only take effect after a restart) and Eco Mode.
 // It talks to the app through standard input and output: no port is open while the app runs as Admin.
 import { spawn, spawnSync } from 'node:child_process'
@@ -9,7 +9,9 @@ import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, rmSync, wr
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 
-const [exe, frames, out = 'alkaline-admin'] = process.argv.slice(2)
+const words = process.argv.slice(2)
+const [exe, frames, out = 'alkaline-admin'] = words.filter((w) => !w.startsWith('--'))
+const allowed = words.includes('--allow-changes')
 const dir = resolve(out)
 const DATA = join(dir, 'data')
 const REPORT = join(dir, 'report.txt')
@@ -281,7 +283,8 @@ try {
   const info = await read('app.info')
   if (!info?.elevated) throw new Error('open the terminal as Administrator')
   log('version', info.brand.version, '|', new Date().toISOString())
-  for (const part of [sensors, disks, history, events, fps, gpu, fans, changes]) {
+  if (!allowed) log('skipped: the GPU limit, the fans and the Windows tweaks change the PC (--allow-changes)')
+  for (const part of [sensors, disks, history, events, fps, ...(allowed ? [gpu, fans, changes] : [])]) {
     const t = performance.now()
     await part().catch((e) => fail(e.stack ?? String(e)))
     log(`(${((performance.now() - t) / 1000).toFixed(0)} s)`)

@@ -170,6 +170,7 @@ and codenames: [VERSIONING.md](VERSIONING.md).
 - **Tests on the person's PC**: wait for the condition with `core::until`, never for a fixed time, and compare Windows with what was there
   before, not with an assumed value. A test doesn't close the person's programs or move the cursor (`core::hud` has its own for tests).
   In tests, `Hive::Hkcu` is a key only of the process, in memory (`core::reg`): stopping halfway changes no setting.
+  In `scripts/hw/`, whatever changes Windows is behind `--allow-changes`, even if undone right after, and takes the person's go-ahead.
 - **An expired deadline proves nothing**: a busy PC answers late. The OpenRGB version, for example, comes from the order of the answers:
   it asks for the version and the count, and only an old server answers the second one directly.
 - **Real-time ETW delivers in batches**, about once per second: use the time of the event (`Event::qpc`), not of its arrival.

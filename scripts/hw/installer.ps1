@@ -1,12 +1,14 @@
 <#
   Tests the installer on the validation PC and leaves Windows as it was.
-    powershell -ExecutionPolicy Bypass -File scripts\hw\installer.ps1 -Setup release\alkaline-1.0.0-setup.exe [-Out folder] [-Quiet]
+    powershell -ExecutionPolicy Bypass -File scripts\hw\installer.ps1 -Setup release\alkaline-1.0.0-setup.exe -AllowChanges [-Out folder] [-Quiet]
+  Installing creates shortcuts and an entry in the list of programs, so it takes -AllowChanges and the go-ahead of the owner of the PC.
   The data of the app stays in the output folder: the person's own data isn't touched. With -Quiet, no window shows up.
 #>
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Setup, [string]$Out = "$env:TEMP\alkaline-val\installer", [switch]$Quiet)
+param([Parameter(Mandatory)][string]$Setup, [string]$Out = "$env:TEMP\alkaline-val\installer", [switch]$Quiet, [switch]$AllowChanges)
 
 $ErrorActionPreference = 'Stop'
+if (-not $AllowChanges) { Write-Host 'Nothing done: installing changes Windows. Ask the owner of the PC and add -AllowChanges.'; exit 2 }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $Setup = (Resolve-Path $Setup).Path
 New-Item $Out -ItemType Directory -Force | Out-Null

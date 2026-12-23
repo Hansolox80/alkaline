@@ -1,6 +1,6 @@
 // On the validation PC: GPU limit, fans, Eco Mode, BIOS Guide and the New PC assistant.
-// Three changes, all undone here and compared with the previous state: Eco Mode, opening with Windows and one tweak of
-// the assistant. No fan and no GPU limit is touched.
+// With --allow-changes, three changes, all undone here and compared with the previous state: Eco Mode, opening with
+// Windows and one tweak of the assistant. No fan and no GPU limit is touched.
 import { spawnSync } from 'node:child_process'
 
 const run1 = (exe, args) => spawnSync(exe, args, { encoding: 'latin1', maxBuffer: 1 << 26 }).stdout.trim()
@@ -14,7 +14,7 @@ const autostart = () => values(RUN)
 const tweaks = () => TWEAKS.map(values).join('\n')
 const gb = (b) => `${(b / 1024 ** 3).toFixed(2)} GB`
 
-export default async function run({ api, go, shot, usage, sleep, log, save, fail }) {
+export default async function run({ api, go, shot, usage, sleep, log, save, fail, changes }) {
   await sleep(4000)
   const info = await api('app.info')
   log('version', info?.brand?.version, 'admin', info?.elevated)
@@ -45,11 +45,11 @@ export default async function run({ api, go, shot, usage, sleep, log, save, fail
   for (const s of pc?.steps ?? []) log('assistant', `[${s.group}]`, s.state, s.title, '|', s.found, s.action ? `| ${s.action.kind ?? ''} ${s.action.target ?? ''}` : '')
 
   // Changes that are undone
-  if (!(await trip('eco', cpuPlan, ['eco.set', { on: true, level: 'light' }], ['eco.set', { on: false }]))) fail('Eco Mode did not limit the processor')
-  if (!(await trip('open-with-windows', autostart, ['app.setAutostart', { mode: 'normal' }], ['app.setAutostart', { mode: 'off' }]))) fail('the startup entry was not created')
+  if (changes('Eco Mode') && !(await trip('eco', cpuPlan, ['eco.set', { on: true, level: 'light' }], ['eco.set', { on: false }]))) fail('Eco Mode did not limit the processor')
+  if (changes('opening with Windows') && !(await trip('open-with-windows', autostart, ['app.setAutostart', { mode: 'normal' }], ['app.setAutostart', { mode: 'off' }]))) fail('the startup entry was not created')
   const step = pc?.steps.find((s) => s.state === 'todo' && ['tweak:windowed_optimizations', 'tweak:disable_game_dvr', 'tweak:game_mode'].includes(s.action?.target))
-  if (step) await trip('assistant', tweaks, ['assistant.apply', { targets: [step.action.target] }], ['assistant.undo'])
-  else log('assistant: no simple tweak left to apply')
+  if (step && changes('a tweak of the assistant')) await trip('assistant', tweaks, ['assistant.apply', { targets: [step.action.target] }], ['assistant.undo'])
+  else if (!step) log('assistant: no simple tweak left to apply')
   log('changes still active', (await read('app.changes'))?.filter((e) => e.status === 'applied').map((e) => e.title))
 
   // Startup, USB, background programs and disk map
