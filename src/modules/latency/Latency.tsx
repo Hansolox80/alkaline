@@ -1,6 +1,6 @@
 import { Lock, RotateCcw } from 'lucide-react'
 import { useMemo } from 'react'
-import { Badge, Button, Card, Empty, Legend, LineChart, Note, Page, Resolve, Table, Td, Term, Th, Tr, type BadgeTone, type ChartSeries } from '@/components/ui'
+import { Badge, Button, Card, Empty, Legend, LineChart, Note, Page, Resolve, Stat, Table, Td, Term, Th, Tr, type BadgeTone, type ChartSeries } from '@/components/ui'
 import { duration, num, pct } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
@@ -46,16 +46,6 @@ export default function Latency() {
         {(d) => <View d={d} />}
       </Resolve>
     </Page>
-  )
-}
-
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <div className="min-w-0">
-      <div className="text-[13px] text-mute">{label}</div>
-      <div className="num mt-0.5 text-[24px] leading-8 font-semibold">{value}</div>
-      {hint && <div className="text-[12.5px] text-mute">{hint}</div>}
-    </div>
   )
 }
 

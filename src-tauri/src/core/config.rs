@@ -90,7 +90,6 @@ pub struct SerialConfig {
 
 impl Default for Config {
     fn default() -> Self {
-        let t = |name: &str, host: &str| PingTarget { name: name.into(), host: host.into() };
         Self {
             theme: "dark".into(),
             sidebar_collapsed: false,
@@ -103,12 +102,7 @@ impl Default for Config {
             hours_per_day: 8.0,
             other_watts: None,
             wake_dgpu: false,
-            ping_targets: vec![
-                t("São Paulo (AWS)", "ec2.sa-east-1.amazonaws.com"),
-                t("Miami (NAP)", "mia-fl-us-ping.vultr.com"),
-                t("Cloudflare", "1.1.1.1"),
-                t("Google DNS", "8.8.8.8"),
-            ],
+            ping_targets: default_targets(),
             overlay: OverlayConfig::default(),
             widget: WidgetConfig::default(),
             remote: RemoteConfig::default(),
@@ -119,6 +113,18 @@ impl Default for Config {
             window: None,
         }
     }
+}
+
+/// Servidores públicos feitos para teste de latência, mais dois DNS que respondem a ping.
+fn default_targets() -> Vec<PingTarget> {
+    [
+        ("São Paulo", "sao-br-ping.vultr.com"),
+        ("Miami", "fl-us-ping.vultr.com"),
+        ("Cloudflare", "1.1.1.1"),
+        ("Google", "8.8.8.8"),
+    ]
+    .map(|(name, host)| PingTarget { name: name.into(), host: host.into() })
+    .to_vec()
 }
 
 impl Default for OverlayConfig {
@@ -182,6 +188,16 @@ impl Config {
         if self.theme != "light" {
             self.theme = "dark".into();
         }
+        self.ping_targets.retain(|t| {
+            !t.host.is_empty()
+                && t.host.len() <= 253
+                && t.host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+        });
+        self.ping_targets.truncate(6);
+        // Lista vazia significa "voltar aos padrões".
+        if self.ping_targets.is_empty() {
+            self.ping_targets = default_targets();
+        }
         self
     }
 }
@@ -212,5 +228,16 @@ mod tests {
         assert_eq!(c.kwh_price, 0.85);
         assert_eq!(c.psu_efficiency, 100.0);
         assert_eq!(c.theme, "dark");
+    }
+
+    #[test]
+    fn servidores_de_ping_invalidos_saem_e_lista_vazia_volta_ao_padrao() {
+        let t = |host: &str| PingTarget { name: "x".into(), host: host.into() };
+        let c =
+            Config { ping_targets: vec![t("a b"), t("http://x"), t("um.exemplo")], ..Default::default() }.sanitized();
+        assert_eq!(c.ping_targets.len(), 1);
+        assert_eq!(c.ping_targets[0].host, "um.exemplo");
+        let c = Config { ping_targets: vec![], ..Default::default() }.sanitized();
+        assert_eq!(c.ping_targets.len(), 4);
     }
 }
