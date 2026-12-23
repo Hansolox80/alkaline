@@ -182,7 +182,7 @@ async function fps() {
 // Sem o limite em vigor (`enforced.power.limit`): nos notebooks ele varia sozinho com o Dynamic Boost.
 const smi = () => run('nvidia-smi', ['--query-gpu=name,power.limit,power.default_limit,clocks.max.graphics', '--format=csv,noheader'])
 
-/** Maior clock e consumo típico da placa NVIDIA com a GPU ocupada por inteiro durante alguns segundos. */
+/** Clock e consumo típicos da placa NVIDIA com a GPU ocupada por inteiro. Só a segunda metade conta: a placa demora a mudar de ritmo. */
 async function fullLoad() {
   const p = spawn(resolve(frames), ['carga', '6'], { stdio: 'ignore' })
   const over = new Promise((r) => p.on('exit', r))
@@ -192,8 +192,11 @@ async function fullLoad() {
     seen.push({ mhz, w })
     await Promise.race([sleep(200), over])
   }
-  const half = seen.slice(seen.length >> 1).map((x) => x.w).sort((a, b) => a - b)
-  return { mhz: Math.max(...seen.map((x) => x.mhz)), w: half[half.length >> 1] }
+  const typical = (k) => {
+    const half = seen.slice(seen.length >> 1).map((x) => x[k]).sort((a, b) => a - b)
+    return half[half.length >> 1]
+  }
+  return { mhz: typical('mhz'), w: typical('w'), seen }
 }
 
 async function gpu() {
@@ -217,6 +220,7 @@ async function gpu() {
     if (smi() !== before || (back && !near(back.limit.current, g.limit.current, g.limit.step))) fail(`${g.name}: o limite não voltou ao original`)
     if (!clock) continue
     const after = await fullLoad()
+    save('gpu.json', { antes: free.seen, limite: held.seen, depois: after.seen })
     const text = (x) => `${x.mhz} MHz e ${x.w} W`
     log('  com carga total:', text(free), 'antes,', text(held), 'com o limite,', text(after), 'depois')
     if (![free, held, after].every((x) => x.mhz > 0)) fail(`${g.name}: o nvidia-smi não informou o clock`)

@@ -2,6 +2,7 @@
 //!
 //! Os identificadores vêm da interface `nvapi_QueryInterface`. Qualquer falha resulta em `None`.
 
+use crate::core::win::system_dll;
 use libloading::os::windows::Library;
 use std::ffi::{c_int, c_uint, c_void};
 
@@ -70,7 +71,7 @@ pub struct ExtraTemps {
 impl Nvapi {
     pub fn load() -> Option<Self> {
         unsafe {
-            let lib = Library::load_with_flags("nvapi64.dll", 0x800).ok()?;
+            let lib = system_dll("nvapi64.dll")?;
             let query: unsafe extern "C" fn(c_uint) -> *const c_void = *lib.get(b"nvapi_QueryInterface\0").ok()?;
             macro_rules! sym {
                 ($id:literal, $t:ty) => {{

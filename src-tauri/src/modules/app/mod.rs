@@ -14,6 +14,8 @@ use std::sync::Arc;
 pub struct Info {
     version: &'static str,
     elevated: bool,
+    /// O app roda com a conta de outra pessoa.
+    other_account: Option<elevation::Accounts>,
     data_dir: String,
     started_ms: u64,
     webview: Option<String>,
@@ -30,6 +32,7 @@ pub fn info(ctx: &Arc<Ctx>, _: ()) -> Res<Info> {
     Ok(Info {
         version: env!("CARGO_PKG_VERSION"),
         elevated: ctx.elevated,
+        other_account: elevation::other_account(),
         data_dir: ctx.paths.root.to_string_lossy().into_owned(),
         started_ms: ctx.started_ms,
         webview: tauri::webview_version().ok(),

@@ -4,7 +4,7 @@
 //! (GPUOpen-LibrariesAndSDKs/ADLX); os métodos usados existem desde a versão 1.0.
 
 use crate::core::error::{ApiError, Res};
-use crate::core::win::wide;
+use crate::core::win::{system_dll, wide};
 use libloading::os::windows::Library;
 use serde::{Deserialize, Serialize};
 use std::ffi::{c_char, c_int, c_void, CStr};
@@ -98,7 +98,7 @@ impl Adlx {
     /// `None` sem driver AMD ou com driver anterior à ADLX (2022).
     pub fn load() -> Option<Self> {
         unsafe {
-            let lib = Library::load_with_flags("amdadlx64.dll", 0x800).ok()?;
+            let lib = system_dll("amdadlx64.dll")?;
             let init: unsafe extern "C" fn(u64, *mut Obj) -> c_int = *lib.get(b"ADLXInitialize\0").ok()?;
             let terminate = lib.get(b"ADLXTerminate\0").ok().map(|f| *f);
             let mut system: Obj = null_mut();

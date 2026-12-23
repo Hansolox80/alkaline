@@ -32,6 +32,10 @@ pub fn local_low() -> Option<PathBuf> {
 pub fn roaming() -> Option<PathBuf> {
     known(&FOLDERID_RoamingAppData)
 }
+/// `C:\Program Files`
+pub fn program_files() -> Option<PathBuf> {
+    known(&FOLDERID_ProgramFiles)
+}
 /// `C:\ProgramData`
 pub fn program_data() -> Option<PathBuf> {
     known(&FOLDERID_ProgramData)

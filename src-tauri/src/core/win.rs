@@ -431,6 +431,12 @@ pub fn wait_pid_exit(pid: u32, timeout: Duration) -> bool {
     }
 }
 
+/// DLL do Windows ou de um driver, procurada só no System32 e nunca ao lado do app.
+pub fn system_dll(name: &str) -> Option<libloading::os::windows::Library> {
+    const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
+    unsafe { libloading::os::windows::Library::load_with_flags(name, LOAD_LIBRARY_SEARCH_SYSTEM32).ok() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

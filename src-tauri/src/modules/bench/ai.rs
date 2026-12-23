@@ -4,6 +4,7 @@
 //! pelo tamanho do modelo, e programas reais alcançam de 55% a 85% desse valor.
 
 use crate::core::providers::gpu::Adapter;
+use crate::core::win::system_dll;
 use crate::core::{ApiError, Res};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
@@ -141,8 +142,9 @@ pub fn vram(a: &Adapter, on: &mut dyn FnMut(f64, f64) -> bool) -> Res<Option<Vra
             })
             .ok_or_else(|| ApiError::new("A placa de vídeo não está mais disponível."))?;
         // Carregada só aqui: o app não gasta memória com o Direct3D fora deste teste.
-        let lib = libloading::Library::new("d3d11.dll").map_err(|e| ApiError::unsupported(e.to_string()))?;
-        let create: libloading::Symbol<CreateDevice> =
+        let lib =
+            system_dll("d3d11.dll").ok_or_else(|| ApiError::unsupported("Este Windows não tem o Direct3D 11."))?;
+        let create: libloading::os::windows::Symbol<CreateDevice> =
             lib.get(b"D3D11CreateDevice\0").map_err(|e| ApiError::unsupported(e.to_string()))?;
         let (mut dev, mut ctx) = (std::ptr::null_mut(), std::ptr::null_mut());
         create(

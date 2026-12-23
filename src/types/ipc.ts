@@ -74,6 +74,8 @@ export type ConfigPatch = DeepPartial<Config>
 export interface AppInfo {
   version: string
   elevated: boolean
+  /** O app roda com a conta de outra pessoa (`app`), não com a de quem usa o PC (`person`). */
+  otherAccount: { app: string; person: string } | null
   dataDir: string
   startedMs: number
   webview: string | null

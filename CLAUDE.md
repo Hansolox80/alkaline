@@ -86,7 +86,8 @@ src-tauri/examples/quadros.rs   programa de teste com FPS conhecido, para confer
 
 ## Armadilhas do Windows já mapeadas
 
-- **DLLs de GPU** (`nvml.dll`, `nvapi64.dll`, `atiadlxx.dll`, `amdadlx64.dll`): só via `libloading` em runtime. Nunca `#[link]`.
+- **DLLs de GPU** (`nvml.dll`, `nvapi64.dll`, `atiadlxx.dll`, `amdadlx64.dll`): só em runtime, por `core::win::system_dll`. Nunca `#[link]`.
+  Ela e o `/DEPENDENTLOADFLAG` de `.cargo/config.toml` limitam a busca ao System32: uma DLL largada ao lado do exe não entra.
 - **Optimus**: consultar NVML acorda a GPU dedicada em notebooks. Antes, `core::providers::gpu` verifica o estado de energia do dispositivo.
 - **PDH** tem nomes traduzidos: use sempre `PdhAddEnglishCounterW`.
 - **WMI/COM**: só pela thread de `core::wmi`, com timeout. Nunca `CoInitialize` em thread do Tokio.
@@ -122,6 +123,8 @@ src-tauri/examples/quadros.rs   programa de teste com FPS conhecido, para confer
   é sensor perdido, não temperatura estável.
 - **Antivírus e backup seguram arquivos** por instantes: leia e grave dados só por `core::paths` (`read_json`, `write_atomic`),
   que tentam de novo e gravam um de cada vez. Histórico de restauração que não abre bloqueia qualquer mudança no Windows.
+- **Conta comum**: o Windows pede a senha de um administrador e o app elevado roda com a conta dele, com outro `HKCU` e outra
+  pasta de dados. `elevation::other_account` percebe e a interface avisa.
 - **Acesso negado** só vira `requires_admin` se o app ainda não estiver elevado (`error::denied_code`).
 - **O Wine perdoa o que o Windows não perdoa**: rode `cargo test` também em um Windows de verdade. Exemplo: o WinHTTP cancela
   a leitura quando a sessão ou a conexão fecha, por isso `core::http::Response` segura as duas até o fim.

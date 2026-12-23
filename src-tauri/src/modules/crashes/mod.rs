@@ -4,6 +4,7 @@ mod codes;
 mod dump;
 
 use crate::core::eventlog::{self, Event};
+use crate::core::folders;
 use crate::core::sys::devices;
 use crate::core::{Ctx, Res};
 use codes::Group;
@@ -119,7 +120,7 @@ pub fn list(_: &Arc<Ctx>, _: ()) -> Res<Report> {
 }
 
 fn minidump_dir() -> PathBuf {
-    PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join("Minidump")
+    folders::windows().unwrap_or_else(|| r"C:\Windows".into()).join("Minidump")
 }
 
 fn read_dumps(dir: &Path) -> (Vec<DumpFile>, DumpAccess) {

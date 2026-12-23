@@ -143,6 +143,10 @@ Limitações conhecidas do ambiente: sem hardware AMD, sem driver PawnIO e sem c
 - Bufferbloat em 27 s, com 55 MB usados, e o download do instalador do WebView2 com a assinatura da Microsoft conferida.
 - `cargo test`: 380 de 384 passaram com o PC ocupado. As quatro falhas eram dos próprios testes, corrigidos depois.
 
+**Validado no Alienware (modo completo, segunda vez, já corrigido)**
+- Limite da GPU em 1470 MHz: em carga total o consumo caiu de 73,5 para 42,8 W e voltou a 75,2 W ao devolver.
+- Latência por driver: 22 intervalos seguidos, nenhum sem DPC. FPS: 135 medidos contra 135,9 entregues; 1% low igual (36).
+
 **Corrigido depois disso**
 - Todo acesso à internet falhava no Windows de verdade: a sessão era fechada antes de ler a resposta, e o Windows cancela a leitura. No Wine funcionava. Afetava a Central de Drivers, o bufferbloat, o HowManyFPS e o instalador do WebView2.
 - A RTX 3060 do notebook informa uma faixa em watts, mas recusa a mudança. O app agora percebe e limita o clock, também no Modo Eco e nos perfis.
@@ -154,9 +158,12 @@ Limitações conhecidas do ambiente: sem hardware AMD, sem driver PawnIO e sem c
   é fixo, os pacotes perdidos entram na conta e a tela avisa se a conexão já falhava em repouso.
 - A linha de comando recusava a entrada do PowerShell, que põe uma marca invisível (BOM) no começo.
 - O título do instalador saía borrado e a última tela da remoção ainda dizia "Apagando os arquivos...".
+- Em uma conta comum, o modo completo abre com a conta do administrador que digitou a senha, e os ajustes pessoais iam para
+  ela sem aviso. A interface agora mostra de quem é a conta.
+- Uma DLL largada ao lado do app portátil podia entrar nele. As do sistema agora só vêm da pasta do Windows.
 
 **Ainda sem validação em hardware**
-- O limite de clock da GPU aplicado de verdade e o driver PawnIO (temperatura por núcleo e tempos da RAM).
+- O driver PawnIO (temperatura por núcleo e tempos da RAM).
 - Placas AMD (ADLX), iCUE e Chroma com hardware, display externo em porta serial e a instalação do WebView2 em um Windows 10 sem ele.
 - Sem assinatura digital: o SmartScreen avisa na primeira abertura.
 

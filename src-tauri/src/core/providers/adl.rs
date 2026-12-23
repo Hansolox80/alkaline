@@ -1,5 +1,6 @@
 //! AMD Radeon via ADL (`atiadlxx.dll`), carregada em tempo de execução.
 
+use crate::core::win::system_dll;
 use libloading::os::windows::{Library, Symbol};
 use std::ffi::{c_char, c_int, c_void};
 
@@ -77,7 +78,7 @@ unsafe extern "C" fn alloc(size: c_int) -> *mut c_void {
 impl Adl {
     pub fn load() -> Option<Self> {
         unsafe {
-            let lib = Library::load_with_flags("atiadlxx.dll", 0x800).ok()?;
+            let lib = system_dll("atiadlxx.dll")?;
             let create: Symbol<
                 unsafe extern "C" fn(unsafe extern "C" fn(c_int) -> *mut c_void, c_int, *mut Ctx) -> c_int,
             > = lib.get(b"ADL2_Main_Control_Create\0").ok()?;

@@ -1,6 +1,8 @@
 //! NVIDIA via NVML (`nvml.dll`), carregada em tempo de execução.
 
 use crate::core::error::{ApiError, Res};
+use crate::core::folders;
+use crate::core::win::system_dll;
 use libloading::os::windows::{Library, Symbol};
 use std::ffi::{c_char, c_int, c_uint, c_ulonglong, c_void, CStr};
 
@@ -9,7 +11,6 @@ type Ret = c_int;
 
 const OK: Ret = 0;
 const INVALID_ARGUMENT: Ret = 2;
-const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -140,9 +141,9 @@ impl Nvml {
     /// `None` quando não há driver NVIDIA.
     pub fn load() -> Option<Self> {
         unsafe {
-            let lib = Library::load_with_flags("nvml.dll", LOAD_LIBRARY_SEARCH_SYSTEM32).ok().or_else(|| {
-                let pf = std::env::var("ProgramFiles").ok()?;
-                Library::new(format!(r"{pf}\NVIDIA Corporation\NVSMI\nvml.dll")).ok()
+            let lib = system_dll("nvml.dll").or_else(|| {
+                // Drivers antigos.
+                Library::new(folders::program_files()?.join(r"NVIDIA Corporation\NVSMI\nvml.dll")).ok()
             })?;
             let f = Fns::load(&lib);
             if f.init.as_ref()?() != OK {

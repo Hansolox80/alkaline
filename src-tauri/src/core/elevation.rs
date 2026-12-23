@@ -1,14 +1,19 @@
 //! Verificação de privilégios e relançamento como Administrador.
 
 use super::error::{ApiError, Res};
-use super::win::{wide, Handle};
-use windows::core::PCWSTR;
+use super::win::{from_wide, pwstr, wide, Handle};
+use serde::Serialize;
+use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{ERROR_CANCELLED, HANDLE, LUID};
 use windows::Win32::Security::{
     AdjustTokenPrivileges, GetTokenInformation, LookupPrivilegeValueW, TokenElevation, LUID_AND_ATTRIBUTES,
     SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES, TOKEN_ELEVATION, TOKEN_PRIVILEGES, TOKEN_QUERY,
 };
+use windows::Win32::System::RemoteDesktop::{
+    WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName, WTS_CURRENT_SESSION,
+};
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken, WaitForSingleObject, INFINITE};
+use windows::Win32::System::WindowsProgramming::GetUserNameW;
 use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -31,6 +36,35 @@ pub fn is_elevated() -> bool {
         .is_ok()
             && e.TokenIsElevated != 0
     }
+}
+
+/// As duas contas em jogo quando o app roda com uma e a pessoa usa o PC com outra.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Accounts {
+    pub app: String,
+    pub person: String,
+}
+
+/// Em uma conta comum, o Windows pede a senha de um administrador e o app passa a rodar com a conta dele. Os ajustes
+/// pessoais e o histórico são então os dessa conta. `None` = é a mesma.
+pub fn other_account() -> Option<Accounts> {
+    let app = unsafe {
+        let mut name = [0u16; 257];
+        GetUserNameW(Some(PWSTR(name.as_mut_ptr())), &mut (name.len() as u32)).ok()?;
+        from_wide(&name)
+    };
+    let person = unsafe {
+        let (mut name, mut size) = (PWSTR::null(), 0);
+        WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSUserName, &mut name, &mut size).ok()?;
+        let text = pwstr(name);
+        WTSFreeMemory(name.0 as *mut _);
+        text
+    };
+    differ(app, person)
+}
+
+fn differ(app: String, person: String) -> Option<Accounts> {
+    (!person.is_empty() && app.to_lowercase() != person.to_lowercase()).then_some(Accounts { app, person })
 }
 
 /// Habilita um privilégio já concedido ao token elevado (ex.: `SeDebugPrivilege`).
@@ -88,5 +122,21 @@ pub fn run_as_admin(params: &str, wait: bool) -> Res<()> {
             Err(ApiError::new("A solicitação de Administrador foi cancelada."))
         }
         Err(e) => Err(e.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conta_diferente_da_pessoa() {
+        let d = |a: &str, p: &str| differ(a.into(), p.into());
+        assert_eq!(d("Ana", "ANA"), None);
+        // Sem resposta do Windows, nada a avisar.
+        assert_eq!(d("Ana", ""), None);
+        assert_eq!(d("Pai", "Ana"), Some(Accounts { app: "Pai".into(), person: "Ana".into() }));
+        // Os testes rodam com a conta de quem está no PC.
+        assert_eq!(other_account(), None);
     }
 }

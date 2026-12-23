@@ -9,7 +9,7 @@ use crate::core::reg::{self, Hive};
 use crate::core::smbios::{self, Smbios};
 use crate::core::sys::storage::{self, PcieLink, PhysicalDisk, Volume};
 use crate::core::sys::{devices, display, firmware};
-use crate::core::win::{boot_time_ms, from_wide, uptime_ms};
+use crate::core::win::{boot_time_ms, from_wide, system_dll, uptime_ms};
 use crate::core::wmi::Wmi;
 use crate::core::{Ctx, Res};
 use serde::Serialize;
@@ -174,8 +174,8 @@ fn os_name(product: &str, build: u32) -> String {
 fn tpm_version() -> Option<&'static str> {
     type Get = unsafe extern "system" fn(u32, *mut [u32; 4]) -> u32;
     unsafe {
-        let lib = libloading::Library::new("tbs.dll").ok()?;
-        let f: libloading::Symbol<Get> = lib.get(b"Tbsi_GetDeviceInfo\0").ok()?;
+        let lib = system_dll("tbs.dll")?;
+        let f: libloading::os::windows::Symbol<Get> = lib.get(b"Tbsi_GetDeviceInfo\0").ok()?;
         let mut info = [1u32, 0, 0, 0];
         if f(16, &mut info) != 0 {
             return None;

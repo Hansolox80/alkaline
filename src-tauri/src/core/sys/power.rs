@@ -1,5 +1,5 @@
 use crate::core::error::{ApiError, Res};
-use crate::core::win::from_wide;
+use crate::core::win::{from_wide, system_dll};
 use serde::Serialize;
 use windows::core::GUID;
 use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
@@ -153,8 +153,8 @@ pub fn mode() -> Option<PowerMode> {
     // Exportada por powrprof.dll desde o Windows 10 1709, sem declaração nos cabeçalhos públicos.
     type Get = unsafe extern "system" fn(*mut GUID) -> u32;
     let g = unsafe {
-        let lib = libloading::Library::new("powrprof.dll").ok()?;
-        let f: libloading::Symbol<Get> = lib.get(b"PowerGetEffectiveOverlayScheme\0").ok()?;
+        let lib = system_dll("powrprof.dll")?;
+        let f: libloading::os::windows::Symbol<Get> = lib.get(b"PowerGetEffectiveOverlayScheme\0").ok()?;
         let mut g = GUID::zeroed();
         (f(&mut g) == 0).then_some(g)?
     };
