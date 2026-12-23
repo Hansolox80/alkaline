@@ -6,7 +6,7 @@ import { api, errorText, useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import { useNow } from '@/lib/telemetry'
 import { toast } from '@/lib/toast'
-import type { Game, GameDetail, StoreId } from '@/types/ipc'
+import type { Game, GameDetail, GameSizes, StoreId } from '@/types/ipc'
 
 const STORES: Record<StoreId, string> = {
   steam: 'Steam',
@@ -17,6 +17,7 @@ const STORES: Record<StoreId, string> = {
   rockstar: 'Rockstar',
   battlenet: 'Battle.net',
   riot: 'Riot',
+  roblox: 'Roblox',
   xbox: 'Xbox',
 }
 
@@ -80,7 +81,7 @@ export default function LibraryPage() {
           list.length === 0 ? (
             <Card>
               <Empty icon={Gamepad2} title="Nenhum jogo encontrado">
-                O alkaline procura jogos instalados por Steam, Epic Games, GOG, EA app, Ubisoft Connect, Rockstar, Battle.net, Riot e Xbox.
+                O alkaline procura jogos instalados por Steam, Epic Games, GOG, EA app, Ubisoft Connect, Rockstar, Battle.net, Riot, Roblox e Xbox.
               </Empty>
             </Card>
           ) : (
@@ -133,7 +134,7 @@ export default function LibraryPage() {
                   {running && sizes.data?.current && ` Medindo ${sizes.data.current}.`}
                 </p>
               </Card>
-              {game ? <Detail key={game.id} g={game} bytes={measured(game)} files={sizes.data?.sizes[game.id]?.files} onCleaned={() => void measure(false)} /> : <Card><Empty icon={Gamepad2} title="Escolha um jogo">Os saves, a pasta de instalação e o que pode ser limpo aparecem aqui.</Empty></Card>}
+              {game ? <Detail key={game.id} g={game} measured={sizes.data?.sizes[game.id]} onCleaned={() => void measure(false)} /> : <Card><Empty icon={Gamepad2} title="Escolha um jogo">Os saves, a pasta de instalação e o que pode ser limpo aparecem aqui.</Empty></Card>}
             </div>
           )
         }
@@ -144,7 +145,7 @@ export default function LibraryPage() {
 
 const open = (target: string) => void api('app.reveal', { target }).catch((e: unknown) => toast.error(errorText(e)))
 
-function Detail({ g, bytes, files, onCleaned }: { g: Game; bytes: number | undefined; files: number | undefined; onCleaned: () => void }) {
+function Detail({ g, measured: m, onCleaned }: { g: Game; measured: GameSizes['sizes'][string] | undefined; onCleaned: () => void }) {
   const q = useApi('library.detail', { id: g.id })
   const launch = async () => {
     try {
@@ -157,7 +158,7 @@ function Detail({ g, bytes, files, onCleaned }: { g: Game; bytes: number | undef
   return (
     <Card eyebrow={STORES[g.store]} title={g.name} action={q.data?.running && <Badge tone="ok">Aberto agora</Badge>}>
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" icon={Play} disabled={!g.launch} onClick={() => void launch()}>
+        <Button variant="primary" icon={Play} tip={g.launch ? undefined : 'Esta loja não informa como iniciar o jogo. O alkaline abre o programa da pasta dele.'} onClick={() => void launch()}>
           Jogar
         </Button>
         <Button icon={FolderOpen} onClick={() => open(g.path)}>
@@ -168,7 +169,7 @@ function Detail({ g, bytes, files, onCleaned }: { g: Game; bytes: number | undef
         </Button>
       </div>
       <div className="mt-5 grid grid-cols-2 gap-6">
-        <Stat label="Tamanho no disco" value={bytes === undefined ? '—' : size(bytes)} hint={files === undefined ? 'Aguardando a medição' : plural(files, 'arquivo', 'arquivos')} />
+        <Stat label="Tamanho no disco" value={m ? size(m.bytes) : '—'} hint={!m ? 'Aguardando a medição' : m.workshop > 0 ? `${size(m.workshop)} da Oficina Steam` : plural(m.files, 'arquivo', 'arquivos')} />
         <Stat label="Informado pela loja" value={g.declared === null ? '—' : size(g.declared)} />
       </div>
       <p className="selectable mt-3 text-[12.5px] break-all text-mute">{g.path}</p>

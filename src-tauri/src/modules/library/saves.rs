@@ -353,11 +353,36 @@ const HELPERS: &[&str] = &[
     "config",
     "dedicated",
     "server",
+    "vconsole",
+    "hammer",
+    "resourcecompiler",
 ];
+
+/// Siglas usadas no nome do programa: "Counter-Strike 2" é cs2.exe e "Grand Theft Auto V" é gta5.exe.
+fn acronyms(name: &str) -> Vec<String> {
+    const ROMAN: [&str; 10] = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
+    let name = name.replace(['\'', '’', '™', '®'], "").to_lowercase();
+    let words: Vec<&str> = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let join = |number: &dyn Fn(usize, &str) -> String| -> String {
+        words
+            .iter()
+            .enumerate()
+            .map(|(i, w)| match ROMAN.iter().position(|r| r == w).filter(|_| i > 0) {
+                Some(n) => number(n + 1, w),
+                None if w.chars().all(|c| c.is_ascii_digit()) => w.to_string(),
+                None => w.chars().take(1).collect(),
+            })
+            .collect()
+    };
+    let mut v = vec![join(&|_, w| w.into()), join(&|n, _| n.to_string())];
+    v.retain(|a| a.len() >= 3);
+    v.dedup();
+    v
+}
 
 /// Candidatos a executável do jogo, do mais provável ao menos.
 pub fn executables(g: &Game) -> Vec<PathBuf> {
-    let names = names(g);
+    let (names, short) = (names(g), acronyms(&g.name));
     let mut l: Vec<(i64, PathBuf)> = vec![];
     scan::walk(&g.path, 5, &mut |p, e| {
         let n = e.name.to_lowercase();
@@ -367,7 +392,7 @@ pub fn executables(g: &Game) -> Vec<PathBuf> {
         }
         let k = norm(stem);
         let mut score = (e.size / 1_000_000).min(200) as i64;
-        if names.contains(&k) {
+        if names.contains(&k) || short.contains(&k) {
             score += 400;
         } else if k.len() >= 3 && names.iter().any(|x| x.contains(&k) || k.contains(x.as_str())) {
             score += 200;
@@ -432,6 +457,7 @@ mod tests {
             declared: None,
             last_played: None,
             launch: None,
+            launch_args: String::new(),
             key: key.into(),
             library: Some(lib),
         }
@@ -521,6 +547,15 @@ mod tests {
     }
 
     #[test]
+    fn siglas_dos_jogos() {
+        assert_eq!(acronyms("Counter-Strike 2"), ["cs2"]);
+        assert_eq!(acronyms("Grand Theft Auto V"), ["gtav", "gta5"]);
+        assert_eq!(acronyms("Baldur's Gate 3"), ["bg3"]);
+        assert_eq!(acronyms("Red Dead Redemption 2"), ["rdr2"]);
+        assert!(acronyms("Hades").is_empty());
+    }
+
+    #[test]
     fn escolhe_o_executavel_do_jogo() {
         let pc = pc("exes");
         let g = game(&pc, "Hades", "steam", "1145360");
@@ -535,6 +570,12 @@ mod tests {
         let l = executables(&g);
         assert!(l[0].ends_with(r"x64\Hades.exe"), "{l:?}");
         assert_eq!(l.len(), 2);
+        // A ferramenta de console da Valve é maior que o próprio jogo.
+        let g = game(&pc, "Counter-Strike 2", "steam", "730");
+        for (p, n) in [(r"game\bin\win64\cs2.exe", 3_000_000), (r"game\bin\win64\assettool.exe", 90_000_000)] {
+            put(g.path.join(p), n);
+        }
+        assert!(executables(&g)[0].ends_with("cs2.exe"));
         std::fs::remove_dir_all(pc.root).unwrap();
     }
 }

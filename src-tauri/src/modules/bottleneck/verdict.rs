@@ -77,15 +77,16 @@ pub fn explain(v: Verdict, r: &Reading, hz: Option<u32>) -> String {
             None if r.fps.is_some() => {
                 "Sobram CPU e GPU. O FPS deve estar preso por um limite do jogo, do driver ou do V-Sync.".into()
             }
-            None => "CPU, GPU e memória de vídeo têm folga agora.".into(),
+            None => "CPU, GPU e memória de vídeo têm folga agora. A conclusão só vale com um jogo rodando.".into(),
         },
         Verdict::Unknown => "Este PC não informa o uso da GPU, então não dá para comparar os dois lados.".into(),
     }
 }
 
-/// O que fazer, do mais eficaz ao menos.
-pub fn tips(v: Verdict) -> &'static [&'static str] {
+/// O que fazer, do mais eficaz ao menos. Com folga e sem FPS medido, não há o que aconselhar.
+pub fn tips(v: Verdict, fps: bool) -> &'static [&'static str] {
     match v {
+        Verdict::None if !fps => &[],
         Verdict::Gpu => &[
             "Use DLSS, FSR ou XeSS no modo Qualidade: é o maior ganho com a menor perda de imagem.",
             "Reduza primeiro ray tracing, sombras e efeitos volumétricos, que pesam mais na GPU.",
@@ -129,6 +130,13 @@ mod tests {
         // As duas no limite: a GPU já entrega tudo que pode.
         assert_eq!(judge(&r(95.0, 99.0, 99.0, 50.0)), Verdict::Gpu);
         assert_eq!(judge(&Reading { gpu: None, ..r(95.0, 99.0, 0.0, 50.0) }), Verdict::Unknown);
+    }
+
+    #[test]
+    fn sem_jogo_nao_aconselha() {
+        assert!(tips(Verdict::None, false).is_empty());
+        assert!(!tips(Verdict::None, true).is_empty());
+        assert!(!tips(Verdict::Gpu, false).is_empty());
     }
 
     #[test]

@@ -2,15 +2,13 @@
 //!
 //! O que foi alterado fica gravado antes de valer. Se o app fechar no meio, a devolução acontece na próxima abertura.
 
-mod apps;
-
 use crate::core::dialogs::{pick, Pick};
 use crate::core::paths::{read_json, write_json};
 use crate::core::rollback::Change;
 use crate::core::sys::power;
 use crate::core::sys::protected::is_protected;
 use crate::core::win::{now_ms, process_path};
-use crate::core::{procs, ApiError, Ctx, Res};
+use crate::core::{apps, procs, ApiError, Ctx, Res};
 use crate::modules::overlay;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -246,12 +244,16 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     let mut plans = power::list();
     // Em alguns PCs o Alto Desempenho vem oculto; ele é criado a partir do modelo quando for usado.
     let copy = power::copy_of(power::HIGH_PERFORMANCE)?;
-    if !plans.iter().any(|p| p.guid == power::HIGH_PERFORMANCE || p.guid == copy) {
-        plans.push(power::Scheme {
-            guid: power::HIGH_PERFORMANCE.into(),
-            name: "Alto desempenho".into(),
-            active: false,
-        });
+    if !plans.iter().any(|p| p.guid == power::HIGH_PERFORMANCE) {
+        match plans.iter_mut().find(|p| p.guid == copy) {
+            // Os perfis guardam o código do modelo; a cópia criada pelo alkaline aparece no lugar dele.
+            Some(p) => p.guid = power::HIGH_PERFORMANCE.into(),
+            None => plans.push(power::Scheme {
+                guid: power::HIGH_PERFORMANCE.into(),
+                name: "Alto desempenho".into(),
+                active: false,
+            }),
+        }
     }
     with(ctx, |s| Status {
         profiles: s.profiles.clone(),

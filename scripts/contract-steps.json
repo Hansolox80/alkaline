@@ -50,5 +50,14 @@
   {"cmd": "library.list"},
   {"cmd": "library.status"},
   {"cmd": "profiles.status"},
-  {"cmd": "profiles.apps"}
+  {"cmd": "profiles.apps"},
+  {"cmd": "optimizer.status"},
+  {"cmd": "optimizer.apps"},
+  {"cmd": "startup.list"},
+  {"cmd": "usbcom.list"},
+  {"cmd": "usbcom.status"},
+  {"cmd": "cleaner.start"},
+  {"cmd": "cleaner.status", "wait": 4000},
+  {"cmd": "diskmap.volumes"},
+  {"cmd": "diskmap.status"}
 ]

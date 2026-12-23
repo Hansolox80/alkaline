@@ -114,7 +114,6 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: boolean }) {
   const q = useApi('estimate.table', { cpu, gpu: own ? null : gpu, resolution: p.resolution, quality: p.quality })
   const monitors = useApi('peripherals.monitors')
   const hz = monitors.data?.find((m) => m.primary)?.current.hz ?? 0
-  const scale = hz > 1 ? hz : 60
   const [online, setOnline] = useState<Online>({})
 
   const rows = useMemo(() => {
@@ -123,6 +122,10 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: boolean }) {
     const dir = sort.desc ? -1 : 1
     return l.sort((a, b) => dir * (sort.key === 'fps' ? a.fps - b.fps || b.name.localeCompare(a.name) : a.name.localeCompare(b.name)))
   }, [q.data, text, p.genre, sort])
+
+  // A maior faixa da lista ocupa a trilha toda, sem deixar um jogo muito leve espremer os outros.
+  const mark = hz > 1 ? hz : 60
+  const scale = Math.max(mark, Math.min(mark * 3, Math.max(0, ...rows.map((g) => g.high))))
 
   const key = (g: Estimate) => [g.id, cpu, gpu, p.resolution, p.quality].join('|')
   const ask = async (g: Estimate) => {
@@ -150,7 +153,7 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: boolean }) {
             rows.length === 0 ? (
               <Empty title="Nenhum jogo com este filtro">Tente outro nome ou gênero.</Empty>
             ) : (
-              <Table className="max-h-[calc(100vh-280px)] min-h-[320px]">
+              <Table>
                 <thead>
                   <tr>
                     <SortTh k="name" sort={sort} onSort={setSort}>
@@ -159,7 +162,7 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: boolean }) {
                     <SortTh k="fps" sort={sort} onSort={setSort} right>
                       FPS médio
                     </SortTh>
-                    <Th className="w-[34%]">{hz > 1 ? `Faixa provável, de 0 aos ${num(hz)} Hz do seu monitor` : 'Faixa provável, de 0 a 60 FPS'}</Th>
+                    <Th className="w-[34%]">{hz > 1 ? `Faixa provável. O traço marca os ${num(hz)} Hz do seu monitor` : 'Faixa provável. O traço marca 60 FPS'}</Th>
                     <Th>Quem limita</Th>
                     {canAsk && <Th right>HowManyFPS</Th>}
                   </tr>
@@ -172,7 +175,7 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: boolean }) {
                         {num(g.fps)}
                       </Td>
                       <Td>
-                        <Range g={g} scale={scale} />
+                        <Range g={g} scale={scale} mark={mark} />
                       </Td>
                       <Td className="whitespace-nowrap text-mute">
                         {g.limit === 'game' ? `Jogo, em ${g.lock} FPS` : g.limit.toUpperCase()}
@@ -205,15 +208,18 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: boolean }) {
   )
 }
 
-/** Trilha de zero à frequência do monitor: cheia até o mínimo provável, translúcida até o máximo. */
-function Range({ g, scale }: { g: Estimate; scale: number }) {
+/** Trilha cheia até o mínimo provável e translúcida até o máximo, com um traço na frequência do monitor. */
+function Range({ g, scale, mark }: { g: Estimate; scale: number; mark: number }) {
   const at = (v: number) => Math.min(100, (v / scale) * 100)
   const [a, b] = [at(g.low), at(g.high)]
   return (
     <div className="flex items-center gap-3">
-      <div className="flex h-2.5 min-w-24 flex-1 overflow-hidden rounded-full border border-line-soft bg-track">
-        <span className="bg-fill" style={{ width: `${a}%` }} />
-        <span className="bg-fill/40" style={{ width: `${b - a}%` }} />
+      <div className="relative h-2.5 min-w-24 flex-1">
+        <div className="flex h-full overflow-hidden rounded-full border border-line-soft bg-track">
+          <span className="bg-fill" style={{ width: `${a}%` }} />
+          <span className="bg-fill/40" style={{ width: `${b - a}%` }} />
+        </div>
+        {mark < scale && <span className="absolute -inset-y-1 w-px bg-ink/70" style={{ left: `${at(mark)}%` }} />}
       </div>
       <span className="num w-20 shrink-0 text-right text-mute">{g.low === g.high ? num(g.low) : `${num(g.low)} a ${num(g.high)}`}</span>
     </div>

@@ -78,11 +78,23 @@ impl Wmi {
         self.run(timeout, move |s| s.query(&ns, &wql, timeout))
     }
 
-    /// Chama um método WMI e devolve os parâmetros de saída.
+    /// Chama um método WMI e devolve os parâmetros de saída. Métodos estáticos usam o nome da classe em `path`.
     pub fn exec(&self, ns: &str, path: &str, class: &str, method: &str, args: Vec<(&str, Arg)>) -> Res<Row> {
+        self.exec_t(ns, path, class, method, args, Duration::from_secs(60))
+    }
+
+    pub fn exec_t(
+        &self,
+        ns: &str,
+        path: &str,
+        class: &str,
+        method: &str,
+        args: Vec<(&str, Arg)>,
+        timeout: Duration,
+    ) -> Res<Row> {
         let (ns, path, class, method) = (ns.to_string(), path.to_string(), class.to_string(), method.to_string());
         let args: Vec<(String, Arg)> = args.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
-        self.run(Duration::from_secs(60), move |s| s.exec(&ns, &path, &class, &method, &args))
+        self.run(timeout, move |s| s.exec(&ns, &path, &class, &method, &args))
     }
 
     fn run<T: Send + 'static>(

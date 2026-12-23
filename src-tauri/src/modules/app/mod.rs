@@ -1,11 +1,10 @@
 //! Comandos do próprio aplicativo: telemetria viva, configurações, janela, elevação e histórico de alterações.
 
 use crate::core::config::Config;
-use crate::core::elevation;
 use crate::core::rollback::Entry;
 use crate::core::telemetry::{Point, Snapshot};
 use crate::core::win::{reveal, shell_open};
-use crate::core::{ApiError, Ctx, Res};
+use crate::core::{dialogs, elevation, restore, ApiError, Ctx, Res};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
@@ -141,6 +140,7 @@ fn is_safe_target(t: &str) -> bool {
         "main.cpl",
         "joy.cpl",
         "ncpa.cpl",
+        "SystemPropertiesProtection.exe",
     ];
     let clean = !t.chars().any(|c| c.is_control() || matches!(c, '"' | '\'' | '<' | '>' | '|' | '^' | '`'));
     clean
@@ -152,6 +152,24 @@ fn is_safe_target(t: &str) -> bool {
 
 pub fn reveal_path(_: &Arc<Ctx>, a: OpenArgs) -> Res<()> {
     reveal(std::path::Path::new(&a.target))
+}
+
+/// Pasta escolhida no seletor do Windows; `None` quando a pessoa cancela.
+pub fn pick_folder(_: &Arc<Ctx>, _: ()) -> Res<Option<std::path::PathBuf>> {
+    dialogs::pick(dialogs::Pick::Folder)
+}
+
+pub fn restore_points(ctx: &Arc<Ctx>, _: ()) -> Res<restore::Points> {
+    restore::list(ctx)
+}
+
+#[derive(Deserialize)]
+pub struct PointArgs {
+    name: String,
+}
+
+pub fn create_restore_point(ctx: &Arc<Ctx>, a: PointArgs) -> Res<restore::Point> {
+    restore::create(ctx, &a.name)
 }
 
 pub fn changes(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Entry>> {

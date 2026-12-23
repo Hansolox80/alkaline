@@ -1,7 +1,9 @@
 //! Infraestrutura compartilhada. Os módulos de funcionalidade dependem só daqui.
 
 pub mod anonymize;
+pub mod apps;
 pub mod b64;
+pub mod cmdline;
 pub mod config;
 pub mod cpuinfo;
 pub mod ctx;
@@ -15,6 +17,7 @@ pub mod folders;
 pub mod fps;
 pub mod frames;
 pub mod frametimes;
+pub mod gpuctl;
 pub mod heavy;
 pub mod host;
 pub mod http;
@@ -32,6 +35,7 @@ pub mod pdh;
 pub mod procs;
 pub mod providers;
 pub mod reg;
+pub mod restore;
 pub mod rollback;
 pub mod scan;
 pub mod smbios;

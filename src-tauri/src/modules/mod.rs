@@ -6,7 +6,9 @@ pub mod app;
 pub mod bench;
 pub mod blackbox;
 pub mod bottleneck;
+pub mod cleaner;
 pub mod crashes;
+pub mod diskmap;
 pub mod disks;
 pub mod energy;
 pub mod estimate;
@@ -15,6 +17,7 @@ pub mod gpu;
 pub mod latency;
 pub mod library;
 pub mod network;
+pub mod optimizer;
 pub mod overlay;
 pub mod overview;
 pub mod peripherals;
@@ -22,9 +25,11 @@ pub mod profiles;
 pub mod ramtest;
 pub mod sensors;
 pub mod snapshots;
+pub mod startup;
 pub mod stress;
 pub mod system;
 pub mod throttling;
+pub mod usbcom;
 
 use crate::core::Ctx;
 use std::sync::Arc;
@@ -63,5 +68,8 @@ pub fn shutdown(ctx: &Arc<Ctx>) {
     overlay::stop();
     bottleneck::shutdown();
     library::shutdown();
+    cleaner::shutdown();
+    diskmap::shutdown();
+    usbcom::shutdown();
     crate::core::fps::stop();
 }

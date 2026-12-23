@@ -1109,7 +1109,7 @@ export interface BottleneckReport {
   gpuTemp: AvgMax | null
 }
 
-export type StoreId = 'steam' | 'epic' | 'gog' | 'ea' | 'ubisoft' | 'rockstar' | 'battlenet' | 'riot' | 'xbox'
+export type StoreId = 'steam' | 'epic' | 'gog' | 'ea' | 'ubisoft' | 'rockstar' | 'battlenet' | 'riot' | 'roblox' | 'xbox'
 
 export interface Game {
   id: string
@@ -1119,12 +1119,14 @@ export interface Game {
   /** Tamanho informado pela loja. */
   declared: number | null
   lastPlayed: number | null
+  /** Endereço da loja que inicia o jogo. Sem ele, o alkaline abre o executável da pasta. */
   launch: string | null
 }
 
 export interface GameSizes {
   running: boolean
-  sizes: Record<string, { bytes: number; files: number }>
+  /** `workshop` é a parte do total que está na Oficina Steam. */
+  sizes: Record<string, { bytes: number; files: number; workshop: number }>
   current: string | null
 }
 
@@ -1141,6 +1143,153 @@ export interface Freed {
   /** Arquivos em uso ou protegidos, mantidos no lugar. */
   kept: number
   keptBytes: number
+}
+
+export type TweakId = 'high_performance' | 'game_mode' | 'disable_game_dvr' | 'hags' | 'windowed_optimizations' | 'disable_mouse_accel'
+
+export interface TweakRow {
+  id: TweakId
+  title: string
+  detail: string
+  /** `null` quando não dá para saber; `reason` diz por quê. */
+  on: boolean | null
+  reason: string | null
+  needsAdmin: boolean
+  needsReboot: boolean
+  /** Já escolhido, à espera de reiniciar o Windows. */
+  pending: boolean
+  /** Quando o alkaline alterou este ajuste, se ainda dá para desfazer. */
+  changed: number | null
+}
+
+export interface BackgroundApps {
+  /** `loses` diz o que para de funcionar enquanto o programa estiver fechado. */
+  apps: (RunningApp & { loses: string | null })[]
+  /** Fechados pelo alkaline e ainda não reabertos, com a memória que ocupavam. */
+  closed: RunningApp[]
+  ram: { used: number; total: number }
+}
+
+export interface RestorePoints {
+  /** Proteção do Sistema ligada; `null` quando o Windows não informa. */
+  enabled: boolean | null
+  points: RestorePoint[]
+}
+
+export interface RestorePoint {
+  id: number
+  name: string
+  ts: number | null
+}
+
+export interface StartupItem {
+  id: string
+  name: string
+  publisher: string | null
+  command: string
+  path: string | null
+  /** O programa não existe mais. */
+  missing: boolean
+  source: 'run' | 'folder' | 'task' | 'app'
+  /** Vale para todos os usuários do PC. */
+  machine: boolean
+  enabled: boolean
+  needsAdmin: boolean
+  changed: boolean
+  impact: { cpuMs: number; diskBytes: number; level: 'low' | 'medium' | 'high' } | null
+}
+
+export interface StartupList {
+  items: StartupItem[]
+  boot: { ts: number; totalMs: number; afterDesktopMs: number } | null
+  impactNeedsAdmin: boolean
+}
+
+export type DeviceKind = 'serial' | 'storage' | 'audio' | 'camera' | 'input' | 'phone' | 'network' | 'printer' | 'other'
+
+export interface UsbGroup {
+  id: string
+  name: string
+  kind: DeviceKind
+  manufacturer: string | null
+  present: boolean
+  /** Pareado por Bluetooth: remover pode exigir parear de novo. */
+  bluetooth: boolean
+  lastSeen: number | null
+  ports: number[]
+  parts: { instanceId: string; name: string; class: string; present: boolean }[]
+}
+
+export interface UsbList {
+  groups: UsbGroup[]
+  /** `used` (aparelho conectado), `absent` (desconectado) ou `stuck` (ninguém usa). */
+  ports: { number: number; state: 'used' | 'absent' | 'stuck'; device: string | null }[]
+  /** Remoções que ainda podem ser desfeitas. */
+  undo: number
+}
+
+export interface UsbJob {
+  running: boolean
+  done: number
+  total: number
+  current: string | null
+  failed: string[]
+}
+
+export interface CleanItem {
+  id: string
+  group: 'shaders' | 'temp' | 'update'
+  title: string
+  detail: string
+  paths: string[]
+  bytes: number
+  files: number
+  /** Recentes demais para apagar; ficam no lugar. */
+  recent: number
+  needsAdmin: boolean
+}
+
+export interface CleanerStatus {
+  running: boolean
+  phase: '' | 'scan' | 'clean'
+  current: string | null
+  items: CleanItem[]
+  scanned: boolean
+  result: { freed: Freed; items: ({ title: string } & Freed)[]; freeBefore: number; freeAfter: number } | null
+}
+
+export interface DiskMapStatus {
+  running: boolean
+  root: string
+  files: number
+  bytes: number
+  /** Espaço usado da unidade. `null` ao medir uma pasta. */
+  used: number | null
+  seconds: number
+  done: boolean
+  /** Pastas que o Windows não deixou ler. */
+  denied: number
+  error: string | null
+}
+
+export interface DiskBlock {
+  /** Pasta que pode ser aberta. `null` em "Arquivos aqui" e "Outras pastas". */
+  id: number | null
+  kind: 'dir' | 'files' | 'rest'
+  name: string
+  size: number
+  files: number
+  inner: { id: number | null; name: string; size: number }[]
+}
+
+export interface DiskView {
+  id: number
+  path: string
+  size: number
+  files: number
+  crumbs: { id: number; name: string }[]
+  blocks: DiskBlock[]
+  big: { path: string; size: number; modified: number }[]
 }
 
 export interface GameProfile {
@@ -1186,6 +1335,9 @@ export interface Commands {
   'app.changes': { args: void; res: ChangeEntry[] }
   'app.revert': { args: { id: number }; res: null }
   'app.revertAll': { args: void; res: { count: number; errors: string[] } }
+  'app.pickFolder': { args: void; res: string | null }
+  'app.restorePoints': { args: void; res: RestorePoints }
+  'app.createRestorePoint': { args: { name: string }; res: RestorePoint }
 
   'overview.audit': { args: { force?: boolean } | void; res: Audit }
   'overview.fix': { args: { target: string }; res: { changed: number; needsReboot: boolean } }
@@ -1280,6 +1432,28 @@ export interface Commands {
   'peripherals.keys': { args: { since?: number; wait?: boolean } | void; res: KeysStatus }
   'peripherals.keysReset': { args: void; res: null }
 
+  'optimizer.status': { args: void; res: TweakRow[] }
+  'optimizer.set': { args: { tweaks: TweakId[]; on: boolean }; res: { changed: number; needsReboot: boolean; failed: { title: string; message: string }[] } }
+  'optimizer.undo': { args: { tweak: TweakId }; res: number }
+  'optimizer.apps': { args: void; res: BackgroundApps }
+  'optimizer.close': { args: { apps: string[] }; res: { closed: string[]; kept: string[]; freed: number } }
+  'optimizer.reopen': { args: { apps: string[] }; res: string[] }
+  'startup.list': { args: void; res: StartupList }
+  'startup.set': { args: { id: string; on: boolean }; res: StartupList }
+  'usbcom.list': { args: void; res: UsbList }
+  'usbcom.status': { args: void; res: UsbJob }
+  'usbcom.remove': { args: { ids: string[] }; res: UsbJob }
+  'usbcom.free': { args: { ports: number[] }; res: UsbList }
+  'usbcom.undo': { args: void; res: UsbJob }
+  'cleaner.status': { args: void; res: CleanerStatus }
+  'cleaner.start': { args: void; res: CleanerStatus }
+  'cleaner.stop': { args: void; res: null }
+  'cleaner.clean': { args: { ids: string[] }; res: CleanerStatus }
+  'diskmap.volumes': { args: void; res: Volume[] }
+  'diskmap.status': { args: void; res: DiskMapStatus }
+  'diskmap.start': { args: { root: string }; res: DiskMapStatus }
+  'diskmap.stop': { args: void; res: null }
+  'diskmap.view': { args: { dir: number } | void; res: DiskView }
   'export.report': { args: { anonymize: boolean }; res: Report }
   'export.save': { args: { ext: 'html' | 'json' | 'png' | 'csv' | 'txt'; name: string; data: string }; res: { path: string | null } }
 }

@@ -1,10 +1,11 @@
 import { Layers, Power, PowerOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Badge, Button, Card, Checkbox, cn, Note, Page, Segmented, SettingRow, Slider, Term, Toggle } from '@/components/ui'
+import { Badge, Button, Card, Checkbox, cn, Note, Page, Segmented, sensorReason, SettingRow, Slider, Term, Toggle } from '@/components/ui'
 import { setConfig, useConfig } from '@/lib/app'
 import { num, pct } from '@/lib/format'
 import { api, errorText, liveFrame, useApi, useVisible } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
+import { useSnapshot } from '@/lib/telemetry'
 import { toast } from '@/lib/toast'
 import type { OverlayConfig, OverlayField, OverlayMetric, OverlayStatus } from '@/types/ipc'
 
@@ -43,6 +44,7 @@ export default function OverlayPage() {
   // Cada resposta nova do backend substitui a do último clique.
   useEffect(() => setStatus(null), [q.data])
   const c = useConfig()?.overlay
+  const cpuTemp = useSnapshot()?.cpu.temp
 
   const act = async (cmd: 'overlay.set' | 'overlay.hotkey', on: boolean) => {
     try {
@@ -114,6 +116,7 @@ export default function OverlayPage() {
                 <Choice key={f.id} label={f.label} checked={c.fields.includes(f.id)} disabled={!c.metrics.includes('cpu') && !c.metrics.includes('gpu')} onChange={(on) => set({ fields: toggled(FIELDS, c.fields, f.id, on) })} />
               ))}
             </div>
+            {cpuTemp && cpuTemp.state !== 'available' && c.metrics.includes('cpu') && c.fields.includes('temp') && <p className="mt-4 text-[13px] text-mute">A temperatura da CPU não aparece no overlay agora. {sensorReason(cpuTemp).replace(/\.?$/, '.')}</p>}
           </Card>
         </div>
         <div className="flex min-w-0 flex-col gap-5">
@@ -210,7 +213,7 @@ function Preview({ c }: { c: OverlayConfig }) {
   const at = { tl: 'items-start justify-start', tr: 'items-start justify-end', bl: 'items-end justify-start', br: 'items-end justify-end' }[c.corner]
   const real = (window.devicePixelRatio || 1) / SHARP
   return (
-    <Card title="Prévia" subtitle={dims ? `Em tamanho real: ${num(dims.w * real)} × ${num(dims.h * real)} pixels` : undefined}>
+    <Card title="Prévia" subtitle={dims ? `Em tamanho real, cerca de ${num(dims.w * real)} × ${num(dims.h * real)} pixels` : undefined}>
       <div className={cn('overlay-scene flex h-[300px] overflow-hidden rounded-lg p-4', at)}>
         <canvas ref={canvas} role="img" aria-label="Prévia do overlay" className={cn('max-w-none', !dims && 'invisible')} style={dims ? { width: dims.w / SHARP, height: dims.h / SHARP } : undefined} />
         {!dims && <span className="absolute self-center text-[13px] text-mute">Escolha ao menos uma leitura para mostrar.</span>}

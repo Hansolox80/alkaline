@@ -86,7 +86,7 @@ fn parse(b: &[u8], each: &mut impl FnMut(Entry)) {
     }
 }
 
-/// Uma pasta do resultado. O índice do pai é sempre menor que o dela.
+/// Uma pasta do resultado. O índice do pai é sempre menor que o dela, e as irmãs ficam lado a lado.
 #[derive(Clone, Debug)]
 pub struct Dir {
     pub name: Box<str>,
@@ -98,9 +98,22 @@ pub struct Dir {
     pub files: u32,
 }
 
+/// Arquivo grande o bastante para aparecer sozinho no resultado.
+#[derive(Clone, Debug)]
+pub struct Big {
+    pub path: String,
+    pub size: u64,
+    pub modified: u64,
+}
+
+/// Tamanho a partir do qual um arquivo é lembrado pelo nome.
+const BIG: u64 = 64 << 20;
+
 pub struct Tree {
     pub root: PathBuf,
     pub dirs: Vec<Dir>,
+    /// Os maiores arquivos, do maior ao menor.
+    pub big: Vec<Big>,
     /// Pastas que o Windows não deixou ler.
     pub denied: u32,
 }
@@ -113,6 +126,7 @@ pub struct Progress {
 
 struct Shared {
     dirs: Vec<Dir>,
+    big: Vec<Big>,
     /// Pasta a ler: índice, caminho e se fica dentro do Windows.
     queue: Vec<(u32, String, bool)>,
     busy: usize,
@@ -137,7 +151,8 @@ pub fn scan(root: &Path, threads: usize, progress: &Progress, cancel: &AtomicBoo
     read_dir(&format!("{top}\\"), &mut vec![], |_| {})
         .map_err(|e| ApiError::from(e).context(&format!("Não foi possível abrir {}", root.display())))?;
     let first = Dir { name: "".into(), parent: 0, size: 0, own: 0, files: 0 };
-    let shared = Mutex::new(Shared { dirs: vec![first], queue: vec![(0, top, false)], busy: 0, denied: 0 });
+    let shared =
+        Mutex::new(Shared { dirs: vec![first], big: vec![], queue: vec![(0, top, false)], busy: 0, denied: 0 });
     let wake = Condvar::new();
     // O mesmo arquivo aparece em várias pastas do Windows (WinSxS); conta uma vez só.
     let seen: Mutex<HashSet<u64>> = Mutex::default();
@@ -165,12 +180,17 @@ pub fn scan(root: &Path, threads: usize, progress: &Progress, cancel: &AtomicBoo
                     drop(g);
                     let (mut own, mut files) = (0, 0);
                     let mut subs: Vec<Box<str>> = vec![];
+                    let mut big: Vec<Big> = vec![];
                     let ok = read_dir(&format!("{path}\\"), &mut buf, |e| {
                         if e.dir {
                             subs.push(e.name.into());
                         } else if !inside || e.id == 0 || seen.lock().insert(e.id) {
                             own += e.disk;
                             files += 1;
+                            if e.disk >= BIG {
+                                let path = format!(r"{}\{}", path.trim_start_matches(r"\\?\"), e.name);
+                                big.push(Big { path, size: e.disk, modified: e.modified });
+                            }
                         }
                     })
                     .is_ok();
@@ -179,6 +199,7 @@ pub fn scan(root: &Path, threads: usize, progress: &Progress, cancel: &AtomicBoo
                     let mut g = shared.lock();
                     g.busy -= 1;
                     g.denied += !ok as u32;
+                    g.big.extend(big);
                     let d = &mut g.dirs[index as usize];
                     (d.own, d.size, d.files) = (own, own, files);
                     for name in subs {
@@ -195,13 +216,15 @@ pub fn scan(root: &Path, threads: usize, progress: &Progress, cancel: &AtomicBoo
     if cancel.load(Ordering::Relaxed) {
         return Ok(None);
     }
-    let Shared { mut dirs, denied, .. } = shared.into_inner();
+    let Shared { mut dirs, mut big, denied, .. } = shared.into_inner();
+    big.sort_by_key(|b| std::cmp::Reverse(b.size));
+    big.truncate(100);
     for i in (1..dirs.len()).rev() {
         let (size, files, parent) = (dirs[i].size, dirs[i].files, dirs[i].parent as usize);
         dirs[parent].size += size;
         dirs[parent].files += files;
     }
-    Ok(Some(Tree { root: root.into(), dirs, denied }))
+    Ok(Some(Tree { root: root.into(), dirs, big, denied }))
 }
 
 /// Percorre arquivos até `depth` níveis abaixo de `root`. Pastas sem acesso são ignoradas.

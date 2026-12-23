@@ -4,6 +4,7 @@
 //! Extras: WMI do fabricante do PC (Admin) e o sidecar com LibreHardwareMonitorLib (Admin + driver PawnIO).
 
 pub mod adl;
+pub mod adlx;
 pub mod battery;
 pub mod cpu;
 pub mod d3dkmt;

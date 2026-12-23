@@ -136,6 +136,14 @@ pub fn boot_time_ms() -> u64 {
     now_ms().saturating_sub(uptime_ms())
 }
 
+/// Identifica a inicialização atual: muda cada vez que o Windows reinicia.
+pub fn boot_id() -> u64 {
+    use super::reg::{read_u32, Hive};
+    const KEY: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters";
+    // Sem o contador do Windows, vale o minuto em que ele ligou.
+    read_u32(Hive::Hklm, KEY, "BootId").map_or_else(|| boot_time_ms() / 60_000, u64::from)
+}
+
 pub fn qpc() -> i64 {
     let mut v = 0;
     unsafe {
@@ -215,16 +223,56 @@ pub fn run_hidden(program: &str, args: &[&str], timeout: Duration) -> Res<String
 
 /// Abre arquivo, pasta ou URL no programa padrão.
 pub fn shell_open(target: &str) -> Res<()> {
-    let t = wide(target);
-    let op = wide("open");
+    shell_run(target, "")
+}
+
+/// O mesmo, com argumentos. Um programa começa na própria pasta, como pelo Explorer.
+pub fn shell_run(target: &str, args: &str) -> Res<()> {
+    let dir = std::path::Path::new(target).parent().filter(|_| target.to_lowercase().ends_with(".exe"));
+    let dir = dir.map(|d| wide(&d.to_string_lossy()));
+    let (op, t, args) = (wide("open"), wide(target), wide(args));
     let r = unsafe {
-        ShellExecuteW(None, PCWSTR(op.as_ptr()), PCWSTR(t.as_ptr()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL)
+        ShellExecuteW(
+            None,
+            PCWSTR(op.as_ptr()),
+            PCWSTR(t.as_ptr()),
+            PCWSTR(args.as_ptr()),
+            dir.as_ref().map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr())),
+            SW_SHOWNORMAL,
+        )
     };
     if r.0 as isize > 32 {
         Ok(())
     } else {
         Err(ApiError::new(format!("Não foi possível abrir {target}")))
     }
+}
+
+/// Texto guardado como referência a um recurso: `@{Pacote?ms-resource://...}` ou `@arquivo.dll,-100`.
+/// Um texto comum volta igual.
+pub fn resource_text(s: &str) -> Option<String> {
+    use windows::Win32::UI::Shell::SHLoadIndirectString;
+    if !s.starts_with('@') {
+        return Some(s.trim().to_string()).filter(|s| !s.is_empty());
+    }
+    let src = wide(s);
+    let mut buf = [0u16; 512];
+    unsafe { SHLoadIndirectString(PCWSTR(src.as_ptr()), &mut buf, None).ok()? };
+    Some(from_wide(&buf).trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// "Nome_hash" de um pacote da Microsoft Store, a partir do nome e do fornecedor declarados por ele.
+/// O hash são os primeiros 64 bits do SHA-256 do fornecedor em UTF-16, escritos em base 32.
+pub fn package_family(name: &str, publisher: &str) -> Option<String> {
+    use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
+    const DIGITS: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
+    let text: Vec<u8> = publisher.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let mut hash = [0u8; 32];
+    unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, &text, &mut hash).ok().ok()? };
+    // 13 dígitos de 5 bits cobrem 65: o último ganha um zero à direita.
+    let bits = u128::from(u64::from_be_bytes(hash[..8].try_into().ok()?)) << 1;
+    let id: String = (0..13).map(|i| DIGITS[(bits >> (60 - 5 * i)) as usize & 31] as char).collect();
+    Some(format!("{name}_{id}"))
 }
 
 /// Mostra um arquivo selecionado no Explorer (ou abre a pasta).

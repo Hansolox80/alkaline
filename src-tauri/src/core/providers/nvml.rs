@@ -74,6 +74,9 @@ table! {
     fan: "nvmlDeviceGetFanSpeed_v2" => fn(Dev, c_uint, *mut c_uint),
     set_fan: "nvmlDeviceSetFanSpeed_v2" => fn(Dev, c_uint, c_uint),
     default_fan: "nvmlDeviceSetDefaultFanSpeed_v2" => fn(Dev, c_uint),
+    fan_range: "nvmlDeviceGetMinMaxFanSpeed" => fn(Dev, *mut c_uint, *mut c_uint),
+    lock_clocks: "nvmlDeviceSetGpuLockedClocks" => fn(Dev, c_uint, c_uint),
+    unlock_clocks: "nvmlDeviceResetGpuLockedClocks" => fn(Dev),
     memory: "nvmlDeviceGetMemoryInfo" => fn(Dev, *mut Memory),
     bar1: "nvmlDeviceGetBAR1MemoryInfo" => fn(Dev, *mut Memory),
     reasons: "nvmlDeviceGetCurrentClocksThrottleReasons" => fn(Dev, *mut c_ulonglong),
@@ -268,6 +271,20 @@ impl Nvml {
         check(unsafe { f(d, (watts * 1000.0).round() as c_uint) }, "Alterar o limite de energia")
     }
 
+    /// Impede que o núcleo passe de `mhz`. Volta ao normal com [`Nvml::unlock_clocks`] ou ao reiniciar o PC.
+    pub fn limit_clock(&self, i: usize, mhz: f64) -> Res<()> {
+        let (d, f) = self.target(i, &self.f.lock_clocks)?;
+        // O mínimo zero deixa a placa economizar energia quando está ociosa.
+        check(unsafe { f(d, 0, mhz.round() as c_uint) }, "Limitar o clock da GPU")
+    }
+    pub fn unlock_clocks(&self, i: usize) -> Res<()> {
+        let (d, f) = self.target(i, &self.f.unlock_clocks)?;
+        check(unsafe { f(d) }, "Liberar o clock da GPU")
+    }
+    pub fn can_limit_clock(&self) -> bool {
+        self.f.lock_clocks.is_some() && self.f.unlock_clocks.is_some()
+    }
+
     pub fn fan_count(&self, i: usize) -> u32 {
         self.uint(i, &self.f.num_fans).unwrap_or(0)
     }
@@ -286,6 +303,12 @@ impl Nvml {
     }
     pub fn can_set_fan(&self) -> bool {
         self.f.set_fan.is_some() && self.f.default_fan.is_some()
+    }
+    /// Faixa (%) aceita pela placa. Muitas não giram abaixo de 30%.
+    pub fn fan_range(&self, i: usize) -> Option<(f64, f64)> {
+        let (mut lo, mut hi) = (0, 0);
+        let f = self.f.fan_range.as_ref()?;
+        (unsafe { f(self.devices.get(i)?.0, &mut lo, &mut hi) } == OK && hi > lo).then_some((lo as f64, hi as f64))
     }
 
     fn target<'a, F>(&'a self, i: usize, f: &'a Option<Symbol<F>>) -> Res<(Dev, &'a Symbol<F>)> {

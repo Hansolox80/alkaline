@@ -67,7 +67,7 @@ function Line({ icon: Icon, name, children }: { icon: LucideIcon; name: string; 
   return (
     <div className="flex items-center gap-2.5 text-[13px]">
       <Icon size={15} strokeWidth={1.6} className="shrink-0 text-mute" aria-hidden />
-      <span>{name}</span>
+      <span className="shrink-0">{name}</span>
       <span className="num ml-auto truncate text-mute">{children}</span>
     </div>
   )
@@ -98,7 +98,7 @@ function Telemetry() {
       <button type="button" onClick={() => go('overview.blackbox')} className="group text-left">
         <Line icon={History} name="Caixa-Preta">
           <span className={cn('group-hover:text-ink', !!bb?.recentIncident && 'text-warn')}>
-            {bb ? (bb.recentIncident ? 'Queda registrada' : bb.recording ? 'Ativo' : 'Desligado') : '—'}
+            {bb ? (bb.recentIncident ? 'Houve queda' : bb.recording ? 'Ativo' : 'Desligado') : '—'}
           </span>
         </Line>
       </button>

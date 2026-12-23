@@ -4,10 +4,11 @@
 //! marcar como `applied`. Se o app cair no meio, o valor original já está salvo e pode ser restaurado.
 
 use super::error::{ApiError, Res};
+use super::gpuctl;
 use super::paths::{read_json, write_json, Paths};
 use super::reg::{self, Hive, RegValue};
 use super::sys::{devices, display, mouse, power, tasks};
-use super::win::now_ms;
+use super::win::{boot_id, boot_time_ms, now_ms};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -54,6 +55,13 @@ pub enum Change {
         name: String,
         backup: PathBuf,
     },
+    /// Limite de energia ou de clock da GPU. Ausente = padrão da placa. O driver o esquece ao reiniciar o PC.
+    GpuLimit {
+        gpu: String,
+        name: String,
+        before: Option<f64>,
+        after: Option<f64>,
+    },
 }
 
 impl Change {
@@ -87,6 +95,16 @@ impl Change {
         Ok(Self::ScheduledTask { path: path.into(), before: tasks::is_enabled(path)?, after })
     }
 
+    pub fn gpu_limit(gpu: &str, after: Option<f64>) -> Res<Self> {
+        let g = gpuctl::find(gpu)?;
+        Ok(Self::GpuLimit { gpu: gpu.into(), before: g.applied(), name: g.name, after })
+    }
+
+    /// Some sozinha quando o PC reinicia.
+    fn is_volatile(&self) -> bool {
+        matches!(self, Self::GpuLimit { .. })
+    }
+
     fn is_noop(&self) -> bool {
         match self {
             Self::Registry { before, after, .. } => before == after,
@@ -96,6 +114,7 @@ impl Change {
             Self::DisplayMode { before, after, .. } => before == after,
             Self::ScheduledTask { before, after, .. } => before == after,
             Self::Device { .. } => false,
+            Self::GpuLimit { before, after, .. } => before == after,
         }
     }
 
@@ -113,6 +132,7 @@ impl Change {
                 devices::backup(instance_id, backup)?;
                 devices::remove(instance_id)
             }
+            Self::GpuLimit { gpu, after, .. } => gpuctl::set_limit(gpu, *after),
         }
     }
 
@@ -131,6 +151,7 @@ impl Change {
             Self::DisplayMode { device, before, .. } => display::set_mode(device, *before),
             Self::ScheduledTask { path, before, .. } => tasks::set_enabled(path, *before),
             Self::Device { instance_id, backup, .. } => devices::restore(instance_id, backup),
+            Self::GpuLimit { gpu, before, .. } => gpuctl::set_limit(gpu, *before),
         }
     }
 
@@ -151,6 +172,7 @@ impl Change {
             Self::DisplayMode { device, .. } => format!("Modo de vídeo de {device}"),
             Self::ScheduledTask { path, .. } => format!("Tarefa agendada {path}"),
             Self::Device { instance_id, .. } => instance_id.clone(),
+            Self::GpuLimit { name, .. } => format!("Limite da {name}"),
         }
     }
 }
@@ -183,7 +205,16 @@ pub struct Entry {
     /// O efeito só aparece depois de reiniciar o PC.
     #[serde(default)]
     pub needs_reboot: bool,
+    /// Inicialização do Windows em que valeu; só nas alterações que somem ao reiniciar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boot: Option<u64>,
     pub change: Change,
+}
+
+impl Entry {
+    pub fn is_active(&self) -> bool {
+        self.status != Status::Reverted
+    }
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -202,13 +233,14 @@ const MAX_REVERTED: usize = 200;
 impl Rollback {
     pub fn load(paths: &Paths) -> Self {
         let file = paths.file("rollback_history.json");
-        let data = read_json::<History>(&file).unwrap_or_else(|| {
+        let mut data = read_json::<History>(&file).unwrap_or_else(|| {
             // Um histórico ilegível ainda pode conter valores originais: guarda uma cópia em vez de sobrescrever.
             if file.exists() {
                 let _ = std::fs::rename(&file, file.with_extension(format!("ilegivel-{}.json", now_ms())));
             }
             History::default()
         });
+        expire(&mut data, boot_id());
         Self { file, data: Mutex::new(data) }
     }
 
@@ -248,6 +280,7 @@ impl Rollback {
             status: Status::Pending,
             reverted_ts: None,
             needs_reboot,
+            boot: change.is_volatile().then(boot_id),
             change: change.clone(),
         });
         self.save(&mut h)?;
@@ -278,34 +311,66 @@ impl Rollback {
     }
 
     pub fn active_count(&self) -> usize {
-        self.data.lock().entries.iter().filter(|e| e.status != Status::Reverted).count()
+        self.data.lock().entries.iter().filter(|e| e.is_active()).count()
     }
 
+    /// Alterações de um módulo que ainda valem, da mais nova para a mais antiga.
+    pub fn active_of(&self, module: &str) -> Vec<Entry> {
+        self.data.lock().entries.iter().rev().filter(|e| e.is_active() && e.module == module).cloned().collect()
+    }
+
+    /// Altera só enquanto `f` roda. O valor original fica gravado em disco nesse intervalo e o histórico não guarda rastro.
+    pub fn temporarily<T>(&self, module: &str, title: &str, change: Change, f: impl FnOnce() -> Res<T>) -> Res<T> {
+        let id = self.apply(module, title, change)?;
+        let r = f();
+        if let Some(id) = id {
+            self.revert(id)?;
+            let mut h = self.data.lock();
+            h.entries.retain(|e| e.id != id);
+            self.save(&mut h)?;
+        }
+        r
+    }
+
+    /// Volta ao que havia antes da alteração. As mais novas no mesmo alvo saem junto: elas partiram de um valor
+    /// que deixa de existir.
     pub fn revert(&self, id: u64) -> Res<()> {
         let mut h = self.data.lock();
         let e = h
             .entries
-            .iter_mut()
+            .iter()
             .find(|e| e.id == id)
             .ok_or_else(|| ApiError::invalid("Alteração não encontrada no histórico"))?;
-        if e.status == Status::Reverted {
+        if !e.is_active() {
             return Ok(());
         }
-        e.change.revert()?;
-        e.status = Status::Reverted;
-        e.reverted_ts = Some(now_ms());
-        self.save(&mut h)
+        let target = e.target.clone();
+        let layers: Vec<usize> = (0..h.entries.len())
+            .rev()
+            .filter(|i| h.entries[*i].is_active() && h.entries[*i].id >= id && h.entries[*i].target == target)
+            .collect();
+        for i in layers {
+            h.entries[i].change.revert()?;
+            h.entries[i].status = Status::Reverted;
+            h.entries[i].reverted_ts = Some(now_ms());
+            self.save(&mut h)?;
+        }
+        Ok(())
     }
 
     /// Desfaz da mais nova para a mais antiga, para que vários ajustes no mesmo alvo terminem no original.
     pub fn revert_all(&self, module: Option<&str>) -> (usize, Vec<String>) {
+        self.revert_where(|e| module.is_none_or(|m| m == e.module))
+    }
+
+    pub fn revert_where(&self, f: impl Fn(&Entry) -> bool) -> (usize, Vec<String>) {
         let ids: Vec<(u64, String)> = self
             .data
             .lock()
             .entries
             .iter()
             .rev()
-            .filter(|e| e.status != Status::Reverted && module.is_none_or(|m| m == e.module))
+            .filter(|e| e.is_active() && f(e))
             .map(|e| (e.id, e.title.clone()))
             .collect();
         let mut ok = 0;
@@ -321,7 +386,15 @@ impl Rollback {
 
     /// Entrada ativa mais antiga de um alvo: guarda o valor original de fábrica dele.
     pub fn find_active(&self, target: &str) -> Option<Entry> {
-        self.data.lock().entries.iter().find(|e| e.status != Status::Reverted && e.target == target).cloned()
+        self.data.lock().entries.iter().find(|e| e.is_active() && e.target == target).cloned()
+    }
+}
+
+/// O que não sobrevive a reiniciar o PC já voltou ao original sozinho.
+fn expire(h: &mut History, boot: u64) {
+    for e in h.entries.iter_mut().filter(|e| e.is_active() && e.boot.is_some_and(|b| b != boot)) {
+        e.status = Status::Reverted;
+        e.reverted_ts = Some(boot_time_ms());
     }
 }
 
@@ -410,6 +483,7 @@ mod tests {
                 status: Status::Pending,
                 reverted_ts: None,
                 needs_reboot: false,
+                boot: None,
                 change: c.clone(),
             }],
         };
@@ -420,5 +494,58 @@ mod tests {
         assert_eq!(rb.active_count(), 1);
         assert_eq!(rb.revert_all(None).0, 1);
         assert_eq!(reg::read_u32(Hive::Hkcu, K, "p"), Some(1));
+    }
+
+    #[test]
+    fn desfazer_uma_camada_antiga_leva_as_novas_junto() {
+        let (rb, _) = engine("camadas");
+        let set = |v: u32| {
+            let c = Change::registry(Hive::Hkcu, K, "camada", Some(RegValue::Dword(v))).unwrap();
+            rb.apply("t", "camada", c).unwrap().unwrap()
+        };
+        let _ = reg::delete_value(Hive::Hkcu, K, "camada");
+        let (a, b, c) = (set(1), set(2), set(3));
+        rb.revert(b).unwrap();
+        assert_eq!(reg::read_u32(Hive::Hkcu, K, "camada"), Some(1));
+        assert_eq!(rb.active_count(), 1);
+        rb.revert(c).unwrap();
+        assert_eq!(reg::read_u32(Hive::Hkcu, K, "camada"), Some(1));
+        rb.revert(a).unwrap();
+        assert_eq!(reg::read_u32(Hive::Hkcu, K, "camada"), None);
+        assert_eq!(rb.active_count(), 0);
+    }
+
+    #[test]
+    fn alteracao_temporaria_nao_deixa_rastro() {
+        let (rb, _) = engine("rb6");
+        reg::write(Hive::Hkcu, K, "t", &RegValue::Dword(7)).unwrap();
+        let seen = rb.temporarily("t", "t", change("t", set(0)), || Ok(reg::read_u32(Hive::Hkcu, K, "t"))).unwrap();
+        assert_eq!(seen, Some(0));
+        assert_eq!(reg::read_u32(Hive::Hkcu, K, "t"), Some(7));
+        assert!(rb.list().is_empty());
+        // Volta ao original também quando a operação falha.
+        assert!(rb.temporarily("t", "t", change("t", set(0)), || Err::<(), _>(ApiError::new("x"))).is_err());
+        assert_eq!(reg::read_u32(Hive::Hkcu, K, "t"), Some(7));
+    }
+
+    #[test]
+    fn limite_de_gpu_expira_ao_reiniciar() {
+        let c = Change::GpuLimit { gpu: "g".into(), name: "GPU".into(), before: None, after: Some(90.0) };
+        let e = |id, boot| Entry {
+            id,
+            ts: 0,
+            module: "tuning".into(),
+            title: "x".into(),
+            target: c.target(),
+            status: Status::Applied,
+            reverted_ts: None,
+            needs_reboot: false,
+            boot,
+            change: c.clone(),
+        };
+        let mut h = History { version: 1, entries: vec![e(1, Some(4)), e(2, Some(5)), e(3, None)] };
+        expire(&mut h, 5);
+        let st: Vec<_> = h.entries.iter().map(|e| e.is_active()).collect();
+        assert_eq!(st, [false, true, true]);
     }
 }

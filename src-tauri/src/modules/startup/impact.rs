@@ -1,0 +1,105 @@
+//! Impacto de cada programa na última inicialização, medido pelo Windows e gravado em `StartupInfo`.
+
+use crate::core::folders;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Impact {
+    pub cpu_ms: f64,
+    pub disk_bytes: f64,
+    /// Mesmas faixas do Gerenciador de Tarefas: `low`, `medium` ou `high`.
+    pub level: &'static str,
+}
+
+/// A medição mais recente, por caminho em minúsculas. Vazia sem Admin.
+pub fn read() -> HashMap<String, Impact> {
+    latest().and_then(|p| std::fs::read(p).ok()).map(|b| parse(&decode(&b))).unwrap_or_default()
+}
+
+fn latest() -> Option<PathBuf> {
+    let dir = folders::windows()?.join(r"System32\WDI\LogFiles\StartupInfo");
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("xml")))
+        .max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok())
+}
+
+fn decode(b: &[u8]) -> String {
+    match b {
+        [0xff, 0xfe, rest @ ..] => String::from_utf16_lossy(
+            &rest.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>(),
+        ),
+        _ => String::from_utf8_lossy(b).trim_start_matches('\u{feff}').to_string(),
+    }
+}
+
+fn parse(xml: &str) -> HashMap<String, Impact> {
+    // A declaração cita UTF-16, mas o texto já chega decodificado.
+    let body = xml.find("?>").map_or(xml, |i| &xml[i + 2..]);
+    let Ok(doc) = roxmltree::Document::parse(body.trim_start()) else { return HashMap::new() };
+    let mut out: HashMap<String, Impact> = HashMap::new();
+    for p in doc.descendants().filter(|n| n.has_tag_name("Process")) {
+        let Some(name) = p.attribute("Name") else { continue };
+        let read = |tag: &str| {
+            let n = p.children().find(|c| c.has_tag_name(tag))?;
+            let v: f64 = n.text()?.trim().parse().ok()?;
+            Some((v, n.attribute("Units").unwrap_or_default().to_lowercase()))
+        };
+        // Sem as duas medidas, ou em uma unidade desconhecida, não há o que afirmar.
+        let (Some((cpu, us)), Some((disk, bytes))) = (read("CpuUsage"), read("DiskUsage")) else { continue };
+        if us != "us" || bytes != "bytes" {
+            continue;
+        }
+        let i = out.entry(name.trim_matches('"').to_lowercase()).or_default();
+        i.cpu_ms += cpu / 1000.0;
+        i.disk_bytes += disk;
+        i.level = level(i.cpu_ms, i.disk_bytes);
+    }
+    out
+}
+
+/// Faixas publicadas pela Microsoft: alto acima de 1 s de CPU ou 3 MB de disco; médio acima de 300 ms ou 300 KB.
+fn level(cpu_ms: f64, disk: f64) -> &'static str {
+    const KB: f64 = 1024.0;
+    if cpu_ms > 1000.0 || disk > 3.0 * KB * KB {
+        "high"
+    } else if cpu_ms >= 300.0 || disk >= 300.0 * KB {
+        "medium"
+    } else {
+        "low"
+    }
+}
+
+pub fn of(m: &HashMap<String, Impact>, path: &str) -> Option<Impact> {
+    m.get(&path.to_lowercase()).copied()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_a_medicao_do_windows() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-16"?>
+<StartupData>
+  <Process Name="C:\Apps\Discord.exe" PID="10"><DiskUsage Units="bytes">1048576</DiskUsage><CpuUsage Units="us">200000</CpuUsage></Process>
+  <Process Name="C:\Apps\Discord.exe" PID="11"><DiskUsage Units="bytes">0</DiskUsage><CpuUsage Units="us">900000</CpuUsage></Process>
+  <Process Name="C:\Apps\leve.exe" PID="12"><DiskUsage Units="bytes">1000</DiskUsage><CpuUsage Units="us">1000</CpuUsage></Process>
+  <Process Name="C:\Apps\semdados.exe" PID="13"/>
+</StartupData>"#;
+        let mut utf16 = vec![0xff, 0xfe];
+        utf16.extend(xml.encode_utf16().flat_map(u16::to_le_bytes));
+        let m = parse(&decode(&utf16));
+        let d = of(&m, r"c:\apps\DISCORD.exe").unwrap();
+        assert_eq!((d.cpu_ms, d.level), (1100.0, "high"));
+        assert_eq!(of(&m, r"C:\Apps\leve.exe").unwrap().level, "low");
+        assert!(of(&m, r"C:\Apps\semdados.exe").is_none());
+        assert_eq!(level(10.0, 400.0 * 1024.0), "medium");
+        assert!(parse("lixo").is_empty());
+    }
+}

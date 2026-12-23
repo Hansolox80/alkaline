@@ -1,9 +1,8 @@
-//! Fechar programas em segundo plano durante o jogo e reabri-los depois.
+//! Programas em segundo plano: listar, fechar com segurança e reabrir.
 
-use crate::core::procs;
-use crate::core::sys::protected::is_protected;
-use crate::core::win::{file_info, kill_process, process_path, shell_open};
-use crate::core::{elevation, Res};
+use super::sys::protected::is_protected;
+use super::win::{file_info, kill_process, process_path, shell_open};
+use super::{elevation, folders, procs, Res};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::os::windows::process::CommandExt;
@@ -12,7 +11,7 @@ use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Programa aberto que pode ser fechado durante o jogo.
+/// Programa aberto que pode ser fechado sem afetar o Windows.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct App {
@@ -37,7 +36,7 @@ fn mine() -> Vec<procs::Proc> {
 pub fn running() -> Vec<App> {
     let windows = visible_windows();
     let mut by: HashMap<String, App> = HashMap::new();
-    let win = crate::core::folders::windows().map(|p| p.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let win = folders::windows().map(|p| p.to_string_lossy().to_lowercase()).unwrap_or_default();
     for p in mine() {
         let a = by.entry(p.name.to_lowercase()).or_insert_with(|| App {
             exe: p.name.clone(),

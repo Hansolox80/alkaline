@@ -35,6 +35,10 @@
   --series-2: #7e8793;
   --series-3: #aab2bc;
   --series-4: #636b75;
+  --tile: #2c3137;
+  --tile-hover: #343a41;
+  --tile-in: #3b424a;
+  --tile-hot: #4a525c;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 8px 24px -12px rgba(0, 0, 0, 0.35);
   --shadow-pop: 0 12px 40px rgba(0, 0, 0, 0.5);
   color-scheme: dark;
@@ -67,6 +71,10 @@
   --series-2: #8a929c;
   --series-3: #626a74;
   --series-4: #a9b0b9;
+  --tile: #eef0f3;
+  --tile-hover: #e5e8ec;
+  --tile-in: #dce0e6;
+  --tile-hot: #cbd1d9;
   --shadow: 0 1px 2px rgba(24, 27, 31, 0.04), 0 6px 20px -12px rgba(24, 27, 31, 0.12);
   --shadow-pop: 0 12px 40px rgba(24, 27, 31, 0.18);
   color-scheme: light;
@@ -94,6 +102,11 @@
   --color-ok-2: var(--ok-2);
   --color-warn: var(--warn);
   --color-crit: var(--crit);
+  /* Blocos do mapa de disco: pasta e subpasta, em repouso e sob o cursor. */
+  --color-tile: var(--tile);
+  --color-tile-hover: var(--tile-hover);
+  --color-tile-in: var(--tile-in);
+  --color-tile-hot: var(--tile-hot);
   --shadow-card: var(--shadow);
   --shadow-pop: var(--shadow-pop);
 }

@@ -113,7 +113,7 @@ pub fn now(ctx: &Arc<Ctx>, _: ()) -> Res<Now> {
         monitor_hz: hz,
         verdict,
         text: explain(verdict, &r, hz),
-        tips: tips(verdict),
+        tips: tips(verdict, r.fps.is_some()),
     })
 }
 
@@ -354,7 +354,7 @@ fn report(process: &str, seconds: f64, samples: &[Sample], ms: &[f32], hz: Optio
             "A memória RAM ficou quase cheia. Feche programas em segundo plano ou considere mais memória.".into(),
         );
     }
-    list.extend(tips(verdict).iter().map(|t| t.to_string()));
+    list.extend(tips(verdict, avg.fps.is_some()).iter().map(|t| t.to_string()));
     Report {
         id: now_ms(),
         process: process.into(),

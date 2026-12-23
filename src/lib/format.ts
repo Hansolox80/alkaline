@@ -35,7 +35,8 @@ export function size(bytes: number, digits = 1): string {
   const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
   let i = 0
   let v = bytes
-  while (v >= 1024 && i < u.length - 1) {
+  // Troca de unidade em 1000 para nunca mostrar quatro dígitos ("1.002 MB").
+  while (v >= 1000 && i < u.length - 1) {
     v /= 1024
     i++
   }

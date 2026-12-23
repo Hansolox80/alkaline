@@ -187,11 +187,7 @@ pub fn fix(ctx: &Arc<Ctx>, a: FixArgs) -> Res<Fixed> {
             if t.needs_admin() {
                 ctx.require_admin("Este ajuste")?;
             }
-            let mut n = 0;
-            for c in t.changes(true)? {
-                n += ctx.rollback.apply_with("overview", t.title(), c, t.needs_reboot())?.is_some() as usize;
-            }
-            Fixed { changed: n, needs_reboot: t.needs_reboot() }
+            Fixed { changed: t.set(&ctx.rollback, "overview", true)?, needs_reboot: t.needs_reboot() }
         }
         _ => return Err(bad()),
     };

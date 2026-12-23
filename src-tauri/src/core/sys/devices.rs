@@ -2,6 +2,7 @@
 
 use crate::core::elevation::enable_privilege;
 use crate::core::error::{ApiError, Res};
+use crate::core::reg::{self, Hive};
 use crate::core::win::{from_wide, wide};
 use serde::Serialize;
 use std::path::Path;
@@ -234,6 +235,9 @@ pub fn interfaces(class: &GUID) -> Vec<(String, String)> {
 }
 
 const ENUM: &str = r"SYSTEM\CurrentControlSet\Enum";
+const CLASS: &str = r"SYSTEM\CurrentControlSet\Control\Class";
+/// Pede ao Windows para instalar o driver de novo na próxima conexão.
+const CONFIGFLAG_REINSTALL: u32 = 0x20;
 
 struct Key(HKEY);
 impl Drop for Key {
@@ -244,12 +248,12 @@ impl Drop for Key {
     }
 }
 
-/// Abre a chave `Enum` ignorando a ACL do SYSTEM, com os privilégios de backup/restauração do Administrador.
-fn backup_key(instance_id: &str, for_restore: bool) -> Res<Key> {
+/// Abre uma chave do sistema ignorando a ACL do SYSTEM, com os privilégios de backup/restauração do Administrador.
+fn backup_key(path: &str, for_restore: bool) -> Res<Key> {
     if !enable_privilege("SeBackupPrivilege") || !enable_privilege("SeRestorePrivilege") {
         return Err(ApiError::admin("Salvar e restaurar dispositivos"));
     }
-    let path = wide(&format!(r"{ENUM}\{instance_id}"));
+    let path = wide(path);
     let mut k = HKEY::default();
     unsafe {
         let r = if for_restore {
@@ -278,12 +282,39 @@ fn backup_key(instance_id: &str, for_restore: bool) -> Res<Key> {
     Ok(Key(k))
 }
 
-/// Exporta o registro do dispositivo para um arquivo hive, usado depois por [`restore`].
-pub fn backup(instance_id: &str, file: &Path) -> Res<()> {
-    let k = backup_key(instance_id, false)?;
+fn save_key(path: &str, file: &Path) -> Res<()> {
+    let k = backup_key(path, false)?;
     let _ = std::fs::remove_file(file);
     let f = wide(&file.to_string_lossy());
     unsafe { RegSaveKeyExW(k.0, PCWSTR(f.as_ptr()), None, REG_LATEST_FORMAT).ok()? };
+    Ok(())
+}
+
+fn load_key(path: &str, file: &Path) -> Res<()> {
+    let k = backup_key(path, true)?;
+    let f = wide(&file.to_string_lossy());
+    unsafe { RegRestoreKeyW(k.0, PCWSTR(f.as_ptr()), REG_FORCE_RESTORE).ok()? };
+    Ok(())
+}
+
+/// Chave de driver do dispositivo dentro de `Control\Class`: "{guid}\0007".
+fn driver_key(instance_id: &str) -> Option<String> {
+    let d = reg::read_str(Hive::Hklm, &format!(r"{ENUM}\{instance_id}"), "Driver")?;
+    Some(format!(r"{CLASS}\{d}"))
+}
+
+fn driver_file(file: &Path) -> std::path::PathBuf {
+    file.with_extension("driver")
+}
+
+/// Exporta o registro do dispositivo e a configuração do driver dele para arquivos usados depois por [`restore`].
+pub fn backup(instance_id: &str, file: &Path) -> Res<()> {
+    save_key(&format!(r"{ENUM}\{instance_id}"), file)?;
+    let extra = driver_file(file);
+    let _ = std::fs::remove_file(&extra);
+    if let Some(k) = driver_key(instance_id).filter(|k| reg::exists(Hive::Hklm, k)) {
+        save_key(&k, &extra)?;
+    }
     Ok(())
 }
 
@@ -291,10 +322,20 @@ pub fn restore(instance_id: &str, file: &Path) -> Res<()> {
     if !file.exists() {
         return Err(ApiError::new("A cópia de segurança deste dispositivo não existe mais."));
     }
-    let k = backup_key(instance_id, true)?;
-    let f = wide(&file.to_string_lossy());
-    unsafe { RegRestoreKeyW(k.0, PCWSTR(f.as_ptr()), REG_FORCE_RESTORE).ok()? };
-    drop(k);
+    let path = format!(r"{ENUM}\{instance_id}");
+    load_key(&path, file)?;
+    let extra = driver_file(file);
+    let driver = driver_key(instance_id);
+    match driver.filter(|_| extra.exists()) {
+        // O número pode ter passado para outro dispositivo; nesse caso o Windows reinstala o driver sozinho.
+        Some(k) if !reg::exists(Hive::Hklm, &k) => load_key(&k, &extra)?,
+        _ => {
+            let k = backup_key(&path, true)?;
+            let flags = reg::read_u32(Hive::Hklm, &path, "ConfigFlags").unwrap_or(0) | CONFIGFLAG_REINSTALL;
+            let name = wide("ConfigFlags");
+            unsafe { RegSetValueExW(k.0, PCWSTR(name.as_ptr()), None, REG_DWORD, Some(&flags.to_le_bytes())).ok()? };
+        }
+    }
     rescan();
     Ok(())
 }
@@ -318,9 +359,33 @@ pub fn rescan() {
     unsafe {
         let mut root = 0;
         if CM_Locate_DevNodeW(&mut root, PCWSTR::null(), CM_LOCATE_DEVNODE_NORMAL) == CR_SUCCESS {
-            let _ = CM_Reenumerate_DevNode(root, CM_REENUMERATE_NORMAL);
+            let _ = CM_Reenumerate_DevNode(root, CM_REENUMERATE_ASYNCHRONOUS);
         }
     }
+}
+
+/// Aparelho físico ao qual a entrada pertence. As partes de um mesmo aparelho têm o mesmo código.
+/// `None` para o que é do próprio PC.
+pub fn container(dev: u32) -> Option<GUID> {
+    const PC: GUID = GUID::from_u128(0x00000000_0000_0000_ffff_ffffffffffff);
+    let (ty, b) = prop_raw(dev, &DEVPKEY_Device_ContainerId)?;
+    if ty != DEVPROP_TYPE_GUID || b.len() != 16 {
+        return None;
+    }
+    let n = |r: std::ops::Range<usize>| b[r].iter().rev().fold(0u32, |a, x| (a << 8) | *x as u32);
+    let g = GUID::from_values(n(0..4), n(4..6) as u16, n(6..8) as u16, b[8..16].try_into().ok()?);
+    (g != PC && g != GUID::zeroed()).then_some(g)
+}
+
+/// Nome que o aparelho informou ao ser conectado.
+pub fn bus_name(dev: u32) -> Option<String> {
+    prop_str(dev, &DEVPKEY_Device_BusReportedDeviceDesc)
+}
+
+/// Porta serial da entrada: 3 para "COM3".
+pub fn com_port(instance_id: &str) -> Option<u32> {
+    let key = format!(r"{ENUM}\{instance_id}\Device Parameters");
+    reg::read_str(Hive::Hklm, &key, "PortName")?.strip_prefix("COM")?.parse().ok()
 }
 
 /// Texto dos códigos de problema mais comuns do Gerenciador de Dispositivos.

@@ -4,7 +4,7 @@ use super::{mouse, power};
 use crate::core::error::{ApiError, Res};
 use crate::core::providers::d3dkmt;
 use crate::core::reg::{self, Hive, RegValue};
-use crate::core::rollback::Change;
+use crate::core::rollback::{Change, Entry, Rollback};
 use serde::{Deserialize, Serialize};
 
 const GAMEBAR: &str = r"Software\Microsoft\GameBar";
@@ -129,6 +129,45 @@ impl Tweak {
     }
 }
 
+impl Tweak {
+    /// O que o alkaline alterou neste ajuste e ainda vale. Mudanças temporárias dos perfis não contam.
+    pub fn active(self, rb: &Rollback) -> Vec<Entry> {
+        let targets: Vec<String> = self.changes(false).unwrap_or_default().iter().map(|c| c.target()).collect();
+        rb.list()
+            .into_iter()
+            .filter(|e| e.is_active() && e.module != "profiles" && targets.contains(&e.target))
+            .collect()
+    }
+
+    /// Volta ao que era antes do alkaline. Devolve quantas alterações foram desfeitas.
+    pub fn undo(self, rb: &Rollback) -> Res<usize> {
+        let ids: Vec<u64> = self.active(rb).iter().map(|e| e.id).collect();
+        for id in &ids {
+            rb.revert(*id)?;
+        }
+        Ok(ids.len())
+    }
+
+    /// Liga ou desliga. Quando o estado pedido é o original, desfaz em vez de empilhar outra alteração.
+    pub fn set(self, rb: &Rollback, module: &str, on: bool) -> Res<usize> {
+        if self.is_on()? == on {
+            return Ok(0);
+        }
+        let mut n = self.undo(rb)?;
+        if self.is_on()? != on {
+            for c in self.changes(on)? {
+                n += rb.apply_with(module, self.title(), c, self.needs_reboot())?.is_some() as usize;
+            }
+        }
+        Ok(n)
+    }
+
+    /// A escolha já foi feita, mas o Windows só a aplica depois de reiniciar.
+    pub fn pending(self) -> bool {
+        self == Self::Hags && self.is_on().is_ok_and(|on| on != d3dkmt::hw_sched_any().enabled)
+    }
+}
+
 /// A captura contínua ("gravar o que aconteceu") está ligada. Vem desligada de fábrica.
 pub fn records_background() -> bool {
     reg::read_u32(Hive::Hkcu, GAME_DVR, "HistoricalCaptureEnabled").unwrap_or(0) != 0
@@ -167,11 +206,14 @@ fn set_pair(s: &str, key: &str, value: &str) -> String {
     out
 }
 
+/// Os testes que mexem nos ajustes reais do usuário não podem correr juntos.
+#[cfg(test)]
+pub static TEST: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::paths::{temp_dir, Paths};
-    use crate::core::rollback::Rollback;
 
     #[test]
     fn lista_de_preferencias_preserva_as_outras() {
@@ -183,6 +225,7 @@ mod tests {
 
     #[test]
     fn liga_e_desfaz_ajustes_do_usuario() {
+        let _one = TEST.lock();
         let rb = Rollback::load(&Paths::at(temp_dir("tweaks")));
         for t in [Tweak::GameMode, Tweak::DisableGameDvr, Tweak::WindowedOptimizations] {
             let before = t.is_on().unwrap();
@@ -194,5 +237,18 @@ mod tests {
             assert!(errs.is_empty(), "{errs:?}");
             assert_eq!(t.is_on().unwrap(), before, "{t:?}");
         }
+    }
+
+    #[test]
+    fn interruptor_volta_ao_original_sem_empilhar() {
+        let _one = TEST.lock();
+        let rb = Rollback::load(&Paths::at(temp_dir("tweaks-set")));
+        let t = Tweak::DisableGameDvr;
+        let before = t.is_on().unwrap();
+        assert_eq!(t.set(&rb, "optimizer", before).unwrap(), 0);
+        assert!(t.set(&rb, "optimizer", !before).unwrap() > 0);
+        assert_eq!((t.is_on().unwrap(), t.active(&rb).is_empty()), (!before, false));
+        t.set(&rb, "optimizer", before).unwrap();
+        assert_eq!((t.is_on().unwrap(), rb.active_count()), (before, 0));
     }
 }

@@ -3,6 +3,7 @@
 use super::vdf::Vdf;
 use crate::core::folders;
 use crate::core::reg::{self, Hive};
+use crate::core::win::package_family;
 use serde::Serialize;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -19,8 +20,10 @@ pub struct Game {
     pub declared: Option<u64>,
     /// Última partida, em ms desde 1970.
     pub last_played: Option<u64>,
-    /// Endereço ou programa que inicia o jogo.
+    /// Endereço ou programa que inicia o jogo. Sem ele, o alkaline abre o executável da pasta.
     pub launch: Option<String>,
+    #[serde(skip)]
+    pub launch_args: String,
     /// Código do jogo dentro da loja.
     #[serde(skip)]
     pub key: String,
@@ -39,9 +42,15 @@ impl Game {
             declared: None,
             last_played: None,
             launch: None,
+            launch_args: String::new(),
             key: key.into(),
             library: None,
         }
+    }
+
+    /// Conteúdo da Oficina Steam baixado para este jogo, que fica fora da pasta dele.
+    pub fn workshop(&self) -> Option<PathBuf> {
+        Some(self.library.as_ref()?.join(r"workshop\content").join(&self.key)).filter(|p| p.is_dir())
     }
 }
 
@@ -53,8 +62,9 @@ pub fn all() -> Vec<Game> {
     }
     if let Some(d) = folders::program_data() {
         out.extend(epic(&d.join(r"Epic\EpicGamesLauncher\Data\Manifests")));
-        out.extend(riot(&d.join(r"Riot Games\Metadata")));
+        out.extend(riot(&d.join("Riot Games")));
     }
+    out.extend(folders::local().and_then(|d| roblox(&d)));
     out.extend(gog());
     out.extend(ea());
     out.extend(ubisoft());
@@ -257,17 +267,37 @@ fn battlenet() -> Vec<Game> {
 
 /* ───────────── Riot ───────────── */
 
-pub fn riot(metadata: &Path) -> Vec<Game> {
-    std::fs::read_dir(metadata)
+pub fn riot(base: &Path) -> Vec<Game> {
+    let client = std::fs::read_to_string(base.join("RiotClientInstalls.json")).ok().and_then(|t| riot_client(&t));
+    std::fs::read_dir(base.join("Metadata"))
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|e| {
             let key = e.file_name().to_string_lossy().into_owned();
             let yaml = std::fs::read_to_string(e.path().join(format!("{key}.product_settings.yaml"))).ok()?;
-            riot_game(&key, &yaml)
+            Some(with_client(riot_game(&key, &yaml)?, client.as_deref()))
         })
         .collect()
+}
+
+/// Caminho do Riot Client em uso.
+fn riot_client(json: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let path = ["rc_default", "rc_live"].iter().find_map(|k| v[k].as_str().filter(|s| !s.is_empty()))?;
+    Some(path.replace('/', r"\"))
+}
+
+/// Os jogos da Riot só abrem pelo Riot Client. A pasta de metadados chama "produto.canal".
+fn with_client(g: Game, client: Option<&str>) -> Game {
+    match (client, g.key.clone().split_once('.')) {
+        (Some(c), Some((product, line))) => Game {
+            launch: Some(c.into()),
+            launch_args: format!("--launch-product={product} --launch-patchline={line}"),
+            ..g
+        },
+        _ => g,
+    }
 }
 
 fn riot_game(key: &str, yaml: &str) -> Option<Game> {
@@ -286,6 +316,20 @@ fn riot_game(key: &str, yaml: &str) -> Option<Game> {
     Some(Game::new("riot", key, &name, get("product_install_full_path")?.into()))
 }
 
+/* ───────────── Roblox ───────────── */
+
+/// O Roblox não vem de loja: cada versão ganha uma pasta própria, e a mais nova é a que roda.
+pub fn roblox(local: &Path) -> Option<Game> {
+    let (_, exe) = std::fs::read_dir(local.join(r"Roblox\Versions"))
+        .ok()?
+        .flatten()
+        .map(|e| e.path().join("RobloxPlayerBeta.exe"))
+        .filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p)))
+        .max()?;
+    let dir = exe.parent()?.to_path_buf();
+    Some(Game { launch: Some(exe.to_string_lossy().into_owned()), ..Game::new("roblox", "player", "Roblox", dir) })
+}
+
 /* ───────────── Xbox ───────────── */
 
 /// O Xbox App grava `.GamingRoot` na raiz de cada unidade usada, com o nome da pasta de jogos.
@@ -301,7 +345,8 @@ pub fn xbox(drive: &Path) -> Vec<Game> {
             let xml = std::fs::read_to_string(content.join("MicrosoftGame.config")).unwrap_or_default();
             if content.is_dir() && !xml.is_empty() {
                 let folder = e.file_name().to_string_lossy().into_owned();
-                out.push(Game::new("xbox", &folder, &xbox_name(&xml).unwrap_or_else(|| folder.clone()), content));
+                let name = xbox_name(&xml).unwrap_or_else(|| folder.clone());
+                out.push(Game { launch: xbox_app(&xml), ..Game::new("xbox", &folder, &name, content) });
             }
         }
     }
@@ -321,6 +366,18 @@ fn gaming_roots(b: &[u8]) -> Vec<String> {
         .filter(|s| !s.contains("..") && !s.contains(':'))
         .map(|s| s.trim_start_matches('\\').to_string())
         .collect()
+}
+
+/// Endereço do jogo na lista de aplicativos do Windows, o mesmo usado pelo Menu Iniciar.
+fn xbox_app(xml: &str) -> Option<String> {
+    let doc = roxmltree::Document::parse(xml.trim_start_matches('\u{feff}')).ok()?;
+    let id = doc.descendants().find(|n| n.has_tag_name("Identity"))?;
+    let exe = doc
+        .descendants()
+        .find(|n| n.has_tag_name("Executable") && n.attribute("TargetDeviceFamily").is_none_or(|f| f == "PC"));
+    let app = exe.and_then(|e| e.attribute("Id")).unwrap_or("Game");
+    let family = package_family(id.attribute("Name")?, id.attribute("Publisher")?)?;
+    Some(format!(r"shell:AppsFolder\{family}!{app}"))
 }
 
 fn xbox_name(xml: &str) -> Option<String> {
@@ -385,11 +442,33 @@ mod tests {
     }
 
     #[test]
+    fn roblox_usa_a_versao_mais_nova() {
+        let r = temp_dir("roblox");
+        assert!(roblox(&r).is_none());
+        for v in ["version-a", "version-b"] {
+            let d = r.join(r"Roblox\Versions").join(v);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("RobloxPlayerBeta.exe"), v).unwrap();
+        }
+        let old = std::fs::File::options().write(true).open(r.join(r"Roblox\Versions\version-b\RobloxPlayerBeta.exe"));
+        old.unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+        // Pasta de uma versão sem o jogo (só o Studio, por exemplo).
+        std::fs::create_dir_all(r.join(r"Roblox\Versions\version-c")).unwrap();
+        let g = roblox(&r).unwrap();
+        assert!(g.path.ends_with("version-a"), "{:?}", g.path);
+        std::fs::remove_dir_all(r).unwrap();
+    }
+
+    #[test]
     fn riot_e_xbox() {
         let y = "product_install_full_path: \"C:/Riot Games/VALORANT/live\"\nshortcut_name: \"VALORANT.lnk\"\n";
         let g = riot_game("valorant.live", y).unwrap();
         assert_eq!((g.name.as_str(), g.path), ("VALORANT", PathBuf::from(r"C:\Riot Games\VALORANT\live")));
         assert!(riot_game("riot_client.", y).is_none());
+        let client = riot_client(r#"{"rc_default":"C:/Riot Games/Riot Client/RiotClientServices.exe"}"#).unwrap();
+        let g = with_client(riot_game("valorant.live", y).unwrap(), Some(&client));
+        assert_eq!(g.launch.as_deref(), Some(r"C:\Riot Games\Riot Client\RiotClientServices.exe"));
+        assert_eq!(g.launch_args, "--launch-product=valorant --launch-patchline=live");
 
         let mut b = b"RGBX\x01\0\0\0".to_vec();
         b.extend("Jogos\0".encode_utf16().flat_map(u16::to_le_bytes));
@@ -401,11 +480,15 @@ mod tests {
         std::fs::create_dir_all(&c).unwrap();
         std::fs::write(
             c.join("MicrosoftGame.config"),
-            r#"<?xml version="1.0"?><Game><ShellVisuals DefaultDisplayName="Forza Horizon 5"/></Game>"#,
+            r#"<?xml version="1.0"?><Game>
+              <Identity Name="Microsoft.WindowsStore" Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"/>
+              <ExecutableList><Executable Name="a.exe" TargetDeviceFamily="XboxOne" Id="X"/><Executable Name="b.exe" TargetDeviceFamily="PC" Id="Forza"/></ExecutableList>
+              <ShellVisuals DefaultDisplayName="Forza Horizon 5"/></Game>"#,
         )
         .unwrap();
         let l = xbox(&r);
         assert_eq!((l.len(), l[0].name.as_str()), (1, "Forza Horizon 5"));
+        assert_eq!(l[0].launch.as_deref(), Some(r"shell:AppsFolder\Microsoft.WindowsStore_8wekyb3d8bbwe!Forza"));
         std::fs::remove_dir_all(r).unwrap();
     }
 }

@@ -5,6 +5,7 @@
 
 use super::error::{ApiError, Res};
 use super::etw::{Event, Provider, Session};
+use super::folders;
 use super::frametimes::smoothness;
 use super::lease::Leased;
 use super::sys::protected;
@@ -263,7 +264,13 @@ pub fn foreground() -> Option<u32> {
     // A moldura dos aplicativos da Microsoft Store é de outro processo; o jogo é a janela de dentro.
     let pid = if name.eq_ignore_ascii_case("ApplicationFrameHost.exe") { store_app()? } else { pid };
     let own = pid == std::process::id() || name.eq_ignore_ascii_case("msedgewebview2.exe");
-    (!own && !protected::is_windows_process(&name)).then_some(pid)
+    (!own && !protected::is_windows_process(&name) && !from_windows(pid)).then_some(pid)
+}
+
+/// Janelas do próprio Windows (seletor de arquivos, configurações, terminal) nunca são o jogo.
+fn from_windows(pid: u32) -> bool {
+    let root = folders::windows().map(|w| format!(r"{}\", w.to_string_lossy().to_lowercase()));
+    win::process_path(pid).zip(root).is_some_and(|(p, w)| p.to_lowercase().starts_with(&w))
 }
 
 unsafe fn window_pid(h: HWND) -> u32 {

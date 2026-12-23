@@ -1,12 +1,13 @@
-import { History, Undo2 } from 'lucide-react'
+import { History, ShieldPlus, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import { Badge, Button, Card, Empty, Note, Page, Resolve, ask } from '@/components/ui'
-import { loadApp } from '@/lib/app'
+import { loadApp, openExternal, useApp } from '@/lib/app'
+import { fail } from '@/lib/fail'
 import { dateTime, plural } from '@/lib/format'
-import { api, errorCode, errorText, useApi } from '@/lib/ipc'
+import { api, errorText, useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
 import { toast } from '@/lib/toast'
-import type { ChangeEntry } from '@/types/ipc'
+import type { ChangeEntry, RestorePoints } from '@/types/ipc'
 
 /** Nome de cada módulo como a pessoa o conhece na interface. */
 const MODULES: Record<string, string> = {
@@ -15,7 +16,9 @@ const MODULES: Record<string, string> = {
   optimizer: 'Otimizador',
   startup: 'Inicialização',
   usbcom: 'USB e COM',
-  tuning: 'Ajuste de GPU',
+  tuning: 'Limite da GPU',
+  eco: 'Modo Eco',
+  fans: 'Ventoinhas',
   profiles: 'Perfis de jogo',
   drivers: 'Drivers',
   app: 'alkaline',
@@ -38,8 +41,7 @@ export default function Changes() {
       await api('app.revert', { id: c.id })
       toast.ok(c.needsReboot ? 'Valor original restaurado. Reinicie o PC para concluir.' : 'Valor original restaurado.')
     } catch (e) {
-      if (errorCode(e) === 'requires_admin') toast.info(errorText(e), { label: 'Reiniciar como Admin', run: () => void elevate() })
-      else toast.error(errorText(e))
+      fail(e)
     }
     await after()
   }
@@ -112,7 +114,79 @@ export default function Changes() {
           )
         }
       </Resolve>
+      <RestorePointsCard />
       <Note>O histórico fica em rollback_history.json, na pasta de dados do alkaline. Apagar esse arquivo impede o desfazer.</Note>
     </Page>
+  )
+}
+
+/** Pontos de Restauração do próprio Windows: uma rede de segurança a mais, para o sistema inteiro. */
+function RestorePointsCard() {
+  const elevated = useApp()?.elevated ?? false
+  const q = useApi('app.restorePoints', undefined, { enabled: elevated })
+  const [busy, setBusy] = useState(false)
+  const create = async () => {
+    setBusy(true)
+    try {
+      const p = await api('app.createRestorePoint', { name: 'alkaline' })
+      toast.ok(`Ponto de restauração "${p.name}" criado.`)
+    } catch (e) {
+      toast.error(errorText(e))
+    }
+    await q.refresh()
+    setBusy(false)
+  }
+  return (
+    <Card
+      title="Pontos de Restauração do Windows"
+      subtitle="Guardam o Registro, os drivers e os arquivos do sistema. Úteis antes de trocar drivers ou aplicar muitos ajustes."
+      action={
+        elevated ? (
+          <Button icon={ShieldPlus} busy={busy} onClick={() => void create()}>
+            {busy ? 'Criando, leva até um minuto' : 'Criar ponto de restauração'}
+          </Button>
+        ) : (
+          <Button icon={ShieldPlus} onClick={() => void elevate()}>
+            Reiniciar como Admin para criar
+          </Button>
+        )
+      }
+    >
+      {elevated ? (
+        <Resolve q={q} loading="Lendo os pontos de restauração">
+          {(d) => <Points d={d} />}
+        </Resolve>
+      ) : (
+        <p className="text-[13.5px] text-mute">O Windows só deixa um Administrador ver e criar pontos de restauração.</p>
+      )}
+    </Card>
+  )
+}
+
+function Points({ d }: { d: RestorePoints }) {
+  if (d.enabled === false) {
+    return (
+      <Note
+        tone="warn"
+        action={
+          <Button size="sm" onClick={() => void openExternal('SystemPropertiesProtection.exe')}>
+            Abrir Proteção do Sistema
+          </Button>
+        }
+      >
+        A Proteção do Sistema está desligada, então o Windows não cria pontos de restauração.
+      </Note>
+    )
+  }
+  if (!d.points.length) return <p className="text-[13.5px] text-mute">Nenhum ponto de restauração guardado.</p>
+  return (
+    <ul>
+      {d.points.slice(0, 6).map((p) => (
+        <li key={p.id} className="flex items-center justify-between gap-4 border-b border-line-soft py-2.5 last:border-0 last:pb-0">
+          <span className="truncate">{p.name || 'Sem nome'}</span>
+          <span className="num shrink-0 text-[13px] text-mute">{p.ts ? dateTime(p.ts) : 'Data não informada'}</span>
+        </li>
+      ))}
+    </ul>
   )
 }

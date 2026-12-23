@@ -81,7 +81,7 @@ function NowCard({ d }: { d: BottleneckNow }) {
         <Stat label={<Term k="1% low">1% low</Term>} value={d.fps?.low1 ? num(d.fps.low1) : '—'} hint={d.fps?.low01 ? `0,1% low ${num(d.fps.low01)}` : undefined} />
         <Stat label="CPU total" value={s ? <SensorText value={s.cpu.load} format={pct} /> : '—'} hint={s && s.cpu.temp.state === 'available' ? temp(s.cpu.temp.value) : undefined} />
         <Stat label="Núcleo mais ocupado" value={core === null ? '—' : pct(core)} hint={core === null || !s ? undefined : `Thread ${s.cpu.topCore + 1} de ${s.cpu.cores.length}`} />
-        <Stat label="Tarefa principal do jogo" value={d.thread === null ? '—' : pct(d.thread)} hint="Em % de um núcleo" />
+        {d.process && <Stat label="Tarefa principal do jogo" value={d.thread === null ? '—' : pct(d.thread)} hint="Em % de um núcleo" />}
         <Stat label="GPU" value={gpu ? <SensorText value={gpu.load} format={pct} /> : '—'} hint={gpu && gpu.temp.state === 'available' ? temp(gpu.temp.value) : undefined} />
         <Stat label="VRAM" value={used !== null && total ? pct((used / total) * 100) : '—'} hint={used !== null && total ? `${num(used / 1024 ** 3, 1)} de ${num(total / 1024 ** 3, 1)} GB` : undefined} />
         <Stat label="RAM" value={s ? pct(s.ram.load) : '—'} hint={s ? `${num(s.ram.used / 1024 ** 3, 1)} de ${num(s.ram.total / 1024 ** 3, 1)} GB` : undefined} />

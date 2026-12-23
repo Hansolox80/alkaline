@@ -5,7 +5,7 @@ mod stores;
 mod vdf;
 
 use crate::core::scan::Progress;
-use crate::core::win::{process_path, processes, shell_open};
+use crate::core::win::{process_path, processes, shell_run};
 use crate::core::wipe::Freed;
 use crate::core::worker::{Status, Worker};
 use crate::core::{ApiError, Ctx, Res};
@@ -13,7 +13,7 @@ use parking_lot::Mutex;
 use saves::Homes;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 pub use stores::Game;
 
@@ -25,6 +25,8 @@ static SIZES: LazyLock<Worker<Sizes>> = LazyLock::new(Worker::default);
 pub struct Size {
     bytes: u64,
     files: u64,
+    /// Parte do total que está na Oficina Steam.
+    workshop: u64,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -68,10 +70,11 @@ pub fn measure(_: &Arc<Ctx>, a: Option<MeasureArgs>) -> Res<Status<Sizes>> {
             let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(6);
             for g in todo {
                 w.update(|s| s.current = Some(g.name.clone()));
-                if let Some((bytes, files)) =
-                    saves::folder_size(&g.path, threads, &Progress::default(), w.cancel_flag())
-                {
-                    w.update(|s| s.sizes.insert(g.id.clone(), Size { bytes, files }));
+                let measure = |p: &Path| saves::folder_size(p, threads, &Progress::default(), w.cancel_flag());
+                let extra = g.workshop().map_or(Some((0, 0)), |p| measure(&p));
+                if let (Some((bytes, files)), Some((workshop, more))) = (measure(&g.path), extra) {
+                    let size = Size { bytes: bytes + workshop, files: files + more, workshop };
+                    w.update(|s| s.sizes.insert(g.id.clone(), size));
                 }
                 if w.cancelled() {
                     break;
@@ -149,9 +152,13 @@ pub fn clean(_: &Arc<Ctx>, a: CleanArgs) -> Res<Freed> {
     Ok(freed)
 }
 
-/// Inicia pela loja ou pelo executável registrado por ela.
+/// Inicia pela loja. Quando ela não informa como, abre o programa do jogo, que chama a loja se precisar.
 pub fn launch(_: &Arc<Ctx>, a: IdArgs) -> Res<()> {
     let g = find(&a.id)?;
-    let target = g.launch.ok_or_else(|| ApiError::unsupported("Esta loja não informa como iniciar o jogo."))?;
-    shell_open(&target)
+    let target = g
+        .launch
+        .clone()
+        .or_else(|| saves::executables(&g).first().map(|p| p.to_string_lossy().into_owned()))
+        .ok_or_else(|| ApiError::unsupported("Não achei o programa que inicia este jogo. Abra pela loja."))?;
+    shell_run(&target, &g.launch_args)
 }

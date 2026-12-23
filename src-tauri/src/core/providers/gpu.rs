@@ -515,7 +515,7 @@ fn fill_amd(g: &mut GpuLive, n: &Adl, i: usize) {
     }
 }
 
-fn enumerate() -> Vec<Adapter> {
+pub fn enumerate() -> Vec<Adapter> {
     let displays: Vec<(String, u32, u32)> = devices::instance_ids(None, Some(&CLASS_DISPLAY), true)
         .into_iter()
         .filter_map(|id| {
