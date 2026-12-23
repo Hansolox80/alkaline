@@ -145,7 +145,8 @@ impl Nvapi {
     }
 
     /// (núcleo MHz, memória MHz); `kind`: 1 = base, 2 = boost.
-    pub fn reference_clocks(&self, i: usize, kind: u32) -> Option<(f64, f64)> {
+    /// Clock de referência do núcleo em MHz. `kind`: 1 = base, 2 = boost.
+    pub fn reference_clock(&self, i: usize, kind: u32) -> Option<f64> {
         let g = self.gpus.get(i)?;
         let mut c = ClockFreqs { version: version::<ClockFreqs>(3), kind, domains: [[0; 2]; 32] };
         if unsafe { self.clocks?(g.handle, &mut c) } != 0 {
@@ -154,8 +155,7 @@ impl Nvapi {
                 return None;
             }
         }
-        let get = |d: usize| (c.domains[d][0] & 1 == 1).then_some(c.domains[d][1] as f64 / 1000.0);
-        Some((get(0)?, get(4).unwrap_or(0.0)))
+        (c.domains[0][0] & 1 == 1 && c.domains[0][1] > 0).then(|| c.domains[0][1] as f64 / 1000.0)
     }
 
     pub fn ram_type(&self, i: usize) -> Option<&'static str> {

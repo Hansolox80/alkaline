@@ -69,7 +69,6 @@ function ThermalCard({ className }: { className?: string }) {
               {m.name} {g?.asleep && m.name === 'GPU' ? <span className="text-[12.5px]">em repouso</span> : <SensorText value={m.value} format={(v) => v} />}
             </span>
           ))}
-          <Segmented label="Período" options={WINDOWS} value={minutes} onChange={setMinutes} />
         </>
       }
     >
@@ -77,13 +76,15 @@ function ThermalCard({ className }: { className?: string }) {
         times={times}
         series={series}
         label="Temperaturas da CPU e da GPU ao longo do tempo"
-        height={208}
+        height="fill"
+        className="min-h-52"
         min={20}
         max={100}
         unit="°C"
         windowMs={minutes * 60_000}
         maxGap={interval * 4}
       />
+      <Segmented className="mt-3 self-start" label="Período" options={WINDOWS} value={minutes} onChange={setMinutes} />
     </Card>
   )
 }

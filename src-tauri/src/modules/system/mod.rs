@@ -276,20 +276,40 @@ pub fn pcie_devices() -> Vec<PciDevice> {
             let dev = devices::locate(&id, false)?;
             let link = storage::pcie_link(dev)?;
             let d = devices::describe(&id)?;
+            let location = devices::prop_str(dev, &DEVPKEY_Device_LocationInfo).map(|l| tidy_location(&l));
+            // Funções secundárias (o áudio HDMI da GPU, por exemplo) usam o mesmo barramento da principal.
+            let main = !location.as_deref().is_some_and(|l| l.contains('.') && !l.ends_with(".0"));
             Some(PciDevice {
-                location: devices::prop_str(dev, &DEVPKEY_Device_LocationInfo).map(|l| tidy_location(&l)),
                 name: d.name,
-                class: class_label(&d.class),
-                narrow: link.width < link.max_width,
-                slow: link.gen < link.max_gen,
+                class: pci_class(&devices::prop_list(dev, &DEVPKEY_Device_CompatibleIds))
+                    .map(String::from)
+                    .unwrap_or_else(|| class_label(&d.class)),
+                narrow: main && link.width < link.max_width,
+                slow: main && link.gen < link.max_gen,
+                location,
                 link,
                 instance_id: id,
             })
         })
         .collect();
     // Dispositivos antes das pontes e portas do chipset.
-    v.sort_by_key(|d| (d.class == "Ponte ou porta PCIe", d.name.to_lowercase()));
+    v.sort_by_key(|d| (d.class == BRIDGE, d.name.to_lowercase()));
     v
+}
+
+const BRIDGE: &str = "Ponte ou porta PCIe";
+
+/// Função do dispositivo pelo código de classe PCI ("PCI\\CC_0403"), que não depende do driver instalado.
+fn pci_class(compatible: &[String]) -> Option<&'static str> {
+    let code = compatible.iter().find_map(|c| {
+        let i = c.find("CC_")?;
+        u16::from_str_radix(c.get(i + 3..i + 7)?, 16).ok()
+    })?;
+    Some(match code {
+        0x0604 | 0x0600 | 0x0601 | 0x0680 => BRIDGE,
+        0x0401 | 0x0403 => "Áudio",
+        _ => return None,
+    })
 }
 
 fn class_label(c: &str) -> String {
@@ -299,7 +319,7 @@ fn class_label(c: &str) -> String {
         "SCSIAdapter" | "HDC" => "Armazenamento",
         "MEDIA" | "HDAUDIO" => "Áudio",
         "USB" => "Controladora USB",
-        "System" => "Ponte ou porta PCIe",
+        "System" => "Sistema",
         "Bluetooth" => "Bluetooth",
         "SDHost" | "MTD" => "Leitor de cartões",
         "SecurityDevices" => "Segurança",
@@ -340,6 +360,15 @@ mod tests {
     fn nome_do_windows() {
         assert_eq!(os_name("Windows 10 Pro", 26100), "Windows 11 Pro");
         assert_eq!(os_name("Windows 10 Home", 19045), "Windows 10 Home");
+    }
+
+    #[test]
+    fn classe_pci_pelo_codigo() {
+        let ids = |s: &str| vec!["PCI\\VEN_10DE&DEV_228E".to_string(), format!("PCI\\VEN_10DE&{s}")];
+        assert_eq!(pci_class(&ids("CC_040300")), Some("Áudio"));
+        assert_eq!(pci_class(&ids("CC_0604")), Some(BRIDGE));
+        assert_eq!(pci_class(&ids("CC_0300")), None);
+        assert_eq!(pci_class(&[]), None);
     }
 
     #[test]

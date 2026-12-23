@@ -16,6 +16,7 @@ fn main() {
             tab: value("--tab"),
             wait_pid: value("--wait-pid").and_then(|p| p.parse().ok()),
             minimized: args.iter().any(|a| a == "--minimized"),
+            browser_args: value("--webview-args"),
         }),
     }
 }

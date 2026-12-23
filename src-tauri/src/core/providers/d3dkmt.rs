@@ -77,6 +77,34 @@ pub fn pci_address(luid: LUID) -> Option<(u32, u32, u32)> {
     Some((d.BusNumber, d.DeviceNumber, d.FunctionNumber))
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HwSched {
+    pub supported: bool,
+    pub enabled: bool,
+}
+
+/// Agendamento por hardware (HAGS) em uso agora, segundo o kernel gráfico.
+pub fn hw_sched(luid: LUID) -> Option<HwSched> {
+    let a = open(luid)?;
+    let bits: u32 = query(&a, KMTQAITYPE_WDDM_2_7_CAPS)?;
+    Some(HwSched { supported: bits & 1 != 0, enabled: bits & 2 != 0 })
+}
+
+/// O mesmo para o PC inteiro: basta uma GPU oferecer ou usar o recurso.
+pub fn hw_sched_any() -> HwSched {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+    let mut out = HwSched::default();
+    unsafe {
+        let Ok(f) = CreateDXGIFactory1::<IDXGIFactory1>() else { return out };
+        for a in (0..).map_while(|i| f.EnumAdapters1(i).ok()) {
+            let s = a.GetDesc1().ok().and_then(|d| hw_sched(d.AdapterLuid)).unwrap_or_default();
+            out.supported |= s.supported;
+            out.enabled |= s.enabled;
+        }
+    }
+    out
+}
+
 /// Versão do modelo de driver (WDDM), ex.: "3.2".
 pub fn wddm(luid: LUID) -> Option<String> {
     let a = open(luid)?;

@@ -23,6 +23,9 @@ const SECRET_KEYS: &[&str] = &[
     "publicip",
 ];
 
+const FACTORY_LABELS: &[&str] =
+    &["os", "windows", "system", "sistema", "recovery", "data", "dados", "new volume", "novo volume"];
+
 /// Números com pontos nestes campos são versões, não endereços.
 const VERSION_KEYS: &[&str] = &["version", "build", "firmware", "driver", "bios", "vbios", "revision", "driverversion"];
 
@@ -55,6 +58,14 @@ pub fn apply(v: &mut Value, id: &Identity) {
 fn walk(v: &mut Value, key: &str, id: &Identity) {
     match v {
         Value::Object(m) => {
+            // Rótulos de volume são escolhidos pela pessoa; só os de fábrica ficam.
+            if m.contains_key("letter") && m.contains_key("fs") {
+                if let Some(Value::String(l)) = m.get_mut("label") {
+                    if !l.is_empty() && !FACTORY_LABELS.contains(&l.to_lowercase().as_str()) {
+                        *l = MASK.into();
+                    }
+                }
+            }
             for (k, x) in m.iter_mut() {
                 walk(x, k, id);
             }
@@ -164,6 +175,8 @@ mod tests {
             "nota": "C:\\Users\\Mariana\\jogo.exe via 192.168.0.15:443, fe80::1ff:fe23:4567:890a e mari@exemplo.com.",
             "marianas": "Marianas",
             "driver": "32.0.15.81",
+            "volumes": [{"letter": "C:", "fs": "NTFS", "label": "OS"}, {"letter": "D:", "fs": "NTFS", "label": "Fotos da família"}],
+            "action": {"label": "Ver bateria"},
         });
         apply(&mut v, &id());
         let t = v.to_string();
@@ -174,6 +187,8 @@ mod tests {
         assert_eq!(v["os"]["build"], "10.0.0.1");
         assert_eq!(v["driver"], "32.0.15.81");
         assert_eq!(v["marianas"], "Marianas");
+        assert_eq!((v["volumes"][0]["label"].as_str(), v["volumes"][1]["label"].as_str()), (Some("OS"), Some(MASK)));
+        assert_eq!(v["action"]["label"], "Ver bateria");
         assert!(v["nota"].as_str().unwrap().contains(r"C:\Users\usuário\jogo.exe"));
     }
 

@@ -19,8 +19,9 @@ pub struct Config {
     pub psu_efficiency: f64,
     /// Horas de uso por dia, para a estimativa mensal.
     pub hours_per_day: f64,
-    /// Consumo do restante do PC (placa-mãe, RAM, discos, fans) em W; não há sensor para isso.
-    pub base_watts: f64,
+    /// Consumo do restante do PC (placa-mãe, RAM, discos, tela do notebook) em W; não há sensor para isso.
+    /// Ausente = valor automático conforme o tipo de PC.
+    pub other_watts: Option<f64>,
     /// Permite consultar a GPU dedicada mesmo quando ela está em repouso (notebooks híbridos).
     pub wake_dgpu: bool,
     pub ping_targets: Vec<PingTarget>,
@@ -100,7 +101,7 @@ impl Default for Config {
             kwh_price: 0.85,
             psu_efficiency: 88.0,
             hours_per_day: 8.0,
-            base_watts: 45.0,
+            other_watts: None,
             wake_dgpu: false,
             ping_targets: vec![
                 t("São Paulo (AWS)", "ec2.sa-east-1.amazonaws.com"),
@@ -150,6 +151,13 @@ impl Default for SerialConfig {
 }
 
 impl Config {
+    /// Valor típico quando a pessoa não informou o seu: desktop com ventoinhas ou notebook com a tela ligada.
+    pub fn base_watts(&self) -> f64 {
+        static AUTO: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+        self.other_watts
+            .unwrap_or_else(|| *AUTO.get_or_init(|| if super::smbios::read().is_portable { 14.0 } else { 45.0 }))
+    }
+
     pub fn load(paths: &Paths) -> Self {
         read_json::<Config>(&paths.file("config.json")).unwrap_or_default().sanitized()
     }
@@ -165,7 +173,7 @@ impl Config {
         self.kwh_price = clamp(self.kwh_price, 0.0, 20.0, 0.85);
         self.psu_efficiency = clamp(self.psu_efficiency, 50.0, 100.0, 88.0);
         self.hours_per_day = clamp(self.hours_per_day, 0.0, 24.0, 8.0);
-        self.base_watts = clamp(self.base_watts, 0.0, 500.0, 45.0);
+        self.other_watts = self.other_watts.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 500.0));
         self.overlay.opacity = clamp(self.overlay.opacity, 0.2, 1.0, 0.8);
         self.widget.opacity = clamp(self.widget.opacity, 0.3, 1.0, 0.85);
         if self.remote.port < 1024 {

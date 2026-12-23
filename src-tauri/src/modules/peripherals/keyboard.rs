@@ -1,0 +1,166 @@
+//! Teclas pressionadas, simultâneas, repique e repetição automática.
+
+use serde::Serialize;
+use std::collections::{BTreeMap, VecDeque};
+
+const KEEP: usize = 256;
+/// Um toque humano rápido na mesma tecla leva mais que isso entre soltar e apertar.
+const CHATTER_MS: f64 = 30.0;
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq)]
+pub struct KeyEvent {
+    seq: u64,
+    /// Código de varredura (0xE0xx para teclas estendidas).
+    code: u16,
+    up: bool,
+    /// Repetição automática com a tecla mantida.
+    repeat: bool,
+    /// Tempo pressionada ao soltar; ao apertar de novo, tempo desde que foi solta.
+    ms: Option<f64>,
+}
+
+#[derive(Default)]
+struct Key {
+    down_at: Option<f64>,
+    up_at: Option<f64>,
+    last: f64,
+    repeats: u32,
+    presses: u32,
+    chatter: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Repeat {
+    /// Espera até a primeira repetição.
+    delay_ms: f64,
+    /// Repetições por segundo depois dela.
+    per_second: Option<f64>,
+}
+
+#[derive(Default)]
+pub struct Meter {
+    keys: BTreeMap<u16, Key>,
+    events: VecDeque<KeyEvent>,
+    seq: u64,
+    max_down: usize,
+    repeat: Option<Repeat>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    seq: u64,
+    down: Vec<u16>,
+    /// Teclas já testadas.
+    seen: Vec<u16>,
+    max_down: usize,
+    presses: u32,
+    /// `[código, repiques]`
+    chatter: Vec<(u16, u32)>,
+    repeat: Option<Repeat>,
+    events: Vec<KeyEvent>,
+}
+
+impl Meter {
+    pub fn seq(&self) -> u64 {
+        self.seq
+    }
+
+    /// Recomeça a contagem sem voltar a numeração, para não confundir quem está esperando eventos.
+    pub fn reset(&mut self) {
+        *self = Self { seq: self.seq + 1, ..Default::default() };
+    }
+
+    pub fn event(&mut self, code: u16, up: bool, ms: f64) {
+        self.seq += 1;
+        let k = self.keys.entry(code).or_default();
+        let mut e = KeyEvent { seq: self.seq, code, up, repeat: false, ms: None };
+        if up {
+            e.ms = k.down_at.map(|d| ms - d);
+            k.down_at = None;
+            k.up_at = Some(ms);
+            k.repeats = 0;
+        } else if let Some(d) = k.down_at {
+            e.repeat = true;
+            k.repeats += 1;
+            match k.repeats {
+                1 => self.repeat = Some(Repeat { delay_ms: ms - d, per_second: None }),
+                _ => {
+                    if let Some(r) = self.repeat.as_mut() {
+                        // Média móvel: o intervalo entre repetições oscila alguns ms.
+                        let now = 1000.0 / (ms - k.last).max(1.0);
+                        r.per_second = Some(r.per_second.map_or(now, |p| p * 0.8 + now * 0.2));
+                    }
+                }
+            }
+        } else {
+            e.ms = k.up_at.map(|u| ms - u);
+            k.chatter += e.ms.is_some_and(|g| g < CHATTER_MS) as u32;
+            k.down_at = Some(ms);
+            k.presses += 1;
+        }
+        k.last = ms;
+        self.max_down = self.max_down.max(self.keys.values().filter(|k| k.down_at.is_some()).count());
+        if self.events.len() == KEEP {
+            self.events.pop_front();
+        }
+        self.events.push_back(e);
+    }
+
+    pub fn status(&self, since: u64) -> Status {
+        let list = |f: fn(&Key) -> bool| self.keys.iter().filter(|(_, k)| f(k)).map(|(c, _)| *c).collect();
+        Status {
+            seq: self.seq,
+            down: list(|k| k.down_at.is_some()),
+            seen: list(|k| k.presses > 0),
+            max_down: self.max_down,
+            presses: self.keys.values().map(|k| k.presses).sum(),
+            chatter: self.keys.iter().filter(|(_, k)| k.chatter > 0).map(|(c, k)| (*c, k.chatter)).collect(),
+            repeat: self.repeat,
+            events: self.events.iter().filter(|e| e.seq > since).copied().collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conta_simultaneas_e_repique() {
+        let mut m = Meter::default();
+        m.event(0x11, false, 0.0);
+        m.event(0x1E, false, 5.0);
+        m.event(0x11, true, 50.0);
+        m.event(0x11, false, 60.0); // repique: 10 ms
+        let s = m.status(0);
+        assert_eq!((s.max_down, s.down.len(), s.presses), (2, 2, 3));
+        assert_eq!(s.chatter, vec![(0x11, 1)]);
+        assert_eq!(m.status(3).events.len(), 1);
+    }
+
+    #[test]
+    fn mede_repeticao() {
+        let mut m = Meter::default();
+        m.event(0x1E, false, 0.0);
+        for i in 0..20 {
+            m.event(0x1E, false, 500.0 + i as f64 * 33.0);
+        }
+        let r = m.status(0).repeat.unwrap();
+        assert_eq!(r.delay_ms, 500.0);
+        assert!((r.per_second.unwrap() - 30.3).abs() < 0.2);
+        // Segurar uma tecla não é repique.
+        assert!(m.status(0).chatter.is_empty());
+    }
+
+    #[test]
+    fn zerar_mantem_a_numeracao() {
+        let mut m = Meter::default();
+        m.event(1, false, 0.0);
+        let n = m.seq();
+        m.reset();
+        assert!(m.seq() > n);
+        assert_eq!(m.status(0).presses, 0);
+    }
+}

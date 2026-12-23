@@ -111,19 +111,25 @@ pub fn pcie(gpus: &[Sheet], notebook: bool) -> Vec<Finding> {
         .filter(|g| !g.integrated)
         .filter_map(|g| {
             let l = g.link?;
-            let text = format!("PCIe {}.0 x{} de um máximo de {}.0 x{}", l.gen, l.width, l.max_gen, l.max_width);
-            Some(if l.width < l.max_width {
-                let f = Finding::new(
+            // A geração cai sozinha com a GPU em repouso; só a largura indica um problema de conexão.
+            let text = format!("PCIe x{} de um máximo de x{}", l.width, l.max_width);
+            Some(if l.width < l.max_width && notebook {
+                Finding::new(
                     format!("pcie.{}", g.id),
-                    if notebook { Info } else { Warn },
+                    Ok,
                     format!("{} com {} pistas PCIe", g.name, l.width),
-                    if notebook {
-                        format!("{text}. Em notebooks isso costuma ser definido no projeto da placa-mãe.")
-                    } else {
-                        format!("{text}. Confira se a placa está no primeiro slot x16 e bem encaixada.")
-                    },
-                );
-                f.why(why).act(Action::tab("Ver barramentos", "hw.buses"))
+                    format!("{text}. É uma característica do projeto deste notebook."),
+                )
+                .why(why)
+            } else if l.width < l.max_width {
+                Finding::new(
+                    format!("pcie.{}", g.id),
+                    Warn,
+                    format!("{} com {} pistas PCIe", g.name, l.width),
+                    format!("{text}. Confira se a placa está no primeiro slot x16 e bem encaixada."),
+                )
+                .why(why)
+                .act(Action::tab("Ver barramentos", "hw.buses"))
             } else {
                 Finding::new(format!("pcie.{}", g.id), Ok, format!("{} com todas as pistas PCIe", g.name), text)
                     .why(why)
@@ -133,7 +139,8 @@ pub fn pcie(gpus: &[Sheet], notebook: bool) -> Vec<Finding> {
 }
 
 pub fn volumes(v: &[Volume]) -> Vec<Finding> {
-    let gb = |b: u64| format!("{:.0} GB livres", b as f64 / 1e9);
+    // Base 1024, como o Explorer.
+    let gb = |b: u64| format!("{:.0} GB livres", b as f64 / 1_073_741_824.0);
     let why =
         "SSDs quase cheios gravam mais devagar e se desgastam mais, porque sobra pouco espaço para reorganizar blocos.";
     let mut out: Vec<Finding> = v

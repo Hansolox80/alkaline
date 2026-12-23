@@ -1,6 +1,6 @@
 import { PlugZap } from 'lucide-react'
 import { useMemo } from 'react'
-import { Badge, BigSensor, Card, Donut, KV, LineChart, Meter, Note, NumberInput, Page, Resolve, SensorText, SettingRow, Term } from '@/components/ui'
+import { Badge, BigSensor, Button, Card, Donut, KV, LineChart, Meter, Note, NumberInput, Page, Resolve, SensorText, SettingRow, Term } from '@/components/ui'
 import { setConfig, useConfig } from '@/lib/app'
 import { money, num, pct, watts } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
@@ -27,7 +27,7 @@ export default function Energy() {
                 <KV cols={3} rows={e.rails.map((r) => [r.name, <SensorText key="v" value={r.volts} format={(v) => `${num(v, 2)} V`} />])} />
               </Card>
             )}
-            <SettingsCard battery={e.hasBattery} />
+            <SettingsCard battery={e.hasBattery} base={e.baseWatts} auto={e.baseAuto} />
           </>
         )}
       </Resolve>
@@ -153,7 +153,7 @@ function BatteryCard({ b }: { b: Battery }) {
   )
 }
 
-function SettingsCard({ battery }: { battery: boolean }) {
+function SettingsCard({ battery, base, auto }: { battery: boolean; base: number; auto: boolean }) {
   const c = useConfig()
   if (!c) return null
   return (
@@ -174,8 +174,13 @@ function SettingsCard({ battery }: { battery: boolean }) {
       >
         <NumberInput label="Eficiência da fonte" value={c.psuEfficiency} min={50} max={100} unit="%" onCommit={(v) => void setConfig({ psuEfficiency: v })} />
       </SettingRow>
-      <SettingRow title="Consumo base" hint="Placa-mãe, RAM, SSDs e ventoinhas não têm medidor. Este valor entra na soma.">
-        <NumberInput label="Consumo base" value={c.baseWatts} min={0} max={200} unit="W" onCommit={(v) => void setConfig({ baseWatts: v })} />
+      <SettingRow title="Consumo base" hint={`Placa-mãe, RAM, SSDs${battery ? ' e tela' : ' e ventoinhas'} não têm medidor. ${auto ? 'O valor atual é o típico para este tipo de PC.' : 'Este valor entra na soma.'}`}>
+        {!auto && (
+          <Button size="sm" variant="ghost" onClick={() => void setConfig({ otherWatts: null })}>
+            Usar o típico
+          </Button>
+        )}
+        <NumberInput label="Consumo base" value={base} min={0} max={200} unit="W" onCommit={(v) => void setConfig({ otherWatts: v })} />
       </SettingRow>
       {battery && <Note icon={PlugZap}>Fora da tomada, o consumo vem do medidor da própria bateria e inclui todas as peças.</Note>}
     </Card>

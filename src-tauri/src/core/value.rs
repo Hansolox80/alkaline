@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+/// Motivo usado enquanto um contador de taxa ainda não tem duas amostras.
+pub const WARMING_UP: &str = "aguardando a primeira leitura";
+
 /// Resultado de qualquer leitura de sensor. A interface é obrigada a tratar os quatro estados.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(tag = "state", content = "value", rename_all = "snake_case")]

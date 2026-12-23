@@ -321,16 +321,16 @@ fn slot(t: &Table) -> Slot {
 fn slot_kind(k: u8) -> String {
     let lanes = |base: u8, gen: &str| {
         let w = ["", " x1", " x2", " x4", " x8", " x16"];
-        format!("PCIe {gen}{}", w.get((k - base) as usize).unwrap_or(&""))
+        format!("PCIe{gen}{}", w.get((k - base) as usize).unwrap_or(&""))
     };
     match k {
         0x06 => "PCI".into(),
         0x14..=0x17 => "M.2".into(),
-        0xA5..=0xAA => lanes(0xA5, "1.0"),
-        0xAB..=0xB0 => lanes(0xAB, "2.0"),
-        0xB1..=0xB6 => lanes(0xB1, "3.0"),
-        0xB8..=0xBD => lanes(0xB8, "4.0"),
-        0xBE..=0xC3 => lanes(0xBE, "5.0"),
+        0xA5..=0xAA => lanes(0xA5, ""),
+        0xAB..=0xB0 => lanes(0xAB, " 2.0"),
+        0xB1..=0xB6 => lanes(0xB1, " 3.0"),
+        0xB8..=0xBD => lanes(0xB8, " 4.0"),
+        0xBE..=0xC3 => lanes(0xBE, " 5.0"),
         _ => "Outro".into(),
     }
 }

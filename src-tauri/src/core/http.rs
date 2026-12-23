@@ -1,0 +1,267 @@
+//! Cliente HTTPS mínimo sobre o WinHTTP, que usa os certificados e o proxy do próprio Windows.
+//! Só é chamado por ação explícita da pessoa.
+
+use super::error::{ApiError, Res};
+use super::win::wide;
+use std::ffi::c_void;
+use windows::core::{w, PCWSTR};
+use windows::Win32::Networking::WinHttp::*;
+
+struct H(*mut c_void);
+
+impl H {
+    fn check(p: *mut c_void) -> Res<Self> {
+        if p.is_null() {
+            Err(last_error())
+        } else {
+            Ok(Self(p))
+        }
+    }
+}
+
+impl Drop for H {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = WinHttpCloseHandle(self.0);
+        }
+    }
+}
+
+fn explain(e: windows::core::Error) -> ApiError {
+    let code = (e.code().0 as u32) & 0xFFFF;
+    match code {
+        12007 | 12029 | 12030 | 12031 => {
+            ApiError::new("Não foi possível conectar. Verifique a internet e tente de novo.")
+        }
+        12002 => ApiError::new("O servidor demorou demais para responder."),
+        12175 | 12037 | 12038 | 12045 => ApiError::new("A conexão segura falhou. Confira a data e a hora do Windows."),
+        _ => ApiError::from(e),
+    }
+}
+
+fn last_error() -> ApiError {
+    explain(windows::core::Error::from_thread())
+}
+
+struct Url {
+    host: String,
+    port: u16,
+    path: String,
+    secure: bool,
+}
+
+fn parse_url(url: &str) -> Res<Url> {
+    let bad = || ApiError::invalid(format!("Endereço inválido: {url}"));
+    let (scheme, rest) = url.split_once("://").ok_or_else(bad)?;
+    let secure = match scheme {
+        "https" => true,
+        "http" => false,
+        _ => return Err(bad()),
+    };
+    let (auth, path) = rest.find('/').map_or((rest, "/"), |i| rest.split_at(i));
+    let (host, port) = match auth.split_once(':') {
+        Some((h, p)) => (h, p.parse().map_err(|_| bad())?),
+        None => (auth, if secure { 443 } else { 80 }),
+    };
+    if host.is_empty() || host.contains('@') {
+        return Err(bad());
+    }
+    Ok(Url { host: host.into(), port, path: path.into(), secure })
+}
+
+/// Conexão reutilizável com um servidor.
+pub struct Client {
+    // A ordem importa: a conexão fecha antes da sessão.
+    conn: H,
+    _session: H,
+    url: Url,
+}
+
+// SAFETY: handles síncronos do WinHTTP podem ser movidos entre threads; cada cliente é usado por uma.
+unsafe impl Send for Client {}
+
+pub struct Response {
+    req: H,
+    pub status: u32,
+}
+
+impl Client {
+    pub fn new(base: &str, timeout_ms: i32) -> Res<Self> {
+        let url = parse_url(base)?;
+        unsafe {
+            let s =
+                WinHttpOpen(w!("alkaline/1.0"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
+            let session = H::check(s)?;
+            WinHttpSetTimeouts(session.0, timeout_ms, timeout_ms, timeout_ms, timeout_ms).map_err(explain)?;
+            let host = wide(&url.host);
+            let conn = H::check(WinHttpConnect(session.0, PCWSTR(host.as_ptr()), url.port, 0))?;
+            Ok(Self { conn, _session: session, url })
+        }
+    }
+
+    fn open(&self, method: &str, path: &str) -> Res<H> {
+        let (m, p) = (wide(method), wide(path));
+        let flags = if self.url.secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
+        unsafe {
+            H::check(WinHttpOpenRequest(
+                self.conn.0,
+                PCWSTR(m.as_ptr()),
+                PCWSTR(p.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                std::ptr::null(),
+                flags,
+            ))
+        }
+    }
+
+    fn send(&self, req: H, headers: &str, body: &[u8], total: u32) -> Res<H> {
+        let h = wide(headers);
+        unsafe {
+            WinHttpSendRequest(
+                req.0,
+                (!headers.is_empty()).then(|| &h[..h.len() - 1]),
+                (!body.is_empty()).then_some(body.as_ptr() as *const c_void),
+                body.len() as u32,
+                total,
+                0,
+            )
+            .map_err(explain)?;
+        }
+        Ok(req)
+    }
+
+    fn receive(req: H) -> Res<Response> {
+        unsafe {
+            WinHttpReceiveResponse(req.0, std::ptr::null_mut()).map_err(explain)?;
+            let mut status = 0u32;
+            let mut len = 4u32;
+            WinHttpQueryHeaders(
+                req.0,
+                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                PCWSTR::null(),
+                Some(&mut status as *mut _ as *mut c_void),
+                &mut len,
+                std::ptr::null_mut(),
+            )
+            .map_err(explain)?;
+            Ok(Response { req, status })
+        }
+    }
+
+    /// `path` vazio usa o caminho do endereço base. Cabeçalhos no formato "Nome: valor\r\n".
+    pub fn request(&self, method: &str, path: &str, headers: &str, body: &[u8]) -> Res<Response> {
+        let path = if path.is_empty() { &self.url.path } else { path };
+        let req = self.send(self.open(method, path)?, headers, body, body.len() as u32)?;
+        Self::receive(req)
+    }
+
+    /// Envia `total` bytes em blocos. `on_sent` devolve `false` para interromper.
+    pub fn upload(&self, path: &str, total: u32, block: &[u8], mut on_sent: impl FnMut(usize) -> bool) -> Res<bool> {
+        let req = self.send(self.open("POST", path)?, "Content-Type: application/octet-stream\r\n", &[], total)?;
+        let mut left = total as usize;
+        while left > 0 {
+            let n = left.min(block.len());
+            let mut done = 0;
+            unsafe { WinHttpWriteData(req.0, Some(block.as_ptr() as *const c_void), n as u32, &mut done) }
+                .map_err(explain)?;
+            left -= done as usize;
+            if !on_sent(done as usize) {
+                return Ok(false);
+            }
+        }
+        Ok(Self::receive(req)?.status < 300)
+    }
+}
+
+impl Response {
+    /// Lê o próximo bloco. Zero = fim.
+    pub fn read(&mut self, buf: &mut [u8]) -> Res<usize> {
+        let mut n = 0u32;
+        unsafe { WinHttpReadData(self.req.0, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, &mut n) }
+            .map_err(explain)?;
+        Ok(n as usize)
+    }
+
+    pub fn text(mut self, max: usize) -> Res<String> {
+        let mut out = vec![];
+        let mut buf = vec![0u8; 32 << 10];
+        loop {
+            let n = self.read(&mut buf)?;
+            if n == 0 {
+                return Ok(String::from_utf8_lossy(&out).into_owned());
+            }
+            out.extend(&buf[..n]);
+            if out.len() > max {
+                return Err(ApiError::new("A resposta do servidor é maior que o esperado."));
+            }
+        }
+    }
+}
+
+/// Pedido simples com resposta em texto. Status fora de 2xx vira erro.
+pub fn fetch(method: &str, url: &str, headers: &str, body: &[u8]) -> Res<String> {
+    let r = Client::new(url, 12_000)?.request(method, "", headers, body)?;
+    let status = r.status;
+    let text = r.text(8 << 20)?;
+    if (200..300).contains(&status) {
+        Ok(text)
+    } else {
+        Err(ApiError::new(format!("O servidor respondeu com o erro {status}.")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn separa_o_endereco() {
+        let u = parse_url("https://a.com/x?y=1").unwrap();
+        assert_eq!((u.host.as_str(), u.port, u.path.as_str(), u.secure), ("a.com", 443, "/x?y=1", true));
+        let u = parse_url("http://127.0.0.1:81").unwrap();
+        assert_eq!((u.port, u.path.as_str()), (81, "/"));
+        assert!(parse_url("ftp://a").is_err());
+        assert!(parse_url("https://user@a/").is_err());
+    }
+
+    #[test]
+    fn busca_e_envia_em_servidor_local() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let t = std::thread::spawn(move || {
+            let mut got = vec![];
+            for _ in 0..2 {
+                let (mut s, _) = l.accept().unwrap();
+                s.set_read_timeout(Some(std::time::Duration::from_millis(400))).unwrap();
+                let mut b = [0u8; 4096];
+                let mut all = vec![];
+                while let Ok(n) = s.read(&mut b) {
+                    if n == 0 {
+                        break;
+                    }
+                    all.extend(&b[..n]);
+                }
+                s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\noi").unwrap();
+                got.push(String::from_utf8_lossy(&all).into_owned());
+            }
+            got
+        });
+        let base = format!("http://127.0.0.1:{port}/a");
+        assert_eq!(fetch("GET", &base, "X-Teste: 1\r\n", &[]).unwrap(), "oi");
+        let mut sent = 0;
+        let ok = Client::new(&base, 5000)
+            .unwrap()
+            .upload("/up", 10, &[b'z'; 4], |n| {
+                sent += n;
+                true
+            })
+            .unwrap();
+        assert!(ok && sent == 10);
+        let got = t.join().unwrap();
+        assert!(got[0].starts_with("GET /a") && got[0].contains("X-Teste: 1"));
+        assert!(got[1].starts_with("POST /up") && got[1].ends_with("zzzzzzzzzz"));
+    }
+}

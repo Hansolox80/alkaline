@@ -20,7 +20,8 @@ interface Props {
   series: ChartSeries[]
   /** Descrição para leitores de tela. */
   label: string
-  height?: number
+  /** Altura em px, ou "fill" para ocupar o espaço que sobra no cartão. */
+  height?: number | 'fill'
   /** Limites fixos do eixo Y. Sem eles, a faixa acompanha os dados. */
   min?: number
   max?: number
@@ -65,7 +66,7 @@ export function LineChart({
   times,
   series,
   label,
-  height = 200,
+  height: wanted = 200,
   min,
   max,
   unit = '',
@@ -82,6 +83,8 @@ export function LineChart({
   const canvas = useRef<HTMLCanvasElement>(null)
   const geo = useRef<Geometry | null>(null)
   const [width, setWidth] = useState(0)
+  const [room, setRoom] = useState(200)
+  const height = wanted === 'fill' ? room : wanted
   const [hover, setHover] = useState<number | null>(null)
   const theme = useTheme()
   const tipId = useId()
@@ -89,7 +92,11 @@ export function LineChart({
   useEffect(() => {
     const el = wrap.current
     if (!el) return
-    const ro = new ResizeObserver(([e]) => e && setWidth(Math.floor(e.contentRect.width)))
+    const ro = new ResizeObserver(([e]) => {
+      if (!e) return
+      setWidth(Math.floor(e.contentRect.width))
+      setRoom(Math.max(120, Math.floor(e.contentRect.height)))
+    })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
@@ -278,7 +285,11 @@ export function LineChart({
     .join('; ')
 
   return (
-    <div ref={wrap} className={cn('relative w-full min-w-0', className)} style={{ height }}>
+    <div
+      ref={wrap}
+      className={cn('relative w-full min-w-0', wanted === 'fill' && 'flex-1', className)}
+      style={wanted === 'fill' ? undefined : { height }}
+    >
       <canvas
         ref={canvas}
         role="img"
@@ -286,7 +297,7 @@ export function LineChart({
         aria-describedby={at !== undefined ? tipId : undefined}
         tabIndex={0}
         style={{ width: '100%', height }}
-        className="block rounded-md"
+        className={cn('block rounded-md', wanted === 'fill' && 'absolute inset-0')}
         onPointerMove={(e) => pick(e.clientX)}
         onPointerLeave={() => setHover(null)}
         onBlur={() => setHover(null)}

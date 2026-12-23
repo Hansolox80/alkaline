@@ -10,7 +10,7 @@ use super::providers::sidecar::Sidecar;
 use super::providers::vendor::Vendor;
 use super::providers::{HardwareSensorProvider, Kind, ProviderState, ProviderStatus, Reading};
 use super::sys::power;
-use super::value::SensorValue;
+use super::value::{SensorValue, WARMING_UP};
 use super::win::now_ms;
 use super::wmi::Wmi;
 use parking_lot::{Mutex, RwLock};
@@ -42,7 +42,7 @@ pub struct Io {
 
 impl Default for Io {
     fn default() -> Self {
-        let w = SensorValue::unavailable("aguardando a primeira leitura");
+        let w = SensorValue::unavailable(WARMING_UP);
         Self { down: w.clone(), up: w }
     }
 }
@@ -64,7 +64,7 @@ pub struct Power {
 
 impl Default for Power {
     fn default() -> Self {
-        let w = SensorValue::unavailable("aguardando a primeira leitura");
+        let w = SensorValue::unavailable(WARMING_UP);
         Self {
             measured_w: w.clone(),
             source: "components",
@@ -445,6 +445,10 @@ pub fn estimate_power(s: &Snapshot, bats: &[Battery], cfg: &Config) -> Power {
         // Ao recarregar, essa energia passa pela eficiência da fonte.
         discharge / (cfg.psu_efficiency / 100.0)
     } else {
+        // Sem a primeira leitura da CPU a soma ficaria abaixo do real.
+        if s.cpu.power_w == SensorValue::unavailable(WARMING_UP) {
+            return p;
+        }
         let mut sum = 0.0;
         let mut any = false;
         match s.cpu.power_w.get() {
@@ -471,7 +475,7 @@ pub fn estimate_power(s: &Snapshot, bats: &[Battery], cfg: &Config) -> Power {
             return p;
         }
         p.measured_w = SensorValue::of(sum);
-        (sum + cfg.base_watts) / (cfg.psu_efficiency / 100.0)
+        (sum + cfg.base_watts()) / (cfg.psu_efficiency / 100.0)
     };
     p.wall_w = SensorValue::of(wall);
     let hour = cost_per_hour(wall, cfg.kwh_price);
@@ -592,7 +596,7 @@ mod tests {
     #[test]
     fn consumo_soma_base_e_aplica_eficiencia() {
         let cfg = Config {
-            base_watts: 40.0,
+            other_watts: Some(40.0),
             psu_efficiency: 80.0,
             kwh_price: 1.0,
             hours_per_day: 10.0,

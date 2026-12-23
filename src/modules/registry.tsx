@@ -1,6 +1,7 @@
 import {
   Activity,
   BatteryCharging,
+  Bug,
   Cable,
   CircuitBoard,
   Cpu,
@@ -12,6 +13,7 @@ import {
   Microchip,
   Settings,
   Thermometer,
+  Timer,
   Wifi,
   Wrench,
   type LucideIcon,
@@ -113,6 +115,22 @@ export const PILLARS: Pillar[] = [
         icon: BatteryCharging,
         words: 'watts consumo kwh tarifa bateria luz fonte',
         view: lazy(() => import('./energy/Energy')),
+      },
+      {
+        id: 'hw.crashes',
+        title: 'Falhas',
+        about: 'Telas azuis e travamentos explicados em português',
+        icon: Bug,
+        words: 'bsod tela azul crash whea tdr minidump evento erro desligou travou',
+        view: lazy(() => import('./crashes/Crashes')),
+      },
+      {
+        id: 'hw.latency',
+        title: 'Latência',
+        about: 'Drivers que causam estalos no som e engasgos',
+        icon: Timer,
+        words: 'dpc isr latencymon audio estalo engasgo stutter driver',
+        view: lazy(() => import('./latency/Latency')),
       },
       {
         id: 'hw.export',

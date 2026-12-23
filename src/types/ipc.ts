@@ -32,7 +32,8 @@ export interface Config {
   kwhPrice: number
   psuEfficiency: number
   hoursPerDay: number
-  baseWatts: number
+  /** `null` = automático conforme o tipo de PC. */
+  otherWatts: number | null
   wakeDgpu: boolean
   pingTargets: PingTarget[]
   overlay: { corner: 'tl' | 'tr' | 'bl' | 'br'; size: 'small' | 'medium' | 'large'; opacity: number; metrics: string[] }
@@ -518,6 +519,217 @@ export interface Energy {
   components: { name: string; watts: SensorValue }[]
   rails: { name: string; volts: SensorValue }[]
   batteries: Battery[]
+  baseWatts: number
+  baseAuto: boolean
+}
+
+export interface CrashItem {
+  id: string
+  ts: number
+  kind: 'bugcheck' | 'power' | 'whea' | 'video'
+  severity: 'critical' | 'warn' | 'info'
+  title: string
+  what: string
+  code: string | null
+  name: string | null
+  driver: string | null
+  stack: string[]
+  causes: string[]
+  steps: string[]
+  details: [string, string][]
+  count: number
+}
+
+export interface AppCrash {
+  app: string
+  module: string | null
+  code: string | null
+  what: string
+  hint: string | null
+  count: number
+  last: number
+  hang: boolean
+}
+
+export interface CrashReport {
+  days: number
+  dumps: 'read' | 'requires_admin' | 'none'
+  items: CrashItem[]
+  apps: AppCrash[]
+}
+
+export interface LatencyStatus {
+  detailed: boolean
+  elapsedMs: number
+  maxDpcUs: number | null
+  maxIsrUs: number | null
+  maxWakeUs: number
+  over1ms: number | null
+  dpcPct: number
+  isrPct: number
+  level: 'measuring' | 'great' | 'good' | 'warn' | 'bad'
+  series: { ts: number[]; dpc: number[]; isr: number[]; wake: number[] }
+  drivers: {
+    name: string
+    description: string | null
+    company: string | null
+    count: number
+    maxUs: number
+    avgUs: number
+    totalMs: number
+    hint: string | null
+  }[]
+}
+
+export interface ThrottlePart {
+  name: string
+  known: boolean
+  why: SensorValue | null
+  reasons: { limit: Limit; active: boolean; seconds: number }[]
+  spans: { limit: Limit; from: number; to: number }[]
+  belowBaseSeconds: number
+  baseMhz: number | null
+  temp: SensorValue
+  clock: SensorValue
+  load: SensorValue
+  power: SensorValue
+  powerLimit: SensorValue
+}
+
+export interface Throttling {
+  cpu: ThrottlePart
+  gpu: ThrottlePart | null
+  planCap: number | null
+  series: { ts: number[]; cpuClock: Track; gpuClock: Track; cpuTemp: Track; gpuTemp: Track; cpuPower: Track; gpuPower: Track }
+}
+
+export interface AppUsage {
+  name: string
+  title: string | null
+  pids: number[]
+  cpu: number
+  memory: number
+  gpu: number
+  engine: string | null
+  vram: number
+  read: number
+  write: number
+  down: number | null
+  up: number | null
+  connections: number
+  system: boolean
+}
+
+export interface PrivacyAccess {
+  device: 'microphone' | 'webcam'
+  app: string
+  inUse: boolean
+  started: number
+  stopped: number | null
+}
+
+export interface ActivityStatus {
+  ready: boolean
+  diskExact: boolean
+  apps: AppUsage[]
+  privacy: PrivacyAccess[]
+}
+
+/* ───────────── Rede ───────────── */
+
+export interface NetAdapter {
+  name: string
+  description: string
+  kind: 'wifi' | 'ethernet' | 'mobile' | 'vpn' | 'other'
+  index: number
+  ip: string
+  prefix: number
+  gateway: string | null
+  mac: string | null
+  linkBps: number
+}
+
+export interface PingStats {
+  sent: number
+  lost: number
+  lossPct: number
+  avg: number | null
+  min: number | null
+  max: number | null
+  median: number | null
+  p95: number | null
+  jitter: number | null
+}
+
+export interface LagStatus {
+  running: boolean
+  progress: number
+  wifi: boolean
+  adapter: string | null
+  legs: { part: 'router' | 'provider' | 'internet'; host: string | null; samples: Track; stats: PingStats }[]
+  verdict: { origin: 'none' | 'local' | 'provider' | 'internet' | 'offline'; title: string; text: string; tips: string[] } | null
+  error: string | null
+}
+
+export interface BloatStatus {
+  running: boolean
+  phase: 'idle' | 'download' | 'upload' | 'done'
+  progress: number
+  samples: { t: number; ms: number | null; phase: BloatStatus['phase'] }[]
+  idle: PingStats
+  down: PingStats
+  up: PingStats
+  downBps: number | null
+  upBps: number | null
+  dataUsed: number
+  grade: { grade: 'A+' | 'A' | 'B' | 'C' | 'D' | 'F'; down: number; up: number } | null
+  wifi: boolean
+  error: string | null
+}
+
+export interface PingLine {
+  name: string
+  host: string
+  ip: string | null
+  tcp: boolean
+  error: string | null
+  now: number | null
+  stats: PingStats
+  ts: number[]
+  ms: Track
+}
+
+export interface ScanStatus {
+  running: boolean
+  progress: number
+  range: string | null
+  hosts: { ip: string; mac: string | null; random: boolean; name: string | null; role: 'this' | 'router' | 'device' }[]
+  error: string | null
+}
+
+/* ───────────── Periféricos ───────────── */
+
+export interface MouseStatus {
+  hz: number | null
+  nominal: number | null
+  peak: number | null
+  avgMs: number | null
+  p5Ms: number | null
+  p95Ms: number | null
+  events: number
+  intervals: number[]
+  buttons: { id: 'left' | 'right' | 'middle' | 'side1' | 'side2'; down: boolean; clicks: number; chatter: number; minGap: number | null }[]
+}
+
+export interface KeysStatus {
+  seq: number
+  down: number[]
+  seen: number[]
+  maxDown: number
+  presses: number
+  chatter: [code: number, count: number][]
+  repeat: { delayMs: number; perSecond: number | null } | null
+  events: { seq: number; code: number; up: boolean; repeat: boolean; ms: number | null }[]
 }
 
 /** Uma seção que falhou traz `error` no lugar dos dados. */
@@ -545,7 +757,7 @@ export interface Commands {
   'app.live': { args: { since: number }; res: { snapshot: Snapshot; points: Point[] } }
   'app.setConfig': { args: ConfigPatch; res: Config }
   'app.elevate': { args: { tab: string }; res: null }
-  'app.window': { args: { action: 'minimize' | 'toggleMaximize' | 'close' | 'quit' | 'state' }; res: boolean }
+  'app.window': { args: { action: 'minimize' | 'toggleMaximize' | 'close' | 'quit' | 'state' | 'fullscreen' | 'exitFullscreen' }; res: boolean }
   'app.open': { args: { target: string }; res: null }
   'app.reveal': { args: { target: string }; res: null }
   'app.changes': { args: void; res: ChangeEntry[] }
@@ -571,6 +783,28 @@ export interface Commands {
   'gpu.list': { args: void; res: GpuSheet[] }
   'disks.list': { args: { force?: boolean } | void; res: Disks }
   'energy.status': { args: void; res: Energy }
+
+  'crashes.list': { args: void; res: CrashReport }
+  'latency.status': { args: void; res: LatencyStatus }
+  'latency.reset': { args: void; res: null }
+  'throttling.status': { args: void; res: Throttling }
+  'activity.status': { args: void; res: ActivityStatus }
+
+  'network.info': { args: void; res: { adapter: NetAdapter | null } }
+  'network.lagStart': { args: void; res: null }
+  'network.lagStatus': { args: void; res: LagStatus }
+  'network.lagStop': { args: void; res: null }
+  'network.bloatStart': { args: void; res: null }
+  'network.bloatStatus': { args: void; res: BloatStatus }
+  'network.bloatStop': { args: void; res: null }
+  'network.ping': { args: void; res: PingLine[] }
+  'network.scanStart': { args: void; res: null }
+  'network.scanStatus': { args: void; res: ScanStatus }
+  'network.scanStop': { args: void; res: null }
+  'peripherals.mouse': { args: void; res: MouseStatus }
+  'peripherals.mouseReset': { args: void; res: null }
+  'peripherals.keys': { args: { since?: number; wait?: boolean } | void; res: KeysStatus }
+  'peripherals.keysReset': { args: void; res: null }
 
   'export.report': { args: { anonymize: boolean }; res: Report }
   'export.save': { args: { ext: 'html' | 'json' | 'png' | 'csv' | 'txt'; name: string; data: string }; res: { path: string | null } }

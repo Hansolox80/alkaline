@@ -145,10 +145,8 @@ fn vendor_sheet(h: &GpuHub, a: &Adapter, s: &mut Sheet) {
     }
     if let (Some(n), Some(i)) = (&h.nvapi, a.nvapi) {
         s.vram_type = n.ram_type(i);
-        if let Some((base, boost)) = n.reference_clocks(i, 0) {
-            s.clocks.base_mhz = Some(base).filter(|v| *v > 0.0);
-            s.clocks.boost_mhz = Some(boost).filter(|v| *v > 0.0);
-        }
+        s.clocks.base_mhz = n.reference_clock(i, 1);
+        s.clocks.boost_mhz = n.reference_clock(i, 2);
     }
     s.bandwidth_gbs = match (s.clocks.mem_mhz, s.bus_width, s.vram_type) {
         (Some(m), Some(w), Some(t)) => bandwidth(m, w, t),

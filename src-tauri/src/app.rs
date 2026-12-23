@@ -37,7 +37,11 @@ pub struct Launch {
     pub tab: Option<String>,
     pub wait_pid: Option<u32>,
     pub minimized: bool,
+    /// Substitui os argumentos do WebView2. Serve para medir o consumo de memória de cada opção.
+    pub browser_args: Option<String>,
 }
+
+static BROWSER_ARGS_OVERRIDE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 struct State(Arc<Ctx>);
 
@@ -65,6 +69,9 @@ pub fn run(launch: Launch) {
     if tauri::webview_version().is_err() {
         offer_webview2();
         return;
+    }
+    if let Some(a) = launch.browser_args {
+        let _ = BROWSER_ARGS_OVERRIDE.set(a);
     }
     host::start();
     let ctx = Ctx::new(Paths::discover());
@@ -98,12 +105,22 @@ pub fn run(launch: Launch) {
             if w.label() != MAIN {
                 return;
             }
-            if let WindowEvent::CloseRequested { .. } = e {
-                let ctx = w.state::<State>().0.clone();
-                save_bounds(w.app_handle(), &ctx);
-                if !ctx.config().close_to_tray {
-                    w.app_handle().exit(0);
+            match e {
+                WindowEvent::CloseRequested { .. } => {
+                    let ctx = w.state::<State>().0.clone();
+                    save_bounds(w.app_handle(), &ctx);
+                    if !ctx.config().close_to_tray {
+                        w.app_handle().exit(0);
+                    }
                 }
+                WindowEvent::Destroyed => {
+                    std::thread::spawn(|| {
+                        // O WebView2 ainda libera recursos por alguns instantes.
+                        std::thread::sleep(Duration::from_secs(3));
+                        trim_memory();
+                    });
+                }
+                _ => {}
             }
         })
         .build(tauri::generate_context!())
@@ -114,6 +131,18 @@ pub fn run(launch: Launch) {
         RunEvent::Exit => shutdown(&ctx),
         _ => {}
     });
+}
+
+/// Devolve ao Windows a memória que só a janela usava.
+pub fn trim_memory() {
+    use windows::Win32::System::Memory::{GetProcessHeap, HeapCompact, HEAP_FLAGS};
+    use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+    unsafe {
+        if let Ok(h) = GetProcessHeap() {
+            HeapCompact(h, HEAP_FLAGS(0));
+        }
+        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
 }
 
 fn shutdown(ctx: &Arc<Ctx>) {
@@ -169,7 +198,7 @@ fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
         .background_color(tauri::window::Color(bg.0, bg.1, bg.2, 255))
         .zoom_hotkeys_enabled(false)
         .disable_drag_drop_handler()
-        .additional_browser_args(BROWSER_ARGS)
+        .additional_browser_args(BROWSER_ARGS_OVERRIDE.get().map_or(BROWSER_ARGS, String::as_str))
         .initialization_script(format!("window.__ALKALINE__ = {boot};"))
         .on_page_load(|w, p| {
             // Só aparece depois de carregar, para não piscar uma janela vazia.
@@ -237,6 +266,8 @@ pub fn window_action(app: &AppHandle, ctx: &Arc<Ctx>, action: &str) -> Res<bool>
             app.exit(0);
             Ok(())
         }
+        "fullscreen" => w.set_fullscreen(true),
+        "exitFullscreen" => w.set_fullscreen(false),
         "state" => Ok(()),
         _ => return Err(ApiError::invalid("Ação de janela desconhecida")),
     };

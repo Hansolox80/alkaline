@@ -29,11 +29,15 @@ pub struct Energy {
     /// Tensões da fonte (12 V, 5 V, 3,3 V), quando a placa-mãe expõe.
     pub rails: Vec<Rail>,
     pub batteries: Vec<Battery>,
+    /// Consumo assumido para as peças sem medidor, em W.
+    pub base_watts: f64,
+    pub base_auto: bool,
 }
 
 pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Energy> {
     let s = ctx.hub.latest();
     let batteries = ctx.hub.batteries();
+    let cfg = ctx.config();
     let mut components = vec![Component { name: s.cpu.name.clone(), watts: s.cpu.power_w.clone() }];
     components.extend(s.gpus.iter().map(|g| Component { name: g.name.clone(), watts: g.power_w.clone() }));
     let rails = ctx
@@ -52,6 +56,8 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Energy> {
         components,
         rails,
         batteries,
+        base_watts: cfg.base_watts(),
+        base_auto: cfg.other_watts.is_none(),
     })
 }
 

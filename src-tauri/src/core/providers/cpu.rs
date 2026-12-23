@@ -3,7 +3,7 @@
 use super::Limit;
 use crate::core::pdh::{Counter, Query};
 use crate::core::reg::{self, Hive};
-use crate::core::value::SensorValue;
+use crate::core::value::{SensorValue, WARMING_UP};
 use serde::Serialize;
 use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessorPerformanceInformation};
 use windows::Win32::System::WindowsProgramming::SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION as Perf;
@@ -39,14 +39,14 @@ impl Default for CpuLive {
     fn default() -> Self {
         Self {
             name: String::new(),
-            load: SensorValue::unavailable("aguardando a primeira leitura"),
+            load: SensorValue::unavailable(WARMING_UP),
             cores: vec![],
             top_core: 0,
-            clock_mhz: SensorValue::unavailable("aguardando a primeira leitura"),
-            clock_avg_mhz: SensorValue::unavailable("aguardando a primeira leitura"),
+            clock_mhz: SensorValue::unavailable(WARMING_UP),
+            clock_avg_mhz: SensorValue::unavailable(WARMING_UP),
             core_clocks: vec![],
-            power_w: SensorValue::unavailable("aguardando a primeira leitura"),
-            temp: SensorValue::unavailable("aguardando a primeira leitura"),
+            power_w: SensorValue::unavailable(WARMING_UP),
+            temp: SensorValue::unavailable(WARMING_UP),
             temp_source: None,
             limits: vec![],
             limits_known: false,

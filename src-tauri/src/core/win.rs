@@ -246,6 +246,52 @@ pub fn process_path(pid: u32) -> Option<String> {
     }
 }
 
+/// Dados de versão gravados em um executável, driver ou DLL.
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub struct FileInfo {
+    pub description: Option<String>,
+    pub company: Option<String>,
+    pub version: Option<String>,
+}
+
+pub fn file_info(path: &str) -> FileInfo {
+    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+    let p = wide(path);
+    let p = PCWSTR(p.as_ptr());
+    unsafe {
+        let size = GetFileVersionInfoSizeW(p, None);
+        if size == 0 {
+            return FileInfo::default();
+        }
+        let mut buf = vec![0u8; size as usize];
+        if GetFileVersionInfoW(p, None, size, buf.as_mut_ptr() as *mut _).is_err() {
+            return FileInfo::default();
+        }
+        let query = |sub: &str| -> Option<(*const u16, u32)> {
+            let (mut ptr, mut len) = (std::ptr::null_mut(), 0u32);
+            let sub = wide(sub);
+            let ok = VerQueryValueW(buf.as_ptr() as *const _, PCWSTR(sub.as_ptr()), &mut ptr, &mut len).as_bool();
+            (ok && !ptr.is_null() && len > 0).then_some((ptr as *const u16, len))
+        };
+        // Primeiro idioma declarado no arquivo; inglês como reserva.
+        let mut langs = vec![];
+        if let Some((t, len)) = query(r"\VarFileInfo\Translation") {
+            if len >= 4 {
+                langs.push(format!("{:04x}{:04x}", *t, *t.add(1)));
+            }
+        }
+        langs.extend(["040904b0".to_string(), "040904e4".to_string()]);
+        let text = |name: &str| {
+            langs.iter().find_map(|l| {
+                let (t, len) = query(&format!(r"\StringFileInfo\{l}\{name}"))?;
+                let s = from_wide(std::slice::from_raw_parts(t, len as usize)).trim().to_string();
+                (!s.is_empty()).then_some(s)
+            })
+        };
+        FileInfo { description: text("FileDescription"), company: text("CompanyName"), version: text("FileVersion") }
+    }
+}
+
 pub fn kill_process(pid: u32) -> Res<()> {
     unsafe {
         let h = Handle(OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid)?);

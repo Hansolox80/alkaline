@@ -4,9 +4,12 @@ pub mod devices;
 pub mod display;
 pub mod mouse;
 pub mod power;
+pub mod protected;
 pub mod storage;
 pub mod tasks;
 pub mod tweaks;
+
+pub use protected::{is_protected, is_windows_process};
 
 use super::error::{ApiError, Res};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};

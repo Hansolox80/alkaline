@@ -2,6 +2,7 @@
 
 use super::{mouse, power};
 use crate::core::error::{ApiError, Res};
+use crate::core::providers::d3dkmt;
 use crate::core::reg::{self, Hive, RegValue};
 use crate::core::rollback::Change;
 use serde::{Deserialize, Serialize};
@@ -83,9 +84,14 @@ impl Tweak {
                 u(Hive::Hkcu, GAME_STORE, "GameDVR_Enabled").unwrap_or(1) == 0
                     && u(Hive::Hkcu, GAME_DVR, "AppCaptureEnabled").unwrap_or(1) == 0
             }
-            Self::Hags => u(Hive::Hklm, GFX, "HwSchMode")
-                .map(|v| v == 2)
-                .ok_or_else(|| ApiError::unsupported("O driver ou a GPU não oferece HAGS neste PC."))?,
+            Self::Hags => {
+                let now = d3dkmt::hw_sched_any();
+                if !now.supported {
+                    return Err(ApiError::unsupported("O driver ou a GPU não oferece HAGS neste PC."));
+                }
+                // O registro guarda a escolha, que só vale depois de reiniciar. Ausente = padrão do driver.
+                u(Hive::Hklm, GFX, "HwSchMode").map_or(now.enabled, |v| v == 2)
+            }
             Self::WindowedOptimizations => {
                 let s = reg::read_str(Hive::Hkcu, DX_USER, DX_GLOBAL).unwrap_or_default();
                 get_pair(&s, "SwapEffectUpgradeEnable").as_deref() == Some("1")
