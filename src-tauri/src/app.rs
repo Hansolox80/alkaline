@@ -52,7 +52,7 @@ pub struct Launch {
     pub browser_args: Option<String>,
 }
 
-static BROWSER_ARGS_OVERRIDE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+static EXTRA_ARGS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 struct State(Arc<Ctx>);
 
@@ -88,7 +88,7 @@ pub fn run(launch: Launch) {
         return;
     }
     if let Some(a) = launch.browser_args {
-        let _ = BROWSER_ARGS_OVERRIDE.set(a);
+        let _ = EXTRA_ARGS.set(a);
     }
     host::start();
     let ctx = Ctx::new(Paths::discover());
@@ -218,7 +218,7 @@ fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
         .background_color(tauri::window::Color(bg.0, bg.1, bg.2, 255))
         .zoom_hotkeys_enabled(false)
         .disable_drag_drop_handler()
-        .additional_browser_args(&BROWSER_ARGS_OVERRIDE.get().cloned().unwrap_or(format!("{BROWSER_ARGS} {LEAN_ARGS}")))
+        .additional_browser_args(&format!("{BROWSER_ARGS} {LEAN_ARGS} {}", EXTRA_ARGS.get().map_or("", String::as_str)))
         .initialization_script(format!("window.__ALKALINE__ = {boot};"))
         .on_page_load(|w, p| {
             // Só aparece depois de carregar, para não piscar uma janela vazia.
