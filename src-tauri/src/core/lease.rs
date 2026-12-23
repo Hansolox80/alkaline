@@ -70,14 +70,13 @@ mod tests {
 
     #[test]
     fn expira_sem_consulta_e_renova_com_consulta() {
-        static L: Leased<u32> = Leased::new(Duration::from_millis(150));
+        static L: Leased<u32> = Leased::new(Duration::from_millis(1000));
         let a = L.get(|| Ok(1)).unwrap();
         for _ in 0..4 {
-            std::thread::sleep(Duration::from_millis(60));
+            std::thread::sleep(Duration::from_millis(300));
             assert!(Arc::ptr_eq(&a, &L.get(|| Ok(2)).unwrap()));
         }
-        std::thread::sleep(Duration::from_millis(500));
-        assert!(L.peek().is_none());
+        assert!(crate::core::until(20, || L.peek().is_none()));
         assert_eq!(*L.get(|| Ok(3)).unwrap(), 3);
         L.release();
         assert!(L.peek().is_none());

@@ -206,7 +206,10 @@ mod tests {
 
     #[test]
     fn fecha_so_o_que_foi_pedido() {
-        // `ping` com muitas tentativas serve de programa sem janela.
+        // `ping` com muitas tentativas serve de programa sem janela. Um da pessoa, já aberto, seria fechado junto.
+        if procs::list(false).iter().any(|p| p.name.eq_ignore_ascii_case("ping.exe")) {
+            return eprintln!("há um ping aberto neste PC: teste pulado");
+        }
         let mut p = std::process::Command::new("ping.exe").args(["-n", "60", "127.0.0.1"]).spawn().unwrap();
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(close(&["nao-existe.exe".into()]), Closed::default());

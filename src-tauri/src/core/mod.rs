@@ -55,3 +55,16 @@ pub mod worker;
 pub use ctx::Ctx;
 pub use error::{ApiError, Res};
 pub use value::SensorValue;
+
+/// Espera uma condição nos testes. Uma pausa de tempo fixo falha quando o PC está ocupado.
+#[cfg(test)]
+pub fn until(seconds: u64, ready: impl Fn() -> bool) -> bool {
+    let t = std::time::Instant::now();
+    while !ready() {
+        if t.elapsed().as_secs() >= seconds {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    true
+}

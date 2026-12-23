@@ -443,8 +443,7 @@ mod tests {
     #[test]
     fn mede_sem_admin_e_para_ao_soltar() {
         let l = Live::start().unwrap();
-        std::thread::sleep(Duration::from_millis(1300));
-        assert!(!l.acc.lock().done(ms(qpc())).is_empty());
+        assert!(crate::core::until(20, || !l.acc.lock().done(ms(qpc())).is_empty()));
         let stop = l.stop.clone();
         drop(l);
         assert!(stop.load(Ordering::Relaxed));

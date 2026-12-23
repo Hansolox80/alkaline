@@ -682,6 +682,7 @@ export interface PingStats {
   avg: number | null
   min: number | null
   max: number | null
+  /** Resposta típica, com os pacotes perdidos valendo como os mais lentos; `null` = a maioria se perdeu. */
   median: number | null
   p95: number | null
   jitter: number | null
@@ -708,7 +709,8 @@ export interface BloatStatus {
   downBps: number | null
   upBps: number | null
   dataUsed: number
-  grade: { grade: 'A+' | 'A' | 'B' | 'C' | 'D' | 'F'; down: number; up: number } | null
+  /** `down` e `up` são o aumento da resposta em ms; `null` = a maioria dos pacotes se perdeu. */
+  grade: { grade: 'A+' | 'A' | 'B' | 'C' | 'D' | 'F'; down: number | null; up: number | null } | null
   wifi: boolean
   error: string | null
 }

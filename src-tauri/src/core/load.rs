@@ -319,8 +319,8 @@ mod tests {
         for kind in [Kind::Mixed, Kind::Avx, Kind::Float, Kind::Integer] {
             let l = Load::start(kind, 2).unwrap();
             assert_eq!(l.threads(), 2);
-            std::thread::sleep(std::time::Duration::from_millis(250));
-            assert!(l.blocks() > 0, "{kind:?}");
+            // A prioridade é baixa: com o PC ocupado, a primeira conta demora a sair.
+            assert!(crate::core::until(30, || l.blocks() > 0), "{kind:?}");
             assert_eq!(l.errors(), 0, "{kind:?}");
             assert!(l.bad_cpus().is_empty());
         }

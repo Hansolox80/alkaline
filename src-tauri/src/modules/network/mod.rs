@@ -39,6 +39,8 @@ pub struct Stats {
     pub avg: Option<f64>,
     pub min: Option<f64>,
     pub max: Option<f64>,
+    /// Resposta típica. Cada pacote perdido vale como o mais lento, senão perder as piores respostas melhoraria o
+    /// resultado; `None` se a maioria se perdeu.
     pub median: Option<f64>,
     pub p95: Option<f64>,
     /// Média da diferença entre respostas consecutivas.
@@ -59,7 +61,7 @@ impl Stats {
             avg: (!ok.is_empty()).then(|| ok.iter().sum::<f64>() / ok.len() as f64),
             min: sorted.first().copied(),
             max: sorted.last().copied(),
-            median: at(0.5),
+            median: sorted.get(v.len() / 2).copied(),
             p95: at(0.95),
             jitter: (ok.len() > 1)
                 .then(|| ok.windows(2).map(|w| (w[1] - w[0]).abs()).sum::<f64>() / (ok.len() - 1) as f64),
@@ -77,8 +79,9 @@ mod tests {
         assert_eq!((s.sent, s.lost, s.loss_pct), (4, 1, 25.0));
         assert_eq!(
             (s.avg, s.min, s.max, s.median, s.jitter),
-            (Some(12.0), Some(10.0), Some(14.0), Some(12.0), Some(3.0))
+            (Some(12.0), Some(10.0), Some(14.0), Some(14.0), Some(3.0))
         );
+        assert_eq!(Stats::of(&[Some(10.0), None, None]).median, None);
         let e = Stats::of(&[None, None]);
         assert_eq!((e.avg, e.loss_pct, e.jitter), (None, 100.0, None));
         assert_eq!(Stats::of(&[]).loss_pct, 0.0);

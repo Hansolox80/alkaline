@@ -30,10 +30,11 @@ OutFile "{{out_file}}"
 InstallDir "$LOCALAPPDATA\Programs\${NAME}"
 InstallDirRegKey HKCU "${REG}" "InstallLocation"
 BrandingText " "
+; A fonte padrão do NSIS não tem negrito próprio, e o título sai borrado.
+SetFont "Segoe UI" 9
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
 AutoCloseWindow true ; só vale na instalação: a remoção termina com uma confirmação
-CompletedText "Pronto."
 
 VIProductVersion "{{version_with_build}}"
 VIAddVersionKey "ProductName" "${NAME}"
@@ -237,4 +238,5 @@ Section Uninstall
     RMDir /r "$APPDATA\${NAME}"
     RMDir /r "$LOCALAPPDATA\{{bundle_id}}"
   ${EndIf}
+  ${Say} "Pronto."
 SectionEnd

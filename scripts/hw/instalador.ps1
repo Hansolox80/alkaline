@@ -31,17 +31,21 @@ public static class Win {
     [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr p);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-    public static IntPtr Titled(string title) {
+    // Janela visível com este título, de qualquer processo (0) ou só deste.
+    public static IntPtr Titled(string title, int process) {
         IntPtr found = IntPtr.Zero;
         EnumWindows(delegate(IntPtr h, IntPtr p) {
             var s = new StringBuilder(200);
+            int pid;
             GetWindowText(h, s, 200);
-            if (IsWindowVisible(h) && s.ToString().Trim() == title) found = h;
+            GetWindowThreadProcessId(h, out pid);
+            if (IsWindowVisible(h) && s.ToString().Trim() == title && (process == 0 || pid == process)) found = h;
             return found == IntPtr.Zero;
         }, IntPtr.Zero);
         return found;
@@ -66,6 +70,8 @@ function State {
     ) -join "`n----`n"
 }
 function Running { @(Get-Process alkaline -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) }
+# Pelo título: o app tem também janelas auxiliares, e o Windows pode apontar uma delas como a principal.
+function AppWindow { Running | ForEach-Object { [Win]::Titled('alkaline', $_.Id) } | Where-Object { $_ -ne 0 } | Select-Object -First 1 }
 function Until([int]$Seconds, [scriptblock]$Ready) {
     $t = [Diagnostics.Stopwatch]::StartNew()
     while ($t.Elapsed.TotalSeconds -lt $Seconds) {
@@ -128,9 +134,9 @@ Check 'o app escreveu a entrada de inicialização' ((Values 'HKCU\Software\Micr
 if (-not $Quiet) {
     Write-Host '== Atualização por cima, com o app aberto'
     Start-Process $exe
-    $p = Until 20 { Running | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1 }
-    Check 'janela do app abriu' $p
-    if ($p) { Start-Sleep 4; Picture $p.MainWindowHandle 'app-instalado' }
+    $w = Until 20 { AppWindow }
+    Check 'janela do app abriu' $w
+    if ($w) { Start-Sleep 4; Picture $w 'app-instalado' }
 }
 Remove-Item $desktop
 $r = Run $Setup '/S'
@@ -151,13 +157,13 @@ if (-not $Quiet) {
     Write-Host '== Com janela'
     $t = [Diagnostics.Stopwatch]::StartNew()
     Start-Process $Setup
-    $w = Until 10 { $h = [Win]::Titled('Instalação do alkaline'); if ($h -ne 0) { $h } }
+    $w = Until 10 { $h = [Win]::Titled('Instalação do alkaline', 0); if ($h -ne 0) { $h } }
     if ($w) { Picture $w 'instalando' }
-    $p = Until 40 { Running | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1 }
-    Check 'o app abre sozinho no fim' $p ('{0:n1} s do clique até a janela' -f $t.Elapsed.TotalSeconds)
+    $w = Until 40 { AppWindow }
+    Check 'o app abre sozinho no fim' $w ('{0:n1} s do clique até a janela' -f $t.Elapsed.TotalSeconds)
     Start-Sleep 3
     Start-Process "$dir\uninstall.exe"
-    $w = Until 10 { $h = [Win]::Titled('Desinstalação do alkaline'); if ($h -ne 0) { $h } }
+    $w = Until 10 { $h = [Win]::Titled('Desinstalação do alkaline', 0); if ($h -ne 0) { $h } }
     Check 'janela de remoção' $w
     if ($w) {
         Start-Sleep -Milliseconds 600

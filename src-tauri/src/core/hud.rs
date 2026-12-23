@@ -985,6 +985,9 @@ mod tests {
         };
         assert!(wait(&|| find().is_some_and(|h| bounds(h).left == 300)), "a janela aparece onde foi salva");
         let h = find().unwrap();
+        // O cursor volta para onde a pessoa o deixou.
+        let mut cursor = POINT::default();
+        let _ = unsafe { GetCursorPos(&mut cursor) };
         let send = |m: u32, x: i32, y: i32| unsafe {
             let _ = SetCursorPos(x, y);
             // O Wine leva alguns instantes para contar a posição nova às outras threads.
@@ -997,6 +1000,7 @@ mod tests {
         show("teste", spec("2"));
         send(WM_MOUSEMOVE, 730, 535);
         send(WM_LBUTTONUP, 730, 535);
+        let _ = unsafe { SetCursorPos(cursor.x, cursor.y) };
         assert!(wait(&|| MOVED.lock().is_some()));
         assert_eq!(*MOVED.lock(), Some(Act::Moved(720, 520)));
         // A posição antiga ainda pode chegar antes de a nova ser salva.

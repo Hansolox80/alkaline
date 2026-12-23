@@ -391,17 +391,18 @@ mod tests {
     fn job_object_encerra_o_filho() {
         let job = kill_on_close_job().unwrap();
         let mut c = Command::new("cmd.exe")
-            .args(["/c", "ping -n 30 127.0.0.1 >nul"])
+            // Com a entrada aberta, o `cmd` espera um comando.
+            .arg("/k")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .unwrap();
         unsafe { AssignProcessToJobObject(job.raw(), HANDLE(c.as_raw_handle())).unwrap() };
         assert!(c.try_wait().unwrap().is_none());
         drop(job);
-        let t = std::time::Instant::now();
-        while c.try_wait().unwrap().is_none() {
-            assert!(t.elapsed().as_secs() < 5, "o filho sobreviveu ao fechamento do job");
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
+        let c = std::cell::RefCell::new(c);
+        let gone = || c.borrow_mut().try_wait().unwrap().is_some();
+        assert!(crate::core::until(20, gone), "o filho sobreviveu ao fechamento do job");
     }
 }

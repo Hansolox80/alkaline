@@ -19,7 +19,11 @@ const IDLE: Duration = Duration::from_secs(5);
 const LOAD: Duration = Duration::from_secs(10);
 /// Os primeiros segundos de carga são aceleração do TCP e ficam fora da velocidade.
 const RAMP: Duration = Duration::from_secs(2);
+/// Os pings saem neste ritmo sem esperar a resposta do anterior: um de cada vez, as medidas rareariam justo quando a
+/// conexão piora.
 const PING_EVERY: Duration = Duration::from_millis(100);
+/// Depois disso o pacote conta como perdido.
+const PING_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -42,9 +46,9 @@ pub struct Sample {
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
 pub struct Grade {
     grade: &'static str,
-    /// Aumento da latência em ms: baixando e enviando.
-    down: f64,
-    up: f64,
+    /// Aumento da latência em ms: baixando e enviando. `None` = a maioria dos pacotes se perdeu.
+    down: Option<f64>,
+    up: Option<f64>,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -92,41 +96,77 @@ fn run(w: &'static Worker<State>) -> Res<()> {
     if r.status >= 400 {
         return Err(ApiError::new("O servidor de teste recusou a conexão. Tente de novo em alguns minutos."));
     }
-    let start = Instant::now();
-    let end = AtomicBool::new(false);
-    std::thread::scope(|sc| {
-        sc.spawn(|| {
-            let Ok(p) = Pinger::new() else { return };
-            let mut next = Instant::now();
-            while !end.load(Ordering::Relaxed) {
-                let ms = p.ping(TARGET, 64, 1000).ms();
-                w.update(|s| s.samples.push(Sample { t: start.elapsed().as_millis() as u64, ms, phase: s.phase }));
-                next = (next + PING_EVERY).max(Instant::now());
-                std::thread::sleep(next.saturating_duration_since(Instant::now()));
-            }
-        });
-        let r = phases(w);
-        end.store(true, Ordering::Relaxed);
-        r
-    })?;
+    with_pings(w, ping, || phases(w))?;
     w.update(|s| {
+        // De novo, agora com as respostas que chegaram depois do fim de cada fase.
+        [s.idle, s.down, s.up] = [Phase::Idle, Phase::Download, Phase::Upload].map(|p| phase_stats(&s.samples, p));
         s.phase = Phase::Done;
         s.progress = 1.0;
         s.grade = grade(&s.idle, &s.down, &s.up);
         if s.grade.is_none() {
-            s.error = Some("O ping está bloqueado nesta rede, então não dá para medir a latência.".into());
+            s.error = Some(
+                if s.idle.lost == s.idle.sent {
+                    "O ping está bloqueado nesta rede, então não dá para medir a latência."
+                } else {
+                    "A conexão perdeu a maioria dos pacotes antes mesmo de ser usada. Veja em Origem do lag onde está a falha."
+                }
+                .into(),
+            );
         }
     });
     Ok(())
 }
 
-fn phase_stats(w: &Worker<State>, p: Phase) -> Stats {
-    w.update(|s| {
-        let v: Vec<Option<f64>> = s.samples.iter().filter(|x| x.phase == p).map(|x| x.ms).collect();
-        // Descarta a aceleração do início de cada fase de carga.
-        let skip = if p == Phase::Idle { 0 } else { v.len() * RAMP.as_millis() as usize / LOAD.as_millis() as usize };
-        Stats::of(&v[skip.min(v.len())..])
+fn ping() -> Option<f64> {
+    Pinger::new().ok()?.ping(TARGET, 64, PING_TIMEOUT.as_millis() as u32).ms()
+}
+
+/// Roda `work` com um ping a cada `PING_EVERY` ao lado. São várias filas, cada uma com um ping por `PING_TIMEOUT`:
+/// juntas elas mantêm o ritmo mesmo se nenhuma resposta vier.
+fn with_pings<R>(w: &Worker<State>, ping: fn() -> Option<f64>, work: impl FnOnce() -> R) -> R {
+    /// Encerra as filas mesmo se `work` entrar em pânico.
+    struct Finish<'a>(&'a AtomicBool);
+    impl Drop for Finish<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+    let start = Instant::now();
+    let end = AtomicBool::new(false);
+    let lane = |i: u32| {
+        let mut next = start + PING_EVERY * i;
+        while !end.load(Ordering::Relaxed) {
+            let wait = next.saturating_duration_since(Instant::now());
+            if !wait.is_zero() {
+                std::thread::park_timeout(wait);
+                continue;
+            }
+            let (t, phase) = (start.elapsed().as_millis() as u64, w.update(|s| s.phase));
+            let ms = ping();
+            // As respostas chegam fora de ordem; a lista fica na ordem de envio.
+            w.update(|s| s.samples.insert(s.samples.partition_point(|x| x.t <= t), Sample { t, ms, phase }));
+            next = (next + PING_TIMEOUT).max(Instant::now());
+        }
+    };
+    std::thread::scope(|sc| {
+        let finish = Finish(&end);
+        let lane = &lane;
+        let lanes: Vec<_> = (0..(PING_TIMEOUT.as_millis() / PING_EVERY.as_millis()) as u32)
+            .map(|i| sc.spawn(move || lane(i)))
+            .collect();
+        let r = work();
+        drop(finish);
+        lanes.iter().for_each(|l| l.thread().unpark());
+        r
     })
+}
+
+fn phase_stats(samples: &[Sample], p: Phase) -> Stats {
+    let mut v = samples.iter().filter(|x| x.phase == p).peekable();
+    // Descarta a aceleração do início de cada fase de carga.
+    let ramp = if p == Phase::Idle { 0 } else { RAMP.as_millis() as u64 };
+    let from = v.peek().map_or(0, |x| x.t + ramp);
+    Stats::of(&v.filter(|x| x.t >= from).map(|x| x.ms).collect::<Vec<_>>())
 }
 
 fn phases(w: &'static Worker<State>) -> Res<()> {
@@ -141,13 +181,12 @@ fn phases(w: &'static Worker<State>) -> Res<()> {
         }
         tick();
     }
-    let idle = phase_stats(w, Phase::Idle);
-    w.update(|s| s.idle = idle);
+    w.update(|s| s.idle = phase_stats(&s.samples, Phase::Idle));
     for (phase, streams) in [(Phase::Download, 6), (Phase::Upload, 4)] {
         w.update(|s| s.phase = phase);
         let bps = load(w, phase, streams, &tick)?;
-        let st = phase_stats(w, phase);
         w.update(|s| {
+            let st = phase_stats(&s.samples, phase);
             if phase == Phase::Download {
                 s.down = st;
                 s.down_bps = bps;
@@ -237,9 +276,8 @@ fn download(c: &Client, buf: &mut [u8], mut count: impl FnMut(usize) -> bool) ->
 /// Mesma escala dos testes públicos de bufferbloat: aumento da latência mediana sob carga.
 fn grade(idle: &Stats, down: &Stats, up: &Stats) -> Option<Grade> {
     let base = idle.median?;
-    let inc = |s: &Stats| Some((s.median? - base).max(0.0));
-    let (d, u) = (inc(down)?, inc(up)?);
-    let g = match d.max(u) {
+    let [down, up] = [down, up].map(|s| s.median.map(|m| (m - base).max(0.0)));
+    let g = match down.unwrap_or(f64::MAX).max(up.unwrap_or(f64::MAX)) {
         v if v < 5.0 => "A+",
         v if v < 30.0 => "A",
         v if v < 60.0 => "B",
@@ -247,7 +285,7 @@ fn grade(idle: &Stats, down: &Stats, up: &Stats) -> Option<Grade> {
         v if v < 400.0 => "D",
         _ => "F",
     };
-    Some(Grade { grade: g, down: d, up: u })
+    Some(Grade { grade: g, down, up })
 }
 
 #[cfg(test)]
@@ -264,5 +302,38 @@ mod tests {
         assert_eq!(g(500.0, 10.0), "F");
         assert_eq!(g(5.0, 8.0), "A+");
         assert!(grade(&Stats::default(), &s(1.0), &s(1.0)).is_none());
+        // Perder a maioria dos pacotes enviando é o pior resultado, não um teste sem nota.
+        let g = grade(&s(10.0), &s(12.0), &Stats::default()).unwrap();
+        assert_eq!((g.grade, g.down, g.up), ("F", Some(2.0), None));
+    }
+
+    #[test]
+    fn cada_fase_sem_a_aceleracao() {
+        let of = |phase, t, ms| Sample { t, ms, phase };
+        let v = [
+            of(Phase::Idle, 0, Some(10.0)),
+            of(Phase::Idle, 100, None),
+            of(Phase::Download, 5000, Some(900.0)),
+            of(Phase::Download, 6999, Some(900.0)),
+            of(Phase::Download, 7000, Some(50.0)),
+        ];
+        let idle = phase_stats(&v, Phase::Idle);
+        assert_eq!((idle.sent, idle.lost), (2, 1));
+        assert_eq!(phase_stats(&v, Phase::Download).median, Some(50.0));
+        assert_eq!(phase_stats(&v, Phase::Upload).sent, 0);
+    }
+
+    #[test]
+    fn ritmo_nao_depende_das_respostas() {
+        static W: LazyLock<Worker<State>> = LazyLock::new(Default::default);
+        let slow = || {
+            std::thread::sleep(Duration::from_millis(700));
+            Some(700.0)
+        };
+        with_pings(&W, slow, || std::thread::sleep(Duration::from_millis(1500)));
+        let s = W.get().samples;
+        // Um de cada vez, seriam três.
+        assert!(s.len() >= 8, "{}", s.len());
+        assert!(s.is_sorted_by_key(|x| x.t));
     }
 }

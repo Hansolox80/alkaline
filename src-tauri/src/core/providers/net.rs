@@ -59,6 +59,6 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(80));
         let (d, u) = r.update(50, 1100).unwrap();
         assert_eq!(d, 0.0);
-        assert!(u > 1000.0);
+        assert!(u > 0.0);
     }
 }

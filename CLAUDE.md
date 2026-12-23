@@ -125,7 +125,12 @@ src-tauri/examples/quadros.rs   programa de teste com FPS conhecido, para confer
 - **Acesso negado** só vira `requires_admin` se o app ainda não estiver elevado (`error::denied_code`).
 - **O Wine perdoa o que o Windows não perdoa**: rode `cargo test` também em um Windows de verdade. Exemplo: o WinHTTP cancela
   a leitura quando a sessão ou a conexão fecha, por isso `core::http::Response` segura as duas até o fim.
-- **`AttachConsole`** troca a entrada e a saída redirecionadas pelas do console; `cli.rs` devolve as originais.
+- **`AttachConsole`** troca a entrada e a saída redirecionadas pelas do console; `cli.rs` devolve as originais. O PowerShell
+  pode pôr um BOM no começo da entrada e não espera programas de janela: termine o comando com `| Out-Host`.
+- **Um ping de cada vez** rareia justo quando a conexão piora: `network::bloat` envia em ritmo fixo, e pacote perdido vale
+  como o mais lento.
+- **Testes no PC da pessoa**: espere a condição com `core::until`, nunca um tempo fixo, e compare o Windows com o que havia
+  antes, não com um valor suposto. Um teste não fecha programas dela nem deixa o cursor em outro lugar.
 - **ETW em tempo real entrega em lotes**, cerca de uma vez por segundo: use a hora do evento (`Event::qpc`), não a da chegada.
 - **Limite em watts nos notebooks**: a NVML informa a faixa, mas desde o driver 530 a NVIDIA recusa a mudança. `core::gpuctl`
   passa para o limite de clock, e todo limite guardado leva a sua unidade.

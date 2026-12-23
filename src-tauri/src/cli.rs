@@ -1,10 +1,11 @@
 //! Modos sem janela: linha de comando para diagnóstico e testes, e ponte HTTP de desenvolvimento.
 
 use crate::core::paths::Paths;
-use crate::core::{errlog, host, ApiError, Ctx};
+use crate::core::{errlog, host, ApiError, Ctx, Res};
 use crate::{modules, routes};
 use serde::Deserialize;
 use serde_json::Value;
+use std::io::BufRead;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +17,8 @@ Uso:
   alkaline.exe --cli -                           lê um passo por linha da entrada e responde um JSON por linha
 
 Passos: [{\"cmd\": \"app.live\", \"args\": {}, \"wait\": 1000}, ...]; `wait` é a pausa em ms antes do comando.
-`--warm s` espera a telemetria coletar por s segundos antes de executar (padrão: 0 em um comando, 2 em passos).";
+`--warm s` espera a telemetria coletar por s segundos antes de executar (padrão: 0 em um comando, 2 em passos).
+No PowerShell, termine com `| Out-Host`: sem isso ele não espera a resposta.";
 
 #[derive(Deserialize)]
 struct Step {
@@ -108,8 +110,8 @@ pub fn run(mut args: Vec<String>) -> i32 {
 /// É como os roteiros testam o modo completo sem abrir uma porta que outro programa possa usar.
 fn piped() -> i32 {
     let ctx = context();
-    for line in std::io::stdin().lines().map_while(Result::ok).filter(|l| !l.trim().is_empty()) {
-        let r = serde_json::from_str::<Step>(&line).map_err(|e| ApiError::invalid(e.to_string())).and_then(|s| {
+    for step in std::io::stdin().lock().split(b'\n').map_while(Result::ok).filter_map(|l| parse(&l)) {
+        let r = step.and_then(|s| {
             std::thread::sleep(Duration::from_millis(s.wait));
             routes::dispatch(&ctx, &s.cmd, s.args)
         });
@@ -117,6 +119,12 @@ fn piped() -> i32 {
     }
     finish(&ctx);
     0
+}
+
+/// Passo de uma linha da entrada; `None` se ela está vazia. O PowerShell pode pôr uma marca invisível (BOM) na primeira.
+fn parse(line: &[u8]) -> Option<Res<Step>> {
+    let line = line.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(line).trim_ascii();
+    (!line.is_empty()).then(|| serde_json::from_slice(line).map_err(|e| ApiError::invalid(e.to_string())))
 }
 
 /// O executável de versão final não tem console; aproveita o do terminal que o chamou.
@@ -185,4 +193,19 @@ pub fn devbridge(port: u16) -> i32 {
         })
     });
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linhas_da_entrada() {
+        let cmd = |l: &[u8]| parse(l).map(|r| r.map(|s| s.cmd).map_err(|e| e.code));
+        assert_eq!(cmd(b"{\"cmd\":\"app.info\"}\r"), Some(Ok("app.info".into())));
+        assert_eq!(cmd(b"\xEF\xBB\xBF{\"cmd\":\"app.info\"}"), Some(Ok("app.info".into())));
+        assert_eq!((cmd(b""), cmd(b" \r"), cmd(b"\xEF\xBB\xBF\r")), (None, None, None));
+        // Acento fora do UTF-8 vira um erro na resposta, não o fim da conversa.
+        assert_eq!(cmd(b"{\"cmd\":\"\xE1\"}"), Some(Err("invalid")));
+    }
 }

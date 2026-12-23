@@ -121,6 +121,7 @@ impl<S: Clone + Send + 'static> Worker<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::until;
     use std::sync::LazyLock;
     use std::time::Duration;
 
@@ -134,17 +135,15 @@ mod tests {
         })
         .unwrap();
         assert!(W.start("t", 0, |_| {}).is_err());
-        std::thread::sleep(Duration::from_millis(60));
-        assert!(W.stop_and_wait(Duration::from_secs(2)));
-        assert!(W.get() > 0);
+        assert!(until(20, || W.get() > 0));
+        assert!(W.stop_and_wait(Duration::from_secs(20)));
     }
 
     #[test]
     fn panico_libera_o_trabalho() {
         static W: LazyLock<Worker<u32>> = LazyLock::new(Default::default);
         W.start("t", 0, |_| panic!("teste")).unwrap();
-        std::thread::sleep(Duration::from_millis(100));
-        assert!(!W.is_running());
+        assert!(until(20, || !W.is_running()));
     }
 
     #[test]
@@ -155,10 +154,10 @@ mod tests {
         }
         static W: LazyLock<Worker<S>> = LazyLock::new(Default::default);
         W.start("t", S { step: 7 }, |_| panic!("de propósito")).unwrap();
-        assert!(W.stop_and_wait(Duration::from_secs(2)));
+        assert!(W.stop_and_wait(Duration::from_secs(20)));
         assert_eq!(serde_json::to_string(&W.status()).unwrap(), r#"{"running":false,"crashed":true,"step":7}"#);
         W.start("t", S::default(), |_| {}).unwrap();
-        assert!(W.stop_and_wait(Duration::from_secs(2)));
+        assert!(W.stop_and_wait(Duration::from_secs(20)));
         assert_eq!(serde_json::to_string(&W.status()).unwrap(), r#"{"running":false,"step":0}"#);
     }
 }

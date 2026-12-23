@@ -48,7 +48,7 @@ mod tests {
     #[test]
     fn encontra_as_pastas() {
         assert!(local().unwrap().is_absolute());
-        assert!(windows().unwrap().ends_with("windows") || windows().unwrap().ends_with("Windows"));
+        assert!(windows().unwrap().join("System32").is_dir());
         assert!(program_data().is_some() && roaming().is_some());
     }
 }

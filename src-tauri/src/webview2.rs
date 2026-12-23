@@ -64,8 +64,7 @@ fn install(quiet: bool) -> Res<()> {
     std::fs::create_dir_all(&dir)?;
     let file = dir.join("MicrosoftEdgeWebview2Setup.exe");
     let r = download(&file).and_then(|()| {
-        // Com o arquivo aberto assim, ninguém o troca entre a conferência e a execução.
-        let _hold = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ.0).open(&file)?;
+        let _hold = hold(&file)?;
         signed_by_microsoft(&file)?;
         let mut c = Command::new(&file);
         if quiet {
@@ -78,6 +77,11 @@ fn install(quiet: bool) -> Res<()> {
     });
     let _ = std::fs::remove_dir_all(&dir);
     r
+}
+
+/// Com o arquivo aberto assim, ninguém o troca entre a conferência e a execução.
+fn hold(file: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ.0).open(file)
 }
 
 fn download(to: &Path) -> Res<()> {
@@ -154,6 +158,14 @@ mod tests {
     fn arquivo_sem_assinatura_nao_roda() {
         assert_eq!(signer(&std::env::current_exe().unwrap()), None);
         assert!(signed_by_microsoft(Path::new(r"C:\nao-existe.exe")).is_err());
+    }
+
+    #[test]
+    fn arquivo_preso_ainda_executa() {
+        let file = crate::core::folders::windows().unwrap().join(r"System32\hostname.exe");
+        let _hold = hold(&file).unwrap();
+        assert!(std::fs::OpenOptions::new().write(true).open(&file).is_err());
+        assert!(Command::new(&file).output().unwrap().status.success());
     }
 
     /// Só baixa e confere, sem executar.

@@ -138,6 +138,11 @@ Limitações conhecidas do ambiente: sem hardware AMD, sem driver PawnIO e sem c
 - Latência por driver, disco por programa (31,9 MB/s vistos em uma gravação de 32), saúde dos SSDs, lista de falhas e limpeza.
 - Agendamento de GPU e Modo Eco ligados e desfeitos, com o Windows idêntico no fim. Nenhum processo, sessão ou arquivo sobrou.
 
+**Validado no Alienware (com internet de verdade)**
+- Central de Drivers em 32 s: versões instaladas, versão mais nova da NVIDIA e páginas da Dell e da Intel.
+- Bufferbloat em 27 s, com 55 MB usados, e o download do instalador do WebView2 com a assinatura da Microsoft conferida.
+- `cargo test`: 380 de 384 passaram com o PC ocupado. As quatro falhas eram dos próprios testes, corrigidos depois.
+
 **Corrigido depois disso**
 - Todo acesso à internet falhava no Windows de verdade: a sessão era fechada antes de ler a resposta, e o Windows cancela a leitura. No Wine funcionava. Afetava a Central de Drivers, o bufferbloat, o HowManyFPS e o instalador do WebView2.
 - A RTX 3060 do notebook informa uma faixa em watts, mas recusa a mudança. O app agora percebe e limita o clock, também no Modo Eco e nos perfis.
@@ -145,6 +150,10 @@ Limitações conhecidas do ambiente: sem hardware AMD, sem driver PawnIO e sem c
 - Uma medição antiga do tempo de inicialização parecia ser da última; o consumo da RAM aparecia como 0 W em processadores que não o medem.
 - Pela linha de comando, entrada e saída redirecionadas se perdiam.
 - O nome do programa sumia na tela de Inicialização com a janela estreita.
+- A nota do bufferbloat saía de poucas respostas quando a conexão piorava, porque cada ping esperava o anterior. Agora o ritmo
+  é fixo, os pacotes perdidos entram na conta e a tela avisa se a conexão já falhava em repouso.
+- A linha de comando recusava a entrada do PowerShell, que põe uma marca invisível (BOM) no começo.
+- O título do instalador saía borrado e a última tela da remoção ainda dizia "Apagando os arquivos...".
 
 **Ainda sem validação em hardware**
 - O limite de clock da GPU aplicado de verdade e o driver PawnIO (temperatura por núcleo e tempos da RAM).

@@ -3,8 +3,9 @@ import { useMemo } from 'react'
 import { Button, Card, Empty, Legend, LineChart, Meter, Note, Page, Resolve, Stat, Term, ask, type ChartSeries, type Tone } from '@/components/ui'
 import { bits, diskSize } from '@/lib/format'
 import { useJob } from '@/lib/job'
-import type { BloatStatus } from '@/types/ipc'
-import { ms } from './shared'
+import { go } from '@/lib/nav'
+import type { BloatStatus, PingStats } from '@/types/ipc'
+import { loss, lossTone, ms } from './shared'
 
 type Letter = NonNullable<BloatStatus['grade']>['grade']
 
@@ -23,6 +24,10 @@ const PHASE: Record<BloatStatus['phase'], string> = {
   upload: 'Enviando para encher a conexão',
   done: 'Concluído',
 }
+
+/** Quanto a resposta piorou na fase e quantos pacotes sumiram. */
+const change = (up: number | null | undefined, s: PingStats) =>
+  [up == null ? null : `+${ms(up)}`, s.lost > 0 ? `${loss(s)} sem resposta` : null].filter(Boolean).join(', ') || 'resposta típica'
 
 const tones: Record<Tone, string> = { neutral: '', ok: 'text-ok', warn: 'text-warn', crit: 'text-crit' }
 
@@ -96,6 +101,11 @@ function View({ d }: { d: BloatStatus }) {
         </Card>
       )}
       {d.error && <Note tone="warn">{d.error}</Note>}
+      {d.grade && lossTone(d.idle) === 'crit' && (
+        <Note tone="warn" action={<Button size="sm" onClick={() => go('net.lag')}>Abrir Origem do lag</Button>}>
+          A conexão já perdia pacotes em repouso, então a nota não depende só do uso pesado. Ache primeiro o trecho com falha.
+        </Note>
+      )}
       {d.grade && g && (
         <Card>
           <div className="flex items-center gap-8">
@@ -115,14 +125,14 @@ function View({ d }: { d: BloatStatus }) {
       )}
       <Card title="Resultado por fase">
         <div className="grid grid-cols-2 gap-6 lg:grid-cols-5">
-          <Stat label="Em repouso" value={ms(d.idle.median)} hint="resposta típica" />
-          <Stat label="Baixando" value={ms(d.down.median)} hint={d.grade ? `+${ms(d.grade.down)}` : 'resposta típica'} />
-          <Stat label="Enviando" value={ms(d.up.median)} hint={d.grade ? `+${ms(d.grade.up)}` : 'resposta típica'} />
+          <Stat label="Em repouso" value={ms(d.idle.median)} hint={change(null, d.idle)} />
+          <Stat label="Baixando" value={ms(d.down.median)} hint={change(d.grade?.down, d.down)} />
+          <Stat label="Enviando" value={ms(d.up.median)} hint={change(d.grade?.up, d.up)} />
           <Stat label="Download" value={d.downBps === null ? '—' : bits(d.downBps)} hint="velocidade medida" />
           <Stat label="Upload" value={d.upBps === null ? '—' : bits(d.upBps)} hint={d.dataUsed > 0 ? `${diskSize(d.dataUsed)} usados no teste` : 'velocidade medida'} />
         </div>
       </Card>
-      <Card title="Tempo de resposta durante o teste" action={<Legend series={series} />}>
+      <Card title="Tempo de resposta durante o teste" subtitle="Falhas na linha são pacotes perdidos" action={<Legend series={series} />}>
         <LineChart times={times} series={series} marks={marks} label="Ping durante o teste" height={240} unit="ms" min={0} xAxis="elapsed" maxGap={700} />
       </Card>
     </>

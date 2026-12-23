@@ -101,6 +101,7 @@ fn datetime(s: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::elevation;
     use crate::core::paths::{temp_dir, Paths};
 
     #[test]
@@ -114,10 +115,15 @@ mod tests {
 
     #[test]
     fn falha_nao_deixa_alteracao_no_windows() {
+        // Em um Windows de verdade com Admin, o pedido daria certo e criaria um ponto.
+        if elevation::is_elevated() && read(&Wmi::default()).is_ok() {
+            return;
+        }
         let ctx = Ctx::new(Paths::at(temp_dir("restauracao")));
-        // O Wine não tem a classe: o pedido falha antes de mexer em qualquer coisa ou devolve o valor original.
+        let frequency = || reg::read_u32(Hive::Hklm, KEY, FREQUENCY);
+        let before = frequency();
         assert!(create(&ctx, "teste").is_err());
         assert_eq!(ctx.rollback.active_count(), 0);
-        assert_eq!(reg::read_u32(Hive::Hklm, KEY, FREQUENCY), None);
+        assert_eq!(frequency(), before);
     }
 }
