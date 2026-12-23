@@ -236,8 +236,6 @@ async function changes() {
   if (hags && !hags.reason) await trip('HAGS', key, ['optimizer.set', { tweaks: ['hags'], on: !hags.on }], ['optimizer.undo', { tweak: 'hags' }])
   const power = () => `${run('powercfg', ['/qh', 'SCHEME_CURRENT', 'SUB_PROCESSOR'])}\n${smi()}`
   await trip('Modo Eco', power, ['eco.set', { on: true, level: 'light' }], ['eco.set', { on: false }])
-  const left = (await read('app.changes'))?.filter((e) => e.status === 'applied').map((e) => e.title) ?? []
-  if (left.length) fail('alterações ainda ativas:', left)
 }
 
 console.log('Teste do modo completo do alkaline. Leva cerca de 2 minutos e devolve tudo ao original. Não feche esta janela.\n')
@@ -250,6 +248,9 @@ try {
     await part().catch((e) => fail(e.stack ?? String(e)))
     log(`(${((performance.now() - t) / 1000).toFixed(0)} s)`)
   }
+  // Se um passo parou no meio, o que ele mudou é devolvido aqui.
+  const active = ((await read('app.changes')) ?? []).filter((e) => e.status === 'applied').map((e) => e.title)
+  if (active.length) fail('alterações ainda ativas, devolvidas agora:', active, await api('app.revertAll'))
 } catch (e) {
   fail(e.message)
 } finally {
@@ -260,7 +261,7 @@ try {
   log('\nfim: código', code, '| sobras:', left)
   if (code !== 0) app.kill()
   log(failures ? `${failures} falhas` : 'Tudo certo.')
-  console.log('\nPronto. Tudo voltou ao original.')
+  console.log('\nPronto. Esta janela fecha sozinha.')
 }
 await sleep(4000)
 process.exit(failures ? 1 : 0)
