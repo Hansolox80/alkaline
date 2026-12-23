@@ -1168,6 +1168,8 @@ super::translation! {
     sidecar_failed = "O componente de sensores não iniciou.";
     sidecar_name = "Sensores profundos (LibreHardwareMonitor)";
     sidecar_ended = "O componente de sensores foi encerrado.";
+    sidecar_read_failed = "Falha ao ler os sensores: {e}";
+    sidecar_refused = "O componente de sensores recusou uma ordem: {e}";
 
     smart_not_opened = "não foi possível abrir o disco";
     smart_no_nvme = "o driver NVMe não respondeu ao log de saúde";

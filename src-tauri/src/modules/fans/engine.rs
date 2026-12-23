@@ -235,7 +235,7 @@ impl Engine {
             held: f.held,
             percent: Some(percent),
             critical,
-            note: temps.is_empty().then(|| msg::fans_gpu_asleep()),
+            note: temps.is_empty().then(msg::fans_gpu_asleep),
         }
     }
 

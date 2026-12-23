@@ -12,13 +12,14 @@ using LibreHardwareMonitor.Hardware;
 namespace Alkaline.Sensors;
 
 /// <summary>
-/// Lê os sensores profundos e controla as ventoinhas da placa-mãe para o alkaline.
-/// Protocolo: uma linha JSON por mensagem. Entrada: interval, set, default. Saída: hello, data, error.
-/// Sem stdin (o alkaline saiu ou caiu), devolve as ventoinhas ao automático e termina.
+/// Reads the deep sensors and controls the motherboard fans for alkaline.
+/// Protocol: one JSON line per message. Input: interval, set, default. Output: hello, data, error.
+/// The texts a person sees are written by alkaline, in the language of the app: from here go only codes and data.
+/// Without stdin (alkaline exited or crashed), gives the fans back to automatic control and ends.
 /// </summary>
 internal static class Program
 {
-    /// Ventoinha sem ordem renovada por este tempo volta ao automático, mesmo com o alkaline travado.
+    /// A fan whose order isn't renewed for this long goes back to automatic, even if alkaline hangs.
     private static readonly TimeSpan ControlLease = TimeSpan.FromSeconds(20);
 
     private static readonly BlockingCollection<Dictionary<string, object>?> Inbox = new();
@@ -28,7 +29,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         _out = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false), 64 * 1024) { AutoFlush = false };
-        new Thread(ReadCommands) { IsBackground = true, Name = "entrada" }.Start();
+        new Thread(ReadCommands) { IsBackground = true, Name = "input" }.Start();
         if (args.Length > 0 && int.TryParse(args[0], out int parent))
             WatchParent(parent);
 
@@ -49,13 +50,13 @@ internal static class Program
         }
         catch (Exception e)
         {
-            Send(new JsonLine("error").Text("message", $"Falha ao ler os sensores: {e.Message}"));
+            Send(new JsonLine("error").Text("code", "read").Text("message", e.Message));
             return 1;
         }
         finally
         {
             ReleaseAll();
-            // `Close` também restaura os registros originais do chip Super I/O.
+            // `Close` also restores the original registers of the Super I/O chip.
             computer.Close();
         }
     }
@@ -112,7 +113,7 @@ internal static class Program
         }
         catch (Exception e)
         {
-            Send(new JsonLine("error").Text("message", $"Comando recusado: {e.Message}"));
+            Send(new JsonLine("error").Text("code", "command").Text("message", e.Message));
         }
     }
 
@@ -136,7 +137,7 @@ internal static class Program
             }
             catch (Exception)
             {
-                // Continua: as demais ventoinhas ainda precisam ser devolvidas.
+                // Goes on: the other fans still have to be given back.
             }
         }
         Held.Clear();
@@ -190,12 +191,12 @@ internal static class Program
         Send(line);
     }
 
-    /// Limites gravados no SPD não são leituras: poluiriam a tabela e enganariam o "máximo".
+    /// Limits written in the SPD aren't readings: they would clutter the table and mislead the "maximum".
     private static bool IsConstant(IHardware hw, ISensor s) =>
         s.SensorType == SensorType.Timing
         || (hw.HardwareType == HardwareType.Memory && (s.Name.StartsWith("T") && (s.Name.Contains("Limit") || s.Name.Contains("Resolution")) || s.Name == "Capacity"));
 
-    /// Tempos mínimos do SPD convertidos em ciclos: "22-22-22-52 a 3200 MT/s (JEDEC)".
+    /// Minimum times of the SPD converted to cycles: "22-22-22-52 @ 3200 MT/s (JEDEC)".
     private static string? SpdTimings(IHardware dimm)
     {
         double? Ns(string prefix) => dimm.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Timing && s.Name.StartsWith(prefix))?.Value;
@@ -203,10 +204,10 @@ internal static class Program
         double?[] parts = { Ns("tAA"), Ns("tRCD"), Ns("tRP"), Ns("tRAS") };
         if (tck is not > 0 || parts.Any(p => p is not > 0))
             return null;
-        // O JEDEC arredonda para cima com 2,5% de tolerância.
+        // JEDEC rounds up with a tolerance of 2.5%.
         string clocks = string.Join("-", parts.Select(p => Math.Ceiling(p!.Value / tck.Value - 0.026).ToString("0")));
         double unit = tck.Value > 50 ? 1e6 : 1e3;
-        return $"{clocks} a {Math.Round(2 * unit / tck.Value):0} MT/s (JEDEC)";
+        return $"{clocks} @ {Math.Round(2 * unit / tck.Value):0} MT/s (JEDEC)";
     }
 
     private static void ReadCommands()
@@ -222,13 +223,13 @@ internal static class Program
             }
             catch (ArgumentException)
             {
-                // Linha malformada: ignora e segue lendo.
+                // Malformed line: skips it and keeps reading.
             }
         }
         Shutdown();
     }
 
-    /// Cobre o caso raro em que o pipe continua aberto por herança depois que o alkaline morre.
+    /// Covers the rare case in which the pipe stays open by inheritance after alkaline dies.
     private static void WatchParent(int pid)
     {
         try
@@ -238,7 +239,7 @@ internal static class Program
             {
                 p.WaitForExit();
                 Shutdown();
-            }) { IsBackground = true, Name = "pai" }.Start();
+            }) { IsBackground = true, Name = "parent" }.Start();
         }
         catch (ArgumentException)
         {
@@ -253,7 +254,7 @@ internal static class Program
         if (Interlocked.Exchange(ref _closing, 1) == 1)
             return;
         Inbox.Add(null);
-        // Se uma leitura travar, o processo não pode ficar para trás.
+        // If a reading hangs, the process can't be left behind.
         Thread.Sleep(5000);
         Process.GetCurrentProcess().Kill();
     }
@@ -267,7 +268,7 @@ internal static class Program
         }
         catch (IOException)
         {
-            // O alkaline fechou o pipe; o fim do stdin encerra o processo.
+            // alkaline closed the pipe; the end of stdin ends the process.
         }
     }
 }

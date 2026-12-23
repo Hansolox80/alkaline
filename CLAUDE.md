@@ -1,160 +1,195 @@
-# alkaline — guia de arquitetura e convenções
+# alkaline — architecture guide and conventions
 
-Suíte de diagnóstico, desempenho, controle e otimização para Windows 10/11.
-O nome é sempre `alkaline`, em minúsculo, inclusive em títulos de janela, instalador e textos.
+Diagnostics, performance, control and optimization suite for Windows 10/11.
+The name is always `alkaline`, lowercase, including window titles, installer and texts.
 
-## Princípios que não se negociam
+## Non-negotiable principles
 
-1. **Dados honestos.** Nenhum valor inventado, simulado ou "aproximado em silêncio". Toda leitura usa `SensorValue`
-   (`Available | RequiresAdmin | Unsupported | Unavailable(motivo)`) e a UI mostra o estado. Estimativas são rotuladas como estimativa.
-2. **Tudo que altera o Windows passa por `core::rollback`.** O registro é gravado em disco *antes* da alteração.
-3. **Offline por padrão.** Só acessa a internet por ação explícita do usuário (bufferbloat, drivers, HowManyFPS).
-4. **Sem Admin o app abre e funciona.** Recursos elevados mostram o banner "Desbloquear modo completo".
-5. **PT-BR correto**, frases curtas, siglas explicadas em tooltip (`src/lib/glossary.ts`).
+1. **Honest data.** No value is made up, simulated or silently approximated. Every reading uses `SensorValue`
+   (`Available | RequiresAdmin | Unsupported | Unavailable(reason)`) and the UI shows the state. Estimates are labeled as estimates.
+2. **Everything that changes Windows goes through `core::rollback`.** The record goes to disk *before* the change.
+3. **Offline by default.** The internet is used only after an explicit action of the person (bufferbloat, drivers, HowManyFPS).
+4. **Without Admin the app opens and works.** Elevated features show the "Unlock Full Mode" banner.
+5. **English in the repository, two languages in the app.** Code, comments, scripts, documents and commits are in English.
+   Every text a person sees comes from the dictionaries, in `en` and `pt-BR`. Short sentences, acronyms explained in tooltips
+   (`src/lib/glossary.ts`).
+6. **Tests never touch the person's Windows.** No test changes real settings, startup entries, Game Bar or Registry.
 
-## Estrutura
+## Structure
 
 ```
 src-tauri/src/
-  main.rs            entrada: --cli, --devbridge (debug), --quit, --webview2 e --uninstall (instalador) ou app
-  uninstall.rs       o que é desfeito no Windows antes de remover o app
-  webview2.rs        instala o WebView2 oficial quando falta (alguns Windows 10)
-  app.rs             janela, bandeja, ciclo de vida do Tauri
-  routes.rs          tabela única de comandos IPC ("modulo.acao" -> handler tipado)
-  core/              infraestrutura: value, error, ctx, config, paths, rollback, elevation, telemetry,
-                     wmi (thread COM própria), etw, reg, http, providers/* (fontes de sensores),
-                     errlog (falhas internas em `erros.log`),
-                     worker (trabalhos longos), heavy (um teste pesado por vez), load (carga de CPU),
-                     hwwatch (erros WHEA), frames (imagem ao vivo), frametimes (1% low), sys/* (Windows),
-                     fps (medidor por ETW), hud (painéis nativos: overlay e mini-widget), scan (varredura paralela de pastas),
-                     wipe (limpeza que preserva arquivos em uso), store (nomes de apps da Loja), autostart,
-                     gpuctl (limite de watts ou clock da GPU), tweaks (ajustes do Windows reversíveis), folders, fmt,
-                     audio (volume da saída), ip (conexões e portas), httpd (HTTP e WebSocket locais), serial (portas COM)
-  modules/<modulo>/  um diretório por funcionalidade; não importam uns aos outros, só `core`
-                     (exceção documentada: módulos agregadores `overview`, `export`, `snapshots`, `profiles`, `assistant`)
+  main.rs            entry point: --cli, --version, --devbridge (debug), --quit, --webview2 and --uninstall (installer), or the app
+  uninstall.rs       what is undone in Windows before the app is removed
+  webview2.rs        installs the official WebView2 when it is missing (some Windows 10 PCs)
+  app.rs             window, tray, Tauri life cycle
+  routes.rs          single table of IPC commands ("module.action" -> typed handler)
+  i18n/              languages of the backend: en.rs, pt_br.rs and the `msg::` functions generated from them
+  core/              infrastructure: value, error, ctx, config, branding, paths, rollback, elevation, telemetry,
+                     wmi (its own COM thread), etw, reg, http, providers/* (sensor sources),
+                     errlog (internal failures, in `errors.log`),
+                     worker (long jobs), heavy (one heavy test at a time), load (CPU load),
+                     hwwatch (WHEA errors), frames (live image), frametimes (1% low), sys/* (Windows),
+                     fps (ETW meter), hud (native panels: overlay and mini-widget), scan (parallel folder scan),
+                     wipe (cleaning that spares files in use), store (names of Store apps), autostart,
+                     gpuctl (GPU limit in watts or clock), tweaks (reversible Windows tweaks), folders, fmt,
+                     audio (output volume), ip (connections and ports), httpd (local HTTP and WebSocket), serial (COM ports)
+  modules/<module>/  one directory per feature; they don't import each other, only `core`
+                     (documented exception: aggregating modules `overview`, `export`, `snapshots`, `profiles`, `assistant`)
 src/
-  components/ui/     design system (Card, Button, Toggle, Tabs, SensorText, LineChart...)
+  components/ui/     design system (Card, Button, Toggle, Tabs, Choices, SensorText, LineChart...)
   layout/            TitleBar, Sidebar, CommandPalette, AdminBanner
-  modules/<modulo>/  telas; espelham os módulos do backend
-  lib/               ipc (transporte), telemetry (store), format, measure, compare, glossary
-  lab/               janelas próprias: testes de monitor e cenas 3D (WebGL2) do stress e do benchmark
-  types/ipc.ts       contrato espelhado do Rust; `cargo test contract` confere se os comandos batem
-src-tauri/installer/alkaline.nsi   modelo do instalador de um clique (NSIS), preenchido pelo Tauri
-sidecar/alkaline-sensors/   sensores profundos (C# net472 + LibreHardwareMonitorLib), JSON por stdin/stdout
-scripts/build-release.ps1   gera portátil e instalador em `release/` (`-Check` roda antes todas as verificações)
-scripts/licenses.mjs        junta as licenças de tudo que é distribuído
-scripts/hw/                 roteiros de validação no PC real, usados por `drive.mjs`
-src-tauri/examples/quadros.rs   programa de teste com FPS conhecido, para conferir o medidor
+  setup/             first-run Setup Wizard, loaded only when it is needed
+  modules/<module>/  screens; they mirror the backend modules
+  i18n/              en.ts, pt-BR.ts and the `useI18n()` hook
+  lib/               ipc (transport), telemetry (store), format, units, measure, compare, glossary
+  lab/               windows of their own: monitor tests and the 3D scenes (WebGL2) of the stress test and the benchmark
+  types/ipc.ts       contract mirrored from Rust; `cargo test contract` checks that the commands match
+src-tauri/installer/alkaline.nsi   template of the one-click installer (NSIS), filled in by Tauri
+sidecar/alkaline-sensors/   deep sensors (C# net472 + LibreHardwareMonitorLib), JSON over stdin/stdout
+scripts/build-release.ps1   makes the portable, the installer and the checksums in `release/` (`-Check` runs every check first)
+scripts/licenses.mjs        gathers the licenses of everything that is distributed
+scripts/hw/                 validation scripts for the real PC, used by `drive.mjs`
+src-tauri/examples/frames.rs   test program with a known FPS, to check the meter
 ```
+
+## Languages
+
+- `en` is the reference and the fallback; `pt-BR` has exactly the same keys and the same `{values}`. Tests fail on any
+  missing key, extra key or different placeholder, on both sides.
+- Interface: `const { t, rich, lang } = useI18n()` inside components, the global `t` from `@/i18n` everywhere else.
+  Constant tables hold keys, never translated text, because the language changes without a restart.
+- Backend: `msg::some_key(values)` gives a `Text`, which is translated only when it is shown or sent. Files on disk keep the
+  key and the values, so old records also change language.
+- Plural: `{n|game|games}`. Values travel in °C; only the text changes unit (`src/lib/units.ts`, `core::fmt`).
+- Portuguese belongs only in `src/i18n/pt-BR.ts`, `src-tauri/src/i18n/pt_br.rs` and the texts of `alkaline.nsi`. The other
+  exceptions are functional: names that Windows itself translates, regional driver pages and the name of the language.
+- The language is saved as `"language"` in `config.json`. On the first run it is the one of Windows.
+
+## Version
+
+`core::branding` formats everything from `CARGO_PKG_VERSION`: display version, codename and channel. Nothing else writes the
+version by hand. The three manifests move together and the release script refuses to run when they differ. Rules, channels
+and codenames: [VERSIONING.md](VERSIONING.md).
 
 ## IPC
 
-- Existe **um** comando Tauri, `api(cmd, args)`. Ele roda `routes::dispatch` em `spawn_blocking`; nenhum handler ocupa a thread principal.
-- Para adicionar um comando: escreva o handler `fn(&Ctx, Args) -> Res<T>` no módulo, registre em `routes.rs` e declare em `src/types/ipc.ts`.
-- Trabalhos longos seguem o padrão `start` / `status` / `stop`; a UI consulta `status` enquanto a tela está visível (`usePoll`).
-- Estado de execução de cada módulo fica em um `static` do próprio módulo. Estado compartilhado fica em `Ctx`.
-- O segundo comando, `frame(source)`, devolve uma imagem em bytes (largura, altura, RGBA): `bench` (benchmarks) ou `overlay` (prévia).
-- Comando novo de leitura entra também em `scripts/contract-steps.json`, usado para conferir o contrato no hardware real.
-- O mesmo `dispatch` atende `alkaline.exe --cli <cmd> [json]`, usado em testes no hardware real.
-  `--cli -` conversa por entrada e saída padrão, um JSON por linha: é como `scripts/hw/admin.mjs` testa o modo completo sem abrir porta.
+- There is **one** Tauri command, `api(cmd, args)`. It runs `routes::dispatch` in `spawn_blocking`; no handler holds the main thread.
+- To add a command: write the handler `fn(&Ctx, Args) -> Res<T>` in the module, register it in `routes.rs` and declare it in `src/types/ipc.ts`.
+- Long jobs follow the `start` / `status` / `stop` pattern; the UI asks for `status` while the screen is visible (`usePoll`).
+- The running state of each module lives in a `static` of the module itself. Shared state lives in `Ctx`.
+- The second command, `frame(source)`, returns an image in bytes (width, height, RGBA): `bench` (benchmarks) or `overlay` (preview).
+- A new read command also goes into `scripts/contract-steps.json`, used to check the contract on real hardware.
+- The same `dispatch` serves `alkaline.exe --cli <cmd> [json]`, used in tests on real hardware.
+  `--cli -` talks over standard input and output, one JSON per line: that is how `scripts/hw/admin.mjs` tests Full Mode without opening a port.
+
+## Setup Wizard
+
+- It opens when `onboarding_completed` is `false` or missing in `config.json`. Settings opens it again.
+- Every choice is saved the moment it is made, through the same commands that Settings uses. Skipping keeps the defaults.
+- "Open with Windows" is off by default and only writes the startup entry, through the rollback engine, if the person turns it on.
+- Restarting as Administrator carries the step and the data folder (`--setup-step`, `--setup-from`), and the wizard resumes on step 5.
 
 ## Design tokens (`src/index.css`)
 
-| Token | Escuro | Claro |
+| Token | Dark | Light |
 |---|---|---|
 | canvas | `#1A1D20` | `#F4F5F7` |
-| chrome (titlebar/sidebar) | `#1F2327` | `#ECEEF1` |
+| chrome (title bar/sidebar) | `#1F2327` | `#ECEEF1` |
 | card | `#24282D` → `#21252A` | `#FFFFFF` |
-| borda | `rgba(255,255,255,.08)` | `#E2E5E9` |
-| pílula ativa | `#30353B` | `#DDE1E6` |
-| texto / secundário | `#F3F5F7` / `#949CA5` | `#181B1F` / `#5B636D` |
-| trilha / preenchimento | `#16191C` / `#8E97A2` | `#E6E9ED` / `#6B7480` |
-| saudável / atenção / crítico | `#6EE7B7` `#5CA984` / `#E5B567` / `#E06C75` | tons mais escuros dos mesmos matizes |
+| border | `rgba(255,255,255,.08)` | `#E2E5E9` |
+| active pill | `#30353B` | `#DDE1E6` |
+| text / secondary | `#F3F5F7` / `#949CA5` | `#181B1F` / `#5B636D` |
+| track / fill | `#16191C` / `#8E97A2` | `#E6E9ED` / `#6B7480` |
+| healthy / warning / critical | `#6EE7B7` `#5CA984` / `#E5B567` / `#E06C75` | darker tones of the same hues |
 
-- Cor só com significado. Sem neon, sem gradientes chamativos, sem sombras coloridas.
-- `tabular-nums` em todo número dinâmico (classe `num`).
-- Cartões: `rounded-xl`, borda de 1px, `p-5`/`p-6`.
-- Nada de animação contínua com a janela parada: cada quadro redesenhado custa CPU.
-- Gráficos: Canvas 2D próprio (`LineChart`). Nada de bibliotecas de gráficos.
+- Color only with a meaning. No neon, no flashy gradients, no colored shadows.
+- `tabular-nums` on every number that changes (class `num`).
+- Cards: `rounded-xl`, 1px border, `p-5`/`p-6`.
+- No continuous animation while the window is idle: every redrawn frame costs CPU.
+- Charts: our own Canvas 2D (`LineChart`). No chart libraries.
 
-## Convenções
+## Conventions
 
-- Rust: `cargo fmt`, `clippy` sem avisos. `unsafe` só em torno de FFI, com handles em tipos RAII (`core::win::Handle`, `RegKey`...).
-- Erros de API: `ApiError { code, message }`; `code = "requires_admin"` faz a UI mostrar o banner de elevação.
-- TypeScript strict; nada de `any`. Timers e listeners sempre com limpeza no `useEffect`.
-- Unidades: temperatura °C, potência W, clock MHz, memória em bytes no IPC (formatação só na UI).
+- Rust: `cargo fmt`, `clippy` without warnings. `unsafe` only around FFI, with handles in RAII types (`core::win::Handle`, `RegKey`...).
+- API errors: `ApiError { code, message }`; `code = "requires_admin"` makes the UI show the elevation banner.
+- Strict TypeScript; no `any`. Timers and listeners are always cleaned up in `useEffect`.
+- Units: temperature in °C, power in W, clock in MHz, memory in bytes over IPC (formatting only in the UI).
+- Commits: in English, a short sentence in the imperative that says what changes for whoever uses it ("Add the Setup Wizard",
+  "Fix the GPU limit on laptops"). The body explains the reason, when it isn't obvious.
 
-## Armadilhas do Windows já mapeadas
+## Windows pitfalls already mapped
 
-- **DLLs de GPU** (`nvml.dll`, `nvapi64.dll`, `atiadlxx.dll`, `amdadlx64.dll`): só em runtime, por `core::win::system_dll`. Nunca `#[link]`.
-  Ela e o `/DEPENDENTLOADFLAG` de `.cargo/config.toml` limitam a busca ao System32: uma DLL largada ao lado do exe não entra.
-- **Optimus**: consultar NVML acorda a GPU dedicada em notebooks. Antes, `core::providers::gpu` verifica o estado de energia do dispositivo.
-- **PDH** tem nomes traduzidos: use sempre `PdhAddEnglishCounterW`.
-- **WMI/COM**: só pela thread de `core::wmi`, com timeout. Nunca `CoInitialize` em thread do Tokio.
-- **WebView2 é processo separado**: para gastar pouco na bandeja a janela é *destruída*, não escondida.
-- **Janela principal sem GPU** (`--disable-gpu --enable-low-end-device-mode`): economiza cerca de 60 MB. Só a janela
-  `scene` (3D) liga a GPU, com pasta de dados própria, porque argumentos diferentes não dividem a mesma pasta.
-- **IDs de evento ETW** exigem Admin (sessão em tempo real). Encerrar a sessão ao sair e limpar sessões órfãs pelo nome ao iniciar.
-- **Console**: processos filhos (`powercfg`, `schtasks`) com `CREATE_NO_WINDOW`; a saída vem na página de código OEM.
-- **SMBIOS** usa 0 e 0xFFFF para "desconhecido"; tamanho 0x7FFF indica campo estendido.
-- **Sidecar**: vive dentro de um Job Object com `KILL_ON_JOB_CLOSE`; ao perder o stdin ele devolve as ventoinhas ao automático.
-- **PawnIO**: sem esse driver assinado, nenhum programa de usuário lê MSR (temperatura por núcleo Intel/AMD). O app informa isso.
-- **FPS**: só com Admin (sessão ETW `alkaline-fps`). `core::fps::watch` renova o prazo; sem consultas por 4 s a sessão fecha.
-- **Alto Desempenho oculto**: `power::ensure_scheme` cria uma cópia com GUID fixo do alkaline; o rollback a apaga.
-- **Runtime C estático** (`+crt-static`): o usuário não precisa do VC++ Redistributable.
-- **Ventoinhas**: quem escreve rotação é `fans::engine`. Um processo irmão (`--fan-guard <pasta>`) devolve o automático se
-  o app cair. Na Alienware o WMI só aceita um reforço somado à curva do firmware (`control: 'boost'`).
-- **Hard links**: `core::scan` conta cada arquivo uma vez pelo índice da MFT; sem isso jogos da Steam somavam em dobro.
-- **Tarefas agendadas**: `GetTasks` só devolve as ocultas com `TASK_ENUM_HIDDEN`. Mudar uma tarefa guarda o XML inteiro.
-- **Nomes da Loja** vêm como `ms-resource:`; `core::store` resolve pelo pacote. Nunca mostrar o nome interno.
-- **Memória do WebView2**: `App.tsx` pede uma coleta 2,5 s depois de trocar de tela; fora de foco por 30 s a janela passa
-  ao nível baixo de memória. Só a lista de argumentos em `app.rs` vale: `--disable-features` repetido, o último ganha.
-- **Data de driver** é meia-noite em UTC: formate com `driverDate` (UI) ou `utc_date` (Rust), senão cai no dia anterior.
-- **IDs de dispositivo** (`DEVPKEY_Device_Parent` e afins) vêm com maiúsculas diferentes; compare sem diferenciar.
-- **Páginas de driver**: Intel e MSI respondem 403 a programas. Nesses casos só há link e aviso, nunca versão suposta.
-- **RGB**: uma thread só (`rgb::engine`) fala com OpenRGB, iCUE e Chroma. `rgb_original.json` guarda as cores de antes e some
-  ao devolver. Componentes `slow` gravam na própria memória: nada de animação neles. A biblioteca `icue\` (MIT) vai ao lado do exe.
-- **Painel remoto**: só leitura, por princípio; nenhuma rota pode alterar o PC. O código vai no QR Code depois do `#`, e só
-  aparelhos da mesma sub-rede entram. A página é `modules/remote/page.html`, sem nada de fora.
-- **Firewall do Windows**: bloquear vence permitir. Quem cancela a pergunta do Windows fica com regras de bloqueio ligadas.
-- **Janela sem foco** (`WS_EX_NOACTIVATE`) não acompanha o mouse na movimentação padrão; `core::hud` arrasta por conta própria.
-- **Conectar em porta fechada de localhost** demora mais de 1 s no Windows; confira antes com `core::ip::is_listening`.
-- **Leitura parada parece leitura boa**: quem corta um teste por temperatura compara o `ts` da telemetria. O mesmo `ts` duas vezes
-  é sensor perdido, não temperatura estável.
-- **Antivírus e backup seguram arquivos** por instantes: leia e grave dados só por `core::paths` (`read_json`, `write_atomic`),
-  que tentam de novo e gravam um de cada vez. Histórico de restauração que não abre bloqueia qualquer mudança no Windows.
-- **Conta comum**: o Windows pede a senha de um administrador e o app elevado roda com a conta dele, com outro `HKCU` e outra
-  pasta de dados. `elevation::other_account` percebe e a interface avisa.
-- **Acesso negado** só vira `requires_admin` se o app ainda não estiver elevado (`error::denied_code`).
-- **O Wine perdoa o que o Windows não perdoa**: rode `cargo test` também em um Windows de verdade. Exemplo: o WinHTTP cancela
-  a leitura quando a sessão ou a conexão fecha, por isso `core::http::Response` segura as duas até o fim.
-- **`AttachConsole`** troca a entrada e a saída redirecionadas pelas do console; `cli.rs` devolve as originais. O PowerShell
-  pode pôr um BOM no começo da entrada e não espera programas de janela: termine o comando com `| Out-Host`.
-- **Um ping de cada vez** rareia justo quando a conexão piora: `network::bloat` envia em ritmo fixo, e pacote perdido vale
-  como o mais lento.
-- **Testes no PC da pessoa**: espere a condição com `core::until`, nunca um tempo fixo, e compare o Windows com o que havia
-  antes, não com um valor suposto. Um teste não fecha programas dela nem mexe no cursor (`core::hud` tem um próprio para testes).
-  Nos testes, `Hive::Hkcu` é uma chave só do processo, na memória (`core::reg`): interromper no meio não troca ajuste nenhum.
-- **Prazo vencido não prova nada**: um PC ocupado responde tarde. A versão do OpenRGB, por exemplo, sai da ordem das respostas:
-  pede a versão e a contagem, e só um servidor antigo responde direto a segunda.
-- **ETW em tempo real entrega em lotes**, cerca de uma vez por segundo: use a hora do evento (`Event::qpc`), não a da chegada.
-- **Limite em watts nos notebooks**: a NVML informa a faixa, mas desde o driver 530 a NVIDIA recusa a mudança. `core::gpuctl`
-  passa para o limite de clock, e todo limite guardado leva a sua unidade.
+- **GPU DLLs** (`nvml.dll`, `nvapi64.dll`, `atiadlxx.dll`, `amdadlx64.dll`): only at runtime, through `core::win::system_dll`. Never `#[link]`.
+  That function and the `/DEPENDENTLOADFLAG` in `.cargo/config.toml` limit the search to System32: a DLL dropped next to the exe doesn't get in.
+- **Optimus**: asking NVML wakes up the dedicated GPU on laptops. `core::providers::gpu` checks the power state of the device first.
+- **PDH** has translated names: always use `PdhAddEnglishCounterW`.
+- **WMI/COM**: only through the `core::wmi` thread, with a timeout. Never `CoInitialize` on a Tokio thread.
+- **WebView2 is a separate process**: to spend little in the tray, the window is *destroyed*, not hidden.
+- **Main window without GPU** (`--disable-gpu --enable-low-end-device-mode`): saves about 60 MB. Only the `scene` window (3D)
+  turns the GPU on, with a data folder of its own, because different arguments can't share the same folder.
+- **ETW event IDs** need Admin (real-time session). End the session on exit and clean orphan sessions by name on start.
+- **Console**: child processes (`powercfg`, `schtasks`) use `CREATE_NO_WINDOW`; the output comes in the OEM code page.
+- **SMBIOS** uses 0 and 0xFFFF for "unknown"; size 0x7FFF means an extended field.
+- **Sidecar**: lives inside a Job Object with `KILL_ON_JOB_CLOSE`; when it loses stdin it gives the fans back to automatic.
+  It sends only codes and data: the texts are written by the app.
+- **PawnIO**: without this signed driver, no user program reads MSRs (temperature of each Intel/AMD core). The app says so.
+- **FPS**: only with Admin (ETW session `alkaline-fps`). `core::fps::watch` renews the lease; without requests for 4 s the session closes.
+- **Hidden High Performance plan**: `power::ensure_scheme` makes a copy with a fixed GUID of alkaline; the rollback deletes it.
+- **Static C runtime** (`+crt-static`): the person doesn't need the VC++ Redistributable.
+- **Fans**: the one who writes speeds is `fans::engine`. A sibling process (`--fan-guard <folder>`) gives automatic control back if
+  the app crashes. On Alienware the WMI only accepts a boost added to the firmware curve (`control: 'boost'`).
+- **Hard links**: `core::scan` counts each file once by its MFT index; without that, Steam games added up twice.
+- **Scheduled tasks**: `GetTasks` only returns the hidden ones with `TASK_ENUM_HIDDEN`. Changing a task keeps the whole XML.
+- **Store names** come as `ms-resource:`; `core::store` resolves them through the package. Never show the internal name.
+- **WebView2 memory**: `App.tsx` asks for a collection 2.5 s after changing screens; out of focus for 30 s, the window moves
+  to the low memory level. Only the argument list in `app.rs` counts: with a repeated `--disable-features`, the last one wins.
+- **Driver dates** are midnight UTC: format them with `driverDate` (UI) or `utc_date` (Rust), or they land on the previous day.
+- **Device IDs** (`DEVPKEY_Device_Parent` and the like) come with different capitalization; compare without case.
+- **Driver pages**: Intel and MSI answer 403 to programs. In those cases there is only a link and a notice, never a supposed version.
+- **RGB**: a single thread (`rgb::engine`) talks to OpenRGB, iCUE and Chroma. `rgb_original.json` keeps the colors from before and goes away
+  once they are given back. `slow` components write to their own memory: no animation on them. The `icue\` library (MIT) goes next to the exe.
+- **Remote dashboard**: read-only, by principle; no route may change the PC. The code goes in the QR code after the `#`, and only
+  devices on the same subnet get in. The page is `modules/remote/page.html`, with nothing from outside.
+- **Windows Firewall**: block beats allow. Whoever cancels the Windows prompt ends up with block rules turned on.
+- **Window without focus** (`WS_EX_NOACTIVATE`) doesn't follow the mouse in the standard move loop; `core::hud` drags on its own.
+- **Connecting to a closed localhost port** takes more than 1 s on Windows; check first with `core::ip::is_listening`.
+- **A stuck reading looks like a good one**: whoever stops a test by temperature compares the `ts` of the telemetry. The same `ts` twice
+  is a lost sensor, not a stable temperature.
+- **Antivirus and backup hold files** for moments: read and write data only through `core::paths` (`read_json`, `write_atomic`),
+  which try again and write one at a time. A restore history that doesn't open blocks any change to Windows.
+- **Standard account**: Windows asks for an administrator's password and the elevated app runs under that account, with another `HKCU` and
+  another data folder. `elevation::other_account` notices and the interface says so.
+- **Access denied** only becomes `requires_admin` if the app isn't elevated yet (`error::denied_code`).
+- **Wine forgives what Windows doesn't**: also run `cargo test` on a real Windows. Example: WinHTTP cancels the read when the session or
+  the connection closes, so `core::http::Response` holds both until the end.
+- **`AttachConsole`** replaces redirected input and output with the console's; `cli.rs` puts the originals back. PowerShell
+  may put a BOM at the start of the input and doesn't wait for windowed programs: end the command with `| Out-Host`.
+- **One ping at a time** gets sparse exactly when the connection worsens: `network::bloat` sends at a fixed pace, and a lost packet counts
+  as the slowest.
+- **Tests on the person's PC**: wait for the condition with `core::until`, never for a fixed time, and compare Windows with what was there
+  before, not with an assumed value. A test doesn't close the person's programs or move the cursor (`core::hud` has its own for tests).
+  In tests, `Hive::Hkcu` is a key only of the process, in memory (`core::reg`): stopping halfway changes no setting.
+- **An expired deadline proves nothing**: a busy PC answers late. The OpenRGB version, for example, comes from the order of the answers:
+  it asks for the version and the count, and only an old server answers the second one directly.
+- **Real-time ETW delivers in batches**, about once per second: use the time of the event (`Event::qpc`), not of its arrival.
+- **Limit in watts on laptops**: NVML reports the range, but since driver 530 NVIDIA refuses the change. `core::gpuctl`
+  moves on to the clock limit, and every saved limit carries its unit.
+- **Files next to the exe** (`sensors\`, `icue\`): only through `core::paths::beside_exe`. Searching also in the code folder or in the
+  current folder, in release, would let any program swap an executable that runs as Admin.
+- **Closing the app from outside**: only `alkaline.exe --quit`, which gives back fans, lights and limits. `taskkill` leaves that for the
+  next start.
+- **Installer**: Tauri's default template removes the old version before installing the new one, which would undo the person's tweaks
+  on every update. Ours only replaces the files. It follows the language of Windows (English, unless it is Portuguese). Without a
+  digital signature, SmartScreen warns on the first run.
 
-- **Arquivos ao lado do exe** (`sensors\`, `icue\`): só por `core::paths::beside_exe`. Procurar também na pasta do código ou na
-  pasta atual, em release, deixaria qualquer programa trocar um executável que roda como Admin.
-- **Fechar o app de fora**: só `alkaline.exe --quit`, que devolve ventoinhas, luzes e limites. `taskkill` deixa isso para a
-  próxima abertura.
-- **Instalador**: o modelo padrão do Tauri remove a versão antiga antes de instalar a nova, o que desfaria os ajustes da pessoa
-  a cada atualização. O nosso só troca os arquivos. Sem assinatura digital, o SmartScreen avisa na primeira vez.
-
-## Verificações
+## Checks
 
 ```
-cd src-tauri && cargo fmt --check && cargo clippy --all-targets && cargo test
+cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 npx tsc --noEmit && npm run build && npm test
 ```
-No contêiner Linux de build acrescente `--target x86_64-pc-windows-msvc` (testes rodam no Wine).
+In the Linux build container add `--target x86_64-pc-windows-msvc` (the tests run in Wine).
 
-Vazamentos: `cargo test --lib -- --ignored --nocapture leituras_nao_vazam` repete todas as leituras e conta handles, threads e
-objetos gráficos; `ligar_e_desligar` faz o mesmo ligando e desligando cada recurso (abre uma porta de rede). Rode um por vez.
+Leaks: `cargo test --lib -- --ignored --nocapture reads_do_not_leak` repeats every reading and counts handles, threads and
+graphics objects; `turning_on_and_off` does the same while turning each feature on and off (it opens a network port). Run one at a time.

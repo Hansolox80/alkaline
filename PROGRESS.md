@@ -1,183 +1,186 @@
-# PROGRESS — diário do alkaline
+# PROGRESS — alkaline journal
 
-## Ambiente
+## Environment
 
-| | Contêiner de build | PC de validação |
+| | Build container | Validation PC |
 |---|---|---|
-| Sistema | Ubuntu 24.04 (compilação cruzada) | Windows 11 Home SL 26H2, build 26300 |
-| Rust | 1.97.0 + alvo `x86_64-pc-windows-msvc` via `lld-link` | 1.99.1 msvc |
+| System | Ubuntu 24.04 (cross-compilation) | Windows 11 Home SL 26H2, build 26300 |
+| Rust | 1.97.0 + `x86_64-pc-windows-msvc` target through `lld-link` | 1.99.1 msvc |
 | Node | 22.24 | 22.23 |
-| SDK do Windows | 10.0.26100 (NuGet oficial) | 10.0.26100 + Build Tools 2022 |
-| .NET SDK | 8.0 (compila o sidecar net472) | não instalado (só runtimes) |
-| WebView2 | não há (UI testada no Chrome contra o backend real no Wine) | 159.0 |
+| Windows SDK | 10.0.26100 (official NuGet) | 10.0.26100 + Build Tools 2022 |
+| .NET SDK | 8.0 (builds the net472 sidecar) | not installed (runtimes only) |
+| WebView2 | none (UI tested in Chrome against the real backend in Wine) | 159.0 |
 | Hardware | virtual | i7-11800H, RTX 3060 Laptop, Intel UHD, 2×8 GB DDR4-3200, 165 Hz |
 
-Limitações conhecidas do ambiente: sem hardware AMD, sem driver PawnIO e sem controladora RGB para validar esses caminhos.
+Known limits of the environment: no AMD hardware, no PawnIO driver and no RGB controller to validate those paths.
 
-## Onda 1 — Fundação, design system e telemetria base
+## International release — English, i18n, Setup Wizard and versioning
 
-**Implementado**
-- Um comando IPC tipado (`api`) com contrato conferido por teste, modo `--cli` e ponte de desenvolvimento (`--devbridge`).
-- Design system próprio (claro e escuro), paleta de comandos, bandeja com a janela destruída, instância única e elevação preservando a aba.
-- Provedores de sensores: Windows (NT/PDH), NVML/NVAPI, ADL, D3DKMT, WMI de fabricante, bateria e sidecar com LibreHardwareMonitor.
-- Visão geral com auditoria, sistema, PCIe/USB, sensores, placa de vídeo, discos, energia e exportação (HTML, JSON e cartão PNG, com modo anonimizado).
+@@INTL@@
 
-**Validado no Alienware m15 R6**: 116 MB de RAM com a janela aberta (meta 120) e 3,6 MB na bandeja (meta 25).
+## Stage 1 — Foundation, design system and base telemetry
 
-**Bugs corrigidos na revisão**: leitura da NVIDIA acordava a GPU em repouso; `CoInitialize` fora da thread de COM; animações CSS contínuas gastavam CPU com a janela parada; WebView2 criava um processo de GPU de 60 MB sem necessidade.
+**Built**
+- One typed IPC command (`api`) with a contract checked by a test, `--cli` mode and a development bridge (`--devbridge`).
+- Own design system (dark and light), command palette, tray with the window destroyed, single instance and elevation that keeps the open tab.
+- Sensor providers: Windows (NT/PDH), NVML/NVAPI, ADL, D3DKMT, manufacturer WMI, battery, and a sidecar with LibreHardwareMonitor.
+- Overview with audit, system, PCIe/USB, sensors, graphics card, drives, power and export (HTML, JSON and PNG card, with anonymous mode).
 
-## Onda 2 — Diagnóstico, Caixa-Preta, rede e periféricos
+**Validated on the Alienware m15 R6**: 116 MB of RAM with the window open (goal: 120) and 3.6 MB in the tray (goal: 25).
 
-**Implementado**: Caixa-Preta de 15 minutos com detecção de queda, Raio-X de throttling, tradutor de falhas, latência de drivers (ETW com Admin e medição própria sem Admin), uso por programa, origem do lag, bufferbloat, banda por programa, ping, aparelhos na rede, monitor, mouse, teclado, controle e áudio.
+**Bugs fixed in review**: reading the NVIDIA card woke up the idle GPU; `CoInitialize` outside the COM thread; continuous CSS animations spent CPU with the window idle; WebView2 created an unneeded 60 MB GPU process.
 
-**Validado no Alienware**: 31 consultas conferidas contra o contrato e contra as ferramentas do Windows. Oito diferenças encontradas e corrigidas (servidores de ping, limites de energia da GPU em notebook, segundo roteador na origem do lag, nomes de drivers, entre outras).
+## Stage 2 — Diagnostics, Black Box, network and peripherals
 
-## Onda 3 — Stress, benchmarks e snapshots
+**Built**: 15-minute Black Box with crash detection, throttling X-ray, crash translator, driver latency (ETW with Admin and its own measurement without), usage by program, lag source, bufferbloat, bandwidth by program, ping, devices on the network, monitor, mouse, keyboard, controller and audio.
 
-**Implementado**
-- Stress de CPU (AVX2, SSE2, inteiros e misto, com cada conta conferida) e de GPU (shader pesado em janela própria), com corte térmico obrigatório decidido no backend.
-- Verificador de estabilidade com histórico de aprovado ou reprovado; teste de RAM com os padrões clássicos e Vigia WHEA.
-- Seis benchmarks: path tracing, cena 3D própria, física de partículas, memória e carregamento, disco sem cache e IA local.
-- Snapshots com nome e comparador lado a lado, com diferença absoluta e percentual.
+**Validated on the Alienware**: 31 requests checked against the contract and against the tools of Windows. Eight differences found and fixed (ping servers, GPU power limits on a laptop, second router in the lag source and driver names, among others).
 
-**Bugs corrigidos na revisão**: leitura de RAM medida com prefetch ligado dava valores otimistas; atrito da física segurava blocos no ar; imagem de um benchmark aparecia na aba de outro; teclado cortado e auditoria espremida em janelas de 1040 px; notas de temperatura diferentes por menos de 1,5 °C apareciam como mudança.
+## Stage 3 — Stress, benchmarks and snapshots
 
-**Validado no Alienware**: 41 consultas conferidas contra o contrato. Janela aberta com 121,7 MB e 0,20% de CPU; bandeja com 5,2 MB e 0,03%. As cenas 3D rodaram na RTX 3060 (Baixa 555 FPS, Alta 160, Ultra 58,7) e o stress mostrou o limite de energia da placa. O PC estava compilando outros projetos, então os números de memória e disco precisam ser refeitos com ele ocioso.
+**Built**
+- CPU stress (AVX2, SSE2, integers and mixed, with every calculation checked) and GPU stress (heavy shader in its own window), with a mandatory thermal cutoff decided in the backend.
+- Stability check with a history of passes and failures; RAM test with the classic patterns and WHEA watcher.
+- Six benchmarks: path tracing, own 3D scene, particle physics, memory and loading, drive without cache, and local AI.
+- Named snapshots and a side-by-side comparison, with absolute and percentage difference.
 
-**Corrigido depois da validação**: o corte térmico da GPU passou a olhar também o ponto mais quente do chip; sem sensor de temperatura a tela avisa que o corte não age e o teste dura no máximo 2 minutos; a física ficou mais curta (levava 75 s); o snapshot espera o PC esfriar antes de medir o repouso; a lista de snapshots só mostra colunas com dados.
+**Bugs fixed in review**: RAM reads measured with prefetch on gave optimistic values; friction in the physics held blocks in the air; the image of one benchmark showed up in the tab of another; clipped keyboard and squeezed audit in 1040 px windows; temperature notes less than 1.5 °C apart showed up as a change.
 
-## Onda 4 — Jogos, overlay e automação
+**Validated on the Alienware**: 41 requests checked against the contract. Open window with 121.7 MB and 0.20% of the CPU; tray with 5.2 MB and 0.03%. The 3D scenes ran on the RTX 3060 (Low 555 FPS, High 160, Ultra 58.7) and the stress test showed the power limit of the card. The PC was compiling other projects, so the memory and drive numbers need to be redone with it idle.
 
-**Implementado**
-- FPS estimado: base local com 87 jogos, 183 GPUs e 276 CPUs, com faixa provável, quem limita, falta de VRAM e simulação de upgrade. Consulta ao HowManyFPS só com chave da pessoa e por clique.
-- Medidor de FPS próprio por ETW (DXGI, Direct3D 9 e kernel), sem injetar nada no jogo. Exige Admin.
-- Detector de gargalo ao vivo e em sessão, com a thread mais ocupada do jogo, histórico e diagnóstico em texto.
-- Overlay nativo (janela em camadas, sem receber cliques) com quatro cantos, três tamanhos, opacidade e atalho Ctrl + Shift + O.
-- Perfis automáticos: plano de energia, overlay e programas fechados durante o jogo, com devolução no fim e após queda do app.
-- Jogos e saves: nove lojas, tamanho real no disco, pastas de save com a origem de cada uma e limpeza só de itens que o jogo recria.
+**Fixed after the validation**: the GPU thermal cutoff now also looks at the hottest point of the chip; without a temperature sensor, the screen says that the cutoff can't act and the test lasts 2 minutes at most; the physics got shorter (it took 75 s); a snapshot waits for the PC to cool down before measuring idle; the snapshot list only shows columns with data.
 
-**Bugs corrigidos na revisão**: em PCs com o Alto Desempenho oculto, cada partida criava mais uma cópia do plano (agora a cópia é única e some ao desfazer); saves dentro da pasta da produtora não eram achados; "Procurar de novo" não media os jogos outra vez; a prévia do overlay mostrava o dobro do tamanho; o controle deslizante tinha um ponto claro na ponta.
+## Stage 4 — Games, overlay and automation
 
-## Onda 5 — Manutenção reversível e controle térmico
+**Built**
+- FPS estimate: local database with 87 games, 183 GPUs and 276 CPUs, with a likely range, what limits it, lack of VRAM and an upgrade simulation. HowManyFPS is only asked with the person's own key and on a click.
+- Own FPS meter through ETW (DXGI, Direct3D 9 and kernel), without injecting anything into the game. Needs Admin.
+- Live and per-session bottleneck detector, with the busiest thread of the game, history and a verdict in words.
+- Native overlay (layered window that takes no clicks) with four corners, three sizes, opacity and the Ctrl + Shift + O shortcut.
+- Automatic profiles: power plan, overlay and programs closed during the game, given back at the end and after a crash of the app.
+- Games and saves: nine stores, real size on disk, save folders with the origin of each one, and cleaning only of items that the game recreates.
 
-**Implementado**
-- Otimizador do Windows com seis ajustes, programas em segundo plano por consumo real de RAM e ponto de restauração em 1 clique. "Restaurar" lista cada alteração e desfaz uma ou todas.
-- Inicialização: Registro, pastas, tarefas agendadas e apps da Loja no mesmo lugar, com impacto medido pelo próprio Windows. Usa o mesmo interruptor do Gerenciador de Tarefas.
-- USB e COM: dispositivos ausentes agrupados por aparelho e números COM presos.
-- Limpador (shaders, temporários, dumps, Windows Update, Lixeira) que mostra o tamanho antes e preserva o que está em uso; mapa de disco lendo a pasta uma vez, com arquivos repetidos por hard link contados uma vez só.
-- Power Limit em watts, ou por clock quando o notebook não aceita watts; curvas de ventoinha com editor, fonte por sensor, curva mista e histerese; Modo Eco com atalho na bandeja; guia de BIOS com base no processador, na memória e na placa-mãe detectados.
-- Assistente de PC novo e opção de abrir com o Windows (normal ou em modo completo).
+**Bugs fixed in review**: on PCs with the High Performance plan hidden, each session created one more copy of the plan (now there is a single copy, which goes away on undo); saves inside the publisher's folder weren't found; "Search again" didn't measure the games again; the overlay preview showed twice the size; the slider had a light dot at its end.
 
-**Proteção das ventoinhas**: a partir de 95 °C na CPU ou 90 °C na GPU a rotação vai a 100%; sem leitura de temperatura por 5 s o controle volta ao automático. Um segundo processo vigia o app: se ele cair, as ventoinhas voltam ao automático na hora.
+## Stage 5 — Reversible maintenance and thermal control
 
-**Validado no Alienware (parte 1)**: ligar e desfazer deixou o Registro idêntico ao original. Janela com 116,8 MB e 0,27% de CPU. A validação mostrou, e já foi corrigido: mapa de disco somando 60 GB a mais por causa de hard links, nomes internos na Inicialização, uma tarefa oculta que faltava, aparelhos USB divididos em várias linhas e componentes do Windows listados como programas.
+**Built**
+- Windows optimizer with six tweaks, background programs by real RAM use and a one-click restore point. "Restore" lists every change and undoes one or all of them.
+- Startup: Registry, folders, scheduled tasks and Store apps in the same place, with the impact measured by Windows itself. It uses the same switch as Task Manager.
+- USB and COM: missing devices grouped by product, and stuck COM numbers.
+- Cleaner (shaders, temporary files, dumps, Windows Update, Recycle Bin) that shows the size first and spares what is in use; disk map that reads each folder once, with hard links counted only once.
+- Power limit in watts, or by clock when the laptop doesn't accept watts; fan curves with an editor, a source for each sensor, mixed curve and hysteresis; Eco Mode with a shortcut in the tray; BIOS Guide based on the detected processor, memory and motherboard.
+- New PC assistant and the option to open with Windows (normal or in Full Mode).
 
-**Validado no Alienware (parte 2)**: 67 comandos com o contrato certo, Windows idêntico depois de desfazer, 80,9 MB em repouso e 117,6 MB depois de visitar todas as telas, entre 0,23% e 0,27% de CPU. Corrigido a partir dela: aparelhos USB sem nome, blocos do mapa de disco, textos que se contradiziam e um piso seguro no limite da GPU.
+**Fan protection**: from 95 °C on the CPU or 90 °C on the GPU the speed goes to 100%; without a temperature reading for 5 s the control goes back to automatic. A second process watches the app: if it crashes, the fans go back to automatic right away.
 
-**Corrigido na revisão**: o painel criava um dispositivo Direct3D só para montar a auditoria, o que carregava o driver da Intel no processo; a data da BIOS aparecia no formato americano; o teste da thread mais ocupada dependia de sorte com os núcleos cheios.
+**Validated on the Alienware (part 1)**: turning on and undoing left the Registry identical to the original. Window with 116.8 MB and 0.27% of the CPU. The validation showed, and these are already fixed: disk map adding 60 GB too much because of hard links, internal names in Startup, a hidden task that was missing, USB devices split into several rows and Windows components listed as programs.
 
-## Onda 6 — Ecossistema, auditoria e empacotamento
+**Validated on the Alienware (part 2)**: 67 commands with the right contract, Windows identical after undoing, 80.9 MB at rest and 117.6 MB after visiting every screen, between 0.23% and 0.27% of the CPU. Fixed because of it: USB devices without a name, disk map blocks, texts that contradicted each other and a safe floor for the GPU limit.
 
-**Implementado**
-- Central de Drivers: versão instalada de GPU, chipset, rede e áudio, comparação com as páginas oficiais só depois de um clique, dispositivos com erro explicados e busca de drivers pelo Windows Update.
-- RGB por OpenRGB (protocolo 0 a 5), Corsair iCUE (biblioteca oficial carregada em runtime) e Razer Chroma (serviço local). Cada componente, ou cada zona dele, tem efeito, cor, brilho e velocidade. Predefinições podem ser escolhidas em um perfil de jogo.
-- Painel remoto (desligado por padrão): página para o celular com leituras ao vivo, aberta por QR Code, só de leitura e só para a mesma rede. Trocar o código desconecta os aparelhos. A regra do firewall é criada com um clique e aparece em "Restaurar".
-- Display externo: uma linha de JSON por segundo na porta COM, com reconexão quando o cabo volta.
-- Mini-widget: janela nativa translúcida com CPU, GPU, RAM e rede. Arrasta, encosta nas bordas, some em tela cheia e continua com o app só na bandeja.
+**Fixed in review**: the dashboard created a Direct3D device just to build the audit, which loaded the Intel driver into the process; the BIOS date showed up in the American format; the test of the busiest thread depended on luck when the cores were full.
 
-**Devolução das luzes**: o estado anterior é gravado em disco antes da primeira cor. Desligar, sair ou reabrir depois de uma queda devolve exatamente as cores de antes, zona por zona.
+## Stage 6 — Ecosystem, audit and packaging
 
-**Validado**
-- OpenRGB 1.1 compilado do código oficial, com três componentes de teste dele: cor fixa, cor por zona, arco-íris a 25 quadros por segundo, conector ARGB com outro número de LEDs, queda do servidor, queda do alkaline e perfil de jogo. As cores finais ficaram iguais às iniciais em todos os casos.
-- iCUE e Chroma: só a sequência de chamadas, contra substitutos escritos a partir da documentação oficial. A biblioteca da Corsair carrega e responde que o iCUE não está aberto. **Falta validar com hardware Corsair e Razer.**
-- Painel remoto no Chrome com tela de celular, nos dois temas e deitado; QR Code lido por um leitor independente a partir da tela. Código errado, código trocado, porta ocupada e desligamento conferidos com um cliente WebSocket.
-- Porta serial com um cabo virtual: envio, retirada do cabo, volta e desligamento. **Falta validar com um display de verdade.**
+**Built**
+- Driver center: installed version of GPU, chipset, network and audio, comparison with the official pages only after a click, faulty devices explained and driver search through Windows Update.
+- RGB through OpenRGB (protocol 0 to 5), Corsair iCUE (official library loaded at runtime) and Razer Chroma (local service). Each component, or each of its zones, has an effect, color, brightness and speed. Presets can be picked in a game profile.
+- Remote dashboard (off by default): a page for the phone with live readings, opened by QR code, read-only and only for the same network. Changing the code disconnects the devices. The firewall rule is created with one click and shows up in "Restore".
+- External display: one line of JSON per second on the COM port, reconnecting when the cable comes back.
+- Mini-widget: translucent native window with CPU, GPU, RAM and network. It can be dragged, snaps to the edges, hides in full screen and stays with the app only in the tray.
 
-**Corrigido**: mudar o número de LEDs de um conector fazia a devolução perder as cores antigas; as datas dos drivers caíam um dia antes no fuso do Brasil.
+**Giving the lights back**: the previous state goes to disk before the first color. Turning off, exiting or reopening after a crash gives back exactly the colors from before, zone by zone.
 
-### Auditoria das 32 funcionalidades
+**Validated**
+- OpenRGB 1.1 built from the official code, with three of its test components: fixed color, color by zone, rainbow at 25 frames per second, ARGB header with another number of LEDs, server crash, alkaline crash and game profile. The final colors matched the initial ones in every case.
+- iCUE and Chroma: only the sequence of calls, against stand-ins written from the official documentation. Corsair's library loads and answers that iCUE isn't open. **Still to validate with Corsair and Razer hardware.**
+- Remote dashboard in Chrome with a phone screen, in both themes and in landscape; QR code read by an independent reader from the screen. Wrong code, changed code, busy port and shutdown checked with a WebSocket client.
+- Serial port with a virtual cable: sending, pulling the cable, putting it back and turning off. **Still to validate with a real display.**
 
-**O que foi feito**
-- Vazamentos na interface: 12 voltas pelas 48 telas, contando timers, listeners, observadores, áudio e microfone. Nada sobra ao sair de uma tela e a memória do JavaScript estabiliza em 5,7 MB.
-- Vazamentos no backend: todas as leituras repetidas e 16 recursos ligados e desligados várias vezes, contando handles e threads. Nenhum crescimento. Os dois testes ficaram no projeto (`cargo test -- --ignored`).
-- Arquivos corrompidos: 17 arquivos de dados com 8 tipos de defeito (vazio, cortado, binário, tipo trocado...). Todos os comandos responderam, sem queda.
-- Cliques e textos ao acaso: 3.888 ações nas 48 telas, com semente fixa para repetir.
-- As 48 telas conferidas nos dois temas, com e sem resultado.
-- Releitura de tudo que mexe em hardware, no Windows ou apaga arquivos.
+**Fixed**: changing the number of LEDs of a header made the old colors get lost when given back; driver dates landed one day early in the time zone of Brazil.
 
-**Bugs corrigidos**
-- O corte térmico tratava uma telemetria travada como temperatura estável. Agora só leitura nova conta como sensor vivo, em cada parte.
-- O Modo Eco falhava inteiro se uma placa de vídeo recusasse o limite; perfis de jogo podiam não devolver tudo depois de uma queda ou se fossem desligados com o jogo aberto.
-- Uma falha no controle das ventoinhas agora sempre devolve o automático.
-- Duas gravações seguidas do mesmo arquivo podiam se atropelar; um antivírus segurando o arquivo fazia a gravação falhar.
-- Histórico de restauração ilegível era tratado como vazio. Agora ele é guardado à parte e, se não puder ser aberto, nada é alterado no Windows.
-- Falhas internas eram silenciosas. Agora vão para `erros.log` (só neste PC) e a tela em uso avisa.
-- Botões de copiar sem aviso de erro; aviso de Admin para quem já era Admin; pasta temporária recém-criada por um instalador podia ser apagada.
-- Fases do teste de bufferbloat sem nome no gráfico; título da auditoria cortado em janelas menores.
+### Audit of the 32 features
 
-### Empacotamento
+**What was done**
+- Leaks in the interface: 12 laps around the 48 screens, counting timers, listeners, observers, audio and microphone. Nothing is left after leaving a screen, and the JavaScript memory settles at 5.7 MB.
+- Leaks in the backend: every reading repeated and 16 features turned on and off several times, counting handles and threads. No growth. Both tests stayed in the project (`cargo test -- --ignored`).
+- Corrupt files: 17 data files with 8 kinds of defect (empty, cut, binary, wrong type...). Every command answered, without a crash.
+- Random clicks and texts: 3,888 actions on the 48 screens, with a fixed seed to repeat them.
+- The 48 screens checked in both themes, with and without results.
+- Everything that touches hardware or Windows, or deletes files, was read again.
 
-**Implementado**
-- `scripts/build-release.ps1` gera de uma vez o portátil (.zip) e o instalador (.exe), com as somas SHA-256. Roda no Windows PowerShell 5.1 e no PowerShell 7 do Linux. Com o SDK do .NET ele compila e inclui os sensores profundos; sem ele o app sai completo, só com os provedores nativos.
-- Instalador de um clique: sem páginas, sem Admin, só para a pessoa atual, e abre o app no fim. Em uma atualização, a versão aberta fecha do jeito certo, os ajustes continuam valendo e um atalho apagado não volta.
-- Remoção: desfaz sempre o que depende do app (iniciar com o Windows, regra do firewall, perfis, Modo Eco, limite da GPU) e, se a pessoa quiser, todos os ajustes do Windows. O que não puder ser desfeito é mostrado antes, e nesse caso o histórico fica guardado.
-- WebView2 ausente em alguns Windows 10: o app baixa o instalador oficial, confere a assinatura da Microsoft e só então o executa.
-- Licenças de todos os componentes em `LICENCAS.txt`.
+**Bugs fixed**
+- The thermal cutoff treated frozen telemetry as a stable temperature. Now only a new reading counts as a live sensor, for each part.
+- Eco Mode failed as a whole if one graphics card refused the limit; game profiles could fail to give everything back after a crash, or if they were turned off with the game open.
+- A failure in the fan control now always gives automatic control back.
+- Two writes in a row to the same file could run into each other; an antivirus holding the file made the write fail.
+- An unreadable restore history was treated as empty. Now it is kept aside and, if it can't be opened, nothing is changed in Windows.
+- Internal failures were silent. Now they go to `errors.log` (only on this PC) and the open screen says so.
+- Copy buttons without an error notice; Admin notice for someone who was already Admin; a temporary folder just created by an installer could be deleted.
+- Phases of the bufferbloat test without a name in the chart; audit title cut in smaller windows.
 
-**Validado no Wine**: instalação, atualização com o app aberto, remoção com janela e em silêncio. Registro, atalhos, arquivos e ajustes voltaram ao que eram antes.
+### Packaging
 
-**Validado no Alienware (os arquivos de entrega)**
-- O Defender não acusou nada no instalador nem no portátil, e as respostas de 73 comandos bateram com o contrato.
-- Janela aberta: 77 MB e 0,2% de CPU ao abrir; 110 MB depois de três voltas pelas 48 telas, sem crescimento de handles nem de objetos gráficos. Bandeja: 6 MB e 0,05% de CPU.
-- Instalação e remoção em silêncio: arquivos, Registro, atalhos e inicialização ficaram iguais aos de antes.
-- 36 pacotes de driver lidos, 4 dispositivos com problema encontrados, mini-widget nos três tamanhos.
+**Built**
+- `scripts/build-release.ps1` makes the portable (.zip) and the installer (.exe) in one go, with the SHA-256 checksums. It runs in Windows PowerShell 5.1 and in PowerShell 7 on Linux. With the .NET SDK it builds and includes the deep sensors; without it the app comes out complete, only with the native providers.
+- One-click installer: no pages, no Admin, only for the current person, and it opens the app at the end. On an update, the open version closes the right way, the tweaks stay in effect and a deleted shortcut doesn't come back.
+- Removal: always undoes what depends on the app (opening with Windows, firewall rule, profiles, Eco Mode, GPU limit) and, if the person wants, every Windows tweak. What can't be undone is shown first, and in that case the history is kept.
+- WebView2 missing on some Windows 10 PCs: the app downloads the official installer, checks Microsoft's signature and only then runs it.
+- Licenses of every component in `LICENSES.txt`.
 
-**Validado no Alienware (modo completo, com `scripts/hw/admin.mjs`)**
-- Temperaturas e ventoinhas do firmware da Alienware: a rotação sobe no teste (CPU de 2310 para 3316 rpm, GPU de 2583 para 3512) e volta ao automático.
-- FPS: 134,9 medidos contra 135,9 entregues pelo programa de teste; 1% low de 36,0 contra 34,3.
-- Latência por driver, disco por programa (31,9 MB/s vistos em uma gravação de 32), saúde dos SSDs, lista de falhas e limpeza.
-- Agendamento de GPU e Modo Eco ligados e desfeitos, com o Windows idêntico no fim. Nenhum processo, sessão ou arquivo sobrou.
+**Validated in Wine**: installation, update with the app open, removal with windows and in silence. Registry, shortcuts, files and tweaks went back to what they were.
 
-**Validado no Alienware (com internet de verdade)**
-- Central de Drivers em 32 s: versões instaladas, versão mais nova da NVIDIA e páginas da Dell e da Intel.
-- Bufferbloat em 27 s, com 55 MB usados, e o download do instalador do WebView2 com a assinatura da Microsoft conferida.
-- `cargo test`: 380 de 384 passaram com o PC ocupado. As quatro falhas eram dos próprios testes, corrigidos depois.
+**Validated on the Alienware (the files delivered at the time)**
+- Defender flagged nothing in the installer or in the portable, and the answers of 73 commands matched the contract.
+- Open window: 77 MB and 0.2% of the CPU when it opens; 110 MB after three laps around the 48 screens, without growth of handles or graphics objects. Tray: 6 MB and 0.05% of the CPU.
+- Silent installation and removal: files, Registry, shortcuts and startup were the same as before.
+- 36 driver packages read, 4 devices with a problem found, mini-widget in the three sizes.
 
-**Validado no Alienware (modo completo, segunda vez, já corrigido)**
-- Limite da GPU em 1470 MHz: em carga total o consumo caiu de 73,5 para 42,8 W e voltou a 75,2 W ao devolver.
-- Latência por driver: 22 intervalos seguidos, nenhum sem DPC. FPS: 135 medidos contra 135,9 entregues; 1% low igual (36).
+**Validated on the Alienware (Full Mode, with `scripts/hw/admin.mjs`)**
+- Temperatures and fans of the Alienware firmware: the speed goes up in the test (CPU from 2310 to 3316 rpm, GPU from 2583 to 3512) and goes back to automatic.
+- FPS: 134.9 measured against 135.9 delivered by the test program; 1% low of 36.0 against 34.3.
+- Latency by driver, drive usage by program (31.9 MB/s seen in a write of 32), SSD health, crash list and cleaning.
+- GPU scheduling and Eco Mode turned on and undone, with Windows identical at the end. No process, session or file was left behind.
 
-**Corrigido depois disso**
-- Todo acesso à internet falhava no Windows de verdade: a sessão era fechada antes de ler a resposta, e o Windows cancela a leitura. No Wine funcionava. Afetava a Central de Drivers, o bufferbloat, o HowManyFPS e o instalador do WebView2.
-- A RTX 3060 do notebook informa uma faixa em watts, mas recusa a mudança. O app agora percebe e limita o clock, também no Modo Eco e nos perfis.
-- O gráfico de latência alternava com zeros, porque o Windows entrega os eventos em lotes. Agora cada evento entra na hora em que aconteceu.
-- Uma medição antiga do tempo de inicialização parecia ser da última; o consumo da RAM aparecia como 0 W em processadores que não o medem.
-- Pela linha de comando, entrada e saída redirecionadas se perdiam.
-- O nome do programa sumia na tela de Inicialização com a janela estreita.
-- A nota do bufferbloat saía de poucas respostas quando a conexão piorava, porque cada ping esperava o anterior. Agora o ritmo
-  é fixo, os pacotes perdidos entram na conta e a tela avisa se a conexão já falhava em repouso.
-- A linha de comando recusava a entrada do PowerShell, que põe uma marca invisível (BOM) no começo.
-- O título do instalador saía borrado e a última tela da remoção ainda dizia "Apagando os arquivos...".
-- Em uma conta comum, o modo completo abre com a conta do administrador que digitou a senha, e os ajustes pessoais iam para
-  ela sem aviso. A interface agora mostra de quem é a conta.
-- Uma DLL largada ao lado do app portátil podia entrar nele. As do sistema agora só vêm da pasta do Windows.
-- Com o PC muito ocupado, o OpenRGB demorava a responder e era tratado como uma versão antiga, o que derrubava a conexão. Agora
-  a versão vem da ordem das respostas, não de um prazo.
+**Validated on the Alienware (with a real internet connection)**
+- Driver center in 32 s: installed versions, latest NVIDIA version and the pages of Dell and Intel.
+- Bufferbloat in 27 s, with 55 MB used, and the download of the WebView2 installer with Microsoft's signature checked.
+- `cargo test`: 380 of 384 passed with the PC busy. The four failures were in the tests themselves, fixed later.
 
-- Interromper `cargo test` no meio deixava ajustes da pessoa trocados no Windows (gravação da Game Bar e lista de
-  inicialização). Agora os testes gravam em uma área própria do Registro, só na memória, que o Windows não lê.
+**Validated on the Alienware (Full Mode, second time, already fixed)**
+- GPU limit at 1470 MHz: at full load the power went down from 73.5 to 42.8 W and back to 75.2 W when released.
+- Latency by driver: 22 intervals in a row, none without a DPC. FPS: 135 measured against 135.9 delivered; the same 1% low (36).
 
-**Versão final (4093a98) no Alienware, sem elevar**
-- Abre com dados nas telas, 64 de 66 sensores com valor, NVML ativa e `--quit` em 1,1 s. A trava de DLLs não atrapalhou nada.
-- `cargo test` interrompido com a volta da pessoa: 353 de 394 passaram, nenhuma falha até ali, inclusive as duas de antes.
-- Instalador com janelas, no pacote anterior: Windows igual ao de antes e 7,4 s do clique até a janela do app.
-- **Falta repetir nesta versão**: instalador com janelas, benchmark, stress e jogos (`onda3`, `onda4`, `onda5b`), com o PC livre
-  por uns 30 minutos.
+**Fixed after that**
+- Every internet access failed on a real Windows: the session was closed before the answer was read, and Windows cancels the read. In Wine it worked. It affected the Driver center, bufferbloat, HowManyFPS and the WebView2 installer.
+- The laptop RTX 3060 reports a range in watts but refuses the change. The app now notices and limits the clock, also in Eco Mode and in the profiles.
+- The latency chart alternated with zeros, because Windows delivers the events in batches. Now each event is placed at the time it happened.
+- An old measurement of the startup time looked like the latest one; the RAM power showed up as 0 W on processors that don't measure it.
+- Redirected input and output got lost on the command line.
+- The name of the program disappeared from the Startup screen in a narrow window.
+- The bufferbloat grade came from few answers when the connection got worse, because each ping waited for the previous one. Now the
+  pace is fixed, lost packets count and the screen says if the connection was already failing at rest.
+- The command line refused PowerShell input, which starts with an invisible mark (BOM).
+- The title of the installer came out blurred and the last screen of the removal still said "Deleting the files...".
+- On a standard account, Full Mode opens under the account of the administrator who typed the password, and personal tweaks went to
+  that account without notice. The interface now shows whose account it is.
+- A DLL dropped next to the portable app could get into it. The system ones now only come from the Windows folder.
+- With the PC very busy, OpenRGB took long to answer and was treated as an old version, which dropped the connection. Now
+  the version comes from the order of the answers, not from a deadline.
+- Interrupting `cargo test` halfway left the person's settings changed in Windows (Game Bar recording and the startup list).
+  Now the tests write to an area of the Registry of their own, only in memory, which Windows doesn't read.
 
-**Ainda sem validação em hardware**
-- O driver PawnIO (temperatura por núcleo e tempos da RAM).
-- Placas AMD (ADLX), iCUE e Chroma com hardware, display externo em porta serial e a instalação do WebView2 em um Windows 10 sem ele.
-- Sem assinatura digital: o SmartScreen avisa na primeira abertura.
+**Portuguese build of 1.0.0 (4093a98) on the Alienware, without elevation**
+- Opens with data on the screens, 64 of 66 sensors with a value, NVML active and `--quit` in 1.1 s. The DLL lock got in the way of nothing.
+- `cargo test` interrupted when the person came back: 353 of 394 passed, no failure until then, including the two from before.
+- Installer with windows, in the previous package: Windows the same as before and 7.4 s from the click to the window of the app.
 
-**Corrigido**: a versão final procurava `sensors\` e `icue\` também na pasta do código-fonte de quem compilou; outro programa poderia colocar ali um executável que rodaria como Admin.
-Também: título da auditoria cortado no cartão estreito, um serviço do Xbox listado como programa em segundo plano e a tela de RGB sem avisar quem já controla as luzes.
+**Also fixed**: the final version searched `sensors\` and `icue\` also in the source folder of whoever built it; another program could put there an executable that would run as Admin. The audit title was cut in the narrow card, an Xbox service was listed as a background program and the RGB screen didn't say who already controls the lights.
+
+## Not validated on hardware yet
+
+- **The English build of 1.0.0 on the Alienware**: installer with windows, benchmarks, stress and games
+  (`scripts/hw/installer.ps1`, `benchmarks.mjs`, `games.mjs` and `control.mjs`), with the PC free for about 30 minutes.
+- The PawnIO driver (temperature of each core and RAM timings).
+- AMD cards, iCUE and Chroma with hardware, an external display on a serial port and the installation of WebView2 on a Windows 10 without it.
+- Without a digital signature, SmartScreen warns on the first run.

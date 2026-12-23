@@ -6,7 +6,7 @@ using LibreHardwareMonitor.PawnIo;
 
 namespace Alkaline.Sensors;
 
-/// <summary>Motivos de redução de clock em CPUs Intel, lidos dos registradores de limite.</summary>
+/// <summary>Reasons for clock reduction on Intel CPUs, read from the limit registers.</summary>
 internal sealed class LimitReasons
 {
     private const uint PackageThermStatus = 0x1B1;
@@ -31,7 +31,7 @@ internal sealed class LimitReasons
         }
     }
 
-    /// Só os bits de estado atual (16 inferiores); os superiores são histórico e ficariam presos em 1.
+    /// Only the bits of the current state (lower 16); the upper ones are history and would stay stuck at 1.
     public IReadOnlyList<string>? Read()
     {
         if (!_msr.ReadMsr(PackageThermStatus, out ulong therm))
@@ -43,7 +43,7 @@ internal sealed class LimitReasons
             found.Add("power");
         if (_msr.ReadMsr(PerfLimitReasons, out ulong r))
         {
-            if ((r & 0b10_0011) != 0) // PROCHOT, térmico, média térmica
+            if ((r & 0b10_0011) != 0) // PROCHOT, thermal, thermal average
                 found.Add("thermal");
             if ((r & (1 << 6)) != 0)
                 found.Add("vrm");

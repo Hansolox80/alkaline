@@ -345,7 +345,7 @@ export interface Smart {
   unsafeShutdowns: SensorValue
   sparePct: SensorValue
   attrs: SmartAttr[]
-  source: string
+  source: string | null
 }
 
 export interface Disks {

@@ -8,7 +8,7 @@ import { useJob } from '@/lib/job'
 import { persisted, useStore } from '@/lib/store'
 import { primaryGpu, useSnapshot, val } from '@/lib/telemetry'
 import { toast } from '@/lib/toast'
-import { degreesApart } from '@/lib/units'
+import { degreesApart, tempUnit } from '@/lib/units'
 import type { Limit, LoadKind, SensorValue, StressArgs, StressEnd, StressOutcome, StressStatus } from '@/types/ipc'
 
 export const prefs = persisted('stress', { cpu: true, gpu: true, kind: 'mixed' as LoadKind, threads: 0, seconds: 300, cpuLimit: 95, gpuLimit: 88 })
@@ -69,7 +69,7 @@ export function LimitFields({ disabled }: { disabled: boolean }) {
           <ShieldCheck size={16} strokeWidth={1.75} className="text-ok-2" aria-hidden /> {t('stress.cutoff')}
         </span>
       }
-      hint={t('stress.cutoffHint', { gap: degreesApart(17), blind: blind ? t('stress.cutoffBlind') : '' })}
+      hint={t('stress.cutoffHint', { gap: `${num(degreesApart(17))} ${tempUnit()}`, blind: blind ? t('stress.cutoffBlind') : '' })}
     >
       <span className="text-[13px] text-mute">CPU</span>
       {field('cpuLimit', 'CPU', 105)}

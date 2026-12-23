@@ -84,7 +84,7 @@ impl Serial {
                 } else if e.code() == ERROR_ACCESS_DENIED.to_hresult() {
                     ApiError::new(msg::serial_busy(port))
                 } else {
-                    ApiError::from(e).context(&msg::serial_not_opened(port))
+                    ApiError::from(e).context(msg::serial_not_opened(port))
                 }
             })?;
             let h = Handle(h);
@@ -95,7 +95,7 @@ impl Serial {
             dcb.Parity = NOPARITY;
             dcb.StopBits = ONESTOPBIT;
             dcb._bitfield = BINARY | DTR_ON | RTS_ON;
-            SetCommState(h.0, &dcb).map_err(|e| ApiError::from(e).context(&msg::serial_baud(port, baud)))?;
+            SetCommState(h.0, &dcb).map_err(|e| ApiError::from(e).context(msg::serial_baud(port, baud)))?;
             let t =
                 COMMTIMEOUTS { ReadIntervalTimeout: u32::MAX, WriteTotalTimeoutConstant: 1000, ..Default::default() };
             SetCommTimeouts(h.0, &t)?;

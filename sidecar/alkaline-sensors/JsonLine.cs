@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Alkaline.Sensors;
 
-/// <summary>Escritor JSON mínimo para uma mensagem em uma linha, sem dependências nem reflexão.</summary>
+/// <summary>Minimal JSON writer for a one-line message, without dependencies or reflection.</summary>
 internal sealed class JsonLine
 {
     private readonly StringBuilder _b = new(4096);

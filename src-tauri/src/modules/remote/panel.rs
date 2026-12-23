@@ -96,7 +96,7 @@ fn busy(port: u16, e: std::io::Error) -> ApiError {
         (ErrorKind::AddrInUse, None) => ApiError::new(msg::remote_port_used(port)),
         // Hyper-V and WSL reserve whole ranges of ports.
         (ErrorKind::PermissionDenied, None) => ApiError::new(msg::remote_port_reserved(port)),
-        _ => ApiError::from(e).context(&msg::remote_port_failed(port)),
+        _ => ApiError::from(e).context(msg::remote_port_failed(port)),
     }
 }
 

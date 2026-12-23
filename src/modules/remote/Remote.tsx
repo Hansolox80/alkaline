@@ -232,7 +232,7 @@ function Display({ s, run }: { s: RemoteStatus['display']; run: Run }) {
             <Select label={t('remote.comPort')} value={s.port} onChange={(port) => port && set({ port })} options={[...(s.port ? [] : [{ value: '', label: t('remote.choose') }]), ...ports.map((p) => ({ value: p.name, label: p.label ? `${p.name}, ${p.label}` : p.name }))]} className="max-w-56" />
           </SettingRow>
           <SettingRow title={t('common.speed')} hint={t('remote.baudHint')}>
-            <Select label={t('remote.baud')} value={s.baud} onChange={(baud) => set({ baud })} options={s.bauds.map((b) => ({ value: b, label: num(b) }))} />
+            <Select label={t('remote.baud')} value={s.baud} onChange={(baud) => set({ baud })} options={s.bauds.map((b) => ({ value: b, label: String(b) }))} />
           </SettingRow>
         </>
       )}

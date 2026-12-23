@@ -10,11 +10,11 @@
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
     "publisher": "alkaline",
-    "copyright": "Licença MIT",
-    "shortDescription": "Diagnóstico, desempenho e controle do PC",
+    "copyright": "MIT License",
+    "shortDescription": "Diagnostics, performance and control for your PC",
     "windows": {
       "webviewInstallMode": { "type": "skip" },
-      "nsis": { "template": "installer/alkaline.nsi", "installerIcon": "icons/icon.ico", "languages": ["PortugueseBR"], "installMode": "currentUser" }
+      "nsis": { "template": "installer/alkaline.nsi", "installerIcon": "icons/icon.ico", "languages": ["English", "PortugueseBR"], "installMode": "currentUser" }
     }
   }
 }

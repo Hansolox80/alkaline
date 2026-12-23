@@ -67,6 +67,7 @@ enum Message {
         timings: Vec<DimmTimings>,
     },
     Error {
+        code: String,
         message: String,
     },
 }
@@ -272,7 +273,10 @@ fn handle_line(shared: &Mutex<Shared>, line: &str) {
     let mut s = shared.lock();
     match msg {
         Message::Hello { version } => s.version = Some(version),
-        Message::Error { message } => s.error = Some(Text::Plain(message)),
+        Message::Error { code, message } => {
+            s.error =
+                Some(if code == "command" { msg::sidecar_refused(message) } else { msg::sidecar_read_failed(message) });
+        }
         Message::Data { sensors, controls, limits, timings } => {
             s.last_ms = now_ms();
             s.sensors = sensors;
@@ -316,7 +320,7 @@ impl HardwareSensorProvider for Sidecar {
                 (Some(v), _) => msg::sidecar_active(v),
                 _ => msg::sidecar_starting(),
             },
-            _ => s.error.clone().unwrap_or_else(|| msg::sidecar_failed()),
+            _ => s.error.clone().unwrap_or_else(msg::sidecar_failed),
         };
         ProviderStatus { id: "sidecar", name: msg::sidecar_name(), state: self.state, detail }
     }

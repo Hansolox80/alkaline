@@ -292,7 +292,7 @@ mod tests {
         let vals = [
             ("d", RegValue::Dword(7)),
             ("q", RegValue::Qword(1 << 40)),
-            ("s", RegValue::Sz("ação".into())),
+            ("s", RegValue::Sz("café".into())),
             ("m", RegValue::MultiSz(vec!["a".into(), "b".into()])),
             ("b", RegValue::Binary(vec![1, 2, 3])),
         ];

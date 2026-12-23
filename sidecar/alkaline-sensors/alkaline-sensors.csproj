@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <!-- .NET Framework 4.7.2 já vem no Windows 10 (1803+) e no 11: nada para o usuário instalar. -->
+    <!-- .NET Framework 4.7.2 comes with Windows 10 (1803+) and 11: nothing for the person to install. -->
     <TargetFramework>net472</TargetFramework>
     <AssemblyName>alkaline-sensors</AssemblyName>
     <RootNamespace>Alkaline.Sensors</RootNamespace>

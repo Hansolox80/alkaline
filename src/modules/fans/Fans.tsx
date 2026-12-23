@@ -9,7 +9,7 @@ import { api, useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
 import { val } from '@/lib/telemetry'
 import { toast } from '@/lib/toast'
-import { degreesApart } from '@/lib/units'
+import { degreesApart, tempUnit } from '@/lib/units'
 import type { Fan, FanCurve, FansStatus } from '@/types/ipc'
 import { addPoint, MAX_POINTS, movePoint, percentAt, removePoint, T_MAX, T_MIN } from './curve'
 import { CurveEditor } from './CurveEditor'
@@ -259,7 +259,7 @@ function Editor({ c, d, onChange, onCopy, onRemove }: { c: FanCurve; d: FansStat
       )}
       <SettingRow title={t('fans.hysteresis')} hint={t('fans.hysteresisHint')}>
         <Slider className="w-40" label={t('fans.hysteresisLabel')} min={0} max={15} value={c.hysteresis} onChange={(hysteresis) => set({ hysteresis }, true)} onCommit={(hysteresis) => set({ hysteresis })} />
-        <span className="num w-12 text-right text-[13px]">{degreesApart(c.hysteresis)}</span>
+        <span className="num w-14 text-right text-[13px]">{`${num(degreesApart(c.hysteresis), 1, 0)} ${tempUnit()}`}</span>
       </SettingRow>
     </>
   )

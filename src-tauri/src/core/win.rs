@@ -419,7 +419,7 @@ mod tests {
 
     #[test]
     fn utf16_there_and_back() {
-        assert_eq!(from_wide(&wide("Não é ção")), "Não é ção");
+        assert_eq!(from_wide(&wide("Café, naïve")), "Café, naïve");
         assert_eq!(from_wide(&[65, 0, 66]), "A");
     }
 

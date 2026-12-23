@@ -1168,6 +1168,8 @@ super::messages! {
     sidecar_failed() = "The sensor component didn't start.";
     sidecar_name() = "Deep sensors (LibreHardwareMonitor)";
     sidecar_ended() = "The sensor component was closed.";
+    sidecar_read_failed(e) = "Couldn't read the sensors: {e}";
+    sidecar_refused(e) = "The sensor component refused an order: {e}";
 
     smart_not_opened() = "couldn't open the drive";
     smart_no_nvme() = "the NVMe driver didn't answer the health log request";

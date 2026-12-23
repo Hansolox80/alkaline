@@ -1,6 +1,7 @@
-// Roteiro da onda 6 e da versão final no PC de validação.
-// Só leituras. O mini-widget é ligado e desligado aqui; o painel remoto não é ligado, porque abrir a porta faria o
-// Windows perguntar sobre o firewall na tela da pessoa. Nenhuma cor é enviada a componente nenhum.
+// On the validation PC: a tour of the final version. Drivers, RGB, mini-widget, three laps around all the screens and the
+// memory in the tray.
+// Read-only. The mini-widget is turned on and off here; the Remote dashboard isn't, because opening the port would make
+// Windows ask about the firewall on the person's screen. No color is sent to any component.
 import { spawnSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
 
@@ -25,30 +26,30 @@ public struct RECT { public int L, T, R, B; }
 export default async function run({ api, go, shot, usage, close, sleep, log, evaluate, fail }) {
   await sleep(4000)
   const info = await api('app.info')
-  log('versão', info?.version, 'admin', info?.elevated, 'webview', info?.webview)
+  log('version', info?.brand?.version, 'admin', info?.elevated, 'webview', info?.webview)
   const read = async (cmd, args) => {
     const r = await api(cmd, args)
     if (r?.error) return fail(`${cmd}: ${r.error.message}`) ?? null
     return r
   }
-  await usage('recém-aberto', 15)
+  await usage('just opened', 15)
 
-  // Drivers: a leitura local, sem internet
+  // Drivers: the local reading, without internet
   const d = await read('drivers.info')
-  for (const g of d?.gpus ?? []) log('placa de vídeo', g.name, g.version, g.basic ? 'DRIVER BÁSICO' : '', g.link?.url)
-  log('placa-mãe', d?.board)
-  for (const p of d?.problems ?? []) log('com problema', p.code, p.name, '|', p.what, '|', p.software ? 'programa' : 'peça', p.link?.url ?? '')
-  log('pacotes de driver', d?.packages.length, '| sem data', d?.packages.filter((p) => !p.dateMs).length)
+  for (const g of d?.gpus ?? []) log('graphics card', g.name, g.version, g.basic ? 'BASIC DRIVER' : '', g.link?.url)
+  log('motherboard', d?.board)
+  for (const p of d?.problems ?? []) log('with a problem', p.code, p.name, '|', p.what, '|', p.software ? 'software' : 'hardware', p.link?.url ?? '')
+  log('driver packages', d?.packages.length, '| without a date', d?.packages.filter((p) => !p.dateMs).length)
 
-  // RGB: só detecção
+  // RGB: detection only
   const rgb = await read('rgb.status')
-  log('rgb', rgb?.sources.map((s) => `${s.id} ${s.program} respondendo=${s.serving} ${s.state} ${s.error ?? ''}`), '| concorrentes', rgb?.rivals, '| componentes', rgb?.components.length)
+  log('rgb', rgb?.sources.map((s) => `${s.id} ${s.program} serving=${s.serving} ${s.state} ${s.error ?? ''}`), '| rivals', rgb?.rivals, '| components', rgb?.components.length)
 
-  // Painel remoto e serial: desligados, só o que eles leem do Windows
+  // Remote dashboard and serial display: off, only what they read from Windows
   const remote = await read('remote.status')
-  log('remoto | firewall', remote?.phone.firewall, '| porta', remote?.phone.port, '| serial', remote?.display.ports)
+  log('remote | firewall', remote?.phone.firewall, '| port', remote?.phone.port, '| serial', remote?.display.ports)
 
-  // Mini-widget: liga, confere, desliga
+  // Mini-widget: on, check, off
   await read('widget.enable', { on: true })
   await sleep(2500)
   for (const size of ['small', 'medium', 'large']) {
@@ -56,45 +57,45 @@ export default async function run({ api, go, shot, usage, close, sleep, log, eva
     await sleep(1600)
     const file = join(resolve(process.argv[4] ?? 'alkaline-val'), `widget-${size}.png`)
     log('widget', size, ps(`${NATIVE}
-$h = [W.U]::FindWindow('alkaline-widget', [NullString]::Value); if ($h -eq 0) { 'janela não encontrada'; exit }
+$h = [W.U]::FindWindow('alkaline-widget', [NullString]::Value); if ($h -eq 0) { 'window not found'; exit }
 $r = New-Object W.U+RECT; [void][W.U]::GetWindowRect($h, [ref]$r)
 $b = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T); $g = [Drawing.Graphics]::FromImage($b); $dc = $g.GetHdc()
-$ok = [W.U]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc); $b.Save('${file}'); "$($b.Width)x$($b.Height) em $($r.L),$($r.T) captura=$ok"`))
+$ok = [W.U]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc); $b.Save('${file}'); "$($b.Width)x$($b.Height) at $($r.L),$($r.T) captured=$ok"`))
   }
-  await usage('mini-widget ligado', 15)
+  await usage('mini-widget on', 15)
   await read('widget.enable', { on: false })
   await sleep(800)
-  log('widget desligado', ps(`${NATIVE} if ([W.U]::FindWindow('alkaline-widget', [NullString]::Value) -eq 0) { 'janela fechada' } else { 'AINDA ABERTA' }`))
+  log('widget off', ps(`${NATIVE} if ([W.U]::FindWindow('alkaline-widget', [NullString]::Value) -eq 0) { 'window closed' } else { 'STILL OPEN' }`))
 
-  // Três voltas por todas as telas: recursos do Windows não podem crescer de uma volta para outra
+  // Three laps around all the screens: Windows resources can't grow from one lap to the next
   const counts = () =>
     ps(`${NATIVE} $p = Get-Process alkaline | Sort-Object StartTime | Select-Object -Last 1; "$($p.HandleCount) handles, $($p.Threads.Count) threads, $([W.U]::GetGuiResources($p.Handle, 0)) GDI, $([W.U]::GetGuiResources($p.Handle, 1)) USER"`)
-  log('antes das voltas', counts())
+  log('before the laps', counts())
   for (let lap = 1; lap <= 3; lap++) {
     for (const tab of TABS) {
       await go(tab, lap === 1 ? 900 : 350)
-      const wrong = await evaluate(`const t = document.querySelector('main')?.innerText ?? ''; return t.trim().length < 20 ? 'tela vazia' : (/\\bNaN\\b|undefined|\\[object/.exec(t)?.[0] ?? '')`)
+      const wrong = await evaluate(`const t = document.querySelector('main')?.innerText ?? ''; return t.trim().length < 20 ? 'empty screen' : (/\\bNaN\\b|undefined|\\[object/.exec(t)?.[0] ?? '')`)
       if (wrong) fail(`${tab}: ${wrong}`)
     }
     await go('overview.panel', 15000)
-    log(`volta ${lap}`, counts(), '| JS', await evaluate(`return (performance.memory.usedJSHeapSize / 1048576).toFixed(1) + ' MB'`))
+    log(`lap ${lap}`, counts(), '| JS', await evaluate(`return (performance.memory.usedJSHeapSize / 1048576).toFixed(1) + ' MB'`))
   }
   await sleep(25000)
-  await usage('painel depois de três voltas em todas as telas', 20)
+  await usage('dashboard after three laps around all the screens', 20)
 
-  for (const [tab, name] of [['overview.panel', 'painel'], ['tools.drivers', 'drivers'], ['tools.rgb', 'rgb'], ['tools.remote', 'remoto'], ['tools.settings', 'configuracoes'], ['hw.sensors', 'sensores']]) {
+  for (const [tab, name] of [['overview.panel', 'dashboard'], ['tools.drivers', 'drivers'], ['tools.rgb', 'rgb'], ['tools.remote', 'remote'], ['tools.settings', 'settings'], ['hw.sensors', 'sensors']]) {
     await go(tab, 3000)
     await shot(name)
   }
 
-  // Dúvida da rodada anterior: qual programa se apresenta como "GameInput"
-  log('segundo plano', (await read('optimizer.apps'))?.apps.map((a) => `${a.title} (${a.count ?? 1})`))
-  log('GameInput', ps(`Get-Process | Where-Object { $_.ProcessName -match 'GameInput' -or $_.Description -match 'GameInput' } | ForEach-Object { "$($_.ProcessName) | $($_.Description) | $($_.Path) | sessão $($_.SessionId) | janela '$($_.MainWindowTitle)'" }`) || 'nenhum processo')
-  log('alterações ativas', (await read('app.changes'))?.filter((e) => e.status === 'applied').map((e) => e.title))
-  log('falhas internas', info?.errorLog ?? 'nenhuma')
+  // Which program introduces itself as "GameInput"
+  log('background', (await read('optimizer.apps'))?.apps.map((a) => `${a.title} (${a.count ?? 1})`))
+  log('GameInput', ps(`Get-Process | Where-Object { $_.ProcessName -match 'GameInput' -or $_.Description -match 'GameInput' } | ForEach-Object { "$($_.ProcessName) | $($_.Description) | $($_.Path) | session $($_.SessionId) | window '$($_.MainWindowTitle)'" }`) || 'no process')
+  log('active changes', (await read('app.changes'))?.filter((e) => e.status === 'applied').map((e) => e.title))
+  log('internal failures', info?.errorLog ?? 'none')
 
-  // Bandeja
+  // Tray
   await close()
   await sleep(12000)
-  await usage('na bandeja', 20)
+  await usage('in the tray', 20)
 }

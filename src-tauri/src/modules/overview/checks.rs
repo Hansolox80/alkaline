@@ -81,7 +81,7 @@ pub fn monitors(list: &[Monitor]) -> Vec<Finding> {
                     msg::audit_hz_accepts(m.max_hz, m.current.width, m.current.height),
                 )
                 .why(why)
-                .act(Action::fix(&msg::audit_hz_use(m.max_hz), format!("display:{}", m.device)))
+                .act(Action::fix(msg::audit_hz_use(m.max_hz), format!("display:{}", m.device)))
             } else {
                 Finding::new(
                     format!("monitor.{}", m.device),

@@ -500,7 +500,7 @@ impl From<&str> for Text {
 #[cfg(test)]
 impl PartialEq<&str> for Text {
     fn eq(&self, other: &&str) -> bool {
-        self.to_string() == *other
+        self.to_string().as_str() == *other
     }
 }
 

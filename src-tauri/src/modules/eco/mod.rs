@@ -202,7 +202,7 @@ fn apply(ctx: &Ctx, level: Level) -> Res<Store> {
     for setting in PROC_MAX_STATES {
         let Ok((ac, dc)) = power::read_setting(&plan, SUB_PROCESSOR, setting) else { continue };
         let c = Change::power_setting(&plan, SUB_PROCESSOR, setting, (ac.min(max), dc.min(max)))?;
-        s.entries.extend(ctx.rollback.apply(MODULE, &msg::eco_cpu(max), c)?);
+        s.entries.extend(ctx.rollback.apply(MODULE, msg::eco_cpu(max), c)?);
     }
     s.plan = plan;
     if ctx.elevated {

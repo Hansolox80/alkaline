@@ -1,4 +1,4 @@
 [target.x86_64-pc-windows-msvc]
-# O segundo argumento faz o Windows procurar as DLLs do sistema só no System32, e não ao lado do exe: sem isso, um arquivo
-# na pasta de downloads entraria no app, que pode rodar como Admin.
+# The second argument makes Windows look for the system DLLs only in System32, and not next to the exe: without it, a file
+# in the downloads folder could get into the app, which may run as Admin.
 rustflags = ["-Ctarget-feature=+crt-static", "-Clink-arg=/DEPENDENTLOADFLAG:0x800"]
