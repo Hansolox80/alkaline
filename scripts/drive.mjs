@@ -111,7 +111,7 @@ async function usage(label, seconds = 20) {
 
 /** Fecha a janela como o botão X: o app continua na bandeja. */
 const close = async () => {
-  await evaluate(`setTimeout(() => window.__TAURI_INTERNALS__.invoke('plugin:window|close', { label: 'main' }), 50)`)
+  await evaluate(`setTimeout(() => window.__TAURI_INTERNALS__.invoke('api', { cmd: 'app.window', args: { action: 'close' } }), 50)`)
   await sleep(3000)
 }
 
