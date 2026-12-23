@@ -32,6 +32,8 @@ $utf8 = New-Object Text.UTF8Encoding $false
 # No Windows, `npm` sozinho chama um script .ps1, que a política de execução pode barrar.
 $npm = if ($windows) { 'npm.cmd' } else { 'npm' }
 $npx = if ($windows) { 'npx.cmd' } else { 'npx' }
+# O SDK do .NET envia estatísticas de uso para a Microsoft se ninguém desligar.
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 
 function Step([string]$Name, [scriptblock]$Command) {
     Write-Host ''
