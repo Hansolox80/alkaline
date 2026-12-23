@@ -1,0 +1,2 @@
+dd7e96c2caf123f503e4f948dd3f552e86f505b19d75b9823b236977f8630ef6  alkaline-1.0.0-instalador.exe
+bf9d8d1d1fff62c1d8257654f6519e439f4d08dc72c8ecc0f10d7a7d512bb58f  alkaline-1.0.0-portatil.zip
