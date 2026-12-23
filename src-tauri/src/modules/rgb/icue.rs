@@ -5,6 +5,7 @@
 use super::color::Rgb;
 use super::effect::Look;
 use super::{log, Ability, Link, Part, PartZone, Source};
+use crate::core::paths::beside_exe;
 use crate::core::{ApiError, Res};
 use libloading::{Library, Symbol};
 use std::ffi::{c_char, c_void};
@@ -95,19 +96,6 @@ fn check(code: u32) -> Res<()> {
     }
 }
 
-/// Ao lado do app (portátil e instalado) ou nos recursos de desenvolvimento.
-fn library() -> Option<PathBuf> {
-    const NAME: &str = r"icue\iCUESDK.x64_2019.dll";
-    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    [
-        dir.join(NAME),
-        dir.join("resources").join(NAME),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join(NAME),
-    ]
-    .into_iter()
-    .find(|p| p.exists())
-}
-
 struct Device {
     id: Id,
     leds: Vec<u32>,
@@ -122,8 +110,8 @@ pub struct Icue {
 impl Icue {
     /// Devolve também a versão do iCUE.
     pub fn open() -> Res<(Self, String)> {
-        let path =
-            library().ok_or_else(|| ApiError::new("Falta o arquivo iCUESDK.x64_2019.dll na pasta do alkaline."))?;
+        let path = beside_exe(r"icue\iCUESDK.x64_2019.dll")
+            .ok_or_else(|| ApiError::new("Falta o arquivo iCUESDK.x64_2019.dll na pasta do alkaline."))?;
         Self::with(path)
     }
 

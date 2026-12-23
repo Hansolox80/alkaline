@@ -7,6 +7,7 @@
 
 use super::{HardwareSensorProvider, Kind, Limit, ProviderState, ProviderStatus, Reading};
 use crate::core::error::{ApiError, Res};
+use crate::core::paths::beside_exe;
 use crate::core::reg::{self, Hive};
 use crate::core::value::SensorValue;
 use crate::core::win::{now_ms, Handle, CREATE_NO_WINDOW};
@@ -103,14 +104,7 @@ struct Proc {
 
 /// Local do executável: ao lado do app (portátil e instalado) ou nos recursos de desenvolvimento.
 pub fn executable() -> Option<PathBuf> {
-    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    [
-        dir.join("sensors").join("alkaline-sensors.exe"),
-        dir.join("resources").join("sensors").join("alkaline-sensors.exe"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(r"resources\sensors\alkaline-sensors.exe"),
-    ]
-    .into_iter()
-    .find(|p| p.exists())
+    beside_exe(r"sensors\alkaline-sensors.exe")
 }
 
 /// Versão do driver PawnIO, necessário para ler MSRs e o chip Super I/O.

@@ -121,6 +121,13 @@ pub fn devbridge(port: u16) -> i32 {
         }
     };
     println!("ponte de desenvolvimento em http://127.0.0.1:{port}");
+    let c = ctx.clone();
+    host::on_event(move |e| {
+        if e == host::Event::Quit {
+            finish(&c);
+            std::process::exit(0);
+        }
+    });
     serve(l, Arc::default(), 32 << 20, move |r, _| {
         let cors = |mut x: Response| {
             x.headers.push(("Access-Control-Allow-Origin", "*".into()));

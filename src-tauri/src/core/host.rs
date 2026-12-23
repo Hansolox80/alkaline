@@ -1,10 +1,11 @@
 //! Thread nativa com bomba de mensagens: instância única, fim de sessão, suspensão, atalhos globais
 //! e as janelas Win32 leves (overlay e mini-widget).
 
-use super::win::{wide, Handle};
+use super::win::{wait_pid_exit, wide, Handle};
 use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicIsize, Ordering};
+use std::time::Duration;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -16,11 +17,14 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const CLASS: PCWSTR = w!("alkaline-host");
 const WM_SHOW: u32 = WM_APP + 1;
 const WM_RUN: u32 = WM_APP + 2;
+const WM_LEAVE: u32 = WM_APP + 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     /// Outra instância foi aberta e pediu para mostrar esta.
     Show,
+    /// O instalador pediu para sair.
+    Quit,
     /// O Windows está desligando ou encerrando a sessão.
     EndSession,
     Suspend,
@@ -72,6 +76,19 @@ unsafe fn signal_existing() -> bool {
     }
 }
 
+/// Pede para a instância aberta sair e espera o fim dela. `true` = nenhuma ficou aberta.
+/// Sair por aqui, e não encerrando o processo, devolve ventoinhas, luzes e limites antes.
+pub fn quit_running(timeout: Duration) -> bool {
+    unsafe {
+        let Ok(h) = FindWindowW(CLASS, None) else {
+            return true;
+        };
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        PostMessageW(Some(h), WM_LEAVE, WPARAM(0), LPARAM(0)).is_ok() && wait_pid_exit(pid, timeout)
+    }
+}
+
 pub fn on_event(f: impl Fn(Event) + Send + Sync + 'static) {
     LISTENERS.lock().push(std::sync::Arc::new(Box::new(f)));
 }
@@ -106,7 +123,7 @@ pub fn register_hotkey(id: i32, mods: HOT_KEY_MODIFIERS, vk: u32) -> bool {
         let ok = hwnd().is_some_and(|h| unsafe { RegisterHotKey(Some(h), id, mods, vk).is_ok() });
         let _ = tx.send(ok);
     });
-    rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or(false)
+    rx.recv_timeout(Duration::from_secs(2)).unwrap_or(false)
 }
 
 pub fn unregister_hotkey(id: i32) {
@@ -122,6 +139,7 @@ pub fn unregister_hotkey(id: i32) {
 unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match msg {
         WM_SHOW => emit(Event::Show),
+        WM_LEAVE => emit(Event::Quit),
         WM_RUN => loop {
             let Some(f) = TASKS.lock().pop_front() else {
                 break;
@@ -176,8 +194,10 @@ pub fn start() {
                 let _ = tx.send(());
                 return;
             };
-            // Uma instância comum precisa conseguir chamar a elevada.
-            let _ = ChangeWindowMessageFilterEx(h, WM_SHOW, MSGFLT_ALLOW, None);
+            // Uma instância comum, ou o instalador, precisa conseguir chamar a elevada.
+            for m in [WM_SHOW, WM_LEAVE] {
+                let _ = ChangeWindowMessageFilterEx(h, m, MSGFLT_ALLOW, None);
+            }
             WINDOW.store(h.0 as isize, Ordering::SeqCst);
             let _ = tx.send(());
             let _ = PostMessageW(Some(h), WM_RUN, WPARAM(0), LPARAM(0));
@@ -188,7 +208,7 @@ pub fn start() {
             }
         })
         .expect("thread nativa");
-    let _ = rx.recv_timeout(std::time::Duration::from_secs(5));
+    let _ = rx.recv_timeout(Duration::from_secs(5));
 }
 
 #[cfg(test)]
@@ -202,7 +222,7 @@ mod tests {
         post(move || {
             let _ = tx.send(std::thread::current().name().map(String::from));
         });
-        let name = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        let name = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(name.as_deref(), Some("janelas-nativas"));
     }
 }

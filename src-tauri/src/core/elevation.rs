@@ -8,8 +8,8 @@ use windows::Win32::Security::{
     AdjustTokenPrivileges, GetTokenInformation, LookupPrivilegeValueW, TokenElevation, LUID_AND_ATTRIBUTES,
     SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES, TOKEN_ELEVATION, TOKEN_PRIVILEGES, TOKEN_QUERY,
 };
-use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW};
+use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken, WaitForSingleObject, INFINITE};
+use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 pub fn is_elevated() -> bool {
@@ -57,14 +57,19 @@ pub fn enable_privilege(name: &str) -> bool {
 
 /// Abre uma nova instância elevada na mesma aba. Quem chama deve encerrar o processo atual em seguida.
 pub fn relaunch_as_admin(tab: &str) -> Res<()> {
+    let tab: String = tab.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/')).collect();
+    run_as_admin(&format!("--tab \"{tab}\" --wait-pid {}", std::process::id()), false)
+}
+
+/// Roda este mesmo programa como Administrador, com a pergunta do Windows. Com `wait`, só volta quando ele terminar.
+pub fn run_as_admin(params: &str, wait: bool) -> Res<()> {
     let exe = std::env::current_exe()?;
     let file = wide(&exe.to_string_lossy());
-    let tab: String = tab.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/')).collect();
-    let params = wide(&format!("--tab \"{tab}\" --wait-pid {}", std::process::id()));
+    let params = wide(params);
     let verb = wide("runas");
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: SEE_MASK_NOASYNC,
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS,
         lpVerb: PCWSTR(verb.as_ptr()),
         lpFile: PCWSTR(file.as_ptr()),
         lpParameters: PCWSTR(params.as_ptr()),
@@ -72,7 +77,13 @@ pub fn relaunch_as_admin(tab: &str) -> Res<()> {
         ..Default::default()
     };
     match unsafe { ShellExecuteExW(&mut info) } {
-        Ok(()) => Ok(()),
+        Ok(()) => {
+            let process = Handle(info.hProcess);
+            if wait && !process.raw().is_invalid() {
+                unsafe { WaitForSingleObject(process.raw(), INFINITE) };
+            }
+            Ok(())
+        }
         Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => {
             Err(ApiError::new("A solicitação de Administrador foi cancelada."))
         }

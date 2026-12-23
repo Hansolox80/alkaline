@@ -5,7 +5,7 @@ use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Globalization::{MultiByteToWideChar, CP_OEMCP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS};
 use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -414,13 +414,19 @@ pub fn kill_process(pid: u32) -> Res<()> {
 
 /// Espera outro processo terminar. Usado ao reiniciar elevado, para liberar a instância única.
 pub fn wait_pid_exit(pid: u32, timeout: Duration) -> bool {
-    unsafe {
-        match OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+    let end = Instant::now() + timeout;
+    loop {
+        let left = end.saturating_duration_since(Instant::now());
+        match unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } {
             Ok(h) => {
                 let h = Handle(h);
-                WaitForSingleObject(h.raw(), timeout.as_millis() as u32) == WAIT_OBJECT_0
+                return unsafe { WaitForSingleObject(h.raw(), left.as_millis() as u32) } == WAIT_OBJECT_0;
             }
-            Err(_) => true,
+            // Um processo elevado, visto de um comum: dá para saber que ele existe, mas não esperar por ele.
+            Err(e) if e.code() == ERROR_ACCESS_DENIED.to_hresult() && !left.is_zero() => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(e) => return e.code() != ERROR_ACCESS_DENIED.to_hresult(),
         }
     }
 }

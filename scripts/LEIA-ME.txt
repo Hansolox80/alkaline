@@ -1,0 +1,24 @@
+﻿alkaline, versão portátil
+
+COMO USAR
+1. Extraia a pasta inteira para onde quiser: um pendrive, os Documentos, outro disco.
+2. Abra alkaline.exe. Não é preciso instalar nada.
+
+Na primeira vez o Windows pode mostrar "O Windows protegeu o computador", porque o programa ainda não tem assinatura
+digital paga. Clique em "Mais informações" e em "Executar assim mesmo".
+
+MODO COMPLETO
+O alkaline funciona sem Administrador. Alguns recursos, como o medidor de FPS e os ajustes da placa de vídeo, precisam
+dele: use o botão "Desbloquear modo completo" dentro do app.
+
+SEUS DADOS
+Históricos, perfis e configurações ficam só neste PC, em %APPDATA%\alkaline. Nada é enviado para a internet sem um clique
+seu.
+
+PARA REMOVER
+1. Em Ferramentas & Otimização, Restaurar, use "Restaurar Estado Original" se quiser desfazer os ajustes no Windows.
+2. Se tiver ligado, desligue "Abrir com o Windows" nas Configurações.
+3. Saia pelo ícone ao lado do relógio e apague a pasta. Para apagar também os seus dados, apague %APPDATA%\alkaline e
+   %LOCALAPPDATA%\app.alkaline.desktop.
+
+As licenças dos componentes estão em LICENCAS.txt.

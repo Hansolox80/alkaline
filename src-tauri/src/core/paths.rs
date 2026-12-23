@@ -7,6 +7,14 @@ pub struct Paths {
     pub root: PathBuf,
 }
 
+/// Arquivo que acompanha o app: ao lado do executável (portátil e instalado). Só em desenvolvimento vale também a pasta
+/// do código: em um PC qualquer, outra pessoa poderia criar esse caminho e o app elevado rodaria o que estivesse nele.
+pub fn beside_exe(name: &str) -> Option<PathBuf> {
+    let near = std::env::current_exe().ok()?.parent()?.join(name);
+    let dev = || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join(name);
+    [Some(near), cfg!(debug_assertions).then(dev)].into_iter().flatten().find(|p| p.is_file())
+}
+
 impl Paths {
     pub fn discover() -> Self {
         let base = std::env::var_os("ALKALINE_DATA_DIR")

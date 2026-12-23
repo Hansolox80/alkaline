@@ -5,5 +5,16 @@
   "identifier": "app.alkaline.desktop",
   "build": { "beforeDevCommand": "npm run dev", "devUrl": "http://localhost:1420", "beforeBuildCommand": "npm run build", "frontendDist": "../dist" },
   "app": { "windows": [], "security": { "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: mediastream:; worker-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost" } },
-  "bundle": { "active": true, "targets": ["nsis"], "icon": ["icons/icon.ico"] }
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "publisher": "alkaline",
+    "copyright": "Licença MIT",
+    "shortDescription": "Diagnóstico, desempenho e controle do PC",
+    "windows": {
+      "webviewInstallMode": { "type": "skip" },
+      "nsis": { "template": "installer/alkaline.nsi", "installerIcon": "icons/icon.ico", "languages": ["PortugueseBR"], "installMode": "currentUser" }
+    }
+  }
 }

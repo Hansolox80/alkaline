@@ -6,3 +6,5 @@ pub mod cli;
 pub mod core;
 pub mod modules;
 pub mod routes;
+pub mod uninstall;
+pub mod webview2;

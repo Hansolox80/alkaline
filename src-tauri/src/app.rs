@@ -7,9 +7,9 @@ use crate::core::config::WindowBounds;
 use crate::core::host::{self, Event};
 use crate::core::paths::Paths;
 use crate::core::reg::{self, Hive};
-use crate::core::win::{shell_open, wait_pid_exit, wide};
+use crate::core::win::wait_pid_exit;
 use crate::core::{errlog, ApiError, Ctx, Res};
-use crate::{modules, routes};
+use crate::{modules, routes, webview2};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::Arc;
@@ -21,8 +21,6 @@ use tauri::webview::PageLoadEvent;
 use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
-use windows::core::PCWSTR;
-use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONWARNING, MB_YESNO};
 
 const MAIN: &str = "main";
 /// Testes de monitor em tela cheia.
@@ -85,8 +83,7 @@ pub fn run(launch: Launch) {
     let Some(_instance) = host::claim() else {
         return;
     };
-    if tauri::webview_version().is_err() {
-        offer_webview2();
+    if !webview2::ensure() {
         return;
     }
     if let Some(a) = launch.browser_args {
@@ -114,6 +111,7 @@ pub fn run(launch: Launch) {
             let c = setup_ctx.clone();
             host::on_event(move |e| match e {
                 Event::Show => show_window(&h, &c),
+                Event::Quit => h.exit(0),
                 Event::EndSession => shutdown(&c),
                 _ => {}
             });
@@ -514,17 +512,4 @@ fn tray_icon() -> tauri::Result<Image<'static>> {
     } else {
         include_bytes!("../icons/tray-light.png")
     })
-}
-
-/// O Windows 11 já traz o WebView2; em alguns Windows 10 ele precisa ser instalado.
-fn offer_webview2() {
-    let text = wide(
-        "O alkaline usa o Microsoft Edge WebView2 para desenhar a interface, e ele não está instalado neste PC.\n\n\
-         Abrir a página oficial da Microsoft para baixar?",
-    );
-    let title = wide("alkaline");
-    let r = unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_YESNO | MB_ICONWARNING) };
-    if r == IDYES {
-        let _ = shell_open("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
-    }
 }

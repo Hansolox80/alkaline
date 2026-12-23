@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use alkaline_lib::{app, cli};
+use alkaline_lib::core::host;
+use alkaline_lib::{app, cli, uninstall, webview2};
+use std::time::Duration;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -9,6 +11,10 @@ fn main() {
         Some("--cli") => std::process::exit(cli::run(args[1..].to_vec())),
         // Processo auxiliar do controle de ventoinhas; ver `modules::fans`.
         Some("--fan-guard") => alkaline_lib::modules::fans::guard_main(args.get(1).map_or("", String::as_str)),
+        // Usados pelo instalador: fechar a versão aberta e devolver o que o app mudou antes de sair do PC.
+        Some("--quit") => std::process::exit(!host::quit_running(Duration::from_secs(20)) as i32),
+        Some("--webview2") => std::process::exit(!webview2::prepare(args.iter().any(|a| a == "--quiet")) as i32),
+        Some("--uninstall") => std::process::exit(uninstall::run(&args[1..])),
         #[cfg(debug_assertions)]
         Some("--devbridge") => {
             let port = value("--devbridge").and_then(|p| p.parse().ok()).unwrap_or(7099);

@@ -16,7 +16,9 @@ O nome é sempre `alkaline`, em minúsculo, inclusive em títulos de janela, ins
 
 ```
 src-tauri/src/
-  main.rs            entrada: --cli, --devbridge (debug) ou app
+  main.rs            entrada: --cli, --devbridge (debug), --quit, --webview2 e --uninstall (instalador) ou app
+  uninstall.rs       o que é desfeito no Windows antes de remover o app
+  webview2.rs        instala o WebView2 oficial quando falta (alguns Windows 10)
   app.rs             janela, bandeja, ciclo de vida do Tauri
   routes.rs          tabela única de comandos IPC ("modulo.acao" -> handler tipado)
   core/              infraestrutura: value, error, ctx, config, paths, rollback, elevation, telemetry,
@@ -37,8 +39,11 @@ src/
   lib/               ipc (transporte), telemetry (store), format, measure, compare, glossary
   lab/               janelas próprias: testes de monitor e cenas 3D (WebGL2) do stress e do benchmark
   types/ipc.ts       contrato espelhado do Rust; `cargo test contract` confere se os comandos batem
+src-tauri/installer/alkaline.nsi   modelo do instalador de um clique (NSIS), preenchido pelo Tauri
 sidecar/alkaline-sensors/   sensores profundos (C# net472 + LibreHardwareMonitorLib), JSON por stdin/stdout
-scripts/build-release.ps1   gera portátil e instalador
+scripts/build-release.ps1   gera portátil e instalador em `release/` (`-Check` roda antes todas as verificações)
+scripts/licenses.mjs        junta as licenças de tudo que é distribuído
+scripts/hw/                 roteiros de validação no PC real, usados por `drive.mjs`
 ```
 
 ## IPC
@@ -116,6 +121,13 @@ scripts/build-release.ps1   gera portátil e instalador
 - **Antivírus e backup seguram arquivos** por instantes: leia e grave dados só por `core::paths` (`read_json`, `write_atomic`),
   que tentam de novo e gravam um de cada vez. Histórico de restauração que não abre bloqueia qualquer mudança no Windows.
 - **Acesso negado** só vira `requires_admin` se o app ainda não estiver elevado (`error::denied_code`).
+
+- **Arquivos ao lado do exe** (`sensors\`, `icue\`): só por `core::paths::beside_exe`. Procurar também na pasta do código ou na
+  pasta atual, em release, deixaria qualquer programa trocar um executável que roda como Admin.
+- **Fechar o app de fora**: só `alkaline.exe --quit`, que devolve ventoinhas, luzes e limites. `taskkill` deixa isso para a
+  próxima abertura.
+- **Instalador**: o modelo padrão do Tauri remove a versão antiga antes de instalar a nova, o que desfaria os ajustes da pessoa
+  a cada atualização. O nosso só troca os arquivos. Sem assinatura digital, o SmartScreen avisa na primeira vez.
 
 ## Verificações
 

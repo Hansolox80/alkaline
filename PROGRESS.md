@@ -114,3 +114,16 @@ Limitações conhecidas do ambiente: sem hardware AMD, sem driver PawnIO e sem c
 - Falhas internas eram silenciosas. Agora vão para `erros.log` (só neste PC) e a tela em uso avisa.
 - Botões de copiar sem aviso de erro; aviso de Admin para quem já era Admin; pasta temporária recém-criada por um instalador podia ser apagada.
 - Fases do teste de bufferbloat sem nome no gráfico; título da auditoria cortado em janelas menores.
+
+### Empacotamento
+
+**Implementado**
+- `scripts/build-release.ps1` gera de uma vez o portátil (.zip) e o instalador (.exe), com as somas SHA-256. Roda no Windows PowerShell 5.1 e no PowerShell 7 do Linux. Com o SDK do .NET ele compila e inclui os sensores profundos; sem ele o app sai completo, só com os provedores nativos.
+- Instalador de um clique: sem páginas, sem Admin, só para a pessoa atual, e abre o app no fim. Em uma atualização, a versão aberta fecha do jeito certo, os ajustes continuam valendo e um atalho apagado não volta.
+- Remoção: desfaz sempre o que depende do app (iniciar com o Windows, regra do firewall, perfis, Modo Eco, limite da GPU) e, se a pessoa quiser, todos os ajustes do Windows. O que não puder ser desfeito é mostrado antes, e nesse caso o histórico fica guardado.
+- WebView2 ausente em alguns Windows 10: o app baixa o instalador oficial, confere a assinatura da Microsoft e só então o executa.
+- Licenças de todos os componentes em `LICENCAS.txt`.
+
+**Validado no Wine**: instalação, atualização com o app aberto, remoção com janela e em silêncio. Registro, atalhos, arquivos e ajustes voltaram ao que eram antes.
+
+**Corrigido**: a versão final procurava `sensors\` e `icue\` também na pasta do código-fonte de quem compilou; outro programa poderia colocar ali um executável que rodaria como Admin.

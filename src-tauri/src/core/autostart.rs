@@ -83,6 +83,18 @@ pub fn set(ctx: &Ctx, mode: Mode) -> Res<State> {
     Ok(state())
 }
 
+/// Antes de remover o app: tira o que ainda abriria este executável, mesmo sem registro no histórico.
+pub fn forget() -> Res<()> {
+    match state() {
+        State { mode: Mode::Normal, moved: false } => {
+            reg::delete_value(Hive::Hkcu, RUN, NAME)?;
+            reg::delete_value(Hive::Hkcu, APPROVED, NAME)
+        }
+        State { mode: Mode::Full, moved: false } => tasks::define(TASK, None),
+        _ => Ok(()),
+    }
+}
+
 fn user() -> String {
     let v = |k| std::env::var(k).unwrap_or_default();
     format!(r"{}\{}", v("USERDOMAIN"), v("USERNAME"))
