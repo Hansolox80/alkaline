@@ -18,7 +18,7 @@ export function Sidebar() {
   lastOf.set(current.id, tab)
 
   return (
-    <aside className={cn('flex shrink-0 flex-col border-r border-line bg-chrome transition-[width] duration-150', collapsed ? 'w-[68px]' : 'w-[236px]')}>
+    <aside className={cn('flex shrink-0 flex-col border-r border-line bg-chrome transition-[width] duration-150', collapsed ? 'w-[68px]' : 'w-[250px]')}>
       <div className={cn('group flex h-[60px] shrink-0 items-center border-b border-line', collapsed ? 'justify-center' : 'gap-3 pr-2 pl-5')}>
         {!collapsed && (
           <>
@@ -46,7 +46,7 @@ export function Sidebar() {
               data-tip={collapsed ? p.title : undefined}
               onClick={() => go(lastOf.get(p.id) ?? p.tabs[0]!.id)}
               className={cn(
-                'flex h-[38px] items-center rounded-lg text-[14px] transition-colors duration-100',
+                'flex h-[38px] items-center rounded-lg text-[13.5px] transition-colors duration-100',
                 collapsed ? 'w-11 justify-center' : 'gap-3 px-3 text-left',
                 active ? 'bg-pill text-ink' : 'text-mute hover:bg-pill-hover hover:text-ink',
               )}

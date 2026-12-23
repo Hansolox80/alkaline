@@ -86,7 +86,7 @@ fn emit(e: Event) {
 
 fn hwnd() -> Option<HWND> {
     let h = WINDOW.load(Ordering::SeqCst);
-    (h != 0).then(|| HWND(h as *mut _))
+    (h != 0).then_some(HWND(h as *mut _))
 }
 
 /// Executa na thread nativa. Usado para criar e atualizar janelas Win32.

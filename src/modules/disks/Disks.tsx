@@ -117,7 +117,11 @@ function DiskCard({ d, volumes }: { d: DiskData['disks'][number]; volumes: DiskD
           ))}
         </div>
       )}
-      {s.status === 'unknown' && s.reasons.length === 0 && <Note>{sensorReason(s.lifePct)}</Note>}
+      {s.status === 'unknown' && s.reasons.length === 0 && (
+        <div className="mt-4">
+          <Note>{sensorReason(s.lifePct)}</Note>
+        </div>
+      )}
 
       {mine.length > 0 && (
         <div className="mt-5 grid gap-4 md:grid-cols-2">
@@ -143,7 +147,7 @@ function DiskCard({ d, volumes }: { d: DiskData['disks'][number]; volumes: DiskD
       <div className="num mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12.5px] text-mute">
         {disk.firmware && <span className="selectable">Firmware {disk.firmware}</span>}
         {disk.serial && <span className="selectable">Série {disk.serial}</span>}
-        <span>Fonte: {s.source}</span>
+        {s.source && <span>Fonte: {s.source}</span>}
         {s.attrs.length > 0 && (
           <Button variant="ghost" size="sm" className="-my-1 ml-auto" aria-expanded={attrs} onClick={() => setAttrs((v) => !v)}>
             {attrs ? 'Ocultar atributos' : `Ver ${s.attrs.length} atributos S.M.A.R.T.`}

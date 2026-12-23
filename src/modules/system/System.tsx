@@ -1,5 +1,5 @@
 import { Badge, Card, Donut, KV, Note, Page, Resolve, SectionTitle, Table, Td, Term, Th, Tr, toneFor, type Row } from '@/components/ui'
-import { bits, clock, date, dateTime, diskSize, duration, mem, num, pct, plural } from '@/lib/format'
+import { bits, clock, date, dateTime, diskSize, duration, hertz, mem, num, pct, plural } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { useNow } from '@/lib/telemetry'
 import type { SystemInfo, Volume } from '@/types/ipc'
@@ -107,7 +107,7 @@ function Content({ d }: { d: SystemInfo }) {
               <KV
                 rows={[
                   ['Resolução', `${s.current.width}×${s.current.height}${s.native && (s.native[0] !== s.current.width || s.native[1] !== s.current.height) ? ` (nativa ${s.native[0]}×${s.native[1]})` : ''}`],
-                  ['Frequência', s.current.hz + 1 < s.maxHz ? <span className="text-warn">{s.current.hz} Hz (aceita {s.maxHz} Hz)</span> : `${s.current.hz} Hz`],
+                  ['Frequência', s.current.hz + 1 < s.maxHz ? <span className="text-warn">{s.current.hz} Hz (aceita {s.maxHz} Hz)</span> : hertz(s.current.hz)],
                   ['HDR', s.hdr === null ? null : { on: 'Ligado', off: 'Disponível, desligado', unsupported: 'Não suportado' }[s.hdr]],
                   ['Ligado em', s.adapter],
                 ]}

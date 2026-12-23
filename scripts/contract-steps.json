@@ -1,0 +1,17 @@
+[
+  { "cmd": "app.info", "wait": 2500 },
+  { "cmd": "app.live", "args": { "since": 0 } },
+  { "cmd": "app.changes" },
+  { "cmd": "overview.audit", "args": { "force": true } },
+  { "cmd": "blackbox.status" },
+  { "cmd": "blackbox.history" },
+  { "cmd": "blackbox.incidents" },
+  { "cmd": "system.info" },
+  { "cmd": "system.buses" },
+  { "cmd": "sensors.list" },
+  { "cmd": "sensors.providers" },
+  { "cmd": "gpu.list" },
+  { "cmd": "disks.list" },
+  { "cmd": "energy.status" },
+  { "cmd": "export.report", "args": { "anonymize": true } }
+]

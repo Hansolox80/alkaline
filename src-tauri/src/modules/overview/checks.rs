@@ -219,7 +219,12 @@ pub fn tweak(t: Tweak, on: Res<bool>) -> Vec<Finding> {
                 a.needs_admin = t.needs_admin();
                 a.needs_reboot = t.needs_reboot();
             }
-            let note = if t.needs_reboot() { "Vale depois de reiniciar o PC." } else { "Vale imediatamente." };
+            let note = match t {
+                Tweak::GameMode => "O Windows não está priorizando o jogo aberto.",
+                Tweak::DisableGameDvr => "A captura contínua ocupa GPU e disco durante o jogo.",
+                Tweak::Hags => "Sua GPU oferece o recurso, mas ele está desligado.",
+                _ => t.detail(),
+            };
             vec![Finding::new(id, Info, title, note).why(t.detail()).act(a)]
         }
     }
@@ -276,12 +281,15 @@ pub fn power_plan(p: &PlanState, notebook: bool) -> Vec<Finding> {
     vec![Finding::new("power.plan", Ok, "Plano de energia sem restrições", p.name.clone()).why(why)]
 }
 
+/// Temperatura e carga lidas no mesmo instante.
+type TempLoad = (Option<f32>, Option<f32>);
+
 /// Só julga temperatura em repouso com pelo menos 30 s de baixa carga medida.
 pub fn temperatures(h: &[Point], notebook: bool) -> Vec<Finding> {
     let tail = &h[h.len().saturating_sub(120)..];
     let (cpu_max, gpu_max) = if notebook { (72.0, 68.0) } else { (62.0, 58.0) };
     let mut out = vec![];
-    let mut check = |id: &str, name: &str, limit: f32, pick: &dyn Fn(&Point) -> (Option<f32>, Option<f32>)| {
+    let mut check = |id: &str, name: &str, limit: f32, pick: fn(&Point) -> TempLoad| {
         let v: Vec<f32> = tail
             .iter()
             .filter_map(|p| match pick(p) {
@@ -306,8 +314,8 @@ pub fn temperatures(h: &[Point], notebook: bool) -> Vec<Finding> {
             Finding::new(format!("temp.{id}"), Ok, format!("{name} fria em repouso"), format!("{avg:.0} °C em média"))
         });
     };
-    check("cpu", "CPU", cpu_max, &|p| (p.cpu_temp, p.cpu_load));
-    check("gpu", "GPU", gpu_max, &|p| (p.gpu_temp, p.gpu_load));
+    check("cpu", "CPU", cpu_max, |p| (p.cpu_temp, p.cpu_load));
+    check("gpu", "GPU", gpu_max, |p| (p.gpu_temp, p.gpu_load));
     out
 }
 

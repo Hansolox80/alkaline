@@ -38,19 +38,20 @@ export function SortTh<K extends string>({
   children,
 }: {
   k: K
-  sort: Sort<K>
+  /** `null` = ordem original. */
+  sort: Sort<K> | null
   onSort: (s: Sort<K>) => void
   right?: boolean
   children: ReactNode
 }) {
-  const on = sort.key === k
-  const Icon = sort.desc ? ChevronDown : ChevronUp
+  const on = sort?.key === k
+  const Icon = sort?.desc ? ChevronDown : ChevronUp
   return (
     <Th right={right ?? false} aria-sort={on ? (sort.desc ? 'descending' : 'ascending') : 'none'}>
       <button
         type="button"
         onClick={() => onSort({ key: k, desc: on ? !sort.desc : Boolean(right) })}
-        className={cn('inline-flex items-center gap-1 hover:text-ink', on && 'text-ink')}
+        className={cn('inline-flex items-center gap-1 hover:text-ink', right && 'flex-row-reverse', on && 'text-ink')}
       >
         {children}
         <Icon size={13} className={on ? '' : 'invisible'} aria-hidden />

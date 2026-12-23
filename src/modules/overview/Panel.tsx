@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useMemo, useState } from 'react'
-import { Card, Legend, LineChart, Meter, Page, Segmented, SensorText, Term, toneFor, type ChartSeries } from '@/components/ui'
+import { BigSensor, Card, Legend, LineChart, Meter, Page, Segmented, SensorText, Term, toneFor, type ChartSeries } from '@/components/ui'
 import { useConfig } from '@/lib/app'
 import { clock, diskSize, mem, money, num, pct, plural, watts } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
@@ -153,7 +153,7 @@ function CpuCard() {
       title="CPU"
       model={c?.name ?? 'Lendo'}
       tab="hw.system"
-      big={<SensorText value={c?.temp} format={(v) => `${num(v)}°C`} />}
+      big={<BigSensor value={c?.temp} format={(v) => `${num(v)}°C`} />}
       line={
         <>
           <SensorText value={c?.clockMhz} format={clock} /> <Dot /> <SensorText value={c?.powerW} format={watts} />
@@ -177,7 +177,7 @@ function CpuCard() {
 
 function gpuBig(g: GpuLive | undefined): ReactNode {
   if (g?.asleep) return <span className="text-[24px] text-mute">Em repouso</span>
-  return <SensorText value={g?.temp} format={(v) => `${num(v)}°C`} />
+  return <BigSensor value={g?.temp} format={(v) => `${num(v)}°C`} />
 }
 
 function GpuCard() {
@@ -311,12 +311,10 @@ function EnergyCard() {
       </div>
       <div className="mt-auto pt-4">
         <span className="text-[22px] leading-7 font-semibold">
-          <SensorText value={p?.costHour} format={(v) => `${money(v)} / hora`} />
+          <BigSensor value={p?.costHour} format={(v) => `${money(v)} / hora`} />
         </span>{' '}
-        <span className="num text-mute">
-          <SensorText value={p?.costMonth} format={(v) => `(~${money(v)} / mês estimado)`} />
-        </span>
-        {!!p?.missing.length && (
+        {val(p?.costMonth) !== null && <span className="num text-mute">(~{money(val(p?.costMonth) ?? 0)} / mês estimado)</span>}
+        {val(p?.costHour) !== null && !!p?.missing.length && (
           <div className="mt-1 truncate text-[12.5px] text-faint" data-tip={`Sem leitura de: ${p.missing.join(', ')}. O valor real é maior.`}>
             Parcial: sem leitura de {p.missing.join(', ')}
           </div>

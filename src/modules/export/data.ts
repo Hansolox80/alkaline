@@ -1,6 +1,6 @@
 import { HEALTH } from '@/modules/disks/Disks'
 import { busLabel } from '@/modules/system/System'
-import { date, dateTime, diskSize, duration, mem, num, watts } from '@/lib/format'
+import { date, dateTime, diskSize, duration, hertz, mem, num, watts } from '@/lib/format'
 import type { Report, Section, SensorValue } from '@/types/ipc'
 
 export const ok = <T extends object>(s: Section<T>): T | null => ('error' in s ? null : s)
@@ -67,7 +67,7 @@ export function blocks(r: Report): Block[] {
       title: 'Monitores',
       table: {
         head: ['Monitor', 'Resolução', 'Frequência', 'Máxima', 'Ligado em'],
-        body: s.monitors.map((m) => [m.name, `${m.current.width}×${m.current.height}`, `${m.current.hz} Hz`, `${m.maxHz} Hz`, m.adapter]),
+        body: s.monitors.map((m) => [m.name, `${m.current.width}×${m.current.height}`, hertz(m.current.hz), hertz(m.maxHz), m.adapter]),
       },
     })
   }

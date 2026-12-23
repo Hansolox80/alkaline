@@ -1,4 +1,4 @@
-import { mem, num } from '@/lib/format'
+import { hertz, mem, num } from '@/lib/format'
 import { scoreLabel } from '@/modules/overview/audit'
 import { busLabel } from '@/modules/system/System'
 import type { Report } from '@/types/ipc'
@@ -81,7 +81,7 @@ export async function drawCard(canvas: HTMLCanvasElement, r: Report): Promise<vo
       main?.disk.model ?? none,
       main ? [busLabel(main.disk), main.smart.lifePct.state === 'available' && `${num(main.smart.lifePct.value)}% de vida útil`, disks.length > 1 && `+${disks.length - 1}`].filter(Boolean).join(' · ') : '',
     ],
-    ['Monitor', screen ? `${screen.current.width}×${screen.current.height} a ${screen.current.hz} Hz` : none, screen?.name ?? ''],
+    ['Monitor', screen ? `${screen.current.width}×${screen.current.height} a ${hertz(screen.current.hz)}` : none, screen?.name ?? ''],
   ]
 
   const gap = 24

@@ -1,6 +1,6 @@
 import { PlugZap } from 'lucide-react'
 import { useMemo } from 'react'
-import { Badge, Card, Donut, KV, LineChart, Meter, Note, NumberInput, Page, Resolve, SensorText, SettingRow, Term } from '@/components/ui'
+import { Badge, BigSensor, Card, Donut, KV, LineChart, Meter, Note, NumberInput, Page, Resolve, SensorText, SettingRow, Term } from '@/components/ui'
 import { setConfig, useConfig } from '@/lib/app'
 import { money, num, pct, watts } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
@@ -46,15 +46,15 @@ function NowCard({ e }: { e: EnergyData }) {
     >
       <div className="flex items-baseline gap-3">
         <span className="text-[34px] leading-10 font-semibold tracking-[-0.02em]">
-          <SensorText value={p.wallW} format={watts} />
+          <BigSensor value={p.wallW} format={watts} />
         </span>
-        {p.source === 'components' && (
+        {p.source === 'components' && val(p.wallW) !== null && (
           <span className="num text-mute">
             <SensorText value={p.measuredW} format={(v) => `${watts(v)} medidos nas peças`} />
           </span>
         )}
       </div>
-      {p.missing.length > 0 && (
+      {val(p.wallW) !== null && p.missing.length > 0 && (
         <p className="mt-1 text-[13px] text-mute">Sem leitura de {p.missing.join(' e ')}: o consumo real é maior que o mostrado.</p>
       )}
       <LineChart className="mt-4" times={chart.t} series={[{ id: 'w', label: 'Consumo', values: chart.v, area: true }]} label="Consumo ao longo do tempo" height={150} unit="W" min={0} windowMs={5 * 60_000} />
@@ -78,9 +78,9 @@ function CostCard({ e }: { e: EnergyData }) {
   return (
     <Card title="Custo estimado" subtitle={cfg ? `${money(cfg.kwhPrice)} por kWh · ${num(cfg.hoursPerDay, 1, 0)} h por dia` : undefined}>
       <div className="text-[34px] leading-10 font-semibold tracking-[-0.02em]">
-        <SensorText value={p.costMonth} format={(v) => money(v)} />
+        <BigSensor value={p.costMonth} format={(v) => money(v)} />
       </div>
-      <div className="text-mute">por mês, se o consumo se mantiver</div>
+      {val(p.costMonth) !== null && <div className="text-mute">por mês, se o consumo se mantiver</div>}
       <KV
         className="mt-auto pt-6"
         rows={[

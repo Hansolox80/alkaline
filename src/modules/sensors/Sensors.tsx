@@ -109,7 +109,7 @@ export default function Sensors() {
 
   const picked = q.data?.find((r) => r.id === selected)
   const total = groups.reduce((n, g) => n + g.rows.length, 0)
-  const head = { sort: sort ?? { key: 'name' as Key, desc: false }, onSort: setSort }
+  const head = { sort, onSort: setSort }
 
   return (
     <Page

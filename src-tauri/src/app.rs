@@ -6,6 +6,7 @@
 use crate::core::config::WindowBounds;
 use crate::core::host::{self, Event};
 use crate::core::paths::Paths;
+use crate::core::reg::{self, Hive};
 use crate::core::win::{shell_open, wait_pid_exit, wide};
 use crate::core::{ApiError, Ctx, Res};
 use crate::{modules, routes};
@@ -13,6 +14,7 @@ use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use tauri::image::Image;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::PageLoadEvent;
@@ -126,6 +128,10 @@ fn shutdown(ctx: &Arc<Ctx>) {
 
 /// Mostra a janela, criando-a se estiver só na bandeja.
 pub fn show_window(app: &AppHandle, ctx: &Arc<Ctx>) {
+    if let (Some(t), Ok(i)) = (app.tray_by_id("tray"), tray_icon()) {
+        // O tema da barra de tarefas pode ter mudado desde a última abertura.
+        let _ = t.set_icon(Some(i));
+    }
     if let Some(w) = app.get_webview_window(MAIN) {
         let _ = w.unminimize();
         let _ = w.show();
@@ -257,11 +263,20 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 show_window(app, &app.state::<State>().0.clone());
             }
         });
-    if let Some(i) = app.default_window_icon() {
-        t = t.icon(i.clone());
-    }
+    t = t.icon(tray_icon()?);
     t.build(app)?;
     Ok(())
+}
+
+/// Traço claro em barra de tarefas escura e vice-versa.
+fn tray_icon() -> tauri::Result<Image<'static>> {
+    let key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    let light_bar = reg::read_u32(Hive::Hkcu, key, "SystemUsesLightTheme") == Some(1);
+    Image::from_bytes(if light_bar {
+        include_bytes!("../icons/tray-dark.png")
+    } else {
+        include_bytes!("../icons/tray-light.png")
+    })
 }
 
 /// O Windows 11 já traz o WebView2; em alguns Windows 10 ele precisa ser instalado.

@@ -54,6 +54,8 @@ export function bits(bps: number): string {
   return `${num(bps / 1e3, 0)} Kb/s`
 }
 
+/** 0 e 1 significam "padrão do driver" para o Windows. */
+export const hertz = (hz: number) => (hz > 1 ? `${num(hz)} Hz` : 'frequência padrão')
 export const temp = (c: number) => `${num(c)} °C`
 export const pct = (v: number, d = 0) => `${num(v, d)}%`
 export const watts = (w: number) => `${num(w, w < 10 ? 1 : 0)} W`

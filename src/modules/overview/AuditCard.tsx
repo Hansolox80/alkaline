@@ -23,8 +23,8 @@ export function AuditCard({ className }: { className?: string }) {
 
   const list = data ? bySeverity(data.findings) : []
   const issues = list.filter(isIssue)
-  // Sem pendências, mostra o que está certo, como confirmação.
-  const shown = (issues.length ? issues : list).slice(0, ROWS)
+  // Pendências primeiro; o espaço que sobra confirma o que está certo.
+  const shown = list.slice(0, ROWS)
   const rest = list.length - shown.length
 
   return (
@@ -35,7 +35,9 @@ export function AuditCard({ className }: { className?: string }) {
         data && (
           <>
             <Badge tone={tone(data.score)} tip={`Nota ${data.score} de 100. Cada pendência desconta pontos conforme a gravidade.`}>
-              <span className="num">{data.score}</span> · {scoreLabel(data.score)}
+              <span className="num">
+                {data.score} · {scoreLabel(data.score)}
+              </span>
             </Badge>
             <IconButton
               icon={RefreshCw}
@@ -71,7 +73,7 @@ export function AuditCard({ className }: { className?: string }) {
           </ul>
           {rest > 0 && (
             <Button variant="ghost" size="sm" className="mt-1 -ml-2 self-start" onClick={() => setOpen('')}>
-              {issues.length ? `Ver todos os ${list.length} itens` : `Ver mais ${plural(rest, 'item', 'itens')}`}
+              {issues.length > ROWS ? `Ver mais ${plural(issues.length - ROWS, 'pendência', 'pendências')}` : `Ver mais ${plural(rest, 'item', 'itens')}`}
             </Button>
           )}
         </>

@@ -51,3 +51,13 @@ export function SensorText({ value, format, verbose, className }: Props) {
     </span>
   )
 }
+
+/** Número de destaque de um cartão. Sem leitura, o motivo aparece por extenso em tamanho de texto. */
+export function BigSensor({ value, format }: { value: SensorValue | undefined | null; format: (v: number) => ReactNode }) {
+  if (!value || value.state === 'available') return <SensorText value={value} format={format} />
+  return (
+    <span className="inline-flex min-h-10 items-center text-[14px] leading-5 font-normal tracking-normal">
+      <SensorText value={value} format={format} verbose />
+    </span>
+  )
+}

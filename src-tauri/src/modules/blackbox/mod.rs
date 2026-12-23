@@ -77,7 +77,7 @@ fn to_record(s: &Snapshot) -> Record {
     put(Field::CpuClock, s.cpu.clock_mhz.get());
     put(Field::CpuLoad, s.cpu.load.get());
     put(Field::CpuPower, s.cpu.power_w.get());
-    put(Field::RamLoad, Some(s.ram.load).filter(|_| s.ram.total > 0.0));
+    put(Field::RamLoad, (s.ram.total > 0.0).then_some(s.ram.load));
     put(Field::WallPower, s.power.wall_w.get());
     put(Field::Fps, s.fps.as_ref().map(|f| f.fps));
     if let Some(g) = s.gpu() {
@@ -87,7 +87,7 @@ fn to_record(s: &Snapshot) -> Record {
         put(Field::GpuLoad, g.load.get());
         put(Field::GpuPower, g.power_w.get());
         if let (Some(u), Some(t)) = (g.vram_used.get(), g.vram_total.get()) {
-            put(Field::VramLoad, Some(u / t * 100.0).filter(|_| t > 0.0));
+            put(Field::VramLoad, (t > 0.0).then_some(u / t * 100.0));
         }
     }
     Record { ts: s.ts, v }
