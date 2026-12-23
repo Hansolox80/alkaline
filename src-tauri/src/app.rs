@@ -11,11 +11,11 @@ use crate::core::win::{shell_open, wait_pid_exit, wide};
 use crate::core::{ApiError, Ctx, Res};
 use crate::{modules, routes};
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::image::Image;
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
+use tauri::menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::PageLoadEvent;
 use tauri::{
@@ -36,8 +36,10 @@ SpareRendererForSitePerProcess,Translate,MediaRouter,OptimizationHints,Calculate
 --disable-extensions --disable-background-networking --disable-component-update --disable-sync --no-pings \
 --autoplay-policy=no-user-gesture-required";
 
-/// Só na janela principal, que não tem 3D. Medido em um PC real: de 218 para 116 MB com a janela aberta.
-const LEAN_ARGS: &str = "--disable-gpu --enable-low-end-device-mode";
+/// Só na janela principal, que não tem 3D. Medido em um PC real: de 218 para 116 MB com a janela aberta, e mais 5 MB a
+/// menos com a rede no mesmo processo. `expose-gc` deixa a interface soltar a memória da tela anterior (`lib/memory.ts`).
+const LEAN_ARGS: &str = "--disable-gpu --enable-low-end-device-mode --enable-features=NetworkServiceInProcess2 \
+--js-flags=--expose-gc";
 
 /// Para as cenas 3D: usa a GPU dedicada em PCs híbridos e não reduz o ritmo com a janela coberta.
 const GPU_ARGS: &str = "--force_high_performance_gpu --ignore-gpu-blocklist --disable-backgrounding-occluded-windows \
@@ -106,7 +108,7 @@ pub fn run(launch: Launch) {
         .setup(move |app| {
             let h = app.handle().clone();
             setup_ctx.set_app(h.clone());
-            build_tray(&h)?;
+            build_tray(&h, &setup_ctx)?;
             let c = setup_ctx.clone();
             host::on_event(move |e| match e {
                 Event::Show => show_window(&h, &c),
@@ -127,6 +129,7 @@ pub fn run(launch: Launch) {
                         w.app_handle().exit(0);
                     }
                 }
+                WindowEvent::Focused(on) if w.label() == MAIN => focus_changed(w.app_handle(), *on),
                 WindowEvent::Destroyed => {
                     match w.label() {
                         // Nenhum teste pesado continua sem a tela que o controla.
@@ -153,7 +156,43 @@ pub fn run(launch: Launch) {
     });
 }
 
-/// Devolve ao Windows a memória que só a janela usava.
+/// Com a janela atrás de outro programa por meio minuto, um jogo por exemplo, o app solta caches até ela voltar.
+fn focus_changed(app: &AppHandle, on: bool) {
+    static TURN: AtomicU32 = AtomicU32::new(0);
+    static LOW: AtomicBool = AtomicBool::new(false);
+    let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
+    if on {
+        if LOW.swap(false, Ordering::SeqCst) {
+            browser_memory(app, false);
+        }
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(30));
+        if TURN.load(Ordering::SeqCst) == turn && app.get_webview_window(MAIN).is_some() {
+            LOW.store(true, Ordering::SeqCst);
+            browser_memory(&app, true);
+            trim_memory();
+        }
+    });
+}
+
+fn browser_memory(app: &AppHandle, low: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use windows::core::Interface;
+    let Some(w) = app.get_webview_window(MAIN) else { return };
+    let level =
+        if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+    // Versões antigas do WebView2 não têm este controle.
+    let _ = w.with_webview(move |v| unsafe {
+        if let Ok(c) = v.controller().CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_19>()) {
+            let _ = c.SetMemoryUsageTargetLevel(level);
+        }
+    });
+}
+
+/// Devolve ao Windows a memória que não está em uso.
 pub fn trim_memory() {
     use windows::Win32::System::Memory::{GetProcessHeap, HeapCompact, HEAP_FLAGS};
     use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
@@ -225,6 +264,11 @@ fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
             if p.event() == PageLoadEvent::Finished {
                 let _ = w.show();
                 let _ = w.set_focus();
+                std::thread::spawn(|| {
+                    // Boa parte da memória só serve para iniciar: bibliotecas, WMI e consultas ao hardware.
+                    std::thread::sleep(Duration::from_secs(20));
+                    trim_memory();
+                });
             }
         })
         .build()?;
@@ -395,16 +439,42 @@ pub fn window_action(app: &AppHandle, ctx: &Arc<Ctx>, action: &str) -> Res<bool>
     Ok(w.is_maximized().unwrap_or(false))
 }
 
-fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+/// Estado do Modo Eco desenhado no menu da bandeja; 2 = precisa redesenhar.
+static ECO_SHOWN: AtomicU8 = AtomicU8::new(2);
+
+/// Chamado pelo menu da bandeja. Se não der certo, abre a tela do modo, que explica o motivo.
+fn toggle_eco(app: AppHandle) {
+    let ctx = app.state::<State>().0.clone();
+    std::thread::spawn(move || {
+        if modules::eco::toggle(&ctx).is_err() {
+            let _ = ctx.update_config(|c| c.last_tab = "bench.eco".into());
+            show_window(&app, &ctx);
+        }
+        // O Windows marca o item sozinho ao clicar, mesmo quando a troca falha.
+        ECO_SHOWN.store(2, Ordering::Relaxed);
+    });
+}
+
+fn build_tray(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
     let open = MenuItemBuilder::with_id("open", "Abrir alkaline").build(app)?;
+    let eco = CheckMenuItemBuilder::with_id("eco", "Modo Eco").checked(modules::eco::is_on(ctx)).build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Sair").build(app)?;
-    let menu = MenuBuilder::new(app).item(&open).separator().item(&quit).build()?;
+    let menu = MenuBuilder::new(app).item(&open).item(&eco).separator().item(&quit).build()?;
+    // O modo também muda pela tela e pelo histórico de alterações.
+    let weak = Arc::downgrade(ctx);
+    ctx.hub.subscribe(move |_| {
+        let now = weak.upgrade().is_some_and(|c| modules::eco::is_on(&c)) as u8;
+        if ECO_SHOWN.swap(now, Ordering::Relaxed) != now {
+            let _ = eco.set_checked(now == 1);
+        }
+    });
     let mut t = TrayIconBuilder::with_id("tray")
         .tooltip("alkaline")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id().as_ref() {
             "open" => show_window(app, &app.state::<State>().0.clone()),
+            "eco" => toggle_eco(app.clone()),
             "quit" => app.exit(0),
             _ => {}
         })

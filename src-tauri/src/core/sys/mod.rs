@@ -2,6 +2,7 @@
 
 pub mod devices;
 pub mod display;
+pub mod firmware;
 pub mod mouse;
 pub mod power;
 pub mod protected;

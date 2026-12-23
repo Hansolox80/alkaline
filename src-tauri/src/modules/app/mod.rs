@@ -4,7 +4,7 @@ use crate::core::config::Config;
 use crate::core::rollback::Entry;
 use crate::core::telemetry::{Point, Snapshot};
 use crate::core::win::{reveal, shell_open};
-use crate::core::{dialogs, elevation, restore, ApiError, Ctx, Res};
+use crate::core::{autostart, dialogs, elevation, restore, ApiError, Ctx, Res};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
@@ -161,6 +161,19 @@ pub fn pick_folder(_: &Arc<Ctx>, _: ()) -> Res<Option<std::path::PathBuf>> {
 
 pub fn restore_points(ctx: &Arc<Ctx>, _: ()) -> Res<restore::Points> {
     restore::list(ctx)
+}
+
+pub fn autostart(_: &Arc<Ctx>, _: ()) -> Res<autostart::State> {
+    Ok(autostart::state())
+}
+
+#[derive(Deserialize)]
+pub struct AutostartArgs {
+    mode: autostart::Mode,
+}
+
+pub fn set_autostart(ctx: &Arc<Ctx>, a: AutostartArgs) -> Res<autostart::State> {
+    autostart::set(ctx, a.mode)
 }
 
 #[derive(Deserialize)]

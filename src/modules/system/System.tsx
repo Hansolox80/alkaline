@@ -1,5 +1,5 @@
 import { Badge, Card, Donut, KV, Note, Page, Resolve, SectionTitle, Table, Td, Term, Th, Tr, toneFor, type Row } from '@/components/ui'
-import { bits, clock, date, dateTime, diskSize, duration, hertz, mem, num, pct, plural } from '@/lib/format'
+import { bits, clock, date, dateTime, diskSize, duration, hertz, isoDate, mem, num, pct, plural } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { useNow } from '@/lib/telemetry'
 import type { SystemInfo, Volume } from '@/types/ipc'
@@ -40,7 +40,7 @@ function Content({ d }: { d: SystemInfo }) {
     ['PC', join(b.systemMaker, b.systemProduct)],
     ['Tipo', b.chassis],
     ['BIOS', join(b.biosVendor, b.biosVersion)],
-    ['Data da BIOS', b.biosDate],
+    ['Data da BIOS', b.biosDate && isoDate(b.biosDate)],
     ['Número de série', b.systemSerial ?? b.boardSerial],
     ['SMBIOS', b.version],
   ]

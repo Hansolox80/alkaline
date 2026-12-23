@@ -85,6 +85,8 @@ const tOnly = new Intl.DateTimeFormat('pt-BR', { timeStyle: 'medium' })
 export const dateTime = (ms: number) => dt.format(ms)
 export const date = (ms: number) => dOnly.format(ms)
 export const time = (ms: number) => tOnly.format(ms)
+/** "2025-08-20" vira "20/08/2025", sem passar por fuso horário. */
+export const isoDate = (d: string) => (/^\d{4}-\d\d-\d\d$/.test(d) ? d.split('-').reverse().join('/') : d)
 
 export function ago(ms: number, now = Date.now()): string {
   const s = Math.max(0, (now - ms) / 1000)

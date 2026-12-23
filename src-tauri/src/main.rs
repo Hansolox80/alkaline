@@ -7,6 +7,8 @@ fn main() {
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     match args.first().map(String::as_str) {
         Some("--cli") => std::process::exit(cli::run(args[1..].to_vec())),
+        // Processo auxiliar do controle de ventoinhas; ver `modules::fans`.
+        Some("--fan-guard") => alkaline_lib::modules::fans::guard_main(args.get(1).map_or("", String::as_str)),
         #[cfg(debug_assertions)]
         Some("--devbridge") => {
             let port = value("--devbridge").and_then(|p| p.parse().ok()).unwrap_or(7099);

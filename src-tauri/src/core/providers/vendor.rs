@@ -131,6 +131,15 @@ fn read(wmi: &Wmi, l: &Layout) -> Vec<Reading> {
     out
 }
 
+/// Zera o impulso de todas as ventoinhas, deixando só a curva do firmware. Não depende de o provedor estar ativo.
+pub fn release_boost(wmi: &Wmi) -> Res<()> {
+    let l = discover(wmi)?;
+    for (f, _) in &l.fans {
+        call(wmi, &l.path, "Thermal_Control", pack(0x02, *f, 0))?;
+    }
+    Ok(())
+}
+
 impl Vendor {
     pub fn start(wmi: Arc<Wmi>, elevated: bool) -> Self {
         let v = Self {

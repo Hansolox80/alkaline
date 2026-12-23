@@ -59,5 +59,11 @@
   {"cmd": "cleaner.start"},
   {"cmd": "cleaner.status", "wait": 4000},
   {"cmd": "diskmap.volumes"},
-  {"cmd": "diskmap.status"}
+  {"cmd": "diskmap.status"},
+  {"cmd": "app.autostart"},
+  {"cmd": "tuning.status"},
+  {"cmd": "eco.status"},
+  {"cmd": "fans.status"},
+  {"cmd": "bios.info"},
+  {"cmd": "assistant.status"}
 ]

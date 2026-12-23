@@ -1,9 +1,12 @@
-import { FolderOpen, Power } from 'lucide-react'
-import { Button, Card, KV, Loading, Page, Segmented, SettingRow, Toggle, ask } from '@/components/ui'
+import { FolderOpen, Power, TriangleAlert } from 'lucide-react'
+import { useState } from 'react'
+import { Button, Card, KV, Loading, Note, Page, Segmented, SettingRow, Toggle, ask } from '@/components/ui'
 import { setConfig, toggleTheme, useApp } from '@/lib/app'
-import { api, errorText } from '@/lib/ipc'
+import { fail } from '@/lib/fail'
+import { api, errorText, useApi } from '@/lib/ipc'
 import { useTheme } from '@/lib/theme'
 import { toast } from '@/lib/toast'
+import type { Autostart } from '@/types/ipc'
 
 const INTERVALS = [
   { value: 500, label: '0,5 s' },
@@ -37,6 +40,7 @@ export default function Settings() {
         <SettingRow title="Fechar para a bandeja" hint="O botão X esconde a janela e mantém a Caixa-Preta gravando. Na bandeja o alkaline usa o mínimo de memória.">
           <Toggle label="Fechar para a bandeja" checked={c.closeToTray} onChange={(v) => void setConfig({ closeToTray: v })} />
         </SettingRow>
+        <WithWindows elevated={app.elevated} />
         <SettingRow title="Abrir minimizado" hint="Ao iniciar, o alkaline vai direto para a bandeja.">
           <Toggle label="Abrir minimizado" checked={c.startMinimized} onChange={(v) => void setConfig({ startMinimized: v })} />
         </SettingRow>
@@ -79,5 +83,54 @@ export default function Settings() {
         </div>
       </Card>
     </Page>
+  )
+}
+
+/** Abrir com o Windows. O modo completo usa uma tarefa agendada, que não mostra o aviso de Administrador a cada partida. */
+function WithWindows({ elevated }: { elevated: boolean }) {
+  const q = useApi('app.autostart')
+  const [busy, setBusy] = useState(false)
+  const mode = q.data?.mode
+  const set = async (m: Autostart['mode']) => {
+    if (m === mode && !q.data?.moved) return
+    setBusy(true)
+    try {
+      await api('app.setAutostart', { mode: m })
+    } catch (e) {
+      fail(e)
+    }
+    await q.refresh()
+    setBusy(false)
+  }
+  return (
+    <>
+      <SettingRow title="Abrir com o Windows" hint="Vai direto para a bandeja. Em modo completo, limites da GPU, curvas de ventoinha e temperaturas funcionam desde a partida.">
+        <Segmented
+          label="Abrir com o Windows"
+          value={mode ?? 'off'}
+          onChange={(m) => void set(m)}
+          options={[
+            { value: 'off', label: 'Não', disabled: busy },
+            { value: 'normal', label: 'Normal', disabled: busy },
+            { value: 'full', label: 'Modo completo', disabled: busy, ...(elevated ? {} : { tip: 'Para escolher, abra o alkaline como Administrador uma vez.' }) },
+          ]}
+        />
+      </SettingRow>
+      {q.data?.moved && (
+        <div className="py-3">
+          <Note
+            tone="warn"
+            icon={TriangleAlert}
+            action={
+              <Button size="sm" busy={busy} onClick={() => void set(q.data!.mode)}>
+                Corrigir
+              </Button>
+            }
+          >
+            O alkaline mudou de pasta depois que esta opção foi ligada, e o Windows não o encontra mais ao iniciar.
+          </Note>
+        </div>
+      )}
+    </>
   )
 }

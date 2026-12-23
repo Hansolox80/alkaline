@@ -2,6 +2,7 @@
 
 pub mod anonymize;
 pub mod apps;
+pub mod autostart;
 pub mod b64;
 pub mod cmdline;
 pub mod config;
@@ -39,6 +40,7 @@ pub mod restore;
 pub mod rollback;
 pub mod scan;
 pub mod smbios;
+pub mod store;
 pub mod sys;
 pub mod telemetry;
 pub mod value;

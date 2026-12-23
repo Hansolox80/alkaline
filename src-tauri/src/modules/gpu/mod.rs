@@ -65,21 +65,26 @@ pub struct Sheet {
 }
 
 pub fn list(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Sheet>> {
+    Ok(sheets(ctx, true))
+}
+
+/// `full` inclui o nível de Direct3D, que carrega o driver de vídeo inteiro no processo. A auditoria não precisa dele.
+pub fn sheets(ctx: &Arc<Ctx>, full: bool) -> Vec<Sheet> {
     let hags = Tweak::Hags.is_on().ok();
     // Copia os adaptadores para não segurar a trava durante as consultas ao Windows.
     let adapters = ctx.hub.gpus.lock().adapters.clone();
-    Ok(adapters
+    adapters
         .iter()
         .map(|a| {
             let mut s = base_sheet(a);
             s.hags = hags;
             if !s.asleep {
                 vendor_sheet(&ctx.hub.gpus.lock(), a, &mut s);
-                s.feature_level = feature_level(a);
+                s.feature_level = full.then(|| feature_level(a)).flatten();
             }
             s
         })
-        .collect())
+        .collect()
 }
 
 fn base_sheet(a: &Adapter) -> Sheet {
@@ -109,7 +114,7 @@ fn base_sheet(a: &Adapter) -> Sheet {
         feature_level: None,
         vbios: None,
         link: a.instance_id.as_deref().and_then(|id| devices::locate(id, false)).and_then(storage::pcie_link),
-        rebar: None,
+        rebar: devices::resizable_bar(a),
         hags: None,
         limits: None,
         temp_slowdown: None,
@@ -137,7 +142,7 @@ fn vendor_sheet(h: &GpuHub, a: &Adapter, s: &mut Sheet) {
         // NVML_TEMPERATURE_THRESHOLD_SHUTDOWN = 0, SLOWDOWN = 1
         s.temp_shutdown = n.threshold(i, 0);
         s.temp_slowdown = n.threshold(i, 1);
-        s.rebar = n.bar1_total(i).map(|b| b >= a.dedicated_bytes as f64 * 0.9);
+        s.rebar = n.bar1_total(i).map(|b| b >= a.dedicated_bytes as f64 * 0.9).or(s.rebar);
         if let Some((_, total)) = n.memory(i) {
             s.vram_bytes = total as u64;
         }

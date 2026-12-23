@@ -9,7 +9,7 @@ use super::providers::adlx::{Adlx, FanState};
 use super::providers::gpu::{enumerate, Adapter, Vendor};
 use super::providers::nvml::{clock, Nvml};
 use parking_lot::Mutex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -53,6 +53,39 @@ impl Limit {
 
     fn is_default(&self) -> bool {
         (self.current - self.default).abs() < self.step.max(1.0) * 0.6
+    }
+
+    /// "120 W", "+5%" ou "1470 MHz".
+    pub fn show(&self, v: f64) -> String {
+        match self.unit {
+            Unit::Watts => format!("{v:.0} W"),
+            Unit::Percent => format!("{v:+.0}%"),
+            Unit::Mhz => format!("{v:.0} MHz"),
+        }
+    }
+}
+
+/// Níveis prontos, iguais na tela de ajuste e nos perfis de jogos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Preset {
+    Silent,
+    Balanced,
+    Standard,
+    Max,
+}
+
+impl Preset {
+    pub const ALL: [Self; 4] = [Self::Silent, Self::Balanced, Self::Standard, Self::Max];
+
+    /// `None` = padrão da placa.
+    pub fn value(self, l: &Limit) -> Option<f64> {
+        match self {
+            Self::Silent => Some(l.at(0.7)),
+            Self::Balanced => Some(l.at(0.85)),
+            Self::Standard => None,
+            Self::Max => (l.max > l.default).then_some(l.max),
+        }
     }
 }
 
@@ -280,6 +313,19 @@ mod tests {
         let m = limit(Unit::Mhz, 300.0, 2100.0, 2100.0, 15.0);
         assert_eq!(m.at(0.7), 1470.0);
         assert_eq!(m.fit(1473.0), 1470.0);
+    }
+
+    #[test]
+    fn niveis_prontos() {
+        let w = limit(Unit::Watts, 100.0, 200.0, 170.0, 1.0);
+        let v = Preset::ALL.map(|p| p.value(&w));
+        assert_eq!(v, [Some(119.0), Some(145.0), None, Some(200.0)]);
+        // Sem folga acima do padrão, o máximo é o próprio padrão.
+        assert_eq!(Preset::Max.value(&limit(Unit::Mhz, 300.0, 2100.0, 2100.0, 15.0)), None);
+        assert_eq!(
+            (w.show(145.0), limit(Unit::Percent, -10.0, 15.0, 0.0, 1.0).show(5.0)),
+            ("145 W".into(), "+5%".into())
+        );
     }
 
     #[test]

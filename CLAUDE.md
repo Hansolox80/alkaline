@@ -24,7 +24,8 @@ src-tauri/src/
                      worker (trabalhos longos), heavy (um teste pesado por vez), load (carga de CPU),
                      hwwatch (erros WHEA), frames (imagem ao vivo), frametimes (1% low), sys/* (Windows),
                      fps (medidor por ETW), hud (painel nativo em camadas), scan (varredura paralela de pastas),
-                     wipe (limpeza que preserva arquivos em uso), folders, fmt
+                     wipe (limpeza que preserva arquivos em uso), store (nomes de apps da Loja), autostart,
+                     gpuctl (limite de watts ou clock da GPU), tweaks (ajustes do Windows reversíveis), folders, fmt
   modules/<modulo>/  um diretório por funcionalidade; não importam uns aos outros, só `core`
                      (exceção documentada: módulos agregadores `overview`, `export`, `snapshots`, `profiles`, `assistant`)
 src/
@@ -91,6 +92,13 @@ scripts/build-release.ps1   gera portátil e instalador
 - **FPS**: só com Admin (sessão ETW `alkaline-fps`). `core::fps::watch` renova o prazo; sem consultas por 4 s a sessão fecha.
 - **Alto Desempenho oculto**: `power::ensure_scheme` cria uma cópia com GUID fixo do alkaline; o rollback a apaga.
 - **Runtime C estático** (`+crt-static`): o usuário não precisa do VC++ Redistributable.
+- **Ventoinhas**: quem escreve rotação é `fans::engine`. Um processo irmão (`--fan-guard <pasta>`) devolve o automático se
+  o app cair. Na Alienware o WMI só aceita um reforço somado à curva do firmware (`control: 'boost'`).
+- **Hard links**: `core::scan` conta cada arquivo uma vez pelo índice da MFT; sem isso jogos da Steam somavam em dobro.
+- **Tarefas agendadas**: `GetTasks` só devolve as ocultas com `TASK_ENUM_HIDDEN`. Mudar uma tarefa guarda o XML inteiro.
+- **Nomes da Loja** vêm como `ms-resource:`; `core::store` resolve pelo pacote. Nunca mostrar o nome interno.
+- **Memória do WebView2**: `App.tsx` pede uma coleta 2,5 s depois de trocar de tela; fora de foco por 30 s a janela passa
+  ao nível baixo de memória. Só a lista de argumentos em `app.rs` vale: `--disable-features` repetido, o último ganha.
 
 ## Verificações
 

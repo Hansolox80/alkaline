@@ -24,6 +24,7 @@ const HISTORY: usize = 900;
 const SENSOR_HISTORY: usize = 300;
 const GB: f64 = 1_073_741_824.0;
 const MIN_INTERVAL: u64 = 500;
+const STEADY_INTERVAL: u64 = 1000;
 
 #[derive(Clone, Debug, Serialize, Default)]
 pub struct Ram {
@@ -199,6 +200,15 @@ impl SensorTable {
             .collect()
     }
 
+    /// Leitura atual de um sensor.
+    pub fn value(&self, id: &str) -> Option<f64> {
+        self.rows.iter().find(|r| r.id == id).and_then(|r| r.value.get())
+    }
+
+    pub fn of_kind(&self, kind: Kind) -> Vec<Reading> {
+        self.rows.iter().filter(|r| r.kind == kind).cloned().collect()
+    }
+
     pub fn reset(&mut self) {
         self.tracks.clear();
     }
@@ -224,6 +234,8 @@ pub struct Hub {
     interval_ms: AtomicU64,
     /// Quantos testes pedem leituras no ritmo mais rápido agora.
     fast: AtomicUsize,
+    /// Quantos controles precisam de uma leitura por segundo, mesmo que a pessoa tenha escolhido um ritmo lento.
+    steady: AtomicUsize,
     stop: AtomicBool,
     running: AtomicBool,
 }
@@ -244,6 +256,7 @@ impl Hub {
             subscribers: RwLock::default(),
             interval_ms: AtomicU64::new(cfg.interval_ms),
             fast: AtomicUsize::new(0),
+            steady: AtomicUsize::new(0),
             stop: AtomicBool::new(false),
             running: AtomicBool::new(false),
         }
@@ -273,9 +286,13 @@ impl Hub {
 
     fn interval(&self) -> u64 {
         if self.fast.load(Ordering::Relaxed) > 0 {
-            MIN_INTERVAL
+            return MIN_INTERVAL;
+        }
+        let ms = self.interval_ms.load(Ordering::Relaxed);
+        if self.steady.load(Ordering::Relaxed) > 0 {
+            ms.min(STEADY_INTERVAL)
         } else {
-            self.interval_ms.load(Ordering::Relaxed)
+            ms
         }
     }
 
@@ -290,6 +307,13 @@ impl Hub {
         self.fast.fetch_add(1, Ordering::Relaxed);
         self.apply_interval();
         Fast(self.clone())
+    }
+
+    /// Garante uma leitura por segundo enquanto o retorno existir.
+    pub fn steady(self: &Arc<Self>) -> Steady {
+        self.steady.fetch_add(1, Ordering::Relaxed);
+        self.apply_interval();
+        Steady(self.clone())
     }
 
     pub fn statuses(&self) -> Vec<ProviderStatus> {
@@ -350,6 +374,16 @@ impl Hub {
 
 /// Ver [`Hub::fast`].
 pub struct Fast(Arc<Hub>);
+
+/// Ver [`Hub::steady`].
+pub struct Steady(Arc<Hub>);
+
+impl Drop for Steady {
+    fn drop(&mut self) {
+        self.0.steady.fetch_sub(1, Ordering::Relaxed);
+        self.0.apply_interval();
+    }
+}
 
 impl Drop for Fast {
     fn drop(&mut self) {

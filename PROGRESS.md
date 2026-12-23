@@ -58,3 +58,18 @@ Limitações conhecidas do ambiente: sem hardware AMD, sem driver PawnIO e sem c
 
 **Bugs corrigidos na revisão**: em PCs com o Alto Desempenho oculto, cada partida criava mais uma cópia do plano (agora a cópia é única e some ao desfazer); saves dentro da pasta da produtora não eram achados; "Procurar de novo" não media os jogos outra vez; a prévia do overlay mostrava o dobro do tamanho; o controle deslizante tinha um ponto claro na ponta.
 
+## Onda 5 — Manutenção reversível e controle térmico
+
+**Implementado**
+- Otimizador do Windows com seis ajustes, programas em segundo plano por consumo real de RAM e ponto de restauração em 1 clique. "Restaurar" lista cada alteração e desfaz uma ou todas.
+- Inicialização: Registro, pastas, tarefas agendadas e apps da Loja no mesmo lugar, com impacto medido pelo próprio Windows. Usa o mesmo interruptor do Gerenciador de Tarefas.
+- USB e COM: dispositivos ausentes agrupados por aparelho e números COM presos.
+- Limpador (shaders, temporários, dumps, Windows Update, Lixeira) que mostra o tamanho antes e preserva o que está em uso; mapa de disco lendo a pasta uma vez, com arquivos repetidos por hard link contados uma vez só.
+- Power Limit em watts, ou por clock quando o notebook não aceita watts; curvas de ventoinha com editor, fonte por sensor, curva mista e histerese; Modo Eco com atalho na bandeja; guia de BIOS com base no processador, na memória e na placa-mãe detectados.
+- Assistente de PC novo e opção de abrir com o Windows (normal ou em modo completo).
+
+**Proteção das ventoinhas**: a partir de 95 °C na CPU ou 90 °C na GPU a rotação vai a 100%; sem leitura de temperatura por 5 s o controle volta ao automático. Um segundo processo vigia o app: se ele cair, as ventoinhas voltam ao automático na hora.
+
+**Validado no Alienware (parte 1)**: ligar e desfazer deixou o Registro idêntico ao original. Janela com 116,8 MB e 0,27% de CPU. A validação mostrou, e já foi corrigido: mapa de disco somando 60 GB a mais por causa de hard links, nomes internos na Inicialização, uma tarefa oculta que faltava, aparelhos USB divididos em várias linhas e componentes do Windows listados como programas.
+
+**Corrigido na revisão**: o painel criava um dispositivo Direct3D só para montar a auditoria, o que carregava o driver da Intel no processo; a data da BIOS aparecia no formato americano; o teste da thread mais ocupada dependia de sorte com os núcleos cheios.

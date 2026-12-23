@@ -44,7 +44,7 @@ pub fn list_user_tasks() -> Res<Vec<Task>> {
                     }
                 }
             }
-            let Ok(tasks) = folder.GetTasks(0) else {
+            let Ok(tasks) = folder.GetTasks(TASK_ENUM_HIDDEN.0) else {
                 continue;
             };
             for i in 1..=tasks.Count().unwrap_or(0) {
@@ -93,6 +93,42 @@ pub fn parse_xml(xml: &str) -> (Option<String>, Option<String>, bool) {
         None => c,
     });
     (text("Author"), cmd, startup)
+}
+
+/// Definição completa de uma tarefa, em XML. `None` = a tarefa não existe.
+pub fn definition(path: &str) -> Option<String> {
+    let p = path.to_string();
+    with_com(move || unsafe {
+        let t = service()?.GetFolder(&BSTR::from("\\"))?.GetTask(&BSTR::from(p))?;
+        Ok(t.Xml()?.to_string())
+    })
+    .ok()
+}
+
+/// Cria ou substitui uma tarefa; `None` apaga.
+pub fn define(path: &str, xml: Option<&str>) -> Res<()> {
+    let (p, xml) = (path.to_string(), xml.map(String::from));
+    with_com(move || unsafe {
+        let root = service()?.GetFolder(&BSTR::from("\\"))?;
+        match xml {
+            Some(x) => {
+                let none = VARIANT::default();
+                let how = TASK_CREATE_OR_UPDATE.0;
+                root.RegisterTask(
+                    &BSTR::from(p),
+                    &BSTR::from(x),
+                    how,
+                    &none,
+                    &none,
+                    TASK_LOGON_INTERACTIVE_TOKEN,
+                    &none,
+                )?;
+            }
+            None if root.GetTask(&BSTR::from(p.as_str())).is_ok() => root.DeleteTask(&BSTR::from(p), 0)?,
+            None => {}
+        }
+        Ok(())
+    })
 }
 
 pub fn is_enabled(path: &str) -> Res<bool> {

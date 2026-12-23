@@ -1,6 +1,6 @@
 import { HEALTH } from '@/modules/disks/Disks'
 import { busLabel } from '@/modules/system/System'
-import { date, dateTime, diskSize, duration, hertz, mem, num, watts } from '@/lib/format'
+import { date, dateTime, diskSize, duration, hertz, isoDate, mem, num, watts } from '@/lib/format'
 import type { Report, Section, SensorValue } from '@/types/ipc'
 
 export const ok = <T extends object>(s: Section<T>): T | null => ('error' in s ? null : s)
@@ -46,7 +46,7 @@ export function blocks(r: Report): Block[] {
         ['Nome do PC', s.os.hostname],
         ['Ligado há', duration(s.os.uptimeMs)],
         ['Placa-mãe', [s.smbios.boardMaker, s.smbios.boardProduct].filter(Boolean).join(' ')],
-        ['BIOS', [s.smbios.biosVersion, s.smbios.biosDate].filter(Boolean).join(' de ')],
+        ['BIOS', [s.smbios.biosVersion, s.smbios.biosDate && isoDate(s.smbios.biosDate)].filter(Boolean).join(' de ')],
         ['Processador', s.cpu.name],
         ['Núcleos / threads', `${t.cores} / ${t.threads}`],
         ['Memória', [mem(s.memory.installed || s.memory.total, 0), s.memory.kind, s.memory.configured && `${num(s.memory.configured)} MT/s`].filter(Boolean).join(' ')],

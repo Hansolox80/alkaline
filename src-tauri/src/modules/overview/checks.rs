@@ -4,7 +4,7 @@ use super::{Action, Finding, Severity};
 use crate::core::error::Res;
 use crate::core::eventlog::{self, Event};
 use crate::core::providers::battery::Battery;
-use crate::core::smbios::{rated_from_part, Smbios};
+use crate::core::smbios::Smbios;
 use crate::core::sys::devices::Device;
 use crate::core::sys::display::Monitor;
 use crate::core::sys::power::{self, PowerMode};
@@ -18,15 +18,11 @@ use Severity::*;
 
 pub fn ram(s: &Smbios, notebook: bool) -> Vec<Finding> {
     let sticks: Vec<_> = s.memory.iter().filter(|m| m.size.is_some()).collect();
-    let nominal = sticks.iter().filter_map(|m| m.speed).max();
-    let kit = sticks.iter().filter_map(|m| m.part.as_deref().and_then(rated_from_part)).min();
     let mut out = vec![];
     let why = "Memória abaixo da velocidade do kit limita principalmente a CPU: afeta a fluidez (1% low) em jogos e o \
                tempo de compactação e renderização.";
-    match (sticks.iter().filter_map(|m| m.configured).min(), nominal.max(kit)) {
-        (Some(cur), Some(rated)) => {
-            // BIOS antigas informam o clock (MHz) em vez da taxa (MT/s), que é o dobro.
-            let cur = if cur * 2 == rated || cur * 2 + 1 == rated { cur * 2 } else { cur };
+    match s.ram_speed() {
+        Some((cur, rated)) => {
             if (cur as f64) < rated as f64 * 0.97 {
                 let how = if notebook {
                     "Em notebooks a BIOS costuma fixar esse limite; procure por XMP nela antes de trocar os módulos."
@@ -47,7 +43,7 @@ pub fn ram(s: &Smbios, notebook: bool) -> Vec<Finding> {
                 out.push(Finding::new("ram.speed", Ok, "RAM na velocidade do kit", format!("{cur} MT/s")).why(why));
             }
         }
-        _ => out.push(Finding::new(
+        None => out.push(Finding::new(
             "ram.speed",
             Unknown,
             "Velocidade da RAM não informada",

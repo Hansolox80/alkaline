@@ -70,12 +70,31 @@ fn groups() -> Vec<Group> {
     for id in devices::instance_ids(None, None, false) {
         let Some(dev) = devices::locate(&id, false).or_else(|| devices::locate(&id, true)) else { continue };
         let Some(d) = devices::describe(&id) else { continue };
-        let key = devices::container(dev).map_or_else(|| id.clone(), |g| format!("{g:?}"));
+        let key = devices::container(dev).map_or_else(|| origin(&id), |g| format!("{g:?}"));
         by.entry(key).or_default().push((d, devices::bus_name(dev)));
     }
     let mut out: Vec<Group> = by.into_iter().filter_map(|(id, parts)| group(id, parts)).collect();
     out.sort_by(|a, b| a.present.cmp(&b.present).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     out
+}
+
+/// Peças internas do PC (webcam, luzes do teclado) não têm um código de aparelho próprio: vale o dispositivo USB ligado
+/// direto ao hub, de onde saem as funções dele.
+fn origin(id: &str) -> String {
+    let mut at = id.to_string();
+    for _ in 0..8 {
+        let dev = devices::locate(&at, false).or_else(|| devices::locate(&at, true));
+        let Some(up) = dev.and_then(devices::parent_id) else { break };
+        let hub = || {
+            let d = devices::locate(&up, false).or_else(|| devices::locate(&up, true));
+            d.and_then(devices::service).is_some_and(|s| s.to_uppercase().starts_with("USBHUB"))
+        };
+        if !(BUSES.contains(&bus(&up)) || bus(&up) == "HID") || up.starts_with(r"USB\ROOT_HUB") || hub() {
+            break;
+        }
+        at = up;
+    }
+    at
 }
 
 fn bus(id: &str) -> &str {
@@ -100,7 +119,10 @@ fn group(id: String, mut parts: Vec<(devices::Device, Option<String>)>) -> Optio
         id,
         name: name(&parts),
         kind: kind(&parts),
-        manufacturer: parts.iter().find_map(|(d, _)| d.manufacturer.clone().filter(|m| !m.starts_with('('))),
+        manufacturer: parts.iter().find_map(|(d, _)| {
+            let m = d.manufacturer.as_deref()?.trim();
+            (!m.is_empty() && !m.starts_with('(')).then(|| m.to_string())
+        }),
         present: parts.iter().any(|(d, _)| d.present),
         bluetooth,
         last_seen: parts.iter().filter_map(|(d, _)| d.last_arrival_ms).max(),
@@ -151,6 +173,16 @@ fn kind(parts: &[(devices::Device, Option<String>)]) -> &'static str {
 /// O nome que o fabricante gravou no aparelho diz mais que "Dispositivo de entrada USB".
 fn name(parts: &[(devices::Device, Option<String>)]) -> String {
     let by_class = |l: &[&str]| parts.iter().find(|(d, _)| l.contains(&d.class.as_str())).map(|(d, _)| d.name.clone());
+    // Por Bluetooth a porta se chama "Serial Padrão por link Bluetooth (COM4)"; o nome do fone fica em outra entrada.
+    let paired = |d: &devices::Device| {
+        let i = d.instance_id.as_str();
+        i.starts_with(r"BTHENUM\DEV_") || i.starts_with(r"BTHLE\DEV_")
+    };
+    if let Some((d, _)) = parts.iter().find(|(d, _)| paired(d) && d.name.len() > 2) {
+        let ports: Vec<String> =
+            parts.iter().filter_map(|(p, _)| devices::com_port(&p.instance_id)).map(|n| format!("COM{n}")).collect();
+        return if ports.is_empty() { d.name.clone() } else { format!("{} ({})", d.name, ports.join(", ")) };
+    }
     // "USB-SERIAL CH340 (COM3)" já traz o número da porta.
     if let Some(n) = by_class(&["Ports"]) {
         return n;
@@ -402,6 +434,12 @@ mod tests {
         ];
         let g = group("c2".into(), mouse).unwrap();
         assert_eq!((g.name.as_str(), g.kind, g.present), ("Gaming Mouse G502", "input", true));
+        let phone = vec![
+            dev(r"BTHENUM\{00001101-0000}\7&1", "Ports", "Serial Padrão por link Bluetooth", true, None),
+            dev(r"BTHENUM\DEV_001122334455\7&1", "Bluetooth", "Galaxy Buds2", true, None),
+        ];
+        let g = group("c5".into(), phone).unwrap();
+        assert_eq!((g.name.as_str(), g.kind, g.bluetooth), ("Galaxy Buds2", "serial", true));
         assert!(group("c3".into(), vec![dev(r"USB\ROOT_HUB30\4&1", "USB", "Hub Raiz USB 3.0", true, None)]).is_none());
         assert!(group("c4".into(), vec![dev(r"PCI\VEN_8086\3&1", "Display", "GPU", true, None)]).is_none());
         assert_eq!(kind(&[dev(r"SWD\WPDBUSENUM\1", "WPD", "Galaxy", false, None)]), "phone");

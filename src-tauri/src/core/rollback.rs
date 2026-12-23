@@ -49,6 +49,12 @@ pub enum Change {
         before: bool,
         after: bool,
     },
+    /// Tarefa agendada criada pelo próprio alkaline; guarda a definição inteira.
+    TaskDefinition {
+        path: String,
+        before: Option<String>,
+        after: Option<String>,
+    },
     /// Dispositivo fantasma removido; `backup` é a cópia do registro dele.
     Device {
         instance_id: String,
@@ -95,9 +101,24 @@ impl Change {
         Ok(Self::ScheduledTask { path: path.into(), before: tasks::is_enabled(path)?, after })
     }
 
+    pub fn task_definition(path: &str, after: Option<String>) -> Self {
+        Self::TaskDefinition { path: path.into(), before: tasks::definition(path), after }
+    }
+
     pub fn gpu_limit(gpu: &str, after: Option<f64>) -> Res<Self> {
         let g = gpuctl::find(gpu)?;
         Ok(Self::GpuLimit { gpu: gpu.into(), before: g.applied(), name: g.name, after })
+    }
+
+    /// Uma alteração para cada placa com limite ajustável. `f` devolve o novo valor; `None` = padrão da placa.
+    pub fn gpu_limits(f: impl Fn(&gpuctl::Limit) -> Option<f64>) -> Res<Vec<Self>> {
+        Ok(gpuctl::list()?
+            .into_iter()
+            .filter_map(|g| {
+                let after = f(g.limit.as_ref()?);
+                Some(Self::GpuLimit { before: g.applied(), gpu: g.key, name: g.name, after })
+            })
+            .collect())
     }
 
     /// Some sozinha quando o PC reinicia.
@@ -113,6 +134,7 @@ impl Change {
             Self::Mouse { before, after } => before == after,
             Self::DisplayMode { before, after, .. } => before == after,
             Self::ScheduledTask { before, after, .. } => before == after,
+            Self::TaskDefinition { before, after, .. } => before == after,
             Self::Device { .. } => false,
             Self::GpuLimit { before, after, .. } => before == after,
         }
@@ -128,6 +150,7 @@ impl Change {
             Self::Mouse { after, .. } => mouse::set(*after),
             Self::DisplayMode { device, after, .. } => display::set_mode(device, *after),
             Self::ScheduledTask { path, after, .. } => tasks::set_enabled(path, *after),
+            Self::TaskDefinition { path, after, .. } => tasks::define(path, after.as_deref()),
             Self::Device { instance_id, backup, .. } => {
                 devices::backup(instance_id, backup)?;
                 devices::remove(instance_id)
@@ -150,6 +173,7 @@ impl Change {
             Self::Mouse { before, .. } => mouse::set(*before),
             Self::DisplayMode { device, before, .. } => display::set_mode(device, *before),
             Self::ScheduledTask { path, before, .. } => tasks::set_enabled(path, *before),
+            Self::TaskDefinition { path, before, .. } => tasks::define(path, before.as_deref()),
             Self::Device { instance_id, backup, .. } => devices::restore(instance_id, backup),
             Self::GpuLimit { gpu, before, .. } => gpuctl::set_limit(gpu, *before),
         }
@@ -170,7 +194,7 @@ impl Change {
             Self::PowerSetting { scheme, setting, .. } => format!("Plano {scheme}, ajuste {setting}"),
             Self::Mouse { .. } => "Aceleração do ponteiro".into(),
             Self::DisplayMode { device, .. } => format!("Modo de vídeo de {device}"),
-            Self::ScheduledTask { path, .. } => format!("Tarefa agendada {path}"),
+            Self::ScheduledTask { path, .. } | Self::TaskDefinition { path, .. } => format!("Tarefa agendada {path}"),
             Self::Device { instance_id, .. } => instance_id.clone(),
             Self::GpuLimit { name, .. } => format!("Limite da {name}"),
         }

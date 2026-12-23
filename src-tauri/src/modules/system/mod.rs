@@ -8,7 +8,7 @@ use crate::core::providers::{gpu::Adapter, net};
 use crate::core::reg::{self, Hive};
 use crate::core::smbios::{self, Smbios};
 use crate::core::sys::storage::{self, PcieLink, PhysicalDisk, Volume};
-use crate::core::sys::{devices, display};
+use crate::core::sys::{devices, display, firmware};
 use crate::core::win::{boot_time_ms, from_wide, uptime_ms};
 use crate::core::wmi::Wmi;
 use crate::core::{Ctx, Res};
@@ -154,13 +154,8 @@ pub fn os_info(wmi: &Wmi) -> Os {
         install_ms: reg::read_u32(Hive::Hklm, NT, "InstallDate").map(|v| v as u64 * 1000),
         boot_ms: boot_time_ms(),
         uptime_ms: uptime_ms(),
-        uefi: firmware_is_uefi(),
-        secure_boot: reg::read_u32(
-            Hive::Hklm,
-            r"SYSTEM\CurrentControlSet\Control\SecureBoot\State",
-            "UEFISecureBootEnabled",
-        )
-        .map(|v| v == 1),
+        uefi: firmware::is_uefi(),
+        secure_boot: firmware::secure_boot(),
         tpm: tpm_version(),
         vbs,
         hvci,
@@ -173,18 +168,6 @@ fn os_name(product: &str, build: u32) -> String {
         product.replacen("Windows 10", "Windows 11", 1)
     } else {
         product.to_string()
-    }
-}
-
-fn firmware_is_uefi() -> Option<bool> {
-    use windows::Win32::System::SystemInformation::*;
-    let mut t = FirmwareTypeUnknown;
-    unsafe { GetFirmwareType(&mut t).ok()? };
-    #[allow(non_upper_case_globals)]
-    match t {
-        FirmwareTypeUefi => Some(true),
-        FirmwareTypeBios => Some(false),
-        _ => None,
     }
 }
 

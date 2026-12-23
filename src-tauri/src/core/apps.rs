@@ -2,7 +2,8 @@
 
 use super::sys::protected::is_protected;
 use super::win::{file_info, kill_process, process_path, shell_open};
-use super::{elevation, folders, procs, Res};
+use super::{elevation, folders, procs, store, Res};
+use parking_lot::Mutex;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::os::windows::process::CommandExt;
@@ -33,6 +34,28 @@ fn mine() -> Vec<procs::Proc> {
     l.into_iter().filter(|p| Some(p.session) == session && p.pid != me && !is_protected(&p.name)).collect()
 }
 
+/// Nome para mostrar. A lista se atualiza a cada poucos segundos, e o nome de um arquivo não muda.
+fn title(path: &str, exe: &str) -> String {
+    static KNOWN: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+    let mut g = KNOWN.lock();
+    let known = g.get_or_insert_with(HashMap::new);
+    if let Some(t) = known.get(path) {
+        return t.clone();
+    }
+    let t = store::name_of(path).or_else(|| file_info(path).description);
+    let t = t.unwrap_or_else(|| exe.trim_end_matches(".exe").to_string());
+    known.insert(path.to_string(), t.clone());
+    t
+}
+
+/// Peças do Windows instaladas fora da pasta dele e ferramentas de linha de comando.
+fn is_system(path: &str) -> bool {
+    let p = path.to_lowercase();
+    [r"\windows defender\", r"\windowsapps\microsoftwindows.", r"\usr\bin\", r"\gameinput\", r"\microsoft gameinput\"]
+        .iter()
+        .any(|x| p.contains(x))
+}
+
 pub fn running() -> Vec<App> {
     let windows = visible_windows();
     let mut by: HashMap<String, App> = HashMap::new();
@@ -56,8 +79,8 @@ pub fn running() -> Vec<App> {
     let mut out: Vec<App> = by
         .into_values()
         // Sem caminho não dá para reabrir; dentro da pasta do Windows é parte do sistema.
-        .filter(|a| !a.path.is_empty() && !a.path.to_lowercase().starts_with(&win))
-        .map(|a| App { title: file_info(&a.path).description.unwrap_or_else(|| a.exe.clone()), ..a })
+        .filter(|a| !a.path.is_empty() && !a.path.to_lowercase().starts_with(&win) && !is_system(&a.path))
+        .map(|a| App { title: title(&a.path, &a.exe), ..a })
         .collect();
     out.sort_by_key(|a| std::cmp::Reverse(a.memory));
     out
@@ -164,6 +187,14 @@ fn open_as_user(path: &str) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partes_do_windows_ficam_de_fora() {
+        assert!(is_system(r"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18\x.exe"));
+        assert!(is_system(r"C:\Program Files\WindowsApps\MicrosoftWindows.Client.WebExperience_1_x64__c\Widgets.exe"));
+        assert!(!is_system(r"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1_x64__z\Spotify.exe"));
+        assert_eq!(title(r"C:\nao\existe.exe", "existe.exe"), "existe");
+    }
 
     #[test]
     fn fecha_so_o_que_foi_pedido() {

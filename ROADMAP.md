@@ -40,13 +40,13 @@ O número entre parênteses é o do catálogo de 32 funcionalidades.
 - [x] (18) Jogos e saves
 
 ## Onda 5 — Manutenção reversível e controle térmico
-- [ ] Motor de rollback + ponto de restauração
-- [ ] (26) Otimizador do Windows
-- [ ] (2) Assistente pós-formatação
-- [ ] (27) Mapa de disco + limpador de shaders
-- [ ] (28) USB/COM fantasmas
-- [ ] (29) Inicialização e tarefas
-- [ ] (23) Power limit, curvas de ventoinha, modo eco, estabilidade, guia de BIOS
+- [x] Motor de rollback + ponto de restauração
+- [x] (26) Otimizador do Windows
+- [x] (2) Assistente pós-formatação
+- [x] (27) Mapa de disco + limpador de shaders
+- [x] (28) USB/COM fantasmas
+- [x] (29) Inicialização e tarefas
+- [x] (23) Power limit, curvas de ventoinha, modo eco, estabilidade, guia de BIOS
 
 ## Onda 6 — Ecossistema, auditoria e empacotamento
 - [ ] (30) Central de drivers

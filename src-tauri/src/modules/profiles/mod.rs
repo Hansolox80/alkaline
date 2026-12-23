@@ -1,15 +1,17 @@
 //! Perfis automáticos: quando um jogo abre, aplica as escolhas dele; quando fecha, devolve tudo.
+//! Módulo agregador: usa o overlay e as curvas de ventoinha.
 //!
 //! O que foi alterado fica gravado antes de valer. Se o app fechar no meio, a devolução acontece na próxima abertura.
 
 use crate::core::dialogs::{pick, Pick};
+use crate::core::gpuctl::Preset;
 use crate::core::paths::{read_json, write_json};
 use crate::core::rollback::Change;
 use crate::core::sys::power;
 use crate::core::sys::protected::is_protected;
 use crate::core::win::{now_ms, process_path};
 use crate::core::{apps, procs, ApiError, Ctx, Res};
-use crate::modules::overlay;
+use crate::modules::{fans, overlay};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,6 +33,10 @@ pub struct Profile {
     pub enabled: bool,
     /// Plano de energia durante o jogo; ausente = não mexer.
     pub power: Option<String>,
+    /// Limite da placa de vídeo durante o jogo; ausente = não mexer.
+    pub gpu: Option<Preset>,
+    /// Curva aplicada a todas as ventoinhas controláveis; ausente = não mexer.
+    pub fan_curve: Option<u32>,
     /// Executáveis fechados quando o jogo abre.
     pub close: Vec<String>,
     /// Reabre os programas fechados quando o jogo termina.
@@ -48,6 +54,9 @@ pub struct Active {
     since: u64,
     /// Registro do plano de energia no histórico de restauração.
     plan: Option<u64>,
+    /// Registros dos limites das placas de vídeo.
+    gpu: Vec<u64>,
+    fans: bool,
     closed: Vec<String>,
     reopen: bool,
     overlay: bool,
@@ -106,12 +115,15 @@ pub fn start(ctx: &Arc<Ctx>) {
     });
 }
 
-/// Ao sair do app, o plano de energia volta na hora. Os programas fechados voltam quando o jogo terminar
-/// e o alkaline abrir de novo.
+/// Ao sair do app, o plano de energia e o limite da placa de vídeo voltam na hora. Os programas fechados voltam
+/// quando o jogo terminar e o alkaline abrir de novo.
 pub fn stop(ctx: &Ctx) {
     STOP.store(true, Ordering::Relaxed);
-    let plan = with(ctx, |s| s.active.as_mut().and_then(|a| a.plan.take())).ok().flatten();
-    if let Some(id) = plan {
+    let ids = with(ctx, |s| {
+        let a = s.active.as_mut();
+        a.map(|a| a.plan.take().into_iter().chain(std::mem::take(&mut a.gpu)).collect::<Vec<_>>())
+    });
+    for id in ids.ok().flatten().unwrap_or_default() {
         let _ = ctx.rollback.revert(id);
     }
 }
@@ -174,6 +186,27 @@ fn begin(ctx: &Arc<Ctx>, p: &Profile) {
         }
         let _ = with(ctx, |s| s.active = Some(a.clone()));
     }
+    if let Some(level) = p.gpu {
+        match limit_gpus(ctx, &p.name, level) {
+            Ok(ids) => {
+                if !ids.is_empty() {
+                    done.push("limite da placa de vídeo ajustado".into());
+                }
+                a.gpu = ids;
+            }
+            Err(e) => done.push(format!("o limite da placa de vídeo não mudou ({e})")),
+        }
+        let _ = with(ctx, |s| s.active = Some(a.clone()));
+    }
+    if let Some(curve) = p.fan_curve {
+        match fans::set_game(ctx, Some(curve)) {
+            Ok(()) => {
+                a.fans = true;
+                done.push("curva de ventoinha trocada".into());
+            }
+            Err(e) => done.push(format!("as ventoinhas não mudaram ({e})")),
+        }
+    }
     if p.overlay && !overlay::is_on() {
         overlay::turn_on(ctx);
         a.overlay = true;
@@ -196,6 +229,15 @@ fn begin(ctx: &Arc<Ctx>, p: &Profile) {
     });
 }
 
+fn limit_gpus(ctx: &Ctx, name: &str, level: Preset) -> Res<Vec<u64>> {
+    ctx.require_admin("O limite da placa de vídeo")?;
+    let mut ids = vec![];
+    for c in Change::gpu_limits(|l| level.value(l))? {
+        ids.extend(ctx.rollback.apply(MODULE, &format!("Limite da placa de vídeo durante {name}"), c)?);
+    }
+    Ok(ids)
+}
+
 /// "Discord.exe, chrome.exe"
 fn list(paths: &[String]) -> String {
     paths.iter().map(|p| p.rsplit('\\').next().unwrap_or(p)).collect::<Vec<_>>().join(", ")
@@ -210,6 +252,17 @@ fn finish(ctx: &Arc<Ctx>) {
             Ok(()) => done.push("plano de energia anterior de volta".to_string()),
             Err(e) => done.push(format!("o plano de energia não voltou ({e})")),
         }
+    }
+    if !a.gpu.is_empty() {
+        let failed = a.gpu.iter().filter_map(|id| ctx.rollback.revert(*id).err()).next();
+        done.push(match failed {
+            None => "limite da placa de vídeo anterior de volta".into(),
+            Some(e) => format!("o limite da placa de vídeo não voltou ({e})"),
+        });
+    }
+    if a.fans {
+        let _ = fans::set_game(ctx, None);
+        done.push("ventoinhas de volta à escolha normal".into());
     }
     if a.overlay {
         overlay::turn_off();
@@ -238,6 +291,13 @@ pub struct Status {
     /// Do mais novo ao mais antigo.
     log: Vec<Event>,
     plans: Vec<power::Scheme>,
+    curves: Vec<CurveName>,
+}
+
+#[derive(Serialize)]
+pub struct CurveName {
+    id: u32,
+    name: String,
 }
 
 pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
@@ -255,7 +315,9 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
             }),
         }
     }
+    let curves = fans::curves(ctx).into_iter().map(|(id, name)| CurveName { id, name }).collect();
     with(ctx, |s| Status {
+        curves,
         profiles: s.profiles.clone(),
         active: s.active.clone(),
         log: s.log.iter().rev().cloned().collect(),

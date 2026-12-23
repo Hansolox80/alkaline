@@ -93,6 +93,9 @@ function Tweak({ t, locked, onSet, onUndone }: { t: TweakRow; locked: boolean; o
 
 type Row = RunningApp & { loses: string | null; open: boolean }
 
+/** Fechar um programa menor que isto não faz diferença. */
+const SMALL = 8 * 1024 * 1024
+
 function Background() {
   const [scope, setScope] = useState<'hidden' | 'all'>('hidden')
   const [text, setText] = useState('')
@@ -135,7 +138,7 @@ function Memory({ ram }: { ram: BackgroundApps['ram'] }) {
       <div className="num mb-1.5 flex justify-between text-[13px]">
         <span className="text-mute">RAM em uso</span>
         <span>
-          {num(ram.used / 1024 ** 3, 1)} de {num(ram.total / 1024 ** 3)} GB
+          {num(ram.used / 1024 ** 3, 1)} de {num(ram.total / 1024 ** 3, 1)} GB
         </span>
       </div>
       <Meter value={used} label={`RAM em uso: ${pct(used)}`} />
@@ -158,8 +161,10 @@ function Programs({ d, all, text, onChange }: { d: BackgroundApps; all: boolean;
   const order = useRef(new Map<string, number>())
   const list: Row[] = [...d.apps.map((a) => ({ ...a, open: true })), ...d.closed.map((a) => ({ ...a, loses: null, open: false }))]
   for (const a of list) if (!order.current.has(a.exe)) order.current.set(a.exe, order.current.size)
+  const search = fold(text.trim())
+  const small = list.filter((a) => a.open && !a.window && a.memory < SMALL).length
   const rows = list
-    .filter((a) => (all || !a.window || !a.open) && fold(`${a.title} ${a.exe}`).includes(fold(text.trim())))
+    .filter((a) => (search ? fold(`${a.title} ${a.exe}`).includes(search) : all || !a.open || (!a.window && a.memory >= SMALL)))
     .sort((a, b) => order.current.get(a.exe)! - order.current.get(b.exe)!)
   const set = async (a: Row, on: boolean) => {
     setBusy(a.exe)
@@ -178,21 +183,24 @@ function Programs({ d, all, text, onChange }: { d: BackgroundApps; all: boolean;
   }
   if (!rows.length) return <Empty title={text ? 'Nenhum programa com este nome' : 'Nada rodando em segundo plano'}>{!all && !text && 'Programas com janela aberta aparecem em "Todos".'}</Empty>
   return (
-    <ul className="grid gap-x-8 md:grid-cols-2">
-      {rows.map((a) => (
-        <li key={a.exe} className={cn('flex items-center gap-4 border-b border-line-soft py-2.5', !a.open && 'text-mute')}>
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-medium" data-tip={a.path}>
-              {a.title}
+    <>
+      <ul className="grid gap-x-8 md:grid-cols-2">
+        {rows.map((a) => (
+          <li key={a.exe} className={cn('flex items-center gap-4 border-b border-line-soft py-2.5', !a.open && 'text-mute')}>
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-medium" data-tip={a.path}>
+                {a.title}
+              </div>
+              <div className="truncate text-[12.5px] text-mute">
+                {a.open ? [a.exe, a.window && 'janela aberta', a.loses].filter(Boolean).join(' · ') : 'Fechado por você. Ligue para abrir de novo.'}
+              </div>
             </div>
-            <div className="truncate text-[12.5px] text-mute">
-              {a.open ? [a.exe, a.window && 'janela aberta', a.loses].filter(Boolean).join(' · ') : 'Fechado por você. Ligue para abrir de novo.'}
-            </div>
-          </div>
-          <span className="num shrink-0 text-right">{mem(a.memory)}</span>
-          <Toggle label={`${a.title} aberto`} checked={a.open} disabled={busy !== null} onChange={(on) => void set(a, on)} />
-        </li>
-      ))}
-    </ul>
+            <span className="num shrink-0 text-right">{mem(a.memory)}</span>
+            <Toggle label={`${a.title} aberto`} checked={a.open} disabled={busy !== null} onChange={(on) => void set(a, on)} />
+          </li>
+        ))}
+      </ul>
+      {!all && !search && small > 0 && <p className="num mt-3 text-[13px] text-mute">Mais {plural(small, 'programa com menos de 8 MB aparece', 'programas com menos de 8 MB aparecem')} em "Todos".</p>}
+    </>
   )
 }

@@ -21,6 +21,7 @@ const MODULES: Record<string, string> = {
   fans: 'Ventoinhas',
   profiles: 'Perfis de jogo',
   drivers: 'Drivers',
+  autostart: 'Abrir com o Windows',
   app: 'alkaline',
 }
 

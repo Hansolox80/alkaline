@@ -3,16 +3,20 @@
 
 pub mod activity;
 pub mod app;
+pub mod assistant;
 pub mod bench;
+pub mod bios;
 pub mod blackbox;
 pub mod bottleneck;
 pub mod cleaner;
 pub mod crashes;
 pub mod diskmap;
 pub mod disks;
+pub mod eco;
 pub mod energy;
 pub mod estimate;
 pub mod export;
+pub mod fans;
 pub mod gpu;
 pub mod latency;
 pub mod library;
@@ -29,6 +33,7 @@ pub mod startup;
 pub mod stress;
 pub mod system;
 pub mod throttling;
+pub mod tuning;
 pub mod usbcom;
 
 use crate::core::Ctx;
@@ -39,6 +44,9 @@ pub fn start_background(ctx: &Arc<Ctx>) {
     blackbox::start(ctx);
     throttling::start(ctx);
     overlay::start(ctx);
+    tuning::start(ctx);
+    eco::start(ctx);
+    fans::start(ctx);
     profiles::start(ctx);
 }
 
@@ -60,6 +68,7 @@ pub fn scene_closed() {
 pub fn shutdown(ctx: &Arc<Ctx>) {
     stop_tests();
     profiles::stop(ctx);
+    fans::stop();
     blackbox::stop();
     latency::stop();
     activity::stop();

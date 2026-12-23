@@ -12,6 +12,9 @@ pub const ULTIMATE: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
 
 pub const SUB_PROCESSOR: &str = "54533251-82be-4824-96c1-47b60b740d00";
 pub const PROC_MAX_STATE: &str = "bc5038f7-23e0-4960-96da-33abaf5935ec";
+/// Estado máximo do processador. Em CPUs híbridas cada classe de núcleo tem o seu; as ausentes dão erro ao ler.
+pub const PROC_MAX_STATES: [&str; 3] =
+    [PROC_MAX_STATE, "bc5038f7-23e0-4960-96da-33abaf5935ed", "bc5038f7-23e0-4960-96da-33abaf5935ee"];
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Scheme {

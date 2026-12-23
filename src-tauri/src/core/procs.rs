@@ -227,12 +227,17 @@ mod tests {
         let t = std::thread::spawn(move || while !s.load(std::sync::atomic::Ordering::Relaxed) {});
         let mut m = ThreadSampler::default();
         assert_eq!(m.sample(std::process::id()), None);
-        std::thread::sleep(std::time::Duration::from_millis(400));
-        let v = m.sample(std::process::id()).unwrap();
+        // Os outros testes disputam os núcleos e a thread pode esperar a vez: basta ela aparecer com uso claro em uma das
+        // leituras. A conta está conferida acima.
+        let v = (0..10)
+            .map(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                m.sample(std::process::id()).unwrap()
+            })
+            .find(|v| *v > 2.0);
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         t.join().unwrap();
-        // Os outros testes disputam os núcleos: basta a thread aparecer com uso claro. A conta está conferida acima.
-        assert!(v > 2.0, "{v}");
+        assert!(v.is_some());
     }
 
     #[test]

@@ -9,6 +9,7 @@ import { Sidebar } from '@/layout/Sidebar'
 import { TabBar } from '@/layout/TabBar'
 import { TitleBar } from '@/layout/TitleBar'
 import { loadApp, useApp } from '@/lib/app'
+import { collectSoon } from '@/lib/memory'
 import { useTab } from '@/lib/nav'
 import { useTelemetryLoop } from '@/lib/telemetry'
 import { TABS, findTab } from '@/modules/registry'
@@ -41,6 +42,7 @@ export function App() {
   useEffect(() => {
     void loadApp().catch(() => undefined)
   }, [])
+  useEffect(collectSoon, [view.id])
 
   return (
     <div className="flex h-full flex-col">

@@ -96,6 +96,15 @@ pub struct Dir {
     /// Só os arquivos que estão direto nela.
     pub own: u64,
     pub files: u32,
+    /// Onde começam as subpastas diretas e quantas são.
+    pub first: u32,
+    pub count: u32,
+}
+
+impl Dir {
+    fn new(name: Box<str>, parent: u32) -> Self {
+        Self { name, parent, size: 0, own: 0, files: 0, first: 0, count: 0 }
+    }
 }
 
 /// Arquivo grande o bastante para aparecer sozinho no resultado.
@@ -127,10 +136,44 @@ pub struct Progress {
 struct Shared {
     dirs: Vec<Dir>,
     big: Vec<Big>,
-    /// Pasta a ler: índice, caminho e se fica dentro do Windows.
-    queue: Vec<(u32, String, bool)>,
+    /// Pasta a ler: índice e caminho.
+    queue: Vec<(u32, String)>,
     busy: usize,
     denied: u32,
+}
+
+/// Arquivos já contados. O mesmo arquivo pode aparecer em várias pastas (vínculos físicos): no Windows (WinSxS) e em
+/// jogos que reaproveitam conteúdo.
+#[derive(Default)]
+struct Seen {
+    /// No NTFS, os 48 bits baixos do código são a posição na tabela de arquivos. Um bit por posição ocupa 250 KB
+    /// para dois milhões de arquivos.
+    bits: Vec<u64>,
+    /// Sistemas com códigos espalhados, como o ReFS.
+    other: HashSet<u64>,
+}
+
+impl Seen {
+    const LIMIT: u64 = 1 << 28;
+
+    /// `true` na primeira vez em que o arquivo aparece.
+    fn first(&mut self, id: u64) -> bool {
+        // FAT e pastas de rede não informam o código.
+        if id == 0 {
+            return true;
+        }
+        let at = id & 0xFFFF_FFFF_FFFF;
+        if at >= Self::LIMIT {
+            return self.other.insert(id);
+        }
+        let (word, bit) = ((at / 64) as usize, 1u64 << (at % 64));
+        if self.bits.len() <= word {
+            self.bits.resize((word + 1).next_power_of_two(), 0);
+        }
+        let new = self.bits[word] & bit == 0;
+        self.bits[word] |= bit;
+        new
+    }
 }
 
 /// Caminho no formato que aceita mais de 260 caracteres.
@@ -146,23 +189,21 @@ pub fn long(path: &Path) -> String {
 /// Mede uma pasta inteira. `None` = cancelado.
 pub fn scan(root: &Path, threads: usize, progress: &Progress, cancel: &AtomicBool) -> Res<Option<Tree>> {
     let top = long(root).trim_end_matches('\\').to_string();
-    let volume = root.parent().is_none();
     // Confere o acesso antes de criar as threads, para o erro chegar com o motivo certo.
     read_dir(&format!("{top}\\"), &mut vec![], |_| {})
         .map_err(|e| ApiError::from(e).context(&format!("Não foi possível abrir {}", root.display())))?;
-    let first = Dir { name: "".into(), parent: 0, size: 0, own: 0, files: 0 };
-    let shared =
-        Mutex::new(Shared { dirs: vec![first], big: vec![], queue: vec![(0, top, false)], busy: 0, denied: 0 });
+    let first = Dir::new("".into(), 0);
+    let shared = Mutex::new(Shared { dirs: vec![first], big: vec![], queue: vec![(0, top)], busy: 0, denied: 0 });
     let wake = Condvar::new();
-    // O mesmo arquivo aparece em várias pastas do Windows (WinSxS); conta uma vez só.
-    let seen: Mutex<HashSet<u64>> = Mutex::default();
+    let seen: Mutex<Seen> = Mutex::default();
     std::thread::scope(|s| {
         for _ in 0..threads.max(1) {
             s.spawn(|| {
                 let mut buf = vec![];
+                let mut found: Vec<Entry> = vec![];
                 loop {
                     let mut g = shared.lock();
-                    let (index, path, inside) = loop {
+                    let (index, path) = loop {
                         if cancel.load(Ordering::Relaxed) {
                             wake.notify_all();
                             return;
@@ -184,29 +225,36 @@ pub fn scan(root: &Path, threads: usize, progress: &Progress, cancel: &AtomicBoo
                     let ok = read_dir(&format!("{path}\\"), &mut buf, |e| {
                         if e.dir {
                             subs.push(e.name.into());
-                        } else if !inside || e.id == 0 || seen.lock().insert(e.id) {
-                            own += e.disk;
-                            files += 1;
-                            if e.disk >= BIG {
-                                let path = format!(r"{}\{}", path.trim_start_matches(r"\\?\"), e.name);
-                                big.push(Big { path, size: e.disk, modified: e.modified });
-                            }
+                        } else {
+                            found.push(e);
                         }
                     })
                     .is_ok();
+                    let mut s = seen.lock();
+                    found.retain(|e| s.first(e.id));
+                    drop(s);
+                    for e in found.drain(..) {
+                        own += e.disk;
+                        files += 1;
+                        if e.disk >= BIG {
+                            let path = format!(r"{}\{}", path.trim_start_matches(r"\\?\"), e.name);
+                            big.push(Big { path, size: e.disk, modified: e.modified });
+                        }
+                    }
                     progress.files.fetch_add(files as u64, Ordering::Relaxed);
                     progress.bytes.fetch_add(own, Ordering::Relaxed);
                     let mut g = shared.lock();
                     g.busy -= 1;
                     g.denied += !ok as u32;
                     g.big.extend(big);
+                    let next = g.dirs.len() as u32;
                     let d = &mut g.dirs[index as usize];
                     (d.own, d.size, d.files) = (own, own, files);
+                    (d.first, d.count) = (next, subs.len() as u32);
                     for name in subs {
                         let i = g.dirs.len() as u32;
-                        let inside = inside || (volume && index == 0 && name.eq_ignore_ascii_case("Windows"));
-                        g.queue.push((i, format!(r"{path}\{name}"), inside));
-                        g.dirs.push(Dir { name, parent: index, size: 0, own: 0, files: 0 });
+                        g.queue.push((i, format!(r"{path}\{name}")));
+                        g.dirs.push(Dir::new(name, index));
                     }
                     wake.notify_all();
                 }
@@ -273,6 +321,23 @@ mod tests {
         let a = t.dirs.iter().find(|d| &*d.name == "a").unwrap();
         assert!(a.size >= 70_000 && a.own < a.size);
         assert_eq!(p.files.load(Ordering::Relaxed), 3);
+        std::fs::remove_dir_all(r).unwrap();
+    }
+
+    #[test]
+    fn cada_arquivo_conta_uma_vez() {
+        let mut s = Seen::default();
+        // A sequência nos 16 bits altos não muda a posição na tabela.
+        let id = |at: u64| (7 << 48) | at;
+        assert!(s.first(id(100)) && !s.first(id(100)) && s.first(id(101)));
+        assert!(s.first(id(5_000_000)) && !s.first(id(5_000_000)));
+        assert!(s.first(Seen::LIMIT + 3) && !s.first(Seen::LIMIT + 3));
+        assert!(s.first(0) && s.first(0));
+
+        let r = sample("scan-links");
+        std::fs::hard_link(r.join(r"a\um.bin"), r.join(r"vazia\outro-nome.bin")).unwrap();
+        let t = scan(&r, 2, &Progress::default(), &AtomicBool::new(false)).unwrap().unwrap();
+        assert_eq!(t.dirs[0].files, 3);
         std::fs::remove_dir_all(r).unwrap();
     }
 

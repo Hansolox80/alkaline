@@ -1279,7 +1279,15 @@ export interface DiskBlock {
   name: string
   size: number
   files: number
-  inner: { id: number | null; name: string; size: number }[]
+  inner: DiskInner[]
+}
+
+export interface DiskInner {
+  id: number | null
+  name: string
+  size: number
+  /** Só nos blocos grandes o bastante para mais um nível. */
+  inner?: DiskInner[]
 }
 
 export interface DiskView {
@@ -1302,13 +1310,18 @@ export interface GameProfile {
   close: string[]
   reopen: boolean
   overlay: boolean
+  /** Nível do limite de energia (ou de clock) da GPU; `null` = não mexer. */
+  gpu: GpuPreset | null
+  /** Curva aplicada a todas as ventoinhas; `null` = não mexer. */
+  fanCurve: number | null
 }
 
 export interface ProfilesStatus {
   profiles: GameProfile[]
-  active: { profile: number; name: string; exe: string; since: number; plan: number | null; closed: string[]; reopen: boolean; overlay: boolean } | null
+  active: { profile: number; name: string; exe: string; since: number; plan: number | null; gpu: number[]; fans: boolean; closed: string[]; reopen: boolean; overlay: boolean } | null
   log: { ts: number; profile: string; text: string }[]
   plans: { guid: string; name: string; active: boolean }[]
+  curves: { id: number; name: string }[]
 }
 
 export interface RunningApp {
@@ -1318,6 +1331,126 @@ export interface RunningApp {
   memory: number
   processes: number
   window: boolean
+}
+
+/* ───────────── Limite da GPU, Modo Eco e ventoinhas ───────────── */
+
+export type GpuPreset = 'silent' | 'balanced' | 'standard' | 'max'
+
+export interface GpuTuning {
+  key: string
+  name: string
+  vendor: GpuVendor
+  /** `watts` (consumo máximo), `percent` (variação sobre o padrão, AMD) ou `mhz` (clock máximo). */
+  limit: { unit: 'watts' | 'percent' | 'mhz'; min: number; max: number; default: number; current: number; step: number } | null
+  enforcedW: number | null
+  note: string | null
+  levels: { id: GpuPreset; value: number }[]
+  changed: boolean
+  /** Aplicar de novo depois de reiniciar o PC. */
+  keep: boolean
+  /** Quem controla o limite agora, quando não é a tela de ajuste. */
+  heldBy: string | null
+}
+
+export type EcoLevel = 'light' | 'quiet' | 'minimum'
+
+export interface EcoStatus {
+  on: boolean
+  level: EcoLevel
+  since: number | null
+  levels: { level: EcoLevel; cpuPercent: number; gpuPercent: number }[]
+  /** Estado máximo do processador em vigor: [tomada, bateria], em %. */
+  cpu: [number, number] | null
+  /** O plano de energia mudou depois que o modo foi ligado. */
+  otherPlan: boolean
+  gpus: { name: string; value: string }[]
+  gpuNeedsAdmin: boolean
+}
+
+export interface FanCurve {
+  /** `0` = nova; o backend escolhe o código. */
+  id: number
+  name: string
+  /** `cpu`, `gpu` ou o código de um sensor. Mais de um = curva mista. */
+  sources: string[]
+  mix: 'max' | 'average'
+  /** [temperatura °C, rotação %] */
+  points: [number, number][]
+  hysteresis: number
+}
+
+export interface Fan {
+  id: string
+  name: string
+  hw: string
+  /** `boost` soma ao controle do firmware (Alienware): 0% é o automático. */
+  control: 'duty' | 'boost'
+  min: number
+  rpm: number | null
+  percent: number | null
+  curve: number | null
+  target: number | null
+  error: string | null
+}
+
+export interface FansStatus {
+  on: boolean
+  running: boolean
+  curves: FanCurve[]
+  fans: Fan[]
+  sources: { id: string; name: string; hw: string; temp: SensorValue }[]
+  live: Record<string, { temp: number | null; held: number | null; percent: number | null; critical: boolean; note: string | null }>
+  /** Curva pedida pelo perfil do jogo aberto. */
+  game: number | null
+  reason: string | null
+  critical: { cpu: number; gpu: number }
+}
+
+/* ───────────── BIOS e assistente ───────────── */
+
+export interface BiosInfo {
+  system: string | null
+  board: string | null
+  version: string | null
+  date: string | null
+  notebook: boolean
+  cpu: string
+  maker: 'intel' | 'amd' | 'other'
+  family: number
+  model: number
+  microcode: string | null
+  key: { key: string; how: string | null } | null
+  ram: { current: number; rated: number; kind: string | null } | null
+  rebar: { gpu: string; on: boolean | null }[]
+  virtualization: boolean
+  uefi: boolean | null
+  secureBoot: boolean | null
+}
+
+export interface AssistantStep {
+  id: string
+  group: 'screen' | 'performance' | 'bios' | 'drivers' | 'devices' | 'thermal'
+  title: string
+  why: string
+  state: 'done' | 'todo' | 'unknown'
+  found: string
+  action: FindingAction | null
+  /** Só a pessoa pode dizer se está certo. */
+  manual: boolean
+  ts: number | null
+}
+
+export interface AssistantStatus {
+  steps: AssistantStep[]
+  notebook: boolean
+  changes: number
+}
+
+export interface Autostart {
+  mode: 'off' | 'normal' | 'full'
+  /** A versão portátil mudou de pasta. */
+  moved: boolean
 }
 
 /* ───────────── Tabela de comandos ───────────── */
@@ -1338,9 +1471,16 @@ export interface Commands {
   'app.pickFolder': { args: void; res: string | null }
   'app.restorePoints': { args: void; res: RestorePoints }
   'app.createRestorePoint': { args: { name: string }; res: RestorePoint }
+  'app.autostart': { args: void; res: Autostart }
+  'app.setAutostart': { args: { mode: Autostart['mode'] }; res: Autostart }
 
   'overview.audit': { args: { force?: boolean } | void; res: Audit }
   'overview.fix': { args: { target: string }; res: { changed: number; needsReboot: boolean } }
+  'assistant.status': { args: { force?: boolean } | void; res: AssistantStatus }
+  'assistant.apply': { args: { targets: string[] }; res: { changed: number; needsReboot: boolean; failed: { target: string; message: string }[] } }
+  'assistant.undo': { args: void; res: number }
+  'assistant.mark': { args: { id: string; done: boolean }; res: null }
+  'assistant.validate': { args: void; res: null }
 
   'blackbox.status': { args: void; res: BlackboxStatus }
   'blackbox.history': { args: void; res: BlackboxSeries }
@@ -1432,6 +1572,16 @@ export interface Commands {
   'peripherals.keys': { args: { since?: number; wait?: boolean } | void; res: KeysStatus }
   'peripherals.keysReset': { args: void; res: null }
 
+  'tuning.status': { args: void; res: GpuTuning[] }
+  'tuning.set': { args: { gpu: string; value: number | null; keep: boolean }; res: GpuTuning[] }
+  'eco.status': { args: void; res: EcoStatus }
+  'eco.set': { args: { on: boolean; level?: EcoLevel }; res: EcoStatus }
+  'fans.status': { args: void; res: FansStatus }
+  'fans.save': { args: { curves: FanCurve[]; assign: Record<string, number> }; res: FansStatus }
+  'fans.power': { args: { on: boolean }; res: FansStatus }
+  'fans.identify': { args: { id: string }; res: null }
+  'bios.info': { args: void; res: BiosInfo }
+  'bios.restart': { args: void; res: null }
   'optimizer.status': { args: void; res: TweakRow[] }
   'optimizer.set': { args: { tweaks: TweakId[]; on: boolean }; res: { changed: number; needsReboot: boolean; failed: { title: string; message: string }[] } }
   'optimizer.undo': { args: { tweak: TweakId }; res: number }

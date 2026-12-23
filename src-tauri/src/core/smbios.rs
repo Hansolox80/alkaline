@@ -335,6 +335,20 @@ fn slot_kind(k: u8) -> String {
     }
 }
 
+impl Smbios {
+    /// `(em uso, nominal)` em MT/s. O nominal é o maior entre o que a BIOS informa e o anunciado no código do kit.
+    pub fn ram_speed(&self) -> Option<(u32, u32)> {
+        let sticks = || self.memory.iter().filter(|m| m.size.is_some());
+        let nominal = sticks().filter_map(|m| m.speed).max();
+        let kit = sticks().filter_map(|m| m.part.as_deref().and_then(rated_from_part)).min();
+        let cur = sticks().filter_map(|m| m.configured).min()?;
+        let rated = nominal.max(kit)?;
+        // BIOS antigas informam o clock (MHz) em vez da taxa (MT/s), que é o dobro.
+        let cur = if cur * 2 == rated || cur * 2 + 1 == rated { cur * 2 } else { cur };
+        Some((cur, rated))
+    }
+}
+
 /// Velocidade anunciada no código do kit ("CMK32GX4M2B3200C16" → 3200). Kits XMP/EXPO trazem a
 /// velocidade do perfil no nome, enquanto a BIOS costuma informar só a base JEDEC.
 pub fn rated_from_part(part: &str) -> Option<u32> {

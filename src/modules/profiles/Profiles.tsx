@@ -4,10 +4,12 @@ import { ask, Badge, Button, Card, Checkbox, cn, Empty, IconButton, Loading, Mod
 import { dateTime, fold, mem, time } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { intentStore } from '@/lib/nav'
+import { useApp } from '@/lib/app'
 import { toast } from '@/lib/toast'
-import type { GameProfile, ProfilesStatus, RunningApp } from '@/types/ipc'
+import type { GameProfile, GpuPreset, ProfilesStatus, RunningApp } from '@/types/ipc'
+import { PRESETS } from '../tuning/presets'
 
-const BLANK: GameProfile = { id: 0, name: '', exe: '', enabled: true, power: null, close: [], reopen: true, overlay: false }
+const BLANK: GameProfile = { id: 0, name: '', exe: '', enabled: true, power: null, close: [], reopen: true, overlay: false, gpu: null, fanCurve: null }
 
 /** Pedido vindo de "Jogos e saves": criar um perfil para aquele jogo. */
 function fromIntent(): { name: string; game: string } | null {
@@ -67,7 +69,7 @@ export default function ProfilesPage() {
             {d.profiles.length === 0 ? (
               <Card>
                 <Empty icon={SlidersHorizontal} title="Nenhum perfil ainda" action={create}>
-                  Um perfil pode trocar o plano de energia, ligar o overlay e fechar programas pesados enquanto o jogo estiver aberto.
+                  Um perfil pode trocar o plano de energia, limitar a placa de vídeo, ligar o overlay e fechar programas pesados enquanto o jogo estiver aberto.
                 </Empty>
               </Card>
             ) : (
@@ -124,11 +126,14 @@ function Active({ d }: { d: ProfilesStatus }) {
 
 function summary(p: GameProfile, d: ProfilesStatus): string {
   const plan = p.power && (d.plans.find((x) => x.guid === p.power)?.name ?? 'plano que não existe mais')
-  const parts = [plan && `Plano ${plan}`, p.overlay && 'liga o overlay', p.close.length > 0 && `fecha ${p.close.map((x) => x.split('\\').pop()!.replace(/\.exe$/i, '')).join(', ')}`].filter(Boolean)
-  return parts.length ? parts.join(', ') : 'Nenhum ajuste escolhido'
+  const curve = p.fanCurve !== null && (d.curves.find((x) => x.id === p.fanCurve)?.name ?? 'apagada')
+  const parts = [plan && `plano ${plan}`, p.gpu && `GPU no nível ${PRESETS[p.gpu].label.toLowerCase()}`, curve && `ventoinhas na curva ${curve}`, p.overlay && 'liga o overlay', p.close.length > 0 && `fecha ${p.close.map((x) => x.split('\\').pop()!.replace(/\.exe$/i, '')).join(', ')}`].filter(Boolean)
+  const text = parts.join(', ')
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Nenhum ajuste escolhido'
 }
 
 function Editor({ initial, d, onClose, onSave }: { initial: GameProfile; d: ProfilesStatus; onClose: () => void; onSave: (p: GameProfile) => Promise<boolean> }) {
+  const elevated = useApp()?.elevated ?? false
   const [p, setP] = useState(initial)
   const [busy, setBusy] = useState(false)
   const set = (patch: Partial<GameProfile>) => setP((v) => ({ ...v, ...patch }))
@@ -153,6 +158,7 @@ function Editor({ initial, d, onClose, onSave }: { initial: GameProfile; d: Prof
       toast.error(errorText(e))
     }
   }
+  const admin = elevated ? undefined : 'Só age com o alkaline aberto em modo completo.'
   const submit = async () => {
     setBusy(true)
     const ok = await onSave(p)
@@ -194,6 +200,19 @@ function Editor({ initial, d, onClose, onSave }: { initial: GameProfile; d: Prof
           <SettingRow title="Plano de energia">
             <Select label="Plano de energia" value={p.power ?? ''} onChange={(v) => set({ power: v || null })} options={[{ value: '', label: 'Não mudar' }, ...d.plans.map((x) => ({ value: x.guid, label: x.name }))]} />
           </SettingRow>
+          <SettingRow title="Limite da placa de vídeo" hint={admin}>
+            <Select
+              label="Limite da placa de vídeo"
+              value={p.gpu ?? ''}
+              onChange={(v) => set({ gpu: (v || null) as GpuPreset | null })}
+              options={[{ value: '', label: 'Não mudar' }, ...(Object.keys(PRESETS) as GpuPreset[]).map((x) => ({ value: x as string, label: PRESETS[x].label }))]}
+            />
+          </SettingRow>
+          {d.curves.length > 0 && (
+            <SettingRow title="Curva das ventoinhas" hint={admin}>
+              <Select label="Curva das ventoinhas" value={p.fanCurve ?? 0} onChange={(v) => set({ fanCurve: v || null })} options={[{ value: 0, label: 'Não mudar' }, ...d.curves.map((x) => ({ value: x.id, label: x.name }))]} />
+            </SettingRow>
+          )}
           <SettingRow title="Overlay" hint="Liga com o jogo e desliga no fim.">
             <Toggle label="Ligar o overlay" checked={p.overlay} onChange={(overlay) => set({ overlay })} />
           </SettingRow>

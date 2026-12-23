@@ -21,7 +21,7 @@ export async function runAudit(force = false): Promise<void> {
 }
 
 /** Executa a ação sugerida: corrige com reversão, abre a tela certa ou as configurações do Windows. */
-export async function runAction(f: Finding, elevated: boolean): Promise<void> {
+export async function runAction(f: Pick<Finding, 'action'>, elevated: boolean): Promise<void> {
   const a = f.action
   if (!a) return
   if (a.kind === 'tab') return go(a.target)
@@ -36,10 +36,10 @@ export async function runAction(f: Finding, elevated: boolean): Promise<void> {
   }
 }
 
-const isDisplay = (f: Finding) => f.action?.target.startsWith('display:')
+const isDisplay = (f: Pick<Finding, 'action'>) => f.action?.target.startsWith('display:')
 
 /** Mudar a frequência da tela pode deixá-la preta: confirma, aplica e volta sozinho se ninguém responder. */
-export async function applyWithGuard(f: Finding, elevated: boolean): Promise<void> {
+export async function applyWithGuard(f: Pick<Finding, 'action'>, elevated: boolean): Promise<void> {
   if (!isDisplay(f)) return runAction(f, elevated)
   const ok = await ask({
     title: `${f.action!.label}?`,

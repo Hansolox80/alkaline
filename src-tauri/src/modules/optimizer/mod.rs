@@ -225,7 +225,7 @@ fn loses(exe: &str) -> Option<&'static str> {
         "Gravações e transmissões são interrompidas"
     } else if any(&["wallpaper", "rainmeter", "lively"]) {
         "O papel de parede ou os widgets animados param"
-    } else if any(&["phoneexperiencehost", "yourphone"]) {
+    } else if any(&["phoneexperiencehost", "yourphone", "crossdevice"]) {
         "A conexão com o celular é interrompida"
     } else if any(&["1password", "bitwarden", "keepass", "lastpass", "dashlane"]) {
         "O preenchimento de senhas para"

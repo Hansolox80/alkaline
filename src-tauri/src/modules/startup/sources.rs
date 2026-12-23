@@ -4,8 +4,9 @@ use crate::core::cmdline::{expand, program};
 use crate::core::folders;
 use crate::core::reg::{self, Hive, RegValue};
 use crate::core::rollback::Change;
+use crate::core::store;
 use crate::core::sys::{shortcut, tasks};
-use crate::core::win::{file_info, now_ms, resource_text};
+use crate::core::win::{file_info, now_ms};
 use std::path::{Path, PathBuf};
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -164,8 +165,9 @@ fn describe(place: Place, name: &str, command: String, exe: Option<PathBuf>, ena
     let info = path.as_deref().map(file_info).unwrap_or_default();
     // Estes só hospedam outro programa: a descrição deles não diz nada.
     let host = path.as_deref().is_some_and(is_host);
+    let own = info.description.filter(|d| !host && d.len() > 2);
     Source {
-        name: info.description.filter(|d| !host && d.len() > 2).unwrap_or_else(|| name.to_string()),
+        name: squirrel(&command).or(own).unwrap_or_else(|| name.to_string()),
         publisher: info.company.filter(|_| !host),
         // Um nome sem pasta é procurado pelo Windows no PATH; não dá para dizer que sumiu.
         missing: path.as_deref().is_some_and(|p| p.contains('\\') && !Path::new(p).exists()),
@@ -173,6 +175,29 @@ fn describe(place: Place, name: &str, command: String, exe: Option<PathBuf>, ena
         command,
         path,
         enabled,
+    }
+}
+
+/// Discord, Slack e outros iniciam por um "Update.exe" que recebe o nome do programa de verdade.
+fn squirrel(command: &str) -> Option<String> {
+    let (_, rest) = command.split_once("--processStart ")?;
+    let rest = rest.trim_start();
+    let exe = match rest.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next()?,
+        None => rest.split(' ').next()?,
+    };
+    let name = exe.rsplit('\\').next()?.trim_end_matches(".exe");
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// "NvProfileUpdaterOnLogon_{B2FE1952-...}" e "OneDrive Startup Task-S-1-5-21-..." perdem o código do final.
+fn tidy(name: &str) -> &str {
+    let end = [name.find('{'), name.find("S-1-5-")].into_iter().flatten().min().unwrap_or(name.len());
+    let short = name[..end].trim_end_matches([' ', '-', '_']);
+    if short.is_empty() {
+        name
+    } else {
+        short
     }
 }
 
@@ -246,7 +271,11 @@ fn scheduled() -> Vec<Source> {
             let command = expand(t.command.as_deref().unwrap_or_default());
             let s = describe(Place::Task(t.path), &t.name, command.clone(), program(&command), t.enabled);
             // O nome da tarefa separa as várias que apontam para o mesmo programa.
-            Source { name: t.name, publisher: s.publisher.or(t.author.filter(|a| !a.starts_with('$'))), ..s }
+            Source {
+                name: tidy(&t.name).to_string(),
+                publisher: s.publisher.or(t.author.filter(|a| !a.starts_with('$'))),
+                ..s
+            }
         })
         .collect()
 }
@@ -257,7 +286,8 @@ fn apps() -> Vec<Source> {
     for family in reg::subkeys(Hive::Hkcu, &format!(r"{APPS}\SystemAppData")) {
         let Some(full) = package(&packages, &family) else { continue };
         let key = format!(r"{APPS}\Repository\Packages\{full}");
-        let text = |n: &str| reg::read_str(Hive::Hkcu, &key, n).and_then(|s| resource_text(&s));
+        let text = |n: &str| reg::read_str(Hive::Hkcu, &key, n).and_then(|s| store::text(&full, &s));
+        let root = reg::read_str(Hive::Hkcu, &key, "PackageRootFolder").map(PathBuf::from);
         for task in reg::subkeys(Hive::Hkcu, &format!(r"{APPS}\SystemAppData\{family}")) {
             let place = Place::App { family: family.clone(), task: task.clone() };
             let (h, p, n) = place.switch().unwrap();
@@ -268,9 +298,13 @@ fn apps() -> Vec<Source> {
                 continue;
             }
             out.push(Source {
-                name: text("DisplayName").unwrap_or_else(|| family.split('_').next().unwrap_or(&family).into()),
+                name: root
+                    .as_deref()
+                    .and_then(|r| store::startup_name(&full, r, &task))
+                    .or_else(|| text("DisplayName"))
+                    .unwrap_or_else(|| store::from_identity(&family)),
                 publisher: text("PublisherDisplayName"),
-                command: format!("Aplicativo da Microsoft Store ({task})"),
+                command: "Aplicativo da Microsoft Store".into(),
                 path: None,
                 missing: false,
                 enabled: app_on(state),
@@ -311,6 +345,20 @@ mod tests {
         assert!(off[4..].iter().any(|b| *b != 0));
         assert_eq!(p.value(true, bin(7).as_ref()), bin(6).unwrap());
         assert_eq!(p.value(true, None), bin(2).unwrap());
+    }
+
+    #[test]
+    fn nomes_que_a_pessoa_reconhece() {
+        let c = r#""C:\Users\a\AppData\Local\Discord\Update.exe" --processStart Discord.exe --process-start-args "--start-inactive""#;
+        assert_eq!(squirrel(c).as_deref(), Some("Discord"));
+        assert_eq!(
+            squirrel(r#"C:\x\Update.exe --processStart "GitHub Desktop.exe""#).as_deref(),
+            Some("GitHub Desktop")
+        );
+        assert_eq!(squirrel(r"C:\a.exe --minimized"), None);
+        assert_eq!(tidy("NvProfileUpdaterOnLogon_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}"), "NvProfileUpdaterOnLogon");
+        assert_eq!(tidy("OneDrive Startup Task-S-1-5-21-1-2-3-1001"), "OneDrive Startup Task");
+        assert_eq!((tidy("Steam"), tidy("{ABC}")), ("Steam", "{ABC}"));
     }
 
     #[test]

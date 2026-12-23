@@ -137,7 +137,8 @@ pub fn hardware(ctx: &Arc<Ctx>) -> Vec<Fact> {
         format!("{} {} ({})", os.name, os.version.as_deref().unwrap_or(""), os.build).replace("  ", " "),
     ));
     if let Some(v) = &s.smbios.bios_version {
-        let date = s.smbios.bios_date.as_ref().map(|d| format!(" ({d})")).unwrap_or_default();
+        let br = |d: &String| format!(" ({})", d.split('-').rev().collect::<Vec<_>>().join("/"));
+        let date = s.smbios.bios_date.as_ref().map(br).unwrap_or_default();
         out.push(Fact::text(Versions, "bios", "BIOS", format!("{v}{date}")));
     }
     if let Some(v) = &s.cpu.microcode {

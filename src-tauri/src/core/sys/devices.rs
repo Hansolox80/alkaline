@@ -2,6 +2,7 @@
 
 use crate::core::elevation::enable_privilege;
 use crate::core::error::{ApiError, Res};
+use crate::core::providers::gpu::Adapter;
 use crate::core::reg::{self, Hive};
 use crate::core::win::{from_wide, wide};
 use serde::Serialize;
@@ -126,6 +127,20 @@ pub fn status(dev: u32) -> Option<(u32, u32)> {
 pub fn parent(dev: u32) -> Option<u32> {
     let mut p = 0;
     (unsafe { CM_Get_Parent(&mut p, dev, 0) } == CR_SUCCESS).then_some(p)
+}
+
+/// `DEVPKEY_Device_LastKnownParent`, que o Gerenciador de Dispositivos mostra mas os cabeçalhos do Windows não trazem.
+const LAST_KNOWN_PARENT: DEVPROPKEY =
+    DEVPROPKEY { fmtid: GUID::from_u128(0x83da6326_97a6_4088_9453_a1923f573b29), pid: 10 };
+
+/// Aparelho de onde este saiu. Funciona também para os que não estão mais conectados.
+pub fn parent_id(dev: u32) -> Option<String> {
+    prop_str(dev, &DEVPKEY_Device_Parent).or_else(|| prop_str(dev, &LAST_KNOWN_PARENT))
+}
+
+/// Serviço que atende o dispositivo, ex.: `USBHUB3`.
+pub fn service(dev: u32) -> Option<String> {
+    prop_str(dev, &DEVPKEY_Device_Service)
 }
 
 pub fn instance_id(dev: u32) -> Option<String> {
@@ -375,6 +390,54 @@ pub fn container(dev: u32) -> Option<GUID> {
     let n = |r: std::ops::Range<usize>| b[r].iter().rev().fold(0u32, |a, x| (a << 8) | *x as u32);
     let g = GUID::from_values(n(0..4), n(4..6) as u16, n(6..8) as u16, b[8..16].try_into().ok()?);
     (g != PC && g != GUID::zeroed()).then_some(g)
+}
+
+/// Com o Resizable BAR ativo, o Windows reserva uma faixa do tamanho da VRAM; sem ele, só 256 MB.
+pub fn resizable_bar(a: &Adapter) -> Option<bool> {
+    const CLASSIC: u64 = 256 << 20;
+    if a.integrated || a.dedicated_bytes <= CLASSIC {
+        return None;
+    }
+    largest_memory(locate(a.instance_id.as_deref()?, false)?).map(|range| range > CLASSIC)
+}
+
+/// Maior faixa de memória que o Windows reservou para o dispositivo, em bytes. Não acorda o dispositivo.
+pub fn largest_memory(dev: u32) -> Option<u64> {
+    let mut best = None;
+    unsafe {
+        let mut conf = 0;
+        if CM_Get_First_Log_Conf(Some(&mut conf), dev, ALLOC_LOG_CONF) != CR_SUCCESS {
+            return None;
+        }
+        for kind in [ResType_Mem, ResType_MemLarge] {
+            let mut cur = conf;
+            loop {
+                let mut next = 0;
+                let found = CM_Get_Next_Res_Des(&mut next, cur, kind, None, 0) == CR_SUCCESS;
+                if cur != conf {
+                    CM_Free_Res_Des_Handle(cur);
+                }
+                if !found {
+                    break;
+                }
+                cur = next;
+                let mut size = 0;
+                if CM_Get_Res_Des_Data_Size(&mut size, cur, 0) != CR_SUCCESS {
+                    continue;
+                }
+                let mut buf = vec![0u8; size as usize];
+                if CM_Get_Res_Des_Data(cur, buf.as_mut_ptr().cast(), size, 0) == CR_SUCCESS {
+                    // MEM_DES e MEM_LARGE_DES têm o mesmo início: contagem, tipo, primeiro e último endereço.
+                    let at = |i: usize| buf.get(i..i + 8).map(|b| u64::from_le_bytes(b.try_into().unwrap_or_default()));
+                    if let (Some(first), Some(last)) = (at(8), at(16)) {
+                        best = best.max(last.checked_sub(first).map(|n| n + 1));
+                    }
+                }
+            }
+        }
+        CM_Free_Log_Conf_Handle(conf);
+    }
+    best
 }
 
 /// Nome que o aparelho informou ao ser conectado.

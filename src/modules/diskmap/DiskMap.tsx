@@ -5,7 +5,7 @@ import { fail } from '@/lib/fail'
 import { date, num, pct, plural, size, timer } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
-import type { DiskBlock, DiskMapStatus, DiskView, Volume } from '@/types/ipc'
+import type { DiskBlock, DiskInner, DiskMapStatus, DiskView, Volume } from '@/types/ipc'
 import { squarify, type Rect } from './treemap'
 
 const reveal = (target: string) => void api('app.reveal', { target }).catch(fail)
@@ -135,6 +135,7 @@ function Map({ s }: { s: DiskMapStatus }) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [up, open])
+  const hidden = s.used ? s.used - s.bytes : 0
   if (error) return <Card><Empty title="O mapa saiu da memória">{errorText(error)}</Empty></Card>
   if (!view) return <Card><Loading /></Card>
   return (
@@ -170,7 +171,8 @@ function Map({ s }: { s: DiskMapStatus }) {
       </div>
       <p className="num text-[13px] text-mute">
         Análise de {s.root} em {timer(s.seconds)}. O tamanho é o espaço ocupado no disco, que pode ser menor que o do arquivo quando o Windows o compacta.
-        {s.denied > 0 && ` ${plural(s.denied, 'pasta protegida não pôde ser lida', 'pastas protegidas não puderam ser lidas')}${s.root.endsWith(':\\') ? '; no modo completo aparecem mais' : ''}.`} Para liberar espaço com segurança, use o{' '}
+        {s.denied > 0 && ` ${plural(s.denied, 'pasta protegida não pôde ser lida', 'pastas protegidas não puderam ser lidas')}${s.root.endsWith(':\\') ? '; no modo completo aparecem mais' : ''}.`}
+        {s.used && hidden > s.used / 100 && ` Faltam ${size(hidden)} para o total usado: pastas protegidas, pontos de restauração e o controle interno do disco.`} Para liberar espaço com segurança, use o{' '}
         <button type="button" className="text-ink underline decoration-line-strong underline-offset-2" onClick={() => go('tools.cleaner')}>
           Limpador
         </button>
@@ -210,7 +212,6 @@ function BlockView({ b, r, total, onOpen }: { b: DiskBlock; r: Rect; total: numb
   const nested = b.inner.length > 0 && r.w > 90 && r.h > 80
   const share = pct((b.size / total) * 100, 1)
   const tip = `${b.name}\n${size(b.size)} (${share}), ${plural(b.files, 'arquivo', 'arquivos')}`
-  const inner = nested ? squarify(b.inner.map((x) => x.size), { x: 0, y: 0, w: r.w - GAP - 8, h: r.h - GAP - HEAD - 4 }) : []
   const { id } = b
   return (
     <div
@@ -234,30 +235,45 @@ function BlockView({ b, r, total, onOpen }: { b: DiskBlock; r: Rect; total: numb
           {r.w > 130 && <span className="num shrink-0 text-mute">{size(b.size)}</span>}
         </div>
       )}
-      {nested && (
-        <div className="absolute inset-x-1" style={{ top: HEAD, bottom: 4 }}>
-          {b.inner.map((x, i) => {
-            const q = inner[i]!
-            if (q.w < 4 || q.h < 4) return null
-            const child = x.id
-            return (
-              <div
-                key={child ?? 'rest'}
-                data-tip={child === null ? undefined : `${b.name}\\${x.name}\n${size(x.size)}`}
-                onClick={(e) => {
-                  if (child === null) return
-                  e.stopPropagation()
-                  onOpen(child)
-                }}
-                style={place(q)}
-                className={cn('absolute overflow-hidden rounded-[3px]', child === null ? 'bg-track/40' : 'bg-tile-in hover:bg-tile-hot')}
-              >
-                {q.w > 58 && q.h > 19 && <span className="block truncate px-1.5 text-[11.5px] leading-5 text-mute">{x.name}</span>}
+      {nested && <Inside list={b.inner} path={b.name} box={{ x: 4, y: HEAD, w: r.w - GAP - 10, h: r.h - GAP - HEAD - 6 }} onOpen={onOpen} />}
+    </div>
+  )
+}
+
+/** Os níveis de dentro de um bloco. Cada um só aparece se couber de forma legível. */
+function Inside({ list, path, box, onOpen }: { list: DiskInner[]; path: string; box: Rect; onOpen: (id: number) => void }) {
+  const rects = squarify(list.map((x) => x.size), { ...box, x: 0, y: 0 })
+  return (
+    <div className="absolute" style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
+      {list.map((x, i) => {
+        const q = rects[i]!
+        if (q.w < 4 || q.h < 4) return null
+        const { id } = x
+        const full = `${path}\\${x.name}`
+        const named = q.w > 46 && q.h > 19
+        const deep = x.inner && q.w > 110 && q.h > 74
+        return (
+          <div
+            key={id ?? 'rest'}
+            data-tip={id === null ? undefined : `${full}\n${size(x.size)}`}
+            onClick={(e) => {
+              if (id === null) return
+              e.stopPropagation()
+              onOpen(id)
+            }}
+            style={place(q)}
+            className={cn('absolute overflow-hidden rounded-[3px] border border-line-soft', id === null ? 'bg-track/40' : 'bg-tile-in hover:bg-tile-hot')}
+          >
+            {named && (
+              <div className="flex items-baseline gap-2 px-1.5 text-[11.5px] leading-5">
+                <span className={cn('min-w-0 flex-1 truncate', id === null && 'text-mute')}>{x.name || 'Outros'}</span>
+                {q.w > 124 && <span className="num shrink-0 text-mute">{size(x.size)}</span>}
               </div>
-            )
-          })}
-        </div>
-      )}
+            )}
+            {deep && <Inside list={x.inner!} path={full} box={{ x: 3, y: 20, w: q.w - GAP - 6, h: q.h - GAP - 23 }} onOpen={onOpen} />}
+          </div>
+        )
+      })}
     </div>
   )
 }

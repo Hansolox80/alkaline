@@ -44,10 +44,10 @@ pub struct Action {
 }
 
 impl Action {
-    fn tab(label: &str, tab: &str) -> Option<Self> {
+    pub fn tab(label: &str, tab: &str) -> Option<Self> {
         Some(Self { label: label.into(), kind: "tab", target: tab.into(), needs_admin: false, needs_reboot: false })
     }
-    fn fix(label: &str, target: String) -> Option<Self> {
+    pub fn fix(label: &str, target: String) -> Option<Self> {
         Some(Self { label: label.into(), kind: "fix", target, needs_admin: false, needs_reboot: false })
     }
 }
@@ -104,10 +104,14 @@ pub struct Args {
 }
 
 pub fn audit(ctx: &Arc<Ctx>, a: Args) -> Res<Audit> {
+    run_audit(ctx, a.force)
+}
+
+pub fn run_audit(ctx: &Arc<Ctx>, force: bool) -> Res<Audit> {
     let mut last = LAST.lock();
     if let Some(x) = last.as_ref() {
         // Reabrir a tela não precisa repetir consultas de alguns segundos atrás.
-        if !a.force && crate::core::win::now_ms().saturating_sub(x.ts) < 60_000 {
+        if !force && crate::core::win::now_ms().saturating_sub(x.ts) < 60_000 {
             return Ok(x.clone());
         }
     }
@@ -125,9 +129,7 @@ fn run(ctx: &Arc<Ctx>) -> Audit {
     f.extend(checks::events(&checks::recent_events()));
     f.extend(checks::ram(sm, notebook));
     f.extend(checks::monitors(&display::monitors()));
-    if let Ok(g) = gpu::list(ctx, ()) {
-        f.extend(checks::pcie(&g, notebook));
-    }
+    f.extend(checks::pcie(&gpu::sheets(ctx, false), notebook));
     if let Ok(d) = disks::list(ctx, Default::default()) {
         f.extend(checks::volumes(&d.volumes));
         f.extend(checks::disks(&d.disks));
@@ -172,14 +174,19 @@ pub struct Fixed {
 
 /// Aplica uma correção de 1 clique. Todas passam pelo rollback.
 pub fn fix(ctx: &Arc<Ctx>, a: FixArgs) -> Res<Fixed> {
+    apply_fix(ctx, "overview", &a.target)
+}
+
+/// `module` é quem aparece no histórico como autor da alteração.
+pub fn apply_fix(ctx: &Arc<Ctx>, module: &str, target: &str) -> Res<Fixed> {
     let bad = || ApiError::invalid("Correção desconhecida");
-    let (kind, arg) = a.target.split_once(':').ok_or_else(bad)?;
+    let (kind, arg) = target.split_once(':').ok_or_else(bad)?;
     let r = match kind {
         "display" => {
             let m = display::monitors().into_iter().find(|m| m.device == arg).ok_or_else(bad)?;
             let mode = display::Mode { hz: m.max_hz, ..m.current };
             let title = format!("{} a {} Hz", m.name, m.max_hz);
-            let id = ctx.rollback.apply("overview", &title, Change::display(arg, mode)?)?;
+            let id = ctx.rollback.apply(module, &title, Change::display(arg, mode)?)?;
             Fixed { changed: id.is_some() as usize, needs_reboot: false }
         }
         "tweak" => {
@@ -187,12 +194,17 @@ pub fn fix(ctx: &Arc<Ctx>, a: FixArgs) -> Res<Fixed> {
             if t.needs_admin() {
                 ctx.require_admin("Este ajuste")?;
             }
-            Fixed { changed: t.set(&ctx.rollback, "overview", true)?, needs_reboot: t.needs_reboot() }
+            Fixed { changed: t.set(&ctx.rollback, module, true)?, needs_reboot: t.needs_reboot() }
         }
         _ => return Err(bad()),
     };
     *LAST.lock() = None;
     Ok(r)
+}
+
+/// A próxima auditoria lê tudo de novo.
+pub fn forget() {
+    *LAST.lock() = None;
 }
 
 #[cfg(test)]
