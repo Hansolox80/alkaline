@@ -80,6 +80,15 @@ pub fn monitors(list: &[Monitor]) -> Vec<Finding> {
     let why = "O Windows pode manter o monitor em 60 Hz depois de instalar o driver, trocar o cabo ou formatar o PC.";
     list.iter()
         .map(|m| {
+            // 0 e 1 significam "padrão do driver", comum em acesso remoto e máquinas virtuais.
+            if m.current.hz <= 1 {
+                return Finding::new(
+                    format!("monitor.{}", m.device),
+                    Unknown,
+                    format!("{} sem taxa informada", m.name),
+                    "O driver de vídeo não informa a frequência atual desta tela.",
+                );
+            }
             // 59,94 Hz aparece como 59; diferença de 1 Hz não é problema.
             if m.current.hz + 1 < m.max_hz {
                 Finding::new(

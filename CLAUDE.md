@@ -20,14 +20,17 @@ src-tauri/src/
   app.rs             janela, bandeja, ciclo de vida do Tauri
   routes.rs          tabela única de comandos IPC ("modulo.acao" -> handler tipado)
   core/              infraestrutura: value, error, ctx, config, paths, rollback, elevation, telemetry,
-                     wmi (thread COM própria), etw, reg, http, providers/* (fontes de sensores)
+                     wmi (thread COM própria), etw, reg, http, providers/* (fontes de sensores),
+                     worker (trabalhos longos), heavy (um teste pesado por vez), load (carga de CPU),
+                     hwwatch (erros WHEA), frames (imagem ao vivo), frametimes (1% low), sys/* (Windows)
   modules/<modulo>/  um diretório por funcionalidade; não importam uns aos outros, só `core`
                      (exceção documentada: módulos agregadores `overview`, `export`, `snapshots`, `profiles`, `assistant`)
 src/
   components/ui/     design system (Card, Button, Toggle, Tabs, SensorText, LineChart...)
   layout/            TitleBar, Sidebar, CommandPalette, AdminBanner
   modules/<modulo>/  telas; espelham os módulos do backend
-  lib/               ipc (transporte), telemetry (store), format, glossary
+  lib/               ipc (transporte), telemetry (store), format, measure, compare, glossary
+  lab/               janelas próprias: testes de monitor e cenas 3D (WebGL2) do stress e do benchmark
   types/ipc.ts       contrato espelhado do Rust; `cargo test contract` confere se os comandos batem
 sidecar/alkaline-sensors/   sensores profundos (C# net472 + LibreHardwareMonitorLib), JSON por stdin/stdout
 scripts/build-release.ps1   gera portátil e instalador
@@ -39,6 +42,8 @@ scripts/build-release.ps1   gera portátil e instalador
 - Para adicionar um comando: escreva o handler `fn(&Ctx, Args) -> Res<T>` no módulo, registre em `routes.rs` e declare em `src/types/ipc.ts`.
 - Trabalhos longos seguem o padrão `start` / `status` / `stop`; a UI consulta `status` enquanto a tela está visível (`usePoll`).
 - Estado de execução de cada módulo fica em um `static` do próprio módulo. Estado compartilhado fica em `Ctx`.
+- O segundo comando, `frame()`, devolve a última imagem dos benchmarks em bytes (largura, altura, RGBA).
+- Comando novo de leitura entra também em `scripts/contract-steps.json`, usado para conferir o contrato no hardware real.
 - O mesmo `dispatch` atende `alkaline.exe --cli <cmd> [json]`, usado em testes no hardware real.
 
 ## Design tokens (`src/index.css`)
@@ -57,6 +62,7 @@ scripts/build-release.ps1   gera portátil e instalador
 - Cor só com significado. Sem neon, sem gradientes chamativos, sem sombras coloridas.
 - `tabular-nums` em todo número dinâmico (classe `num`).
 - Cartões: `rounded-xl`, borda de 1px, `p-5`/`p-6`.
+- Nada de animação contínua com a janela parada: cada quadro redesenhado custa CPU.
 - Gráficos: Canvas 2D próprio (`LineChart`). Nada de bibliotecas de gráficos.
 
 ## Convenções
@@ -73,6 +79,8 @@ scripts/build-release.ps1   gera portátil e instalador
 - **PDH** tem nomes traduzidos: use sempre `PdhAddEnglishCounterW`.
 - **WMI/COM**: só pela thread de `core::wmi`, com timeout. Nunca `CoInitialize` em thread do Tokio.
 - **WebView2 é processo separado**: para gastar pouco na bandeja a janela é *destruída*, não escondida.
+- **Janela principal sem GPU** (`--disable-gpu --enable-low-end-device-mode`): economiza cerca de 60 MB. Só a janela
+  `scene` (3D) liga a GPU, com pasta de dados própria, porque argumentos diferentes não dividem a mesma pasta.
 - **IDs de evento ETW** exigem Admin (sessão em tempo real). Encerrar a sessão ao sair e limpar sessões órfãs pelo nome ao iniciar.
 - **Console**: processos filhos (`powercfg`, `schtasks`) com `CREATE_NO_WINDOW`; a saída vem na página de código OEM.
 - **SMBIOS** usa 0 e 0xFFFF para "desconhecido"; tamanho 0x7FFF indica campo estendido.

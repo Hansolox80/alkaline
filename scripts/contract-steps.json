@@ -30,5 +30,14 @@
   {"cmd": "peripherals.monitors"},
   {"cmd": "peripherals.mouse"},
   {"cmd": "peripherals.keys"},
-  {"cmd": "export.report", "args": {"anonymize": true}}
+  {"cmd": "export.report", "args": {"anonymize": true}},
+  {"cmd": "stress.status"},
+  {"cmd": "stress.history"},
+  {"cmd": "ramtest.room"},
+  {"cmd": "ramtest.status"},
+  {"cmd": "bench.setup"},
+  {"cmd": "bench.status"},
+  {"cmd": "bench.results"},
+  {"cmd": "snapshots.status"},
+  {"cmd": "snapshots.list"}
 ]

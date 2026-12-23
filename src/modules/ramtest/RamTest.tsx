@@ -48,7 +48,7 @@ export default function RamTestPage() {
         <Card title="Quanto testar">
           <SettingRow title="Memória usada" hint={room.data ? `${mem(room.data.free)} livres de ${mem(room.data.total)}. Feche programas para testar uma parte maior.` : 'Lendo a memória livre'}>
             <Slider label="Porcentagem da memória livre" min={10} max={95} step={5} value={p.percent} onChange={(percent) => prefs.set((v) => ({ ...v, percent }))} className="w-52" />
-            <span className="num w-28 text-right">
+            <span className="num min-w-28 text-right whitespace-nowrap">
               {num(p.percent)}% <span className="text-mute">{bytes === null ? '' : `(${mem(bytes)})`}</span>
             </span>
           </SettingRow>

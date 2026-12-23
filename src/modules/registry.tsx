@@ -5,6 +5,7 @@ import {
   BatteryCharging,
   Bug,
   Cable,
+  Camera,
   CircuitBoard,
   Cpu,
   FileOutput,
@@ -203,6 +204,14 @@ export const PILLARS: Pillar[] = [
         icon: Trophy,
         words: 'pontuacao score cinebench 3dmark render ssd velocidade tokens llm comparar fps cena',
         view: lazy(() => import('./bench/Benchmarks')),
+      },
+      {
+        id: 'bench.snapshots',
+        title: 'Snapshots',
+        about: 'Compara temperaturas, versões e pontuações antes e depois de uma mudança',
+        icon: Camera,
+        words: 'comparar antes depois pasta termica driver snapshot diferenca historico',
+        view: lazy(() => import('./snapshots/Snapshots')),
       },
       {
         id: 'bench.stability',

@@ -4,45 +4,14 @@ import { ask, Button, Card, cn, DeltaText, IconButton, Note, Page, Segmented, Se
 import { delta, previous } from '@/lib/compare'
 import { ago, dateTime, mem } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
+import { metricText } from '@/lib/measure'
 import { useJob } from '@/lib/job'
-import { persisted, useStore } from '@/lib/store'
+import { useStore } from '@/lib/store'
 import { toast } from '@/lib/toast'
-import type { BenchEntry, BenchId, BenchJob, BenchQuality, BenchSetup, BenchStatus } from '@/types/ipc'
-import { BENCHES, BENCH_IDS, headline, metric, metricText, SHORT } from './meta'
+import type { BenchEntry, BenchId, BenchSetup, BenchStatus } from '@/types/ipc'
+import { BENCHES, BENCH_IDS, headline, metric, SHORT } from './meta'
+import { jobOf, prefs, setPrefs as set, systemDrive, type Prefs } from './prefs'
 import { AiTable, DiskGrid, FrameView, MemoryView, MetricList, Progress } from './views'
-
-const prefs = persisted('bench', {
-  tab: 'render' as BenchId,
-  mode: 'both' as 'multi' | 'single' | 'both',
-  seconds: 15,
-  height: 1080,
-  quality: 'high' as BenchQuality,
-  sceneSeconds: 30,
-  grains: 500_000,
-  drive: '',
-  sizeMb: 1024,
-})
-type Prefs = ReturnType<typeof prefs.get>
-const set = (p: Partial<Prefs>) => prefs.set((s) => ({ ...s, ...p }))
-
-const WIDTHS: Record<number, number> = { 720: 1280, 1080: 1920, 1440: 2560, 2160: 3840 }
-
-function jobOf(p: Prefs, drive: string): BenchJob {
-  switch (p.tab) {
-    case 'render':
-      return { id: 'render', mode: p.mode, seconds: p.seconds }
-    case 'scene':
-      return { id: 'scene', width: WIDTHS[p.height]!, height: p.height, quality: p.quality, seconds: p.sceneSeconds }
-    case 'physics':
-      return { id: 'physics', grains: p.grains }
-    case 'memory':
-      return { id: 'memory', drive }
-    case 'disk':
-      return { id: 'disk', drive, sizeMb: p.sizeMb }
-    case 'ai':
-      return { id: 'ai' }
-  }
-}
 
 export default function BenchmarksPage() {
   const job = useJob('bench.status', 'bench.start', 'bench.stop', 330)
@@ -67,12 +36,11 @@ export default function BenchmarksPage() {
   const list = all.filter((e) => e.id === p.tab)
   const entry = list.find((e) => e.ts === picked) ?? list.at(-1) ?? null
   const live = current === p.tab && s ? s : null
-  const drives = setup.data?.drives ?? []
-  const drive = (drives.find((d) => d.letter === p.drive) ?? drives.find((d) => d.system) ?? drives[0])?.letter ?? ''
+  const drive = systemDrive(setup.data, p.drive)
 
   const start = async () => {
     setPicked(null)
-    const args = jobOf(p, drive)
+    const args = jobOf(p.tab, p, drive)
     if ((await job.start(args)) && args.id === 'scene' && import.meta.env.DEV && !window.__TAURI_INTERNALS__) {
       window.open(`/?lab=${encodeURIComponent(JSON.stringify({ view: 'bench', device: null, options: args }))}`)
     }

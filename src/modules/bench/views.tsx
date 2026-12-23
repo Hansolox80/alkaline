@@ -3,14 +3,20 @@ import { Badge, cn, DeltaText, Meter, Table, Td, Term, Th, Tr, type BadgeTone } 
 import { delta } from '@/lib/compare'
 import { num } from '@/lib/format'
 import { benchFrame } from '@/lib/ipc'
+import { metricText, parts } from '@/lib/measure'
 import type { AiModel, BenchEntry, BenchStatus, Metric } from '@/types/ipc'
-import { metric, metricText, parts } from './meta'
+import { metric } from './meta'
 
 /** Imagem publicada pelo backend, atualizada quando `version` muda. */
 export function FrameView({ version, children }: { version: number; children: ReactNode }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [shown, setShown] = useState(false)
   useEffect(() => {
+    // Zero: o último teste não foi este, então a imagem guardada é de outro.
+    if (!version) {
+      setShown(false)
+      return
+    }
     let alive = true
     benchFrame()
       .then((img) => {

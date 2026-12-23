@@ -37,21 +37,21 @@ const MAX_POINTS: usize = 600;
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartArgs {
-    cpu: bool,
-    gpu: bool,
+    pub cpu: bool,
+    pub gpu: bool,
     #[serde(default)]
-    kind: Kind,
+    pub kind: Kind,
     /// `0` = todos os processadores lógicos.
     #[serde(default)]
-    threads: usize,
+    pub threads: usize,
     /// `0` = até a pessoa parar.
     #[serde(default)]
-    seconds: u32,
-    cpu_limit: f64,
-    gpu_limit: f64,
+    pub seconds: u32,
+    pub cpu_limit: f64,
+    pub gpu_limit: f64,
     /// A pessoa aceitou um teste curto sem leitura de temperatura.
     #[serde(default)]
-    allow_blind: bool,
+    pub allow_blind: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -72,12 +72,12 @@ pub struct Peak {
 #[serde(rename_all = "camelCase")]
 pub struct Series {
     ts: Vec<u64>,
-    cpu_temp: Vec<Option<f32>>,
-    gpu_temp: Vec<Option<f32>>,
-    cpu_mhz: Vec<Option<f32>>,
-    gpu_mhz: Vec<Option<f32>>,
-    cpu_w: Vec<Option<f32>>,
-    gpu_w: Vec<Option<f32>>,
+    pub cpu_temp: Vec<Option<f32>>,
+    pub gpu_temp: Vec<Option<f32>>,
+    pub cpu_mhz: Vec<Option<f32>>,
+    pub gpu_mhz: Vec<Option<f32>>,
+    pub cpu_w: Vec<Option<f32>>,
+    pub gpu_w: Vec<Option<f32>>,
     #[serde(skip)]
     step: u32,
     #[serde(skip)]
@@ -151,21 +151,21 @@ pub struct GpuPart {
 #[serde(rename_all = "camelCase")]
 pub struct State {
     /// A janela 3D ainda está abrindo.
-    starting: bool,
-    elapsed: f64,
-    seconds: u32,
+    pub starting: bool,
+    pub elapsed: f64,
+    pub seconds: u32,
     cpu_limit: f64,
     gpu_limit: f64,
     blind: bool,
     cpu: Option<CpuPart>,
     gpu: Option<GpuPart>,
-    peak: Peak,
+    pub peak: Peak,
     /// Motivos de redução de clock vistos durante o teste.
     cpu_limits: Vec<Limit>,
     gpu_limits: Vec<Limit>,
     events: Vec<HwEvent>,
-    series: Series,
-    end: Option<End>,
+    pub series: Series,
+    pub end: Option<End>,
 }
 
 static W: LazyLock<Worker<State>> = LazyLock::new(Default::default);
@@ -233,15 +233,13 @@ fn hottest_gpu(s: &Snapshot) -> Option<f64> {
     s.gpus.iter().filter_map(|g| g.temp.get()).reduce(f64::max)
 }
 
-pub fn start(ctx: &Arc<Ctx>, a: StartArgs) -> Res<()> {
-    if !a.cpu && !a.gpu {
-        return Err(ApiError::invalid("Escolha CPU, GPU ou os dois."));
-    }
+/// Diz se o teste rodaria sem leitura de temperatura. Sem a concordância da pessoa, isso é um erro.
+pub fn check_sensors(ctx: &Ctx, cpu: bool, gpu: bool, allow_blind: bool) -> Res<bool> {
     let s = ctx.hub.latest();
-    let no_cpu = a.cpu && s.cpu.temp.get().is_none();
-    let no_gpu = a.gpu && hottest_gpu(&s).is_none() && !s.gpus.iter().any(|g| g.asleep);
+    let no_cpu = cpu && s.cpu.temp.get().is_none();
+    let no_gpu = gpu && hottest_gpu(&s).is_none() && !s.gpus.iter().any(|g| g.asleep);
     let blind = no_cpu || no_gpu;
-    if blind && !a.allow_blind {
+    if blind && !allow_blind {
         let what = if no_cpu { "da CPU" } else { "da GPU" };
         return Err(ApiError {
             code: "no_sensor",
@@ -250,6 +248,14 @@ pub fn start(ctx: &Arc<Ctx>, a: StartArgs) -> Res<()> {
             ),
         });
     }
+    Ok(blind)
+}
+
+pub fn start(ctx: &Arc<Ctx>, a: StartArgs) -> Res<()> {
+    if !a.cpu && !a.gpu {
+        return Err(ApiError::invalid("Escolha CPU, GPU ou os dois."));
+    }
+    let blind = check_sensors(ctx, a.cpu, a.gpu, a.allow_blind)?;
     let mut a = a;
     a.cpu_limit = a.cpu_limit.clamp(60.0, 105.0);
     a.gpu_limit = a.gpu_limit.clamp(60.0, 95.0);

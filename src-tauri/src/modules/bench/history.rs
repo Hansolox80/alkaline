@@ -21,6 +21,19 @@ pub enum Bench {
     Ai,
 }
 
+impl Bench {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Render => "Render CPU",
+            Self::Scene => "Cena 3D",
+            Self::Physics => "Física CPU",
+            Self::Memory => "Memória",
+            Self::Disk => "Disco",
+            Self::Ai => "IA local",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Metric {

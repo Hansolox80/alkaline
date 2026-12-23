@@ -251,6 +251,11 @@ export function LineChart({
       g.setLineDash([])
       g.fillStyle = token('mute')
       g.textAlign = 'right'
+      // Contorno na cor do cartão: o texto continua legível sobre a curva.
+      g.strokeStyle = token('card-bottom')
+      g.lineWidth = 4
+      g.lineJoin = 'round'
+      g.strokeText(r.label, right, y - 5)
       g.fillText(r.label, right, y - 5)
     }
 

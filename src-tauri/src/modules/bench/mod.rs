@@ -55,7 +55,7 @@ pub enum Job {
 }
 
 impl Job {
-    fn id(&self) -> Bench {
+    pub fn bench(&self) -> Bench {
         match self {
             Job::Render { .. } => Bench::Render,
             Job::Scene { .. } => Bench::Scene,
@@ -72,17 +72,17 @@ impl Job {
 pub struct State {
     id: Option<Bench>,
     /// Etapa atual, em texto.
-    phase: String,
+    pub phase: String,
     /// De 0 a 1.
-    progress: f64,
+    pub progress: f64,
     live: Vec<Metric>,
     curve: Vec<(f64, f64)>,
     /// Muda quando há uma imagem nova para buscar.
     frame: u32,
-    result: Option<Entry>,
+    pub result: Option<Entry>,
     /// Interrompido pela pessoa: nada foi salvo.
     stopped: bool,
-    error: Option<String>,
+    pub error: Option<String>,
 }
 
 static W: LazyLock<Worker<State>> = LazyLock::new(Default::default);
@@ -90,7 +90,7 @@ static W: LazyLock<Worker<State>> = LazyLock::new(Default::default);
 pub fn start(ctx: &Arc<Ctx>, job: Job) -> Res<()> {
     let heavy = Heavy::begin("benchmark")?;
     frames::clear();
-    let first = State { id: Some(job.id()), phase: "Preparando".into(), ..Default::default() };
+    let first = State { id: Some(job.bench()), phase: "Preparando".into(), ..Default::default() };
     let c = ctx.clone();
     W.start("benchmark", first, move |w| {
         let _heavy = heavy;
@@ -240,7 +240,7 @@ fn run(s: Stage, ctx: &Arc<Ctx>, job: &Job) -> Res<Option<Entry>> {
     let short = |v: f64| (v * 1000.0).round() / 1000.0;
     Ok(out.map(|o| Entry {
         ts: win::now_ms(),
-        id: job.id(),
+        id: job.bench(),
         config: o.config,
         key: o.key,
         score: o.score.map(f64::round),

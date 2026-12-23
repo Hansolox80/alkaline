@@ -106,6 +106,24 @@ pub fn local_day(ms: u64) -> i64 {
     (ms as i64 / 60_000 - bias as i64).div_euclid(1440)
 }
 
+/// "09/03/2025", no fuso do PC.
+pub fn local_date(ms: u64) -> String {
+    let (y, m, d) = civil(local_day(ms));
+    format!("{d:02}/{m:02}/{y}")
+}
+
+/// Dias desde 1970 → ano, mês e dia (calendário gregoriano).
+fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + (m <= 2) as i64, m, doy - (153 * mp + 2) / 5 + 1)
+}
+
 pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
@@ -346,6 +364,14 @@ pub fn wait_pid_exit(pid: u32, timeout: Duration) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dia_do_calendario() {
+        assert_eq!(civil(0), (1970, 1, 1));
+        assert_eq!(civil(19_782), (2024, 2, 29));
+        assert_eq!(civil(20_810), (2026, 12, 23));
+        assert_eq!(civil(-1), (1969, 12, 31));
+    }
 
     #[test]
     fn utf16_ida_e_volta() {

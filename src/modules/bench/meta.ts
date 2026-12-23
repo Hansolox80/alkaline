@@ -1,5 +1,4 @@
 import { Atom, Boxes, Bot, HardDrive, Image, MemoryStick, type LucideIcon } from 'lucide-react'
-import { num } from '@/lib/format'
 import type { BenchEntry, BenchId, Metric } from '@/types/ipc'
 
 interface Meta {
@@ -68,18 +67,6 @@ export const SHORT: Record<string, string> = {
   'rnd1.read': 'Leitura 4 KB',
   'rnd1.write': 'Gravação 4 KB',
 }
-
-const DIGITS: Record<string, number> = { pts: 0, FPS: 1, ns: 1, 'GB/s': 1, 'MB/s': 0, s: 2, 'µs': 0, GB: 1 }
-
-/** Número e unidade separados, para dar pesos diferentes na tela. */
-export function parts(m: Pick<Metric, 'value' | 'unit'>): [value: string, unit: string] {
-  if (m.unit === '×') return [`${num(m.value, 1)}×`, '']
-  if (m.unit === '/s') return [num(m.value, m.value < 100 ? 1 : 0), '/s']
-  const small = m.unit === 'MB/s' && m.value < 100
-  return [num(m.value, small ? 1 : (DIGITS[m.unit] ?? 1)), m.unit]
-}
-
-export const metricText = (m: Pick<Metric, 'value' | 'unit'>) => parts(m).filter(Boolean).join(' ')
 
 export const metric = (list: readonly Metric[], id: string): Metric | undefined => list.find((m) => m.id === id)
 

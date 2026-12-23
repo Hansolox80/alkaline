@@ -4,33 +4,33 @@ Legenda: `[ ]` pendente · `[x]` concluído (backend real + interface + verifica
 O número entre parênteses é o do catálogo de 32 funcionalidades.
 
 ## Onda 1 — Fundação, identidade e telemetria base
-- [ ] Projeto Tauri v2, contrato IPC tipado, modo `--cli`
-- [ ] Design system claro/escuro, barra de título própria, sidebar dos 6 pilares, rodapé de telemetria
-- [ ] Paleta de comandos (Ctrl + K), bandeja com janela destruída, instância única
-- [ ] Elevação em 1 clique preservando a aba
-- [ ] Provedores: Windows (PDH/NT), NVML/NVAPI, ADL, D3DKMT, WMI de fabricante, sidecar
-- [ ] (1) Visão geral + auditoria de saúde
-- [ ] (4) Sistema completo + inspetor PCIe/USB
-- [ ] (5) Sensores em tempo real
-- [ ] (6) Placa de vídeo
-- [ ] (8) Saúde de discos
-- [ ] (9) Energia e custo
-- [ ] (13) Exportação HTML/JSON/PNG e modo anonimizado
+- [x] Projeto Tauri v2, contrato IPC tipado, modo `--cli`
+- [x] Design system claro/escuro, barra de título própria, sidebar dos 6 pilares, rodapé de telemetria
+- [x] Paleta de comandos (Ctrl + K), bandeja com janela destruída, instância única
+- [x] Elevação em 1 clique preservando a aba
+- [x] Provedores: Windows (PDH/NT), NVML/NVAPI, ADL, D3DKMT, WMI de fabricante, sidecar
+- [x] (1) Visão geral + auditoria de saúde
+- [x] (4) Sistema completo + inspetor PCIe/USB
+- [x] (5) Sensores em tempo real
+- [x] (6) Placa de vídeo
+- [x] (8) Saúde de discos
+- [x] (9) Energia e custo
+- [x] (13) Exportação HTML/JSON/PNG e modo anonimizado
 
 ## Onda 2 — Diagnóstico profundo, Caixa-Preta, rede e periféricos
-- [ ] (3) Caixa-Preta de 15 min com detecção de queda
-- [ ] (7) Raio-X de throttling
-- [ ] (10) Tradutor de tela azul e crashes
-- [ ] (11) Latência DPC
-- [ ] (12) Quem está usando meu hardware
-- [ ] (24) Rede: origem do lag, bufferbloat, banda por processo, ping, LAN
-- [ ] (25) Periféricos: monitor, mouse, teclado, controle, áudio
+- [x] (3) Caixa-Preta de 15 min com detecção de queda
+- [x] (7) Raio-X de throttling
+- [x] (10) Tradutor de tela azul e crashes
+- [x] (11) Latência DPC
+- [x] (12) Quem está usando meu hardware
+- [x] (24) Rede: origem do lag, bufferbloat, banda por processo, ping, LAN
+- [x] (25) Periféricos: monitor, mouse, teclado, controle, áudio
 
 ## Onda 3 — Stress, benchmarks e snapshots
-- [ ] (19) Stress CPU/GPU com corte térmico
-- [ ] (20) Teste de RAM + vigia WHEA
-- [ ] (21) Seis benchmarks com histórico
-- [ ] (22) Snapshots e comparador
+- [x] (19) Stress CPU/GPU com corte térmico
+- [x] (20) Teste de RAM + vigia WHEA
+- [x] (21) Seis benchmarks com histórico
+- [x] (22) Snapshots e comparador
 
 ## Onda 4 — Jogos, overlay e automação
 - [ ] (14) FPS estimado

@@ -13,8 +13,8 @@ export default function Panel() {
   return (
     <Page title="Visão Geral" subtitle="Auditoria e diagnóstico de saúde do sistema em tempo real">
       <div className="grid grid-cols-6 gap-5">
-        <ThermalCard className="col-span-6 lg:col-span-4" />
-        <AuditCard className="col-span-6 lg:col-span-2" />
+        <ThermalCard className="col-span-6 xl:col-span-4" />
+        <AuditCard className="col-span-6 xl:col-span-2" />
         <CpuCard />
         <GpuCard />
         <StorageCard />

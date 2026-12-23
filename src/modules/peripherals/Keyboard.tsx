@@ -127,7 +127,7 @@ function View({ d, held, layout }: { d: KeysStatus; held: Held | undefined; layo
   return (
     <>
       <Card bodyClass="overflow-x-auto">
-        <div className="relative w-full min-w-[820px]" style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }} aria-label="Teclado na tela">
+        <div className="relative w-full min-w-[640px]" style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }} aria-label="Teclado na tela">
           {keys.map((k) => (
             <div
               key={k.code}

@@ -936,6 +936,54 @@ export interface BenchSetup {
   gpu: string | null
 }
 
+/* ───────────── Snapshots ───────────── */
+
+export type FactGroup = 'hardware' | 'versions' | 'settings' | 'idle' | 'load' | 'scores'
+
+export interface Fact {
+  /** Igual em todo snapshot que mede a mesma coisa do mesmo jeito. */
+  id: string
+  group: FactGroup
+  section?: string
+  label: string
+  text?: string
+  value?: number
+  unit?: string
+  better?: 'lower' | 'higher'
+}
+
+export interface Snap {
+  id: string
+  ts: number
+  name: string
+  note: string
+  facts: Fact[]
+  /** Ressalvas das medições. */
+  remarks: string[]
+}
+
+export interface SnapArgs {
+  name: string
+  note: string
+  /** `0` = não medir em repouso. */
+  idleSeconds: number
+  load: { cpu: boolean; gpu: boolean; seconds: number } | null
+  cpuLimit: number
+  gpuLimit: number
+  allowBlind?: boolean
+  bench: ({ use: 'last'; ts: number } | { use: 'now'; job: BenchJob })[]
+}
+
+export interface SnapStatus {
+  running: boolean
+  steps: { title: string; state: 'waiting' | 'running' | 'done' | 'failed' }[]
+  progress: number
+  detail: string
+  saved: string | null
+  stopped: boolean
+  error: string | null
+}
+
 /** Uma seção que falhou traz `error` no lugar dos dados. */
 export type Section<T> = T | { error: string }
 
@@ -1014,6 +1062,12 @@ export interface Commands {
   'bench.beat': { args: { renderer: string; fps: number; progress: number; frames: number[]; error: string | null }; res: boolean }
   'bench.results': { args: void; res: BenchEntry[] }
   'bench.deleteResult': { args: { ts: number }; res: null }
+  'snapshots.list': { args: void; res: Snap[] }
+  'snapshots.start': { args: SnapArgs; res: null }
+  'snapshots.status': { args: void; res: SnapStatus }
+  'snapshots.stop': { args: void; res: null }
+  'snapshots.rename': { args: { id: string; name: string; note: string }; res: null }
+  'snapshots.delete': { args: { id: string }; res: null }
 
   'network.info': { args: void; res: { adapter: NetAdapter | null } }
   'network.lagStart': { args: void; res: null }

@@ -16,6 +16,7 @@ pub mod overview;
 pub mod peripherals;
 pub mod ramtest;
 pub mod sensors;
+pub mod snapshots;
 pub mod stress;
 pub mod system;
 pub mod throttling;
@@ -31,6 +32,7 @@ pub fn start_background(ctx: &Arc<Ctx>) {
 
 /// Interrompe cargas pesadas quando a janela principal fecha.
 pub fn stop_tests() {
+    snapshots::shutdown();
     stress::shutdown();
     ramtest::shutdown();
     bench::shutdown();
