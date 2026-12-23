@@ -28,6 +28,7 @@ pub mod overview;
 pub mod peripherals;
 pub mod profiles;
 pub mod ramtest;
+pub mod rgb;
 pub mod sensors;
 pub mod snapshots;
 pub mod startup;
@@ -48,6 +49,7 @@ pub fn start_background(ctx: &Arc<Ctx>) {
     tuning::start(ctx);
     eco::start(ctx);
     fans::start(ctx);
+    rgb::start(ctx);
     profiles::start(ctx);
 }
 
@@ -70,6 +72,7 @@ pub fn shutdown(ctx: &Arc<Ctx>) {
     stop_tests();
     profiles::stop(ctx);
     fans::stop();
+    rgb::stop();
     blackbox::stop();
     latency::stop();
     activity::stop();

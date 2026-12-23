@@ -356,25 +356,15 @@ pub fn dns_reverse(ip: Ipv4Addr) -> Option<String> {
     (r == 0 && !s.is_empty()).then_some(s)
 }
 
-/// Conexões TCP estabelecidas por processo (IPv4 e IPv6).
-pub fn tcp_owners() -> std::collections::HashMap<u32, u32> {
-    let mut out = std::collections::HashMap::new();
-    // (família, tamanho da linha, posição do estado, posição do PID)
-    for (af, row, state, pid) in [(2u32, 24usize, 0usize, 20usize), (23, 56, 48, 52)] {
+/// Percorre a tabela TCP (IPv4 e IPv6): porta local, estado e processo de cada linha.
+fn tcp_rows(class: TCP_TABLE_CLASS, mut each: impl FnMut(u16, u32, u32)) {
+    // (família, tamanho da linha, posição do estado, da porta local e do PID)
+    for (af, row, state, port, pid) in [(2u32, 24usize, 0usize, 8usize, 20usize), (23, 56, 48, 20, 52)] {
         let mut size = 64u32 << 10;
         let mut buf = vec![];
         for _ in 0..4 {
             buf.resize(size as usize, 0u8);
-            let r = unsafe {
-                GetExtendedTcpTable(
-                    Some(buf.as_mut_ptr() as *mut _),
-                    &mut size,
-                    false,
-                    af,
-                    TCP_TABLE_OWNER_PID_CONNECTIONS,
-                    0,
-                )
-            };
+            let r = unsafe { GetExtendedTcpTable(Some(buf.as_mut_ptr() as *mut _), &mut size, false, af, class, 0) };
             // ERROR_INSUFFICIENT_BUFFER
             if r == 122 {
                 continue;
@@ -387,18 +377,44 @@ pub fn tcp_owners() -> std::collections::HashMap<u32, u32> {
         let u = |o: usize| super::win::read_pod::<u32>(&buf, o);
         for i in 0..u(0).unwrap_or(0) as usize {
             let o = 4 + i * row;
-            // 5 = MIB_TCP_STATE_ESTAB
-            if let (Some(5), Some(p)) = (u(o + state), u(o + pid)) {
-                *out.entry(p).or_insert(0) += 1;
+            if let (Some(st), Some(port), Some(p)) = (u(o + state), u(o + port), u(o + pid)) {
+                each((port as u16).swap_bytes(), st, p);
             }
         }
     }
+}
+
+/// Conexões TCP estabelecidas por processo.
+pub fn tcp_owners() -> std::collections::HashMap<u32, u32> {
+    let mut out = std::collections::HashMap::new();
+    tcp_rows(TCP_TABLE_OWNER_PID_CONNECTIONS, |_, state, pid| {
+        // 5 = MIB_TCP_STATE_ESTAB
+        if state == 5 {
+            *out.entry(pid).or_insert(0) += 1;
+        }
+    });
     out
+}
+
+/// Algum programa deste PC espera conexões nesta porta? Tentar conectar em uma porta fechada custa mais de um segundo.
+pub fn is_listening(port: u16) -> bool {
+    let mut found = false;
+    tcp_rows(TCP_TABLE_OWNER_PID_LISTENER, |p, _, _| found |= p == port);
+    found
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn porta_com_servidor() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        assert!(is_listening(port));
+        drop(l);
+        assert!(!is_listening(port));
+    }
 
     #[test]
     fn resolve_endereco_literal() {

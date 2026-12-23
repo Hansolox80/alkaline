@@ -9,7 +9,7 @@ import { toast } from '@/lib/toast'
 import type { GameProfile, GpuPreset, ProfilesStatus, RunningApp } from '@/types/ipc'
 import { PRESETS } from '../tuning/presets'
 
-const BLANK: GameProfile = { id: 0, name: '', exe: '', enabled: true, power: null, close: [], reopen: true, overlay: false, gpu: null, fanCurve: null }
+const BLANK: GameProfile = { id: 0, name: '', exe: '', enabled: true, power: null, close: [], reopen: true, overlay: false, gpu: null, fanCurve: null, rgb: null }
 
 /** Pedido vindo de "Jogos e saves": criar um perfil para aquele jogo. */
 function fromIntent(): { name: string; game: string } | null {
@@ -69,7 +69,7 @@ export default function ProfilesPage() {
             {d.profiles.length === 0 ? (
               <Card>
                 <Empty icon={SlidersHorizontal} title="Nenhum perfil ainda" action={create}>
-                  Um perfil pode trocar o plano de energia, limitar a placa de vídeo, ligar o overlay e fechar programas pesados enquanto o jogo estiver aberto.
+                  Um perfil pode trocar o plano de energia, limitar a placa de vídeo, mudar as luzes, ligar o overlay e fechar programas pesados enquanto o jogo estiver aberto.
                 </Empty>
               </Card>
             ) : (
@@ -127,7 +127,8 @@ function Active({ d }: { d: ProfilesStatus }) {
 function summary(p: GameProfile, d: ProfilesStatus): string {
   const plan = p.power && (d.plans.find((x) => x.guid === p.power)?.name ?? 'plano que não existe mais')
   const curve = p.fanCurve !== null && (d.curves.find((x) => x.id === p.fanCurve)?.name ?? 'apagada')
-  const parts = [plan && `plano ${plan}`, p.gpu && `GPU no nível ${PRESETS[p.gpu].label.toLowerCase()}`, curve && `ventoinhas na curva ${curve}`, p.overlay && 'liga o overlay', p.close.length > 0 && `fecha ${p.close.map((x) => x.split('\\').pop()!.replace(/\.exe$/i, '')).join(', ')}`].filter(Boolean)
+  const lights = p.rgb !== null && (d.lights.find((x) => x.id === p.rgb)?.name ?? 'apagada')
+  const parts = [plan && `plano ${plan}`, p.gpu && `GPU no nível ${PRESETS[p.gpu].label.toLowerCase()}`, curve && `ventoinhas na curva ${curve}`, lights && `luzes na predefinição ${lights}`, p.overlay && 'liga o overlay', p.close.length > 0 && `fecha ${p.close.map((x) => x.split('\\').pop()!.replace(/\.exe$/i, '')).join(', ')}`].filter(Boolean)
   const text = parts.join(', ')
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Nenhum ajuste escolhido'
 }
@@ -213,6 +214,15 @@ function Editor({ initial, d, onClose, onSave }: { initial: GameProfile; d: Prof
               <Select label="Curva das ventoinhas" value={p.fanCurve ?? 0} onChange={(v) => set({ fanCurve: v || null })} options={[{ value: 0, label: 'Não mudar' }, ...d.curves.map((x) => ({ value: x.id, label: x.name }))]} />
             </SettingRow>
           )}
+          <SettingRow title="Iluminação RGB" hint={d.lights.length ? undefined : 'Salve uma predefinição na tela RGB para escolher aqui.'}>
+            <Select
+              label="Iluminação RGB"
+              disabled={!d.lights.length}
+              value={p.rgb ?? 0}
+              onChange={(v) => set({ rgb: v || null })}
+              options={[{ value: 0, label: 'Não mudar' }, ...d.lights.map((x) => ({ value: x.id, label: x.name })), ...(p.rgb !== null && !d.lights.some((x) => x.id === p.rgb) ? [{ value: p.rgb, label: 'Predefinição apagada' }] : [])]}
+            />
+          </SettingRow>
           <SettingRow title="Overlay" hint="Liga com o jogo e desliga no fim.">
             <Toggle label="Ligar o overlay" checked={p.overlay} onChange={(overlay) => set({ overlay })} />
           </SettingRow>

@@ -1,5 +1,5 @@
 //! Perfis automáticos: quando um jogo abre, aplica as escolhas dele; quando fecha, devolve tudo.
-//! Módulo agregador: usa o overlay e as curvas de ventoinha.
+//! Módulo agregador: usa o overlay, as curvas de ventoinha e as predefinições de luzes.
 //!
 //! O que foi alterado fica gravado antes de valer. Se o app fechar no meio, a devolução acontece na próxima abertura.
 
@@ -11,7 +11,7 @@ use crate::core::sys::power;
 use crate::core::sys::protected::is_protected;
 use crate::core::win::{now_ms, process_path};
 use crate::core::{apps, procs, ApiError, Ctx, Res};
-use crate::modules::{fans, overlay};
+use crate::modules::{fans, overlay, rgb};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,6 +37,8 @@ pub struct Profile {
     pub gpu: Option<Preset>,
     /// Curva aplicada a todas as ventoinhas controláveis; ausente = não mexer.
     pub fan_curve: Option<u32>,
+    /// Predefinição de luzes durante o jogo; ausente = não mexer.
+    pub rgb: Option<u64>,
     /// Executáveis fechados quando o jogo abre.
     pub close: Vec<String>,
     /// Reabre os programas fechados quando o jogo termina.
@@ -207,6 +209,14 @@ fn begin(ctx: &Arc<Ctx>, p: &Profile) {
             Err(e) => done.push(format!("as ventoinhas não mudaram ({e})")),
         }
     }
+    if let Some(id) = p.rgb {
+        // O módulo de luzes grava em disco o que valia antes.
+        done.push(match rgb::hold(ctx, id) {
+            Ok((name, 0)) => format!("luzes na predefinição {name}, à espera de um componente conectado"),
+            Ok((name, _)) => format!("luzes na predefinição {name}"),
+            Err(e) => format!("as luzes não mudaram ({e})"),
+        });
+    }
     if p.overlay && !overlay::is_on() {
         overlay::turn_on(ctx);
         a.overlay = true;
@@ -264,6 +274,11 @@ fn finish(ctx: &Arc<Ctx>) {
         let _ = fans::set_game(ctx, None);
         done.push("ventoinhas de volta à escolha normal".into());
     }
+    match rgb::unhold(ctx) {
+        Ok(true) => done.push("luzes de antes de volta".into()),
+        Ok(false) => {}
+        Err(e) => done.push(format!("as luzes não voltaram ({e})")),
+    }
     if a.overlay {
         overlay::turn_off();
         done.push("overlay desligado".into());
@@ -292,6 +307,7 @@ pub struct Status {
     log: Vec<Event>,
     plans: Vec<power::Scheme>,
     curves: Vec<CurveName>,
+    lights: Vec<rgb::PresetName>,
 }
 
 #[derive(Serialize)]
@@ -316,8 +332,10 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
         }
     }
     let curves = fans::curves(ctx).into_iter().map(|(id, name)| CurveName { id, name }).collect();
+    let lights = rgb::preset_names(ctx);
     with(ctx, |s| Status {
         curves,
+        lights,
         profiles: s.profiles.clone(),
         active: s.active.clone(),
         log: s.log.iter().rev().cloned().collect(),
@@ -424,11 +442,12 @@ mod tests {
         assert!(status(&ctx, ()).unwrap().active.is_none());
         // O próprio teste faz o papel do jogo aberto.
         let me = process_path(std::process::id()).unwrap();
-        save(&ctx, Profile { id: 1, exe: me, enabled: true, name: "Jogo".into(), ..Default::default() }).unwrap();
+        let p = Profile { id: 1, exe: me, enabled: true, name: "Jogo".into(), rgb: Some(7), ..Default::default() };
+        save(&ctx, p).unwrap();
         tick(&ctx);
         let s = status(&ctx, ()).unwrap();
         assert_eq!(s.active.as_ref().unwrap().name, "Jogo");
-        assert!(s.log[0].text.starts_with("Jogo aberto"));
+        assert!(s.log[0].text.starts_with("Jogo aberto: as luzes não mudaram"), "{}", s.log[0].text);
         // Gravado em disco, para sobreviver a uma queda.
         let disk: Store = read_json(&ctx.paths.file(FILE)).unwrap();
         assert!(disk.active.is_some());

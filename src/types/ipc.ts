@@ -1314,6 +1314,8 @@ export interface GameProfile {
   gpu: GpuPreset | null
   /** Curva aplicada a todas as ventoinhas; `null` = não mexer. */
   fanCurve: number | null
+  /** Predefinição de luzes; `null` = não mexer. */
+  rgb: number | null
 }
 
 export interface ProfilesStatus {
@@ -1322,6 +1324,8 @@ export interface ProfilesStatus {
   log: { ts: number; profile: string; text: string }[]
   plans: { guid: string; name: string; active: boolean }[]
   curves: { id: number; name: string }[]
+  /** Predefinições de luzes salvas na tela RGB. */
+  lights: { id: number; name: string }[]
 }
 
 export interface RunningApp {
@@ -1549,6 +1553,75 @@ export interface Autostart {
 
 /* ───────────── Tabela de comandos ───────────── */
 
+export type RgbEffect = 'fixed' | 'breathing' | 'rainbow' | 'cpu_temp' | 'gpu_temp' | 'cpu_load' | 'audio' | 'off'
+export type RgbSource = 'openrgb' | 'icue' | 'chroma'
+export interface RgbLook {
+  effect: RgbEffect
+  /** "#RRGGBB" */
+  color: string
+  /** 0 a 100. */
+  brightness: number
+  /** 1 a 100. */
+  speed: number
+}
+export interface RgbZone {
+  name: string
+  leds: number
+  /** Iguais = tamanho fixo. */
+  min: number
+  max: number
+}
+export interface RgbComponent {
+  key: string
+  source: RgbSource
+  name: string
+  vendor: string
+  kind: string
+  zones: RgbZone[]
+  /** `slow`: cada mudança é gravada na memória do componente. */
+  ability: 'per_led' | 'single' | 'slow' | 'none'
+  /** Efeitos que o próprio componente sabe fazer. */
+  native: RgbEffect[]
+  /** Dados técnicos: nome e valor. */
+  info: [string, string][]
+  /** `null` = o alkaline não mexe nele. */
+  choice: { look: RgbLook; zones: Record<string, RgbLook> } | null
+  /** Cor média enviada por último. */
+  now: string | null
+  error: string | null
+}
+export interface RgbSourceInfo {
+  id: RgbSource
+  program: 'open' | 'installed' | 'missing'
+  /** O servidor do programa está respondendo. */
+  serving: boolean
+  state: 'absent' | 'connected' | 'failed'
+  version: string | null
+  error: string | null
+}
+export interface RgbStatus {
+  on: boolean
+  restoreOnStart: boolean
+  hardware: boolean
+  port: number
+  sources: RgbSourceInfo[]
+  /** Outros programas abertos que controlam as mesmas luzes. */
+  rivals: { name: string; controls: string; exe: string | null }[]
+  components: RgbComponent[]
+  presets: { id: number; name: string; components: number; current: boolean }[]
+  readings: { cpuTemp: boolean; gpuTemp: boolean }
+  /** Um perfil de jogo escolheu estas luzes. */
+  held: boolean
+  /** Quadros enviados por segundo. */
+  fps: number
+}
+export interface RgbLine {
+  seq: number
+  ts: number
+  source: RgbSource
+  text: string
+}
+
 export interface Commands {
   'app.info': { args: void; res: AppInfo }
   'app.live': { args: { since: number }; res: { snapshot: Snapshot; points: Point[] } }
@@ -1668,6 +1741,19 @@ export interface Commands {
 
   'tuning.status': { args: void; res: GpuTuning[] }
   'tuning.set': { args: { gpu: string; value: number | null; keep: boolean }; res: GpuTuning[] }
+  'rgb.status': { args: void; res: RgbStatus }
+  'rgb.enable': { args: { on: boolean }; res: RgbStatus }
+  'rgb.set': { args: { key?: string; zone?: number; look?: RgbLook }; res: RgbStatus }
+  'rgb.config': { args: { port?: number; restoreOnStart?: boolean; hardware?: boolean }; res: RgbStatus }
+  'rgb.open': { args: { source: RgbSource }; res: null }
+  'rgb.choose': { args: void; res: RgbStatus | null }
+  'rgb.refresh': { args: void; res: RgbStatus }
+  'rgb.resize': { args: { key: string; zone: number; leds: number }; res: RgbStatus }
+  'rgb.savePreset': { args: { name: string }; res: RgbStatus }
+  'rgb.applyPreset': { args: { id: number }; res: RgbStatus }
+  'rgb.deletePreset': { args: { id: number }; res: RgbStatus }
+  'rgb.console': { args: void; res: RgbLine[] }
+  'rgb.clearConsole': { args: void; res: null }
   'drivers.info': { args: void; res: DriversInfo }
   'drivers.check': { args: void; res: DriversCheck }
   'drivers.status': { args: void; res: DriversCheck }

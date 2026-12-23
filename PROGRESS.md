@@ -72,4 +72,20 @@ Limitações conhecidas do ambiente: sem hardware AMD, sem driver PawnIO e sem c
 
 **Validado no Alienware (parte 1)**: ligar e desfazer deixou o Registro idêntico ao original. Janela com 116,8 MB e 0,27% de CPU. A validação mostrou, e já foi corrigido: mapa de disco somando 60 GB a mais por causa de hard links, nomes internos na Inicialização, uma tarefa oculta que faltava, aparelhos USB divididos em várias linhas e componentes do Windows listados como programas.
 
+**Validado no Alienware (parte 2)**: 67 comandos com o contrato certo, Windows idêntico depois de desfazer, 80,9 MB em repouso e 117,6 MB depois de visitar todas as telas, entre 0,23% e 0,27% de CPU. Corrigido a partir dela: aparelhos USB sem nome, blocos do mapa de disco, textos que se contradiziam e um piso seguro no limite da GPU.
+
 **Corrigido na revisão**: o painel criava um dispositivo Direct3D só para montar a auditoria, o que carregava o driver da Intel no processo; a data da BIOS aparecia no formato americano; o teste da thread mais ocupada dependia de sorte com os núcleos cheios.
+
+## Onda 6 — Ecossistema, auditoria e empacotamento
+
+**Implementado**
+- Central de Drivers: versão instalada de GPU, chipset, rede e áudio, comparação com as páginas oficiais só depois de um clique, dispositivos com erro explicados e busca de drivers pelo Windows Update.
+- RGB por OpenRGB (protocolo 0 a 5), Corsair iCUE (biblioteca oficial carregada em runtime) e Razer Chroma (serviço local). Cada componente, ou cada zona dele, tem efeito, cor, brilho e velocidade. Predefinições podem ser escolhidas em um perfil de jogo.
+
+**Devolução das luzes**: o estado anterior é gravado em disco antes da primeira cor. Desligar, sair ou reabrir depois de uma queda devolve exatamente as cores de antes, zona por zona.
+
+**Validado**
+- OpenRGB 1.1 compilado do código oficial, com três componentes de teste dele: cor fixa, cor por zona, arco-íris a 25 quadros por segundo, conector ARGB com outro número de LEDs, queda do servidor, queda do alkaline e perfil de jogo. As cores finais ficaram iguais às iniciais em todos os casos.
+- iCUE e Chroma: só a sequência de chamadas, contra substitutos escritos a partir da documentação oficial. A biblioteca da Corsair carrega e responde que o iCUE não está aberto. **Falta validar com hardware Corsair e Razer.**
+
+**Corrigido**: mudar o número de LEDs de um conector fazia a devolução perder as cores antigas; as datas dos drivers caíam um dia antes no fuso do Brasil.

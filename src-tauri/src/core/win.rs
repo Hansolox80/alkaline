@@ -296,7 +296,7 @@ pub fn reveal(path: &std::path::Path) -> Res<()> {
     Ok(())
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct ProcEntry {
     pub pid: u32,
     pub parent: u32,

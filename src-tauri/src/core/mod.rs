@@ -2,6 +2,7 @@
 
 pub mod anonymize;
 pub mod apps;
+pub mod audio;
 pub mod autostart;
 pub mod b64;
 pub mod cmdline;

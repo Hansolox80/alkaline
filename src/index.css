@@ -223,6 +223,25 @@
   box-shadow: 0 0 0 1px var(--line-strong);
 }
 
+/* Faixa de matiz ou saturação do seletor de cor: aqui a cor é a própria informação. */
+.color-strip {
+  display: block;
+  width: 100%;
+  height: 10px;
+  appearance: none;
+  border-radius: 99px;
+  cursor: pointer;
+}
+.color-strip::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 99px;
+  background: transparent;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+}
+
 /* Área de arrastar da barra de título: os botões dentro dela continuam clicáveis. */
 [data-tauri-drag-region] button,
 [data-tauri-drag-region] input {

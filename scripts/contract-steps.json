@@ -67,5 +67,7 @@
   {"cmd": "bios.info"},
   {"cmd": "assistant.status"},
   {"cmd": "drivers.info"},
-  {"cmd": "drivers.status"}
+  {"cmd": "drivers.status"},
+  {"cmd": "rgb.status"},
+  {"cmd": "rgb.console"}
 ]

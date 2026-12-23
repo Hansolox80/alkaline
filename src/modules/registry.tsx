@@ -24,6 +24,7 @@ import {
   LayoutGrid,
   Leaf,
   Library,
+  Lightbulb,
   ListChecks,
   MemoryStick,
   Microchip,
@@ -463,6 +464,14 @@ export const PILLARS: Pillar[] = [
         icon: Usb,
         words: 'porta com serial arduino fantasma ausente dispositivo usb liberar comdb driver antigo',
         view: lazy(() => import('./usbcom/UsbCom')),
+      },
+      {
+        id: 'tools.rgb',
+        title: 'RGB',
+        about: 'Cores e efeitos dos componentes pelo OpenRGB, iCUE ou Razer Chroma',
+        icon: Lightbulb,
+        words: 'rgb led luz luzes cor cores iluminacao arco iris openrgb icue corsair razer chroma aura mystic fita argb teclado',
+        view: lazy(() => import('./rgb/Rgb')),
       },
       {
         id: 'tools.changes',

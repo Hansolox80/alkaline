@@ -25,7 +25,8 @@ src-tauri/src/
                      hwwatch (erros WHEA), frames (imagem ao vivo), frametimes (1% low), sys/* (Windows),
                      fps (medidor por ETW), hud (painel nativo em camadas), scan (varredura paralela de pastas),
                      wipe (limpeza que preserva arquivos em uso), store (nomes de apps da Loja), autostart,
-                     gpuctl (limite de watts ou clock da GPU), tweaks (ajustes do Windows reversíveis), folders, fmt
+                     gpuctl (limite de watts ou clock da GPU), tweaks (ajustes do Windows reversíveis), folders, fmt,
+                     audio (volume da saída), ip (conexões e portas), httpd (servidor local)
   modules/<modulo>/  um diretório por funcionalidade; não importam uns aos outros, só `core`
                      (exceção documentada: módulos agregadores `overview`, `export`, `snapshots`, `profiles`, `assistant`)
 src/
@@ -99,6 +100,12 @@ scripts/build-release.ps1   gera portátil e instalador
 - **Nomes da Loja** vêm como `ms-resource:`; `core::store` resolve pelo pacote. Nunca mostrar o nome interno.
 - **Memória do WebView2**: `App.tsx` pede uma coleta 2,5 s depois de trocar de tela; fora de foco por 30 s a janela passa
   ao nível baixo de memória. Só a lista de argumentos em `app.rs` vale: `--disable-features` repetido, o último ganha.
+- **Data de driver** é meia-noite em UTC: formate com `driverDate` (UI) ou `utc_date` (Rust), senão cai no dia anterior.
+- **IDs de dispositivo** (`DEVPKEY_Device_Parent` e afins) vêm com maiúsculas diferentes; compare sem diferenciar.
+- **Páginas de driver**: Intel e MSI respondem 403 a programas. Nesses casos só há link e aviso, nunca versão suposta.
+- **RGB**: uma thread só (`rgb::engine`) fala com OpenRGB, iCUE e Chroma. `rgb_original.json` guarda as cores de antes e some
+  ao devolver. Componentes `slow` gravam na própria memória: nada de animação neles. A biblioteca `icue\` (MIT) vai ao lado do exe.
+- **Conectar em porta fechada de localhost** demora mais de 1 s no Windows; confira antes com `core::ip::is_listening`.
 
 ## Verificações
 
