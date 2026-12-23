@@ -94,3 +94,23 @@ Limitações conhecidas do ambiente: sem hardware AMD, sem driver PawnIO e sem c
 - Porta serial com um cabo virtual: envio, retirada do cabo, volta e desligamento. **Falta validar com um display de verdade.**
 
 **Corrigido**: mudar o número de LEDs de um conector fazia a devolução perder as cores antigas; as datas dos drivers caíam um dia antes no fuso do Brasil.
+
+### Auditoria das 32 funcionalidades
+
+**O que foi feito**
+- Vazamentos na interface: 12 voltas pelas 48 telas, contando timers, listeners, observadores, áudio e microfone. Nada sobra ao sair de uma tela e a memória do JavaScript estabiliza em 5,7 MB.
+- Vazamentos no backend: todas as leituras repetidas e 16 recursos ligados e desligados várias vezes, contando handles e threads. Nenhum crescimento. Os dois testes ficaram no projeto (`cargo test -- --ignored`).
+- Arquivos corrompidos: 17 arquivos de dados com 8 tipos de defeito (vazio, cortado, binário, tipo trocado...). Todos os comandos responderam, sem queda.
+- Cliques e textos ao acaso: 3.888 ações nas 48 telas, com semente fixa para repetir.
+- As 48 telas conferidas nos dois temas, com e sem resultado.
+- Releitura de tudo que mexe em hardware, no Windows ou apaga arquivos.
+
+**Bugs corrigidos**
+- O corte térmico tratava uma telemetria travada como temperatura estável. Agora só leitura nova conta como sensor vivo, em cada parte.
+- O Modo Eco falhava inteiro se uma placa de vídeo recusasse o limite; perfis de jogo podiam não devolver tudo depois de uma queda ou se fossem desligados com o jogo aberto.
+- Uma falha no controle das ventoinhas agora sempre devolve o automático.
+- Duas gravações seguidas do mesmo arquivo podiam se atropelar; um antivírus segurando o arquivo fazia a gravação falhar.
+- Histórico de restauração ilegível era tratado como vazio. Agora ele é guardado à parte e, se não puder ser aberto, nada é alterado no Windows.
+- Falhas internas eram silenciosas. Agora vão para `erros.log` (só neste PC) e a tela em uso avisa.
+- Botões de copiar sem aviso de erro; aviso de Admin para quem já era Admin; pasta temporária recém-criada por um instalador podia ser apagada.
+- Fases do teste de bufferbloat sem nome no gráfico; título da auditoria cortado em janelas menores.

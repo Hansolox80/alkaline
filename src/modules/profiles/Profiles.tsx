@@ -181,6 +181,7 @@ function Editor({ initial, d, onClose, onSave }: { initial: GameProfile; d: Prof
       }
     >
       <div className="flex flex-col gap-3 pt-2 text-ink">
+        {d.active?.profile === initial.id && <Note>O jogo está aberto. O que você mudar aqui vale na próxima vez que ele abrir.</Note>}
         {initial.id === 0 && (games.data?.length ?? 0) > 0 && (
           <Select
             label="Jogo instalado"
@@ -199,10 +200,11 @@ function Editor({ initial, d, onClose, onSave }: { initial: GameProfile; d: Prof
         </div>
         <div className="mt-2">
           <SettingRow title="Plano de energia">
-            <Select label="Plano de energia" value={p.power ?? ''} onChange={(v) => set({ power: v || null })} options={[{ value: '', label: 'Não mudar' }, ...d.plans.map((x) => ({ value: x.guid, label: x.name }))]} />
+            <Select className="w-56" label="Plano de energia" value={p.power ?? ''} onChange={(v) => set({ power: v || null })} options={[{ value: '', label: 'Não mudar' }, ...d.plans.map((x) => ({ value: x.guid, label: x.name }))]} />
           </SettingRow>
           <SettingRow title="Limite da placa de vídeo" hint={admin}>
             <Select
+              className="w-56"
               label="Limite da placa de vídeo"
               value={p.gpu ?? ''}
               onChange={(v) => set({ gpu: (v || null) as GpuPreset | null })}
@@ -211,11 +213,12 @@ function Editor({ initial, d, onClose, onSave }: { initial: GameProfile; d: Prof
           </SettingRow>
           {d.curves.length > 0 && (
             <SettingRow title="Curva das ventoinhas" hint={admin}>
-              <Select label="Curva das ventoinhas" value={p.fanCurve ?? 0} onChange={(v) => set({ fanCurve: v || null })} options={[{ value: 0, label: 'Não mudar' }, ...d.curves.map((x) => ({ value: x.id, label: x.name }))]} />
+              <Select className="w-56" label="Curva das ventoinhas" value={p.fanCurve ?? 0} onChange={(v) => set({ fanCurve: v || null })} options={[{ value: 0, label: 'Não mudar' }, ...d.curves.map((x) => ({ value: x.id, label: x.name }))]} />
             </SettingRow>
           )}
           <SettingRow title="Iluminação RGB" hint={d.lights.length ? undefined : 'Salve uma predefinição na tela RGB para escolher aqui.'}>
             <Select
+              className="w-56"
               label="Iluminação RGB"
               disabled={!d.lights.length}
               value={p.rgb ?? 0}

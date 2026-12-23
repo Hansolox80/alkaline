@@ -1,12 +1,12 @@
 import { ArrowUpRight, Check, CircuitBoard, Copy, Gpu, RefreshCw, Settings2, TriangleAlert } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Badge, Button, Card, cn, Empty, IconButton, KV, Meter, Note, Page, Resolve, SearchInput, Table, Td, Th, Toggle, Tr } from '@/components/ui'
+import { copy } from '@/lib/copy'
 import { openExternal } from '@/lib/app'
 import { ago, driverDate, fold, isoDate, plural, size } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { useJob } from '@/lib/job'
 import { persisted, useStore } from '@/lib/store'
-import { toast } from '@/lib/toast'
 import type { BoardDriver, DeviceProblem, DriverOffer, DriverPackage, DriversInfo, GpuDriver, LatestDriver, OfficialLink } from '@/types/ipc'
 
 const prefs = persisted('alkaline.drivers', { online: false })
@@ -184,9 +184,7 @@ function BoardCard({ b }: { b: BoardDriver }) {
                       <IconButton
                         icon={Copy}
                         label="Copiar etiqueta de serviço"
-                        onClick={() => {
-                          void navigator.clipboard.writeText(tag).then(() => toast.ok('Etiqueta copiada.'))
-                        }}
+                        onClick={() => void copy(tag, 'Etiqueta copiada.')}
                       />
                     </span>,
                   ] as [string, ReactNode],
@@ -232,9 +230,7 @@ function ProblemRow({ p }: { p: DeviceProblem }) {
             size="sm"
             icon={Copy}
             tip={id}
-            onClick={() => {
-              void navigator.clipboard.writeText(id).then(() => toast.ok('Código do hardware copiado.'))
-            }}
+            onClick={() => void copy(id, 'Código do hardware copiado.')}
           >
             Copiar código
           </Button>

@@ -306,7 +306,10 @@ fn run(w: &'static Worker<State>, bytes: u64, passes: u32) -> Res<End> {
         End::new(
             Outcome::Failed,
             if errors == 1 { "1 erro de memória".into() } else { format!("{errors} erros de memória") },
-            "A RAM devolveu dados diferentes dos gravados. Desative o XMP/EXPO e teste de novo. Se continuar, teste um pente por vez.",
+            format!(
+                "A RAM devolveu dados diferentes dos gravados. Desative o XMP/EXPO e teste de novo. Se continuar, teste um pente por vez.{}",
+                events.first().map(|e| format!(" O Windows também registrou: {}.", e.text)).unwrap_or_default()
+            ),
         )
     } else if let Some(e) = events.first() {
         End::new(

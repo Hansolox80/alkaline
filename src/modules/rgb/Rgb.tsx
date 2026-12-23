@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { Badge, Button, Card, cn, Empty, IconButton, Modal, Note, NumberInput, Page, Resolve, SettingRow, TextInput, Toggle } from '@/components/ui'
+import { copy } from '@/lib/copy'
 import { openExternal } from '@/lib/app'
 import { fail } from '@/lib/fail'
 import { plural, time } from '@/lib/format'
@@ -356,11 +357,10 @@ function Console({ s }: { s: RgbStatus }) {
   const [open, setOpen] = useState(false)
   const q = useApi('rgb.console', undefined, { every: 1000, enabled: open })
   const lines = q.data ?? []
-  const copy = async () => {
+  const copyAll = () => {
     const parts = s.components.map((c) => [`${NAMES[c.source]}: ${c.name}`, ...c.info.map(([k, v]) => `  ${k}: ${v}`)].join('\n'))
     const log = lines.map((l) => `${time(l.ts)}  ${NAMES[l.source]}  ${l.text}`)
-    await navigator.clipboard.writeText([...parts, '', ...log].join('\n'))
-    toast.ok('Copiado.')
+    void copy([...parts, '', ...log].join('\n'), 'Copiado.')
   }
   return (
     <Card>
@@ -371,7 +371,7 @@ function Console({ s }: { s: RgbStatus }) {
         </button>
         {open && (
           <div className="flex gap-2">
-            <Button size="sm" icon={Copy} disabled={lines.length === 0} onClick={() => void copy()}>
+            <Button size="sm" icon={Copy} disabled={lines.length === 0} onClick={copyAll}>
               Copiar
             </Button>
             <Button size="sm" onClick={() => void api('rgb.clearConsole').then(q.refresh, fail)}>

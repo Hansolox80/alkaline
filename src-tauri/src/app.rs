@@ -8,7 +8,7 @@ use crate::core::host::{self, Event};
 use crate::core::paths::Paths;
 use crate::core::reg::{self, Hive};
 use crate::core::win::{shell_open, wait_pid_exit, wide};
-use crate::core::{ApiError, Ctx, Res};
+use crate::core::{errlog, ApiError, Ctx, Res};
 use crate::{modules, routes};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
@@ -92,8 +92,10 @@ pub fn run(launch: Launch) {
     if let Some(a) = launch.browser_args {
         let _ = EXTRA_ARGS.set(a);
     }
+    let paths = Paths::discover();
+    errlog::install(&paths.root);
     host::start();
-    let ctx = Ctx::new(Paths::discover());
+    let ctx = Ctx::new(paths);
     if let Some(t) = &launch.tab {
         let _ = ctx.update_config(|c| c.last_tab = t.clone());
     }

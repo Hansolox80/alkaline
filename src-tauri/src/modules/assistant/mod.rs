@@ -370,13 +370,15 @@ mod tests {
         let ctx = Ctx::new(Paths::at(temp_dir("assistente2")));
         let t = Tweak::WindowedOptimizations;
         let before = t.is_on().unwrap();
-        t.set(&ctx.rollback, "preparo", false).unwrap();
+        // O preparo tem registro próprio: no mesmo histórico, voltar ao valor de fábrica encerraria a alteração.
+        let prep = Ctx::new(Paths::at(temp_dir("assistente-preparo")));
+        t.set(&prep.rollback, "preparo", false).unwrap();
         let r = apply(&ctx, ApplyArgs { targets: vec!["tweak:windowed_optimizations".into()] }).unwrap();
         assert!(r.failed.is_empty() && t.is_on().unwrap());
         assert_eq!(ctx.rollback.active_of(MODULE).len(), 1);
         undo(&ctx, ()).unwrap();
         assert!(!t.is_on().unwrap() && ctx.rollback.active_of(MODULE).is_empty());
-        ctx.rollback.revert_all(None);
+        prep.rollback.revert_all(None);
         assert_eq!(t.is_on().unwrap(), before);
         assert!(apply(&ctx, ApplyArgs { targets: vec!["display:x".into()] }).is_err());
     }

@@ -5,7 +5,7 @@
 
 use super::error::{ApiError, Res};
 use super::gpuctl;
-use super::paths::{read_json, write_json, Paths};
+use super::paths::{insist, write_json, Paths};
 use super::reg::{self, Hive, RegValue};
 use super::sys::{devices, display, firewall, mouse, power, tasks};
 use super::win::{boot_id, boot_time_ms, now_ms};
@@ -264,6 +264,10 @@ struct History {
 pub struct Rollback {
     file: PathBuf,
     data: Mutex<History>,
+    /// O arquivo existe, mas não abriu. Gravar por cima perderia os valores originais que estão nele.
+    blocked: bool,
+    /// Cópia de um histórico que não pôde ser lido nesta abertura.
+    lost: Option<PathBuf>,
 }
 
 const MAX_REVERTED: usize = 200;
@@ -271,18 +275,34 @@ const MAX_REVERTED: usize = 200;
 impl Rollback {
     pub fn load(paths: &Paths) -> Self {
         let file = paths.file("rollback_history.json");
-        let mut data = read_json::<History>(&file).unwrap_or_else(|| {
-            // Um histórico ilegível ainda pode conter valores originais: guarda uma cópia em vez de sobrescrever.
-            if file.exists() {
-                let _ = std::fs::rename(&file, file.with_extension(format!("ilegivel-{}.json", now_ms())));
-            }
-            History::default()
-        });
+        let (mut data, mut blocked, mut lost) = (History::default(), false, None);
+        match insist(|| std::fs::read(&file)) {
+            Ok(b) => match serde_json::from_slice(&b) {
+                Ok(h) => data = h,
+                // Um histórico ilegível ainda pode conter valores originais: guarda uma cópia em vez de sobrescrever.
+                Err(_) => {
+                    let copy = file.with_extension(format!("ilegivel-{}.json", now_ms()));
+                    blocked = std::fs::rename(&file, &copy).is_err();
+                    lost = Some(if blocked { file.clone() } else { copy });
+                }
+            },
+            Err(e) => blocked = e.kind() != std::io::ErrorKind::NotFound,
+        }
         expire(&mut data, boot_id());
-        Self { file, data: Mutex::new(data) }
+        Self { file, data: Mutex::new(data), blocked, lost }
+    }
+
+    pub fn lost(&self) -> Option<&PathBuf> {
+        self.lost.as_ref()
     }
 
     fn save(&self, h: &mut History) -> Res<()> {
+        if self.blocked {
+            return Err(ApiError::new(
+                "O histórico de restauração está bloqueado por outro programa, então nada foi alterado. \
+                 Feche o alkaline e abra de novo.",
+            ));
+        }
         h.version = 1;
         // Itens já revertidos viram só histórico; limita o tamanho do arquivo.
         let reverted = h.entries.iter().filter(|e| e.status == Status::Reverted).count();
@@ -321,7 +341,11 @@ impl Rollback {
             boot: change.is_volatile().then(boot_id),
             change: change.clone(),
         });
-        self.save(&mut h)?;
+        if let Err(e) = self.save(&mut h) {
+            // Sem o registro em disco, a alteração não acontece.
+            h.entries.pop();
+            return Err(e);
+        }
         match change.apply() {
             Ok(()) => {
                 if let Some(e) = h.entries.iter_mut().find(|e| e.id == id) {
@@ -463,6 +487,28 @@ mod tests {
         rb.revert(id).unwrap();
         assert_eq!(reg::read(Hive::Hkcu, K, "novo").unwrap(), None);
         rb.revert(id).unwrap(); // idempotente
+    }
+
+    #[test]
+    fn sem_registro_em_disco_nada_muda() {
+        let p = Paths::at(temp_dir("rb-bloq"));
+        reg::delete_value(Hive::Hkcu, K, "bloq").unwrap();
+        // Uma pasta no lugar do arquivo: existe, mas não abre.
+        std::fs::create_dir(p.file("rollback_history.json")).unwrap();
+        let rb = Rollback::load(&p);
+        assert!(rb.apply("t", "x", change("bloq", set(1))).is_err());
+        assert_eq!(reg::read(Hive::Hkcu, K, "bloq").unwrap(), None);
+        assert_eq!(rb.active_count(), 0, "o que não aconteceu não aparece na lista");
+    }
+
+    #[test]
+    fn historico_ilegivel_e_guardado() {
+        let p = Paths::at(temp_dir("rb-lixo"));
+        std::fs::write(p.file("rollback_history.json"), b"{\"version\":1,\"entries\":[{\"id\":").unwrap();
+        let rb = Rollback::load(&p);
+        assert!(std::fs::read_to_string(rb.lost().unwrap()).unwrap().starts_with("{\"version\""));
+        assert!(!p.file("rollback_history.json").exists() && rb.save(&mut rb.data.lock()).is_ok());
+        assert!(Rollback::load(&p).lost().is_none());
     }
 
     #[test]

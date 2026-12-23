@@ -188,17 +188,20 @@ mod tests {
 
     #[test]
     fn respeita_a_idade_minima() {
+        use std::os::windows::fs::OpenOptionsExt;
         let r = temp_dir("cleaner");
         let d = r.join("Temp");
+        let age = |p: &str| {
+            // Pastas só abrem com FILE_FLAG_BACKUP_SEMANTICS.
+            let f = std::fs::File::options().write(true).custom_flags(0x0200_0000).open(d.join(p)).unwrap();
+            f.set_modified(std::time::SystemTime::now() - Duration::from_secs(48 * 3600)).unwrap();
+        };
         std::fs::create_dir_all(d.join("instalador")).unwrap();
+        std::fs::create_dir_all(d.join("recem-criada")).unwrap();
         std::fs::write(d.join(r"instalador\velho.tmp"), vec![1u8; 8192]).unwrap();
         std::fs::write(d.join("novo.tmp"), vec![1u8; 8192]).unwrap();
-        std::fs::File::options()
-            .write(true)
-            .open(d.join(r"instalador\velho.tmp"))
-            .unwrap()
-            .set_modified(std::time::SystemTime::now() - Duration::from_secs(48 * 3600))
-            .unwrap();
+        age(r"instalador\velho.tmp");
+        age("instalador");
         let p = Place {
             id: "t",
             group: "temp",
@@ -213,6 +216,7 @@ mod tests {
         let f = empty(&p, &AtomicBool::new(false));
         assert_eq!((f.files, f.kept), (1, 0), "{f:?}");
         assert!(d.join("novo.tmp").exists() && !d.join("instalador").exists());
+        assert!(d.join("recem-criada").exists(), "um programa aberto pode estar prestes a usá-la");
         std::fs::remove_dir_all(r).unwrap();
     }
 }

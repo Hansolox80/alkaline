@@ -184,7 +184,10 @@ impl Meter {
             &[p(DXGI, 0x2, DXGI_PRESENT), p(D3D9, 0x2, D3D9_PRESENT), p(DXGKRNL, 0x800_0000, KERNEL_PRESENT)],
             move |e| sink.lock().event(e),
         )
-        .map_err(|e| if e.code == "requires_admin" { ApiError::admin("Medir o FPS") } else { e })?;
+        .map_err(|e| match e.code {
+            "requires_admin" => ApiError::admin("Medir o FPS"),
+            _ => e.context("O Windows não liberou a medição de FPS"),
+        })?;
         let stop = Arc::new(AtomicBool::new(false));
         let target = Arc::new(Mutex::new(None));
         let (f, t, s, h) = (frames.clone(), target.clone(), stop.clone(), hub.clone());

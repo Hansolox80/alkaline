@@ -36,7 +36,8 @@ export function AuditCard({ className }: { className?: string }) {
           <>
             <Badge tone={tone(data.score)} tip={`Nota ${data.score} de 100. Cada pendência desconta pontos conforme a gravidade.`}>
               <span className="num">
-                {data.score} · {scoreLabel(data.score)}
+                {data.score}
+                <span className="max-[1340px]:hidden"> · {scoreLabel(data.score)}</span>
               </span>
             </Badge>
             <IconButton

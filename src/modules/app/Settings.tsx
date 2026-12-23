@@ -67,6 +67,20 @@ export default function Settings() {
         <p className="mt-4 text-[13px] text-mute">
           O alkaline não envia nada para a internet. Os testes de rede e a busca por drivers só se conectam quando você clica neles.
         </p>
+        {app.errorLog && (
+          <div className="mt-4">
+            <Note
+              tone="warn"
+              action={
+                <Button size="sm" onClick={() => void api('app.reveal', { target: app.errorLog! }).catch((e) => toast.error(errorText(e)))}>
+                  Mostrar arquivo
+                </Button>
+              }
+            >
+              O alkaline registrou uma falha interna. Os detalhes ficam só neste PC, em erros.log.
+            </Note>
+          </div>
+        )}
         <div className="mt-4 flex gap-2">
           <Button icon={FolderOpen} onClick={() => void api('app.reveal', { target: app.dataDir }).catch((e) => toast.error(errorText(e)))}>
             Abrir pasta de dados

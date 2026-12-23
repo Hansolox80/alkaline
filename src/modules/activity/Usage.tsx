@@ -2,10 +2,14 @@ import { Camera, Lock, Mic } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Badge, Button, Card, Empty, Loading, Meter, Note, Page, Resolve, SearchInput, Segmented } from '@/components/ui'
 import { ago, dateTime, fold, mem, num, pct, plural, rate } from '@/lib/format'
+import { useApp } from '@/lib/app'
 import { useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
 import { useSnapshot } from '@/lib/telemetry'
 import type { ActivityStatus, AppUsage } from '@/types/ipc'
+
+/** Já em modo completo e mesmo assim sem a velocidade por programa. */
+export const NET_DENIED = 'O Windows não liberou a velocidade por programa. Feche outros programas que medem a rede e reabra esta tela. Abaixo, as conexões abertas por cada um.'
 
 export type Resource = 'cpu' | 'memory' | 'gpu' | 'disk' | 'net'
 
@@ -82,7 +86,9 @@ const OPTIONS = [
   { value: 'net', label: 'Rede' },
 ] as const satisfies { value: Resource; label: string }[]
 
-export function AdminNote({ children }: { children: string }) {
+/** Aviso do que falta sem o modo completo. `denied` é o texto de quem já é Admin e mesmo assim não recebeu a medição. */
+export function AdminNote({ children, denied }: { children: string; denied: string }) {
+  if (useApp()?.elevated) return <Note tone="warn">{denied}</Note>
   return (
     <Note
       icon={Lock}
@@ -111,14 +117,14 @@ export default function Usage() {
         <Resolve q={q} loading="Medindo o uso">
           {(d) => (
             <>
-              {by === 'disk' && !d.diskExact && (
+              {d.ready && by === 'disk' && !d.diskExact && (
                 <div className="mb-2">
-                  <AdminNote>Sem o modo completo, os números incluem rede e outros dispositivos, não só o disco.</AdminNote>
+                  <AdminNote denied="O Windows não informou o uso exato do disco: os números incluem rede e outros dispositivos.">Sem o modo completo, os números incluem rede e outros dispositivos, não só o disco.</AdminNote>
                 </div>
               )}
-              {by === 'net' && d.apps.every((a) => a.down === null) && (
+              {d.ready && by === 'net' && d.apps.every((a) => a.down === null) && (
                 <div className="mb-2">
-                  <AdminNote>A velocidade por programa exige o modo completo. Abaixo, as conexões abertas por cada um.</AdminNote>
+                  <AdminNote denied={NET_DENIED}>A velocidade por programa exige o modo completo. Abaixo, as conexões abertas por cada um.</AdminNote>
                 </div>
               )}
               <AppList d={d} by={by} limit={all ? 200 : 12} query={text} />

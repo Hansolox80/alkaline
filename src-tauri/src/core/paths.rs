@@ -32,8 +32,25 @@ impl Paths {
     }
 }
 
+/// Um antivírus ou um backup pode segurar o arquivo por instantes. Insiste por até um segundo antes de desistir.
+pub fn insist<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    for _ in 0..20 {
+        match f() {
+            // Acesso negado, compartilhamento e bloqueio.
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => {
+                std::thread::sleep(std::time::Duration::from_millis(50))
+            }
+            r => return r,
+        }
+    }
+    f()
+}
+
 /// Grava em arquivo temporário, sincroniza e renomeia: uma queda de energia nunca deixa o arquivo pela metade.
 pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    // Dois pedidos para o mesmo arquivo usariam o mesmo temporário, e um levaria o do outro.
+    static TURN: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let _turn = TURN.lock();
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -43,7 +60,7 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
         f.write_all(data)?;
         f.sync_all()?;
     }
-    std::fs::rename(&tmp, path)
+    insist(|| std::fs::rename(&tmp, path))
 }
 
 pub fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
@@ -53,7 +70,7 @@ pub fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> std::io::Resul
 
 /// Lê JSON; se o arquivo existir mas estiver corrompido, guarda uma cópia `.corrompido` e devolve `None`.
 pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
-    let data = std::fs::read(path).ok()?;
+    let data = insist(|| std::fs::read(path)).ok()?;
     match serde_json::from_slice(&data) {
         Ok(v) => Some(v),
         Err(_) => {
@@ -74,6 +91,19 @@ pub fn temp_dir(tag: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gravacoes_ao_mesmo_tempo_nao_se_atropelam() {
+        let f = temp_dir("juntas").join("a.json");
+        std::thread::scope(|s| {
+            for n in 0..6u32 {
+                let f = &f;
+                s.spawn(move || (0..25).for_each(|_| write_json(f, &vec![n; 200]).unwrap()));
+            }
+        });
+        let v: Vec<u32> = read_json(&f).unwrap();
+        assert!(v.len() == 200 && v.iter().all(|x| *x == v[0]));
+    }
 
     #[test]
     fn escrita_atomica_substitui_e_nao_deixa_tmp() {

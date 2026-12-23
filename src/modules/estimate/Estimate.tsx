@@ -237,13 +237,14 @@ function OnlineSetup({ c }: { c: Config }) {
   const [key, setKey] = useState(c.howmanyfpsKey)
   const changed = url.trim() !== c.howmanyfpsUrl || key.trim() !== c.howmanyfpsKey
   const active = Boolean(c.howmanyfpsKey && c.howmanyfpsUrl)
+  const bad = url.trim() !== '' && !/^https:\/\/\S+$/.test(url.trim())
   return (
     <Card
       title="Consulta online opcional"
       subtitle="Com uma chave do HowManyFPS, você compara a estimativa com a base deles, um jogo por vez. A chave é pedida no site howmanyfps.com/developer-api."
       action={active && <Badge tone="ok">Ativa</Badge>}
     >
-      <SettingRow title="Endereço da API" hint="Enviado pelo HowManyFPS junto com a chave.">
+      <SettingRow title="Endereço da API" hint={bad ? 'O endereço precisa começar com https://.' : 'Enviado pelo HowManyFPS junto com a chave.'}>
         <TextInput className="w-96" aria-label="Endereço da API" placeholder="https://" value={url} onChange={(e) => setUrl(e.target.value)} />
       </SettingRow>
       <SettingRow title="Chave" hint="Fica guardada só neste PC.">
@@ -259,7 +260,7 @@ function OnlineSetup({ c }: { c: Config }) {
             { value: 'x-api-key', label: 'X-API-Key' },
           ]}
         />
-        <Button variant="primary" disabled={!changed} onClick={() => void setConfig({ howmanyfpsUrl: url.trim(), howmanyfpsKey: key.trim() })}>
+        <Button variant="primary" disabled={!changed || bad} onClick={() => void setConfig({ howmanyfpsUrl: url.trim(), howmanyfpsKey: key.trim() })}>
           Salvar
         </Button>
       </SettingRow>

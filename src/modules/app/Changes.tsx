@@ -21,12 +21,14 @@ const MODULES: Record<string, string> = {
   fans: 'Ventoinhas',
   profiles: 'Perfis de jogo',
   drivers: 'Drivers',
+  remote: 'Painel remoto',
   autostart: 'Abrir com o Windows',
   app: 'alkaline',
 }
 
 export default function Changes() {
   const q = useApi('app.changes')
+  const lost = useApp()?.lostHistory
   const [busy, setBusy] = useState<number | 'all' | null>(null)
   const list = q.data ?? []
   const active = list.filter((c) => c.status !== 'reverted')
@@ -75,6 +77,18 @@ export default function Changes() {
         </Button>
       }
     >
+      {lost && (
+        <Note
+          tone="warn"
+          action={
+            <Button size="sm" onClick={() => void api('app.reveal', { target: lost }).catch((e) => toast.error(errorText(e)))}>
+              Mostrar arquivo
+            </Button>
+          }
+        >
+          O histórico anterior estava danificado e não pôde ser lido. O alkaline guardou uma cópia dele e começou outro.
+        </Note>
+      )}
       <Resolve q={q}>
         {() =>
           list.length === 0 ? (

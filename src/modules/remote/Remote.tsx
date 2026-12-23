@@ -1,6 +1,7 @@
 import { Copy, KeyRound, LocateFixed, PictureInPicture2, ShieldAlert, Smartphone } from 'lucide-react'
 import { useState } from 'react'
 import { Badge, Button, Card, IconButton, Note, NumberInput, Page, Resolve, Segmented, Select, SettingRow, Slider, Toggle } from '@/components/ui'
+import { copy } from '@/lib/copy'
 import { useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
 import { num, pct, plural, time } from '@/lib/format'
@@ -49,10 +50,6 @@ function Phone({ s, run }: { s: RemoteStatus['phone']; run: Run }) {
     await run(() => api('remote.enable', { on }))
     setBusy(false)
   }
-  const copy = async (url: string) => {
-    await navigator.clipboard.writeText(url)
-    toast.ok('Endereço copiado. Quem tiver este endereço vê o painel.')
-  }
   return (
     <Card title="No celular" subtitle="Uma página com CPU, GPU, RAM, rede e FPS. Ela só mostra: o celular não altera nada no PC." action={<Toggle label="Painel no celular" checked={s.on} disabled={busy} onChange={(on) => void turn(on)} />}>
       {s.on && !a && <Note tone="warn">Este PC não está em uma rede local agora. Conecte-o ao Wi-Fi ou ao roteador.</Note>}
@@ -79,7 +76,7 @@ function Phone({ s, run }: { s: RemoteStatus['phone']; run: Run }) {
               )}
               <div className="mt-4 flex items-center gap-2 text-[13px]">
                 <span className="num selectable min-w-0 truncate text-mute">{a.url.split('/#')[0]}</span>
-                <IconButton icon={Copy} label="Copiar o endereço com o código" onClick={() => void copy(a.url)} />
+                <IconButton icon={Copy} label="Copiar o endereço com o código" onClick={() => void copy(a.url, 'Endereço copiado. Quem tiver este endereço vê o painel.')} />
               </div>
               <div className="mt-4">
                 {s.clients.length === 0 ? (
@@ -224,12 +221,14 @@ function Display({ s, run }: { s: RemoteStatus['display']; run: Run }) {
       {ports.length === 0 ? (
         <p className="text-[13px] text-mute">Nenhuma porta COM neste PC. Conecte o aparelho pelo USB.</p>
       ) : (
-        <SettingRow title="Porta e velocidade" hint="Use a mesma velocidade do programa gravado no aparelho.">
-          <div className="flex flex-wrap justify-end gap-2">
+        <>
+          <SettingRow title="Porta">
             <Select label="Porta COM" value={s.port} onChange={(port) => port && set({ port })} options={[...(s.port ? [] : [{ value: '', label: 'Escolher' }]), ...ports.map((p) => ({ value: p.name, label: p.label ? `${p.name}, ${p.label}` : p.name }))]} className="max-w-56" />
+          </SettingRow>
+          <SettingRow title="Velocidade" hint="A mesma do programa gravado no aparelho.">
             <Select label="Velocidade em bauds" value={s.baud} onChange={(baud) => set({ baud })} options={s.bauds.map((b) => ({ value: b, label: num(b) }))} />
-          </div>
-        </SettingRow>
+          </SettingRow>
+        </>
       )}
       <SettingRow title="Ligar junto com o alkaline">
         <Toggle label="Ligar o display junto com o alkaline" checked={s.restoreOnStart} onChange={(restoreOnStart) => set({ restoreOnStart })} />

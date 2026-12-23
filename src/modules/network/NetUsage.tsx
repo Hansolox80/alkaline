@@ -4,7 +4,7 @@ import { Card, Legend, LineChart, Page, Resolve, SearchInput, sensorReason, type
 import { bits, num, rate } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { useSnapshot, val } from '@/lib/telemetry'
-import { AdminNote, AppList } from '../activity/Usage'
+import { AdminNote, AppList, NET_DENIED } from '../activity/Usage'
 
 const KEEP = 180
 
@@ -59,9 +59,9 @@ export default function NetUsage() {
         <Resolve q={q} loading="Medindo o uso">
           {(d) => (
             <>
-              {d.apps.every((x) => x.down === null) && (
+              {d.ready && d.apps.every((x) => x.down === null) && (
                 <div className="mb-2">
-                  <AdminNote>A velocidade por programa exige o modo completo. Abaixo, as conexões abertas por cada um.</AdminNote>
+                  <AdminNote denied={NET_DENIED}>A velocidade por programa exige o modo completo. Abaixo, as conexões abertas por cada um.</AdminNote>
                 </div>
               )}
               <AppList d={d} by="net" limit={40} query={text} />

@@ -72,7 +72,7 @@ function View({ d }: { d: BloatStatus }) {
   }, [d.samples])
   const marks = useMemo(() => {
     const first = (p: BloatStatus['phase']) => d.samples.find((s) => s.phase === p)?.t
-    return ([['download', 'baixando'], ['upload', 'enviando']] as const).flatMap(([p, label]) => {
+    return ([['download', 'Baixando'], ['upload', 'Enviando']] as const).flatMap(([p, label]) => {
       const t = first(p)
       return t === undefined ? [] : [{ t, label }]
     })

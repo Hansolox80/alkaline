@@ -99,6 +99,11 @@ function Body({ d, refresh }: { d: EcoStatus; refresh: () => Promise<void> }) {
           O plano de energia do Windows mudou depois que o modo foi ligado, e o limite da CPU ficou no plano anterior.
         </Note>
       )}
+      {d.gpuError && (
+        <Note tone="warn" icon={TriangleAlert}>
+          {d.gpuError} O limite da CPU continua valendo.
+        </Note>
+      )}
       {d.gpuNeedsAdmin && (
         <Note
           action={

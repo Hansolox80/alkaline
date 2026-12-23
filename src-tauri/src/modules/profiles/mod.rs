@@ -54,10 +54,6 @@ pub struct Active {
     name: String,
     exe: String,
     since: u64,
-    /// Registro do plano de energia no histórico de restauração.
-    plan: Option<u64>,
-    /// Registros dos limites das placas de vídeo.
-    gpu: Vec<u64>,
     fans: bool,
     closed: Vec<String>,
     reopen: bool,
@@ -80,6 +76,8 @@ struct Store {
 }
 
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
+/// Aplicar e devolver levam alguns segundos e nunca se cruzam: a vigia e a tela usam a mesma vez.
+static TURN: Mutex<()> = Mutex::new(());
 static STOP: AtomicBool = AtomicBool::new(false);
 
 /// Lê e altera os dados. Só grava em disco quando algo mudou.
@@ -121,16 +119,16 @@ pub fn start(ctx: &Arc<Ctx>) {
 /// quando o jogo terminar e o alkaline abrir de novo.
 pub fn stop(ctx: &Ctx) {
     STOP.store(true, Ordering::Relaxed);
-    let ids = with(ctx, |s| {
-        let a = s.active.as_mut();
-        a.map(|a| a.plan.take().into_iter().chain(std::mem::take(&mut a.gpu)).collect::<Vec<_>>())
-    });
-    for id in ids.ok().flatten().unwrap_or_default() {
-        let _ = ctx.rollback.revert(id);
-    }
+    // O Windows dá poucos segundos para encerrar.
+    let _turn = TURN.try_lock_for(Duration::from_secs(3));
+    ctx.rollback.revert_all(Some(MODULE));
 }
 
 fn tick(ctx: &Arc<Ctx>) {
+    let _turn = TURN.lock();
+    if STOP.load(Ordering::Relaxed) {
+        return;
+    }
     let (active, profiles) = {
         let mut g = STORE.lock();
         let s = g.get_or_insert_with(|| read_json(&ctx.paths.file(FILE)).unwrap_or_default());
@@ -179,26 +177,19 @@ fn begin(ctx: &Arc<Ctx>, p: &Profile) {
             .and_then(|g| Change::power_scheme(&g))
             .and_then(|c| ctx.rollback.apply(MODULE, &title, c));
         match r {
-            Ok(id) => {
-                a.plan = id;
+            Ok(_) => {
                 let name = power::list().into_iter().find(|s| s.active).map(|s| s.name).unwrap_or_default();
                 done.push(format!("plano de energia {name}"));
             }
             Err(e) => done.push(format!("o plano de energia não mudou ({e})")),
         }
-        let _ = with(ctx, |s| s.active = Some(a.clone()));
     }
     if let Some(level) = p.gpu {
         match limit_gpus(ctx, &p.name, level) {
-            Ok(ids) => {
-                if !ids.is_empty() {
-                    done.push("limite da placa de vídeo ajustado".into());
-                }
-                a.gpu = ids;
-            }
+            Ok(true) => done.push("limite da placa de vídeo ajustado".into()),
+            Ok(false) => {}
             Err(e) => done.push(format!("o limite da placa de vídeo não mudou ({e})")),
         }
-        let _ = with(ctx, |s| s.active = Some(a.clone()));
     }
     if let Some(curve) = p.fan_curve {
         match fans::set_game(ctx, Some(curve)) {
@@ -239,13 +230,15 @@ fn begin(ctx: &Arc<Ctx>, p: &Profile) {
     });
 }
 
-fn limit_gpus(ctx: &Ctx, name: &str, level: Preset) -> Res<Vec<u64>> {
+/// Devolve se algo mudou.
+fn limit_gpus(ctx: &Ctx, name: &str, level: Preset) -> Res<bool> {
     ctx.require_admin("O limite da placa de vídeo")?;
-    let mut ids = vec![];
+    let mut changed = false;
     for c in Change::gpu_limits(|l| level.value(l))? {
-        ids.extend(ctx.rollback.apply(MODULE, &format!("Limite da placa de vídeo durante {name}"), c)?);
+        let title = format!("Limite da placa de vídeo durante {name}");
+        changed |= ctx.rollback.apply(MODULE, &title, c)?.is_some();
     }
-    Ok(ids)
+    Ok(changed)
 }
 
 /// "Discord.exe, chrome.exe"
@@ -257,18 +250,19 @@ fn list(paths: &[String]) -> String {
 fn finish(ctx: &Arc<Ctx>) {
     let Some(a) = with(ctx, |s| s.active.clone()).ok().flatten() else { return };
     let mut done = vec![];
-    if let Some(id) = a.plan {
-        match ctx.rollback.revert(id) {
-            Ok(()) => done.push("plano de energia anterior de volta".to_string()),
-            Err(e) => done.push(format!("o plano de energia não voltou ({e})")),
+    // Pelo histórico, e não por uma lista própria: vale também para o que ficou no meio de uma queda.
+    for e in ctx.rollback.active_of(MODULE) {
+        let what = match e.change {
+            Change::GpuLimit { .. } => "limite da placa de vídeo",
+            _ => "plano de energia",
+        };
+        let text = match ctx.rollback.revert(e.id) {
+            Ok(()) => format!("{what} anterior de volta"),
+            Err(e) => format!("o {what} não voltou ({e})"),
+        };
+        if !done.contains(&text) {
+            done.push(text);
         }
-    }
-    if !a.gpu.is_empty() {
-        let failed = a.gpu.iter().filter_map(|id| ctx.rollback.revert(*id).err()).next();
-        done.push(match failed {
-            None => "limite da placa de vídeo anterior de volta".into(),
-            Some(e) => format!("o limite da placa de vídeo não voltou ({e})"),
-        });
     }
     if a.fans {
         let _ = fans::set_game(ctx, None);
@@ -357,10 +351,12 @@ pub fn save(ctx: &Arc<Ctx>, mut p: Profile) -> Res<Status> {
     if let Some(g) = &p.power {
         power::parse_guid(g)?;
     }
-    with(ctx, |s| {
+    let off = !p.enabled;
+    let current = with(ctx, |s| {
         if s.profiles.iter().any(|o| o.id != p.id && o.exe.eq_ignore_ascii_case(&p.exe)) {
             return Err(ApiError::invalid("Já existe um perfil para este jogo."));
         }
+        let current = s.active.as_ref().is_some_and(|x| x.profile == p.id);
         match s.profiles.iter_mut().find(|o| o.id == p.id && p.id != 0) {
             Some(o) => *o = p,
             None => {
@@ -368,8 +364,13 @@ pub fn save(ctx: &Arc<Ctx>, mut p: Profile) -> Res<Status> {
                 s.profiles.push(p);
             }
         }
-        Ok(())
+        Ok(current)
     })??;
+    // Desligar o perfil com o jogo aberto devolve tudo na hora.
+    if current && off {
+        let _turn = TURN.lock();
+        finish(ctx);
+    }
     status(ctx, ())
 }
 
@@ -385,6 +386,7 @@ pub fn delete(ctx: &Arc<Ctx>, a: IdArgs) -> Res<Status> {
         s.active.as_ref().is_some_and(|x| x.profile == a.id)
     })?;
     if current {
+        let _turn = TURN.lock();
         finish(ctx);
     }
     status(ctx, ())
@@ -405,6 +407,7 @@ pub fn pick_exe(_: &Arc<Ctx>, _: ()) -> Res<Option<String>> {
 mod tests {
     use super::*;
     use crate::core::paths::{temp_dir, Paths};
+    use crate::core::reg::{Hive, RegValue};
 
     fn proc(name: &str) -> procs::Proc {
         procs::Proc { pid: 999_999, name: name.into(), ..Default::default() }
@@ -451,6 +454,21 @@ mod tests {
         // Gravado em disco, para sobreviver a uma queda.
         let disk: Store = read_json(&ctx.paths.file(FILE)).unwrap();
         assert!(disk.active.is_some());
+        // Uma alteração que uma queda deixou sem anotar também volta.
+        let key = r"Software\alkaline-test\perfis";
+        let c = Change::registry(Hive::Hkcu, key, "plano", Some(RegValue::Dword(1))).unwrap();
+        ctx.rollback.apply(MODULE, "Plano de energia durante Jogo", c).unwrap();
+        // Desligar o perfil com o jogo aberto devolve tudo.
+        let mut p = s.profiles[0].clone();
+        p.enabled = false;
+        let s = save(&ctx, p.clone()).unwrap();
+        assert!(s.active.is_none() && ctx.rollback.active_count() == 0);
+        assert!(s.log[0].text.contains("plano de energia anterior de volta"), "{}", s.log[0].text);
+        tick(&ctx);
+        assert!(status(&ctx, ()).unwrap().active.is_none(), "desligado não volta sozinho");
+        p.enabled = true;
+        save(&ctx, p).unwrap();
+        tick(&ctx);
         let s = delete(&ctx, IdArgs { id: 1 }).unwrap();
         assert!(s.active.is_none() && s.profiles.is_empty() && s.log[0].text.starts_with("Jogo encerrado"));
     }

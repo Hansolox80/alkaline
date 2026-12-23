@@ -383,7 +383,7 @@ fn check(r: Ret, what: &str) -> Res<()> {
     match r {
         OK => Ok(()),
         3 => Err(ApiError::unsupported(format!("{what}: o fabricante bloqueou este controle nesta placa."))),
-        4 => Err(ApiError::admin(what)),
+        4 => Err(ApiError::denied(what)),
         2 => Err(ApiError::invalid(format!("{what}: valor fora da faixa permitida."))),
         15 => Err(ApiError::new(format!("{what}: a GPU foi desconectada."))),
         c => Err(ApiError::new(format!("{what}: a NVML retornou o erro {c}."))),

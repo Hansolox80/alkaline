@@ -79,6 +79,10 @@ export interface AppInfo {
   webview: string | null
   config: Config
   activeChanges: number
+  /** Registro de falhas internas, se houver alguma. */
+  errorLog: string | null
+  /** Cópia de um histórico de alterações que não pôde ser lido. */
+  lostHistory: string | null
 }
 
 export type Limit = 'thermal' | 'power' | 'current' | 'vrm' | 'reliability' | 'policy'
@@ -1320,7 +1324,7 @@ export interface GameProfile {
 
 export interface ProfilesStatus {
   profiles: GameProfile[]
-  active: { profile: number; name: string; exe: string; since: number; plan: number | null; gpu: number[]; fans: boolean; closed: string[]; reopen: boolean; overlay: boolean } | null
+  active: { profile: number; name: string; exe: string; since: number; fans: boolean; closed: string[]; reopen: boolean; overlay: boolean } | null
   log: { ts: number; profile: string; text: string }[]
   plans: { guid: string; name: string; active: boolean }[]
   curves: { id: number; name: string }[]
@@ -1370,6 +1374,8 @@ export interface EcoStatus {
   otherPlan: boolean
   gpus: { name: string; value: string }[]
   gpuNeedsAdmin: boolean
+  /** Por que uma placa ficou de fora. O limite da CPU vale mesmo assim. */
+  gpuError: string | null
 }
 
 export interface FanCurve {

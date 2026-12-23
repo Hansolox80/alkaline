@@ -286,7 +286,7 @@ pub fn start(ctx: &Arc<Ctx>, a: StartArgs) -> Res<()> {
     W.start("stress", first, move |w| {
         let _heavy = heavy;
         let started = now_ms();
-        let end = run(w, &c, &a, blind).unwrap_or_else(|e| End::new(Outcome::Failed, "O teste não começou", e.message));
+        let end = run(w, &c, &a).unwrap_or_else(|e| End::new(Outcome::Failed, "O teste não começou", e.message));
         let s = w.update(|s| {
             s.starting = false;
             s.end = Some(end);
@@ -357,7 +357,7 @@ fn stopped(t: f64) -> End {
     End::new(Outcome::Stopped, "Encerrado por você", format!("O teste rodou por {} sem encontrar erros.", span(t)))
 }
 
-fn run(w: &'static Worker<State>, ctx: &Arc<Ctx>, a: &StartArgs, blind: bool) -> Res<End> {
+fn run(w: &'static Worker<State>, ctx: &Arc<Ctx>, a: &StartArgs) -> Res<End> {
     let _fast = ctx.hub.fast();
     let _scene = if a.gpu {
         match open_scene(w, ctx)? {
@@ -371,8 +371,7 @@ fn run(w: &'static Worker<State>, ctx: &Arc<Ctx>, a: &StartArgs, blind: bool) ->
     let load = if a.cpu { Some(Load::start(a.kind, a.threads)?) } else { None };
     let mut watch = HwWatch::default();
     let start = Instant::now();
-    let (mut cpu_seen, mut gpu_seen) = (start, start);
-    let mut last_ts = 0;
+    let mut seen = Seen::new(&ctx.hub.latest(), start);
     let end = loop {
         if !w.sleep(TICK) {
             break stopped(start.elapsed().as_secs_f64());
@@ -381,13 +380,7 @@ fn run(w: &'static Worker<State>, ctx: &Arc<Ctx>, a: &StartArgs, blind: bool) ->
         let s = ctx.hub.latest();
         let events = watch.poll().to_vec();
         let beat = BEAT.lock().as_ref().map(|b| (b.at.elapsed(), b.part.clone(), b.error.clone()));
-        let (cpu_temp, gpu_temp) = (s.cpu.temp.get(), hottest_gpu(&s));
-        if cpu_temp.is_some() {
-            cpu_seen = Instant::now();
-        }
-        if gpu_temp.is_some() {
-            gpu_seen = Instant::now();
-        }
+        let fresh = seen.note(&s, Instant::now());
         w.update(|x| {
             x.elapsed = t.as_secs_f64();
             x.events = events.clone();
@@ -400,27 +393,24 @@ fn run(w: &'static Worker<State>, ctx: &Arc<Ctx>, a: &StartArgs, blind: bool) ->
             if let (Some(g), Some((_, part, _))) = (x.gpu.as_mut(), &beat) {
                 *g = part.clone();
             }
-            if s.ts != last_ts {
+            if fresh {
                 x.series.push(&s);
                 note(x, &s, t, a);
             }
         });
-        last_ts = s.ts;
 
         // Temperatura primeiro: é a verificação que protege o hardware.
-        if let Some(v) = cpu_temp.filter(|v| a.cpu && *v >= a.cpu_limit) {
+        if let Some(v) = s.cpu.temp.get().filter(|v| a.cpu && *v >= a.cpu_limit) {
             break too_hot("CPU", v, a.cpu_limit, t);
         }
         if let Some((what, v, limit)) = gpu_over(&s, a.gpu_limit).filter(|_| a.gpu) {
             break too_hot(what, v, limit, t);
         }
-        let lost_cpu = a.cpu && cpu_seen.elapsed() > SENSOR_LOST;
-        let lost_gpu = a.gpu && gpu_seen.elapsed() > if gpu_seen == start { GPU_WAKE } else { SENSOR_LOST };
-        if !blind && (lost_cpu || lost_gpu) {
+        if let Some(part) = seen.lost(a.cpu, a.gpu, Instant::now()) {
             break End::new(
                 Outcome::Stopped,
                 "Encerrado por segurança",
-                format!("A temperatura da {} parou de ser informada.", if lost_cpu { "CPU" } else { "GPU" }),
+                format!("A temperatura da {part} parou de ser informada."),
             );
         }
         if let Some(l) = load.as_ref().filter(|l| l.errors() > 0) {
@@ -461,6 +451,55 @@ fn run(w: &'static Worker<State>, ctx: &Arc<Ctx>, a: &StartArgs, blind: bool) ->
         return Ok(End::new(Outcome::Failed, "O Windows registrou um erro de hardware", text));
     }
     Ok(end)
+}
+
+/// Quando cada temperatura chegou pela última vez em uma leitura nova. Se a telemetria travar, a última leitura se
+/// repete para sempre: sem olhar o instante dela, o corte térmico ficaria cego sem perceber.
+struct Seen {
+    ts: u64,
+    /// `None` = já não havia leitura no início, e a pessoa aceitou o teste curto sem ela.
+    cpu: Option<Instant>,
+    gpu: Option<Instant>,
+    /// GPU de notebook acordando: a primeira leitura demora mais.
+    waking: bool,
+}
+
+impl Seen {
+    fn new(s: &Snapshot, at: Instant) -> Self {
+        let gpu = hottest_gpu(s).is_some();
+        Self {
+            ts: s.ts,
+            cpu: s.cpu.temp.get().map(|_| at),
+            gpu: (gpu || s.gpus.iter().any(|g| g.asleep)).then_some(at),
+            waking: !gpu,
+        }
+    }
+
+    /// Devolve se a leitura é nova.
+    fn note(&mut self, s: &Snapshot, at: Instant) -> bool {
+        if s.ts == self.ts {
+            return false;
+        }
+        self.ts = s.ts;
+        if s.cpu.temp.is_available() {
+            self.cpu = Some(at);
+        }
+        if hottest_gpu(s).is_some() {
+            (self.gpu, self.waking) = (Some(at), false);
+        }
+        true
+    }
+
+    fn lost(&self, cpu: bool, gpu: bool, now: Instant) -> Option<&'static str> {
+        let late = |t: Option<Instant>, max| t.is_some_and(|t| now.duration_since(t) > max);
+        if cpu && late(self.cpu, SENSOR_LOST) {
+            Some("CPU")
+        } else if gpu && late(self.gpu, if self.waking { GPU_WAKE } else { SENSOR_LOST }) {
+            Some("GPU")
+        } else {
+            None
+        }
+    }
 }
 
 fn too_hot(what: &str, v: f64, limit: f64, t: Duration) -> End {
@@ -567,6 +606,37 @@ mod tests {
         assert_eq!(at(86.0, Some(94.8)), None);
         assert_eq!(at(88.0, None), Some(("GPU", 88.0, 88.0)));
         assert_eq!(at(80.0, Some(106.0)), Some(("ponto mais quente da GPU", 106.0, 105.0)));
+    }
+
+    #[test]
+    fn telemetria_parada_conta_como_sensor_perdido() {
+        use crate::core::providers::gpu::GpuLive;
+        let s = |ts, cpu: Option<f64>, gpu: Option<f64>, asleep| {
+            let v = |x| SensorValue::from_opt(x, SensorValue::Unsupported);
+            let mut s = Snapshot { ts, ..Default::default() };
+            s.cpu.temp = v(cpu);
+            s.gpus = vec![GpuLive { temp: v(gpu), asleep, ..GpuLive::for_test() }];
+            s
+        };
+        let t0 = Instant::now();
+        let at = |n| t0 + Duration::from_secs(n);
+        let hot = s(1, Some(80.0), Some(70.0), false);
+        let mut seen = Seen::new(&hot, t0);
+        // A mesma leitura repetida não conta como sinal de vida.
+        assert!(!seen.note(&hot, at(5)));
+        assert_eq!(seen.lost(true, false, at(5)), None);
+        assert_eq!(seen.lost(true, true, at(7)), Some("CPU"));
+        assert_eq!(seen.lost(false, true, at(7)), Some("GPU"));
+        // Leituras novas, mas sem a GPU.
+        assert!(seen.note(&s(2, Some(81.0), None, false), at(7)));
+        assert_eq!((seen.lost(true, false, at(8)), seen.lost(true, true, at(8))), (None, Some("GPU")));
+        // GPU em repouso no início ganha mais tempo.
+        let seen = Seen::new(&s(1, Some(50.0), None, true), t0);
+        assert_eq!((seen.lost(false, true, at(10)), seen.lost(false, true, at(13))), (None, Some("GPU")));
+        // Teste aceito sem o sensor da CPU: só a GPU continua vigiada.
+        let seen = Seen::new(&s(1, None, Some(60.0), false), t0);
+        assert_eq!(seen.lost(true, false, at(60)), None);
+        assert_eq!(seen.lost(true, true, at(60)), Some("GPU"));
     }
 
     #[test]

@@ -11,6 +11,7 @@ pub mod cpuinfo;
 pub mod ctx;
 pub mod dialogs;
 pub mod elevation;
+pub mod errlog;
 pub mod error;
 pub mod etw;
 pub mod eventlog;

@@ -68,7 +68,7 @@ fn props() -> Box<Props> {
 fn check(e: WIN32_ERROR) -> Res<()> {
     match e {
         ERROR_SUCCESS => Ok(()),
-        ERROR_ACCESS_DENIED => Err(ApiError::admin("A leitura de eventos do Windows")),
+        ERROR_ACCESS_DENIED => Err(ApiError::denied("Leitura de eventos do Windows")),
         _ => Err(windows::core::Error::from(e).into()),
     }
 }

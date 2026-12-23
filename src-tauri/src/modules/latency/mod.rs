@@ -90,11 +90,8 @@ impl Live {
                 sink.lock().event(isr, routine, t);
             }
         });
-        let etw = match etw {
-            Ok(s) => Some(s),
-            Err(e) if e.code == "requires_admin" => None,
-            Err(e) => return Err(e),
-        };
+        // Sem os eventos do Windows ainda há a medição própria; a tela explica o que falta.
+        let etw = etw.ok();
         let modules = if etw.is_some() { Modules::load() } else { Modules::from_list(vec![]) };
         let stop = Arc::new(AtomicBool::new(false));
         let (a, s) = (acc.clone(), stop.clone());

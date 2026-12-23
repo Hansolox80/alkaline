@@ -23,7 +23,8 @@ impl Freed {
     }
 }
 
-/// Apaga o conteúdo de uma pasta e mantém a pasta. `keep` recebe cada arquivo e pode preservá-lo.
+/// Apaga o conteúdo de uma pasta e mantém a pasta. `keep` recebe cada item e pode preservá-lo; de uma pasta
+/// preservada, sai só o conteúdo. Um instalador aberto pode ter acabado de criá-la.
 ///
 /// Junções e links nunca são seguidos: nada fora de `dir` é tocado.
 pub fn empty_dir(dir: &Path, keep: &dyn Fn(&scan::Entry) -> bool) -> Freed {
@@ -35,7 +36,8 @@ pub fn empty_dir(dir: &Path, keep: &dyn Fn(&scan::Entry) -> bool) -> Freed {
         for e in items {
             let p = dir.join(&e.name);
             if e.dir {
-                if go(&p, buf, keep, out) {
+                let clear = go(&p, buf, keep, out);
+                if clear && !keep(&e) {
                     empty &= std::fs::remove_dir(scan::long(&p)).is_ok();
                 } else {
                     empty = false;

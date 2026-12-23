@@ -109,6 +109,16 @@ pub fn stop() {
 }
 
 fn run(ctx: &Arc<Ctx>) {
+    /// Uma falha interna também conta como saída: o motor pode ser ligado de novo.
+    struct Alive;
+    impl Drop for Alive {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                with(|r| r.alive = false);
+            }
+        }
+    }
+    let _alive = Alive;
     let _steady = ctx.hub.steady();
     let mut e = Engine::new(ctx.clone());
     loop {
@@ -354,6 +364,13 @@ impl Engine {
                 g.dismiss();
             }
         }
+    }
+}
+
+/// Vale também para uma falha interna: nenhuma ventoinha fica presa no último valor sem ninguém olhando a temperatura.
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.release_all();
     }
 }
 

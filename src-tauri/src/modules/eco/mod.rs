@@ -54,6 +54,8 @@ struct Store {
     entries: Vec<u64>,
     /// Plano de energia em que o limite foi aplicado.
     plan: String,
+    /// Por que uma placa ficou de fora. O limite da CPU vale mesmo assim.
+    gpu_error: Option<String>,
 }
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -120,6 +122,7 @@ pub struct Status {
     gpus: Vec<Limited>,
     /// O limite da GPU exige o modo completo do alkaline.
     gpu_needs_admin: bool,
+    gpu_error: Option<String>,
 }
 
 pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
@@ -144,6 +147,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
         other_plan: on && !s.plan.is_empty() && s.plan != plan,
         gpus: gpus.collect(),
         gpu_needs_admin: !ctx.elevated,
+        gpu_error: s.gpu_error.filter(|_| on),
         on,
     })
 }
@@ -167,7 +171,7 @@ pub fn set(ctx: &Arc<Ctx>, a: SetArgs) -> Res<Status> {
     s = Store { level, ..Default::default() };
     if a.on {
         match apply(ctx, level) {
-            Ok((plan, entries)) => s = Store { on: true, level, since, entries, plan },
+            Ok(done) => s = Store { on: true, level, since, ..done },
             Err(e) => {
                 let _ = undo(ctx);
                 write(ctx, &s)?;
@@ -192,30 +196,34 @@ fn undo(ctx: &Ctx) -> Res<()> {
 }
 
 /// Devolve o plano usado e as alterações feitas. Nunca aumenta um limite que já é menor.
-fn apply(ctx: &Ctx, level: Level) -> Res<(String, Vec<u64>)> {
+fn apply(ctx: &Ctx, level: Level) -> Res<Store> {
     let plan = power::active()?;
     let max = level.cpu();
-    let mut ids = vec![];
+    let mut s = Store::default();
     for setting in PROC_MAX_STATES {
         let Ok((ac, dc)) = power::read_setting(&plan, SUB_PROCESSOR, setting) else { continue };
         let c = Change::power_setting(&plan, SUB_PROCESSOR, setting, (ac.min(max), dc.min(max)))?;
-        ids.extend(ctx.rollback.apply(MODULE, &format!("Modo Eco: CPU até {max}%"), c)?);
+        s.entries.extend(ctx.rollback.apply(MODULE, &format!("Modo Eco: CPU até {max}%"), c)?);
     }
+    s.plan = plan;
     if ctx.elevated {
-        ids.extend(limit_gpus(ctx, level)?);
+        limit_gpus(ctx, level, &mut s);
     }
-    Ok((plan, ids))
+    Ok(s)
 }
 
-fn limit_gpus(ctx: &Ctx, level: Level) -> Res<Vec<u64>> {
-    let mut ids = vec![];
-    for g in gpuctl::list()? {
+/// Uma placa que recusa o limite não impede o modo: a CPU e as outras placas continuam limitadas, e a tela avisa.
+fn limit_gpus(ctx: &Ctx, level: Level, s: &mut Store) {
+    s.gpu_error = None;
+    for g in gpuctl::list().unwrap_or_default() {
         let Some(l) = g.limit else { continue };
         let v = l.at(level.gpu()).min(l.current);
         let title = format!("Modo Eco: {} até {}", g.name, l.show(v));
-        ids.extend(ctx.rollback.apply(MODULE, &title, Change::gpu_limit(&g.key, Some(v))?)?);
+        match Change::gpu_limit(&g.key, Some(v)).and_then(|c| ctx.rollback.apply(MODULE, &title, c)) {
+            Ok(id) => s.entries.extend(id),
+            Err(e) => s.gpu_error = Some(format!("A {} não aceitou o limite. {}", g.name, e.message)),
+        }
     }
-    Ok(ids)
 }
 
 /// O limite da CPU sobrevive a reiniciar o PC; o da GPU não. Com o modo ligado, ele volta aqui.
@@ -231,10 +239,9 @@ pub fn start(ctx: &Arc<Ctx>) {
         if !needs_gpu(&ctx, &s) {
             return;
         }
-        if let Ok(ids) = limit_gpus(&ctx, s.level) {
-            s.entries.extend(ids);
-            let _ = write(&ctx, &s);
-        }
+        let level = s.level;
+        limit_gpus(&ctx, level, &mut s);
+        let _ = write(&ctx, &s);
     });
 }
 

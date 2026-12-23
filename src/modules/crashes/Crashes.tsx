@@ -1,10 +1,10 @@
 import { ChevronDown, Copy, FileSearch, Lock, ShieldCheck } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Badge, Button, Card, Empty, KV, Note, Page, Resolve, Segmented, SeverityIcon, Table, Td, Term, Th, Tr, cn } from '@/components/ui'
+import { copy } from '@/lib/copy'
 import { ago, dateTime, num, plural } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { elevate, go } from '@/lib/nav'
-import { toast } from '@/lib/toast'
 import type { AppCrash, CrashItem, CrashReport } from '@/types/ipc'
 
 const KINDS: Record<CrashItem['kind'], string> = {
@@ -92,11 +92,6 @@ function asText(i: CrashItem): string {
 }
 
 function Item({ i, open, onToggle }: { i: CrashItem; open: boolean; onToggle: () => void }) {
-  const copy = () =>
-    navigator.clipboard.writeText(asText(i)).then(
-      () => toast.ok('Detalhes copiados'),
-      () => toast.error('Não foi possível copiar'),
-    )
   return (
     <li className="border-b border-line-soft last:border-0">
       <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full items-center gap-3 py-3 text-left">
@@ -132,7 +127,7 @@ function Item({ i, open, onToggle }: { i: CrashItem; open: boolean; onToggle: ()
             </div>
           )}
           <div className="mt-4 flex gap-2">
-            <Button size="sm" icon={Copy} onClick={() => void copy()}>
+            <Button size="sm" icon={Copy} onClick={() => void copy(asText(i), 'Detalhes copiados.')}>
               Copiar detalhes
             </Button>
             {i.kind === 'power' && (

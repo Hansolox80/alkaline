@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errorText, useApi, type Query } from './ipc'
 import { toast } from './toast'
 import type { Command, Commands } from '@/types/ipc'
@@ -22,6 +22,16 @@ export function useJob<K extends JobStatus>(status: K, start: Command, stop: Com
   const q = useApi(status, undefined, { every: active ? every : undefined })
   const running = (q.data as { running: boolean } | undefined)?.running ?? false
   if (running !== active) setActive(running)
+  const crashed = !running && !!(q.data as { crashed?: boolean } | undefined)?.crashed
+  const started = useRef(false)
+  useEffect(() => {
+    // Só avisa sobre um teste iniciado nesta tela, e uma vez.
+    if (running) started.current = true
+    if (crashed && started.current) {
+      started.current = false
+      toast.error('Uma falha interna interrompeu o teste. Os detalhes estão em Configurações, no registro de erros.')
+    }
+  }, [running, crashed])
   const { refresh } = q
   const run = useCallback(
     async (args?: unknown) => {

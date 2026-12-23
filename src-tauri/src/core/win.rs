@@ -1,6 +1,6 @@
 //! Utilitários Win32 com posse segura de handles.
 
-use super::error::{ApiError, Res};
+use super::error::{denied_code, ApiError, Res};
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -233,7 +233,7 @@ pub fn run_hidden(program: &str, args: &[&str], timeout: Duration) -> Res<String
         let msg = if stderr.trim().is_empty() { stdout } else { stderr };
         let msg = msg.trim();
         let denied = status.code() == Some(5) || msg.contains("cesso negado") || msg.contains("Access is denied");
-        Err(ApiError { code: if denied { "requires_admin" } else { "error" }, message: format!("{program}: {msg}") })
+        Err(ApiError { code: if denied { denied_code() } else { "error" }, message: format!("{program}: {msg}") })
     }
 }
 

@@ -32,6 +32,7 @@ interface Props {
   yAxis?: boolean
   xAxis?: 'ago' | 'clock' | 'elapsed' | false
   refs?: { value: number; label: string }[]
+  /** Momentos marcados. Sem tom é só uma divisão, com o nome escrito no gráfico; com tom, o nome aparece ao passar o mouse. */
   marks?: { t: number; label: string; tone?: 'warn' | 'crit' }[]
   /** Intervalo sem dados que interrompe a linha. */
   maxGap?: number
@@ -148,6 +149,17 @@ export function LineChart({
     geo.current = { left, right, top, bottom, t0, t1, min: y0, max: y1 }
     const X = (t: number) => left + ((t - t0) / (t1 - t0 || 1)) * (right - left)
     const Y = (v: number) => bottom - ((v - y0) / (y1 - y0 || 1)) * (bottom - top)
+    // Contorno na cor do cartão: o texto continua legível sobre a curva.
+    const outlined = (text: string, x: number, y: number, align: 'left' | 'right') => {
+      g.textBaseline = 'alphabetic'
+      g.textAlign = align
+      g.strokeStyle = token('card-bottom')
+      g.lineWidth = 4
+      g.lineJoin = 'round'
+      g.strokeText(text, x, y)
+      g.fillStyle = token('mute')
+      g.fillText(text, x, y)
+    }
 
     g.lineWidth = 1
     g.strokeStyle = token('line')
@@ -229,12 +241,13 @@ export function LineChart({
     for (const mk of marks ?? []) {
       const x = X(mk.t)
       if (x < left || x > right) continue
-      g.strokeStyle = token(mk.tone ?? 'warn')
+      g.strokeStyle = token(mk.tone ?? 'line-strong')
       g.lineWidth = 1.5
       g.beginPath()
       g.moveTo(x, top)
       g.lineTo(x, bottom)
       g.stroke()
+      if (!mk.tone) outlined(mk.label, x + 6, top + 9, 'left')
     }
     g.restore()
 
@@ -249,14 +262,7 @@ export function LineChart({
       g.lineTo(right, y)
       g.stroke()
       g.setLineDash([])
-      g.fillStyle = token('mute')
-      g.textAlign = 'right'
-      // Contorno na cor do cartão: o texto continua legível sobre a curva.
-      g.strokeStyle = token('card-bottom')
-      g.lineWidth = 4
-      g.lineJoin = 'round'
-      g.strokeText(r.label, right, y - 5)
-      g.fillText(r.label, right, y - 5)
+      outlined(r.label, right, y - 5, 'right')
     }
 
     if (hover !== null && times[hover] !== undefined) {
@@ -293,6 +299,8 @@ export function LineChart({
   const g = geo.current
   const at = hover !== null ? times[hover] : undefined
   const tipX = g && at !== undefined ? g.left + ((at - g.t0) / (g.t1 - g.t0 || 1)) * (g.right - g.left) : 0
+  // Perto de um momento marcado, a legenda diz o que ele é.
+  const near = g && at !== undefined ? (marks ?? []).filter((m) => m.tone && Math.abs(m.t - at) * (g.right - g.left) <= 8 * (g.t1 - g.t0 || 1)) : []
   const last = series
     .map((s) => {
       const v = s.values.findLast((x) => x !== null)
@@ -338,6 +346,7 @@ export function LineChart({
           <div className="num mb-1 text-mute">{xAxis === 'elapsed' ? elapsed(at - (g?.t0 ?? 0)) : clockText(at)}</div>
           {series.map((s, i) => {
             const v = s.values[hover]
+            if ((v === null || v === undefined) && series.some((o) => typeof o.values[hover] === 'number')) return null
             return (
               <div key={s.id} className="flex items-center gap-2">
                 <span className="h-0.5 w-3 rounded-full" style={{ background: `var(--${seriesColor(s, i)})` }} />
@@ -346,6 +355,12 @@ export function LineChart({
               </div>
             )
           })}
+          {near.slice(0, 3).map((m) => (
+            <div key={`${m.t}-${m.label}`} className="mt-1 flex items-center gap-2 font-medium">
+              <span className="mx-[3px] size-1.5 rounded-full" style={{ background: `var(--${m.tone})` }} />
+              {m.label}
+            </div>
+          ))}
         </div>
       )}
     </div>

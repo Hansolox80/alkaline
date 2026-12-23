@@ -16,6 +16,7 @@ use super::wmi::Wmi;
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -340,17 +341,23 @@ impl Hub {
                 let mut s = Sampler::new();
                 let mut next = Instant::now();
                 while !hub.stop.load(Ordering::Relaxed) {
-                    let snap = Arc::new(s.tick(&hub, &config()));
-                    *hub.latest.write() = snap.clone();
-                    {
-                        let mut h = hub.history.lock();
-                        if h.len() == HISTORY {
-                            h.pop_front();
+                    // Uma falha em uma fonte não pode calar todas as outras nem cegar os cortes térmicos.
+                    let done = catch_unwind(AssertUnwindSafe(|| {
+                        let snap = Arc::new(s.tick(&hub, &config()));
+                        *hub.latest.write() = snap.clone();
+                        {
+                            let mut h = hub.history.lock();
+                            if h.len() == HISTORY {
+                                h.pop_front();
+                            }
+                            h.push_back(Point::of(&snap));
                         }
-                        h.push_back(Point::of(&snap));
-                    }
-                    for f in hub.subscribers.read().iter() {
-                        f(&snap);
+                        for f in hub.subscribers.read().iter() {
+                            f(&snap);
+                        }
+                    }));
+                    if done.is_err() {
+                        s = Sampler::new();
                     }
                     next += Duration::from_millis(hub.interval());
                     let now = Instant::now();

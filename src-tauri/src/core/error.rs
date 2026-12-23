@@ -18,6 +18,13 @@ impl ApiError {
     pub fn admin(what: &str) -> Self {
         Self { code: "requires_admin", message: format!("{what} exige o modo completo (Administrador).") }
     }
+    /// Acesso negado pelo Windows ou pelo driver.
+    pub fn denied(what: &str) -> Self {
+        match denied_code() {
+            "requires_admin" => Self::admin(what),
+            code => Self { code, message: format!("{what}: o Windows negou o acesso, mesmo no modo completo.") },
+        }
+    }
     pub fn unsupported(message: impl Into<String>) -> Self {
         Self { code: "unsupported", message: message.into() }
     }
@@ -27,6 +34,15 @@ impl ApiError {
     /// Acrescenta contexto ("o que estávamos fazendo") à mensagem original.
     pub fn context(self, what: &str) -> Self {
         Self { code: self.code, message: format!("{what}: {}", self.message) }
+    }
+}
+
+/// Já em modo completo, pedir Admin de novo não resolveria nada: vira um erro comum.
+pub fn denied_code() -> &'static str {
+    if super::elevation::is_elevated() {
+        "error"
+    } else {
+        "requires_admin"
     }
 }
 
@@ -43,7 +59,7 @@ impl From<windows::core::Error> for ApiError {
         // E_ACCESSDENIED e ERROR_ACCESS_DENIED / ERROR_ELEVATION_REQUIRED
         let hr = e.code().0 as u32;
         let code = match hr {
-            0x8007_0005 | 0x8007_02E4 | 0x8004_1003 => "requires_admin",
+            0x8007_0005 | 0x8007_02E4 | 0x8004_1003 => denied_code(),
             _ => "error",
         };
         let text = e.message();
@@ -64,7 +80,7 @@ impl From<windows::core::Error> for ApiError {
 
 impl From<std::io::Error> for ApiError {
     fn from(e: std::io::Error) -> Self {
-        let code = if e.kind() == std::io::ErrorKind::PermissionDenied { "requires_admin" } else { "error" };
+        let code = if e.kind() == std::io::ErrorKind::PermissionDenied { denied_code() } else { "error" };
         Self { code, message: e.to_string() }
     }
 }

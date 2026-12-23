@@ -4,7 +4,7 @@ use crate::core::config::Config;
 use crate::core::rollback::Entry;
 use crate::core::telemetry::{Point, Snapshot};
 use crate::core::win::{reveal, shell_open};
-use crate::core::{autostart, dialogs, elevation, restore, ApiError, Ctx, Res};
+use crate::core::{autostart, dialogs, elevation, errlog, restore, ApiError, Ctx, Res};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
@@ -20,6 +20,10 @@ pub struct Info {
     config: Config,
     /// Alterações no Windows que ainda podem ser desfeitas.
     active_changes: usize,
+    /// Registro de falhas internas, se houver alguma.
+    error_log: Option<String>,
+    /// Cópia de um histórico de alterações que não pôde ser lido.
+    lost_history: Option<String>,
 }
 
 pub fn info(ctx: &Arc<Ctx>, _: ()) -> Res<Info> {
@@ -31,6 +35,8 @@ pub fn info(ctx: &Arc<Ctx>, _: ()) -> Res<Info> {
         webview: tauri::webview_version().ok(),
         config: ctx.config(),
         active_changes: ctx.rollback.active_count(),
+        error_log: errlog::existing(&ctx.paths.root).map(|p| p.to_string_lossy().into_owned()),
+        lost_history: ctx.rollback.lost().map(|p| p.to_string_lossy().into_owned()),
     })
 }
 

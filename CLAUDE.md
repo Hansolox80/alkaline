@@ -21,6 +21,7 @@ src-tauri/src/
   routes.rs          tabela única de comandos IPC ("modulo.acao" -> handler tipado)
   core/              infraestrutura: value, error, ctx, config, paths, rollback, elevation, telemetry,
                      wmi (thread COM própria), etw, reg, http, providers/* (fontes de sensores),
+                     errlog (falhas internas em `erros.log`),
                      worker (trabalhos longos), heavy (um teste pesado por vez), load (carga de CPU),
                      hwwatch (erros WHEA), frames (imagem ao vivo), frametimes (1% low), sys/* (Windows),
                      fps (medidor por ETW), hud (painéis nativos: overlay e mini-widget), scan (varredura paralela de pastas),
@@ -110,6 +111,11 @@ scripts/build-release.ps1   gera portátil e instalador
 - **Firewall do Windows**: bloquear vence permitir. Quem cancela a pergunta do Windows fica com regras de bloqueio ligadas.
 - **Janela sem foco** (`WS_EX_NOACTIVATE`) não acompanha o mouse na movimentação padrão; `core::hud` arrasta por conta própria.
 - **Conectar em porta fechada de localhost** demora mais de 1 s no Windows; confira antes com `core::ip::is_listening`.
+- **Leitura parada parece leitura boa**: quem corta um teste por temperatura compara o `ts` da telemetria. O mesmo `ts` duas vezes
+  é sensor perdido, não temperatura estável.
+- **Antivírus e backup seguram arquivos** por instantes: leia e grave dados só por `core::paths` (`read_json`, `write_atomic`),
+  que tentam de novo e gravam um de cada vez. Histórico de restauração que não abre bloqueia qualquer mudança no Windows.
+- **Acesso negado** só vira `requires_admin` se o app ainda não estiver elevado (`error::denied_code`).
 
 ## Verificações
 
@@ -118,3 +124,6 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets && cargo test
 npx tsc --noEmit && npm run build && npm test
 ```
 No contêiner Linux de build acrescente `--target x86_64-pc-windows-msvc` (testes rodam no Wine).
+
+Vazamentos: `cargo test --lib -- --ignored --nocapture leituras_nao_vazam` repete todas as leituras e conta handles, threads e
+objetos gráficos; `ligar_e_desligar` faz o mesmo ligando e desligando cada recurso (abre uma porta de rede). Rode um por vez.

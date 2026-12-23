@@ -1,7 +1,7 @@
 //! Modos sem janela: linha de comando para diagnóstico e testes, e ponte HTTP de desenvolvimento.
 
 use crate::core::paths::Paths;
-use crate::core::{host, Ctx};
+use crate::core::{errlog, host, Ctx};
 use crate::{modules, routes};
 use serde::Deserialize;
 use serde_json::Value;
@@ -28,8 +28,10 @@ struct Step {
 
 /// Contexto completo, sem janela, usando a pasta de dados normal do usuário.
 fn context() -> Arc<Ctx> {
+    let paths = Paths::discover();
+    errlog::install(&paths.root);
     host::start();
-    let ctx = Ctx::new(Paths::discover());
+    let ctx = Ctx::new(paths);
     ctx.start_telemetry();
     modules::start_background(&ctx);
     ctx

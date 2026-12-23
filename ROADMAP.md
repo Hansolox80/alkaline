@@ -52,5 +52,5 @@ O número entre parênteses é o do catálogo de 32 funcionalidades.
 - [x] (30) Central de drivers
 - [x] (31) RGB por OpenRGB, iCUE e Chroma
 - [x] (32) Painel remoto, saída serial, mini-widget
-- [ ] Auditoria de desempenho, memória e bugs
+- [x] Auditoria de desempenho, memória e bugs
 - [ ] `scripts/build-release.ps1`: portátil + instalador NSIS

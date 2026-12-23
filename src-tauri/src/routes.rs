@@ -272,4 +272,146 @@ mod tests {
             }
         }
     }
+
+    /// O Wine responde zero em `GetProcessHandleCount`; a tabela do sistema funciona nos dois.
+    unsafe fn handle_table() -> u32 {
+        use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SYSTEM_INFORMATION_CLASS};
+        const EXTENDED_HANDLES: SYSTEM_INFORMATION_CLASS = SYSTEM_INFORMATION_CLASS(64);
+        let mut buf = vec![0u64; 1 << 20];
+        let mut len = 0;
+        let size = (buf.len() * 8) as u32;
+        let r = unsafe { NtQuerySystemInformation(EXTENDED_HANDLES, buf.as_mut_ptr().cast(), size, &mut len) };
+        assert!(r.is_ok(), "tabela de handles: {r:?}");
+        // Cabeçalho de 2 palavras e entradas de 5: endereço, processo, handle, acesso e atributos.
+        buf[2..].chunks_exact(5).take(buf[0] as usize).filter(|e| e[1] == std::process::id() as u64).count() as u32
+    }
+
+    /// Handles, threads e objetos gráficos deste processo.
+    fn resources() -> [i64; 4] {
+        use windows::Win32::System::Diagnostics::ToolHelp::*;
+        use windows::Win32::System::Threading::*;
+        let (mut handles, mut threads) = (0, 0);
+        unsafe {
+            let me = GetCurrentProcess();
+            let _ = GetProcessHandleCount(me, &mut handles);
+            if handles == 0 {
+                handles = handle_table();
+            }
+            let snap = crate::core::win::Handle(CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0).unwrap());
+            let mut t = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..Default::default() };
+            let mut more = Thread32First(snap.raw(), &mut t).is_ok();
+            while more {
+                threads += (t.th32OwnerProcessID == std::process::id()) as i64;
+                more = Thread32Next(snap.raw(), &mut t).is_ok();
+            }
+            [
+                handles as i64,
+                threads,
+                GetGuiResources(me, GR_GDIOBJECTS) as i64,
+                GetGuiResources(me, GR_USEROBJECTS) as i64,
+            ]
+        }
+    }
+
+    /// Repete `f` depois de um aquecimento e acusa o que cresceu a cada volta.
+    fn measure(name: &str, warm: usize, times: usize, leaks: &mut Vec<String>, f: impl Fn()) {
+        (0..warm).for_each(|_| f());
+        let (t, a) = (std::time::Instant::now(), resources());
+        (0..times).for_each(|_| f());
+        let ms = t.elapsed().as_millis() as usize / times;
+        let d: Vec<i64> = resources().iter().zip(a).map(|(b, a)| b - a).collect();
+        println!("{name:<22} {ms:>5} ms  handles {:+} threads {:+} gdi {:+} user {:+}", d[0], d[1], d[2], d[3]);
+        if d.iter().any(|d| *d >= times as i64) {
+            leaks.push(format!("{name}: {d:?}"));
+        }
+    }
+
+    fn quiet_context(name: &str) -> Arc<Ctx> {
+        let ctx = Ctx::new(Paths::at(temp_dir(name)));
+        crate::core::host::start();
+        ctx.start_telemetry();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        println!("no início: {:?}", resources());
+        ctx
+    }
+
+    /// Repetir uma leitura não pode deixar nada para trás. Conta recursos do processo inteiro, por isso roda sozinho:
+    /// `cargo test --lib -- --ignored --nocapture leituras_nao_vazam`
+    #[test]
+    #[ignore = "mede o processo inteiro; rode sozinho"]
+    fn leituras_nao_vazam_recursos() {
+        #[derive(serde::Deserialize)]
+        struct Step {
+            cmd: String,
+            #[serde(default)]
+            args: Value,
+        }
+        let steps: Vec<Step> = serde_json::from_str(include_str!("../../scripts/contract-steps.json")).unwrap();
+        let ctx = quiet_context("leituras");
+        let (mut seen, mut leaks) = (BTreeSet::new(), vec![]);
+        for s in steps.iter().filter(|s| !s.cmd.ends_with("Start") && !s.cmd.ends_with(".start")) {
+            if seen.insert(&s.cmd) {
+                measure(&s.cmd, 3, 10, &mut leaks, || drop(dispatch(&ctx, &s.cmd, s.args.clone())));
+            }
+        }
+        assert!(leaks.is_empty(), "{leaks:#?}");
+    }
+
+    /// O mesmo para o que liga e desliga. Abre janelas e portas, então é para o Wine ou uma máquina de testes.
+    #[test]
+    #[ignore = "mede o processo inteiro; rode sozinho"]
+    fn ligar_e_desligar_nao_vaza_recursos() {
+        let ctx = quiet_context("ciclos");
+        let load = json!({ "cpu": true, "gpu": false, "threads": 2, "seconds": 30, "cpuLimit": 95, "gpuLimit": 88, "allowBlind": true });
+        let on_off = |c: &'static str, on: Value, off: &'static str, off_args: Value| (c, on, off, off_args);
+        let cycles = [
+            on_off("overlay.set", json!({ "on": true }), "overlay.set", json!({ "on": false })),
+            on_off("widget.enable", json!({ "on": true }), "widget.enable", json!({ "on": false })),
+            on_off("remote.enable", json!({ "on": true }), "remote.enable", json!({ "on": false })),
+            on_off("network.lagStart", Value::Null, "network.lagStop", Value::Null),
+            on_off("network.scanStart", Value::Null, "network.scanStop", Value::Null),
+            on_off("bottleneck.start", json!({ "seconds": 30 }), "bottleneck.stop", Value::Null),
+            on_off("cleaner.start", Value::Null, "cleaner.stop", Value::Null),
+            on_off("diskmap.start", json!({ "root": "C:\\" }), "diskmap.stop", Value::Null),
+            on_off("ramtest.start", json!({ "percent": 5, "passes": 1 }), "ramtest.stop", Value::Null),
+            on_off("stress.start", load, "stress.stop", Value::Null),
+            on_off("bench.start", json!({ "id": "physics", "grains": 250_000 }), "bench.stop", Value::Null),
+            on_off("bench.start", json!({ "id": "memory", "drive": "C:\\" }), "bench.stop", Value::Null),
+            // Sem um "desligar": o recurso se solta sozinho quando ninguém mais consulta.
+            on_off("latency.status", Value::Null, "", Value::Null),
+            on_off("network.ping", Value::Null, "", Value::Null),
+            on_off("peripherals.mouse", Value::Null, "", Value::Null),
+            on_off("activity.status", Value::Null, "", Value::Null),
+        ];
+        let mut leaks = vec![];
+        for (on, args, off, off_args) in &cycles {
+            measure(on, 2, 6, &mut leaks, || {
+                let ms = std::time::Duration::from_millis;
+                if let Err(e) = dispatch(&ctx, on, args.clone()) {
+                    panic!("{on}: {e}");
+                }
+                if off.is_empty() {
+                    return std::thread::sleep(ms(9000));
+                }
+                std::thread::sleep(ms(500));
+                dispatch(&ctx, off, off_args.clone()).unwrap();
+                // O trabalho para em um ponto seguro, não no mesmo instante.
+                let (module, action) = on.split_once('.').unwrap();
+                let status = match action {
+                    "lagStart" => "network.lagStatus".into(),
+                    "scanStart" => "network.scanStatus".into(),
+                    _ => format!("{module}.status"),
+                };
+                for _ in 0..100 {
+                    std::thread::sleep(ms(100));
+                    let r = dispatch(&ctx, &status, Value::Null).unwrap_or_default();
+                    if !r.contains("\"running\":true") {
+                        break;
+                    }
+                }
+                std::thread::sleep(ms(300));
+            });
+        }
+        assert!(leaks.is_empty(), "{leaks:#?}");
+    }
 }
