@@ -164,6 +164,16 @@ Limitações conhecidas do ambiente: sem hardware AMD, sem driver PawnIO e sem c
 - Com o PC muito ocupado, o OpenRGB demorava a responder e era tratado como uma versão antiga, o que derrubava a conexão. Agora
   a versão vem da ordem das respostas, não de um prazo.
 
+- Interromper `cargo test` no meio deixava ajustes da pessoa trocados no Windows (gravação da Game Bar e lista de
+  inicialização). Agora os testes gravam em uma área própria do Registro, só na memória, que o Windows não lê.
+
+**Versão final (4093a98) no Alienware, sem elevar**
+- Abre com dados nas telas, 64 de 66 sensores com valor, NVML ativa e `--quit` em 1,1 s. A trava de DLLs não atrapalhou nada.
+- `cargo test` interrompido com a volta da pessoa: 353 de 394 passaram, nenhuma falha até ali, inclusive as duas de antes.
+- Instalador com janelas, no pacote anterior: Windows igual ao de antes e 7,4 s do clique até a janela do app.
+- **Falta repetir nesta versão**: instalador com janelas, benchmark, stress e jogos (`onda3`, `onda4`, `onda5b`), com o PC livre
+  por uns 30 minutos.
+
 **Ainda sem validação em hardware**
 - O driver PawnIO (temperatura por núcleo e tempos da RAM).
 - Placas AMD (ADLX), iCUE e Chroma com hardware, display externo em porta serial e a instalação do WebView2 em um Windows 10 sem ele.

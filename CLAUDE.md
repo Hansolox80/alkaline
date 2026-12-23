@@ -134,6 +134,7 @@ src-tauri/examples/quadros.rs   programa de teste com FPS conhecido, para confer
   como o mais lento.
 - **Testes no PC da pessoa**: espere a condição com `core::until`, nunca um tempo fixo, e compare o Windows com o que havia
   antes, não com um valor suposto. Um teste não fecha programas dela nem mexe no cursor (`core::hud` tem um próprio para testes).
+  Nos testes, `Hive::Hkcu` é uma chave só do processo, na memória (`core::reg`): interromper no meio não troca ajuste nenhum.
 - **Prazo vencido não prova nada**: um PC ocupado responde tarde. A versão do OpenRGB, por exemplo, sai da ordem das respostas:
   pede a versão e a contagem, e só um servidor antigo responde direto a segunda.
 - **ETW em tempo real entrega em lotes**, cerca de uma vez por segundo: use a hora do evento (`Event::qpc`), não a da chegada.

@@ -18,6 +18,9 @@ pub enum Hive {
 impl Hive {
     fn root(self) -> HKEY {
         match self {
+            #[cfg(test)]
+            Hive::Hkcu => tests::user_root(),
+            #[cfg(not(test))]
             Hive::Hkcu => HKEY_CURRENT_USER,
             Hive::Hklm => HKEY_LOCAL_MACHINE,
             Hive::Hkcr => HKEY_CLASSES_ROOT,
@@ -87,6 +90,12 @@ impl RegValue {
     }
 }
 
+#[cfg(not(test))]
+const KEEP: REG_OPEN_CREATE_OPTIONS = REG_OPTION_NON_VOLATILE;
+/// O que os testes gravam vive só na memória.
+#[cfg(test)]
+const KEEP: REG_OPEN_CREATE_OPTIONS = REG_OPTION_VOLATILE;
+
 struct Key(HKEY);
 impl Drop for Key {
     fn drop(&mut self) {
@@ -152,7 +161,7 @@ pub fn write(hive: Hive, path: &str, name: &str, value: &RegValue) -> Res<()> {
             PCWSTR(p.as_ptr()),
             None,
             PCWSTR::null(),
-            REG_OPTION_NON_VOLATILE,
+            KEEP,
             KEY_SET_VALUE | KEY_WOW64_64KEY,
             None,
             &mut k,
@@ -238,6 +247,44 @@ pub fn values(hive: Hive, path: &str) -> Vec<(String, RegValue)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// O "HKCU" dos testes: uma chave deste processo que o Windows não lê e que some ao sair da conta. Interromper os
+    /// testes no meio não deixa nenhum ajuste da pessoa trocado.
+    pub fn user_root() -> HKEY {
+        static ROOT: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
+        let k = ROOT.get_or_init(|| {
+            let path = wide(&format!(r"Software\alkaline-testes\{}", std::process::id()));
+            let mut k = HKEY::default();
+            let r = unsafe {
+                RegCreateKeyExW(
+                    HKEY_CURRENT_USER,
+                    PCWSTR(path.as_ptr()),
+                    None,
+                    PCWSTR::null(),
+                    KEEP,
+                    KEY_ALL_ACCESS | KEY_WOW64_64KEY,
+                    None,
+                    &mut k,
+                    None,
+                )
+            };
+            assert_eq!(r, ERROR_SUCCESS, "a chave dos testes não abriu");
+            k.0 as isize
+        });
+        HKEY(*k as _)
+    }
+
+    #[test]
+    fn os_testes_nao_mexem_nos_ajustes_da_pessoa() {
+        const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+        write(Hive::Hkcu, RUN, "alkaline-isolado", &RegValue::Dword(1)).unwrap();
+        assert_eq!(read_u32(Hive::Hkcu, RUN, "alkaline-isolado"), Some(1));
+        let (p, n) = (wide(RUN), wide("alkaline-isolado"));
+        let (path, name) = (PCWSTR(p.as_ptr()), PCWSTR(n.as_ptr()));
+        let real = unsafe { RegGetValueW(HKEY_CURRENT_USER, path, name, RRF_RT_ANY, None, None, None) };
+        assert_eq!(real, ERROR_FILE_NOT_FOUND);
+        delete_value(Hive::Hkcu, RUN, "alkaline-isolado").unwrap();
+    }
 
     #[test]
     fn grava_le_lista_e_apaga() {
