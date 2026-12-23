@@ -1,9 +1,10 @@
 import { ArrowUpRight, Check, CircuitBoard, Copy, Gpu, RefreshCw, Settings2, TriangleAlert } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Badge, Button, Card, cn, Empty, IconButton, KV, Meter, Note, Page, Resolve, SearchInput, Table, Td, Th, Toggle, Tr } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import { copy } from '@/lib/copy'
 import { openExternal } from '@/lib/app'
-import { ago, driverDate, fold, isoDate, plural, size } from '@/lib/format'
+import { ago, driverDate, fold, isoDate, size } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { useJob } from '@/lib/job'
 import { persisted, useStore } from '@/lib/store'
@@ -12,12 +13,13 @@ import type { BoardDriver, DeviceProblem, DriverOffer, DriverPackage, DriversInf
 const prefs = persisted('alkaline.drivers', { online: false })
 
 export default function Drivers() {
+  const { t } = useI18n()
   const q = useApi('drivers.info')
   const job = useJob('drivers.status', 'drivers.check', 'drivers.stop', 400)
   const { online } = useStore(prefs)
   const [reading, setReading] = useState(false)
   const { refresh } = q
-  // Terminada a consulta, a página é lida de novo com o resultado.
+  // When the check ends, the page is read again with the result.
   const { running } = job
   useEffect(() => {
     if (!running) void refresh()
@@ -29,39 +31,39 @@ export default function Drivers() {
   }
   return (
     <Page
-      title="Central de drivers"
-      subtitle="O que está instalado, o que falhou e as páginas oficiais"
+      title={t('drivers.title')}
+      subtitle={t('drivers.subtitle')}
       action={
         <Button variant="primary" icon={RefreshCw} busy={reading || running} onClick={() => void verify()}>
-          Verificar tudo
+          {t('drivers.checkAll')}
         </Button>
       }
     >
       <Card>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <label className="flex min-w-0 flex-1 basis-96 items-center gap-3">
-            <Toggle label="Procurar versões novas na internet" checked={online} disabled={running} onChange={(v) => prefs.set({ online: v })} />
+            <Toggle label={t('drivers.online')} checked={online} disabled={running} onChange={(v) => prefs.set({ online: v })} />
             <span>
-              <span className="block text-[13px] font-medium">Procurar versões novas na internet</span>
-              <span className="block text-[12.5px] text-mute">Pergunta aos fabricantes e ao Windows Update. Envia só o modelo das peças.</span>
+              <span className="block text-[13px] font-medium">{t('drivers.online')}</span>
+              <span className="block text-[12.5px] text-mute">{t('drivers.onlineHint')}</span>
             </span>
           </label>
           {running ? (
             <div className="flex w-72 items-center gap-3">
               <div className="min-w-0 flex-1">
-                <p className="mb-1.5 truncate text-[12.5px] text-mute">{job.data?.step ?? 'Começando'}</p>
-                <Meter label="Progresso" value={job.data?.percent ?? 0} max={100} />
+                <p className="mb-1.5 truncate text-[12.5px] text-mute">{job.data?.step ?? t('drivers.starting')}</p>
+                <Meter label={t('common.progress')} value={job.data?.percent ?? 0} max={100} />
               </div>
               <Button size="sm" onClick={() => void job.stop()}>
-                Cancelar
+                {t('common.cancel')}
               </Button>
             </div>
           ) : (
-            <span className="text-[12.5px] text-mute">{q.data?.checkedAt ? `Última consulta: ${ago(q.data.checkedAt)}` : 'Nenhuma consulta feita ainda'}</span>
+            <span className="text-[12.5px] text-mute">{q.data?.checkedAt ? t('drivers.lastCheck', { when: ago(q.data.checkedAt) }) : t('drivers.neverChecked')}</span>
           )}
         </div>
       </Card>
-      <Resolve q={q} loading="Lendo os drivers instalados">
+      <Resolve q={q} loading={t('drivers.loading')}>
         {(d) => <Content d={d} />}
       </Resolve>
     </Page>
@@ -69,14 +71,15 @@ export default function Drivers() {
 }
 
 function Content({ d }: { d: DriversInfo }) {
+  const { t } = useI18n()
   const failing = d.problems.filter((p) => !p.disabled)
   const disabled = d.problems.filter((p) => p.disabled)
   return (
     <>
       <div className="grid items-start gap-5 xl:grid-cols-2">
-        <Card title="Placa de vídeo">
+        <Card title={t('nav.hw.gpu.title')}>
           {d.gpus.length === 0 ? (
-            <Empty icon={Gpu} title="Nenhuma placa de vídeo encontrada" />
+            <Empty icon={Gpu} title={t('gpu.none')} />
           ) : (
             <div className="divide-y divide-line-soft">
               {d.gpus.map((g) => (
@@ -88,15 +91,15 @@ function Content({ d }: { d: DriversInfo }) {
         <BoardCard b={d.board} />
       </div>
       <Card
-        title="Dispositivos com erro"
-        subtitle="O mesmo estado que o Gerenciador de Dispositivos mostra"
+        title={t('drivers.problems')}
+        subtitle={t('drivers.problemsHint')}
         action={
           <div className="flex gap-2">
             <Button size="sm" icon={Settings2} onClick={() => void openExternal('devmgmt.msc')}>
-              Gerenciador de Dispositivos
+              {t('drivers.deviceManager')}
             </Button>
             <Button size="sm" onClick={() => void openExternal('ms-settings:windowsupdate-optionalupdates')}>
-              Atualizações opcionais
+              {t('drivers.optional')}
             </Button>
           </div>
         }
@@ -104,7 +107,7 @@ function Content({ d }: { d: DriversInfo }) {
         {failing.length === 0 ? (
           <p className="flex items-center gap-2 text-[13px]">
             <Check size={16} className="text-ok-2" aria-hidden />
-            Todos os dispositivos conectados estão funcionando.
+            {t('drivers.allWorking')}
           </p>
         ) : (
           <div className="divide-y divide-line-soft">
@@ -115,7 +118,7 @@ function Content({ d }: { d: DriversInfo }) {
         )}
         {disabled.length > 0 && (
           <p className="mt-4 text-[12.5px] text-mute">
-            {plural(disabled.length, 'dispositivo desativado', 'dispositivos desativados')} no Windows: {disabled.map((p) => p.name).join(', ')}. Não é erro; ative no Gerenciador de Dispositivos se fizer falta.
+            {t('drivers.disabled', { n: disabled.length, list: disabled.map((p) => p.name).join(', ') })}
           </p>
         )}
       </Card>
@@ -125,12 +128,13 @@ function Content({ d }: { d: DriversInfo }) {
   )
 }
 
-/** Situação em relação à última consulta. */
+/** Status relative to the last check. */
 function State({ newer, latest, basic }: { newer: boolean | null; latest: LatestDriver | null; basic?: boolean }) {
-  if (basic) return <Badge tone="crit">Sem driver do fabricante</Badge>
-  if (newer) return <Badge tone="warn">Versão nova</Badge>
-  if (newer === false) return <Badge tone="ok">Atualizado</Badge>
-  return latest ? null : <Badge tip="Ligue a busca na internet e clique em Verificar tudo">Não consultado</Badge>
+  const { t } = useI18n()
+  if (basic) return <Badge tone="crit">{t('drivers.noVendor')}</Badge>
+  if (newer) return <Badge tone="warn">{t('drivers.newVersion')}</Badge>
+  if (newer === false) return <Badge tone="ok">{t('drivers.upToDate')}</Badge>
+  return latest ? null : <Badge tip={t('drivers.notCheckedTip')}>{t('drivers.notChecked')}</Badge>
 }
 
 const published = (l: LatestDriver) => [l.version, l.date && isoDate(l.date), l.size].filter(Boolean).join(' · ')
@@ -144,6 +148,7 @@ function Open({ link, primary, children }: { link: OfficialLink; primary?: boole
 }
 
 function GpuRow({ g }: { g: GpuDriver }) {
+  const { t } = useI18n()
   const update = (g.newer || g.basic) && g.latest
   return (
     <div className="py-4 first:pt-0 last:pb-0">
@@ -153,38 +158,39 @@ function GpuRow({ g }: { g: GpuDriver }) {
       </div>
       <KV
         rows={[
-          ['Instalado', g.basic ? 'Driver básico do Windows' : [g.version, g.dateMs && driverDate(g.dateMs)].filter(Boolean).join(' · ') || null],
-          ...(g.latest ? [['Mais recente', published(g.latest)] as [string, string]] : []),
+          [t('drivers.installed'), g.basic ? t('drivers.basic') : [g.version, g.dateMs && driverDate(g.dateMs)].filter(Boolean).join(' · ') || null],
+          ...(g.latest ? [[t('drivers.latest'), published(g.latest)] as [string, string]] : []),
         ]}
       />
       {g.note && <p className="mt-2 text-[12.5px] text-mute">{g.note}</p>}
       <div className="mt-3 flex gap-2">
-        {update ? <Open link={{ label: `Baixar a ${update.version}`, url: update.url }} primary /> : <Open link={g.link} />}
+        {update ? <Open link={{ label: t('drivers.download', { v: update.version }), url: update.url }} primary /> : <Open link={g.link} />}
       </div>
     </div>
   )
 }
 
 function BoardCard({ b }: { b: BoardDriver }) {
+  const { t } = useI18n()
   const tag = b.serviceTag
   return (
-    <Card title={b.notebook ? 'Notebook e BIOS' : 'Placa-mãe e BIOS'} action={b.latest || b.newer !== null ? <State newer={b.newer} latest={b.latest} /> : undefined}>
+    <Card title={b.notebook ? t('drivers.laptopBios') : t('drivers.boardBios')} action={b.latest || b.newer !== null ? <State newer={b.newer} latest={b.latest} /> : undefined}>
       {b.model || b.version ? (
         <KV
           rows={[
-            ['Modelo', b.model && b.maker && !b.model.startsWith(b.maker) ? `${b.maker} ${b.model}` : (b.model ?? b.maker)],
-            ['BIOS instalada', [b.version, b.date && isoDate(b.date)].filter(Boolean).join(' · ') || null],
-            ...(b.latest ? [['BIOS mais recente', published(b.latest)] as [string, string]] : []),
+            [t('common.model'), b.model && b.maker && !b.model.startsWith(b.maker) ? `${b.maker} ${b.model}` : (b.model ?? b.maker)],
+            [t('drivers.biosInstalled'), [b.version, b.date && isoDate(b.date)].filter(Boolean).join(' · ') || null],
+            ...(b.latest ? [[t('drivers.biosLatest'), published(b.latest)] as [string, string]] : []),
             ...(tag
               ? [
                   [
-                    'Etiqueta de serviço',
+                    t('drivers.serviceTag'),
                     <span key="tag" className="inline-flex items-center gap-1">
                       {tag}
                       <IconButton
                         icon={Copy}
-                        label="Copiar etiqueta de serviço"
-                        onClick={() => void copy(tag, 'Etiqueta copiada.')}
+                        label={t('drivers.copyTag')}
+                        onClick={() => void copy(tag, t('drivers.tagCopied'))}
                       />
                     </span>,
                   ] as [string, ReactNode],
@@ -193,12 +199,11 @@ function BoardCard({ b }: { b: BoardDriver }) {
           ]}
         />
       ) : (
-        <Empty icon={CircuitBoard} title="Este PC não informa a placa-mãe" />
+        <Empty icon={CircuitBoard} title={t('drivers.noBoard')} />
       )}
       {b.note && <p className="mt-2 text-[12.5px] text-mute">{b.note}</p>}
       <p className="mt-3 text-[12.5px] text-mute">
-        {tag ? 'Na página da Dell, informe a etiqueta de serviço para ver só o que serve neste PC. ' : ''}
-        Atualize a BIOS só com o PC na tomada e sem desligar no meio.
+        {t('drivers.biosCare', { dell: tag ? t('drivers.dellTag') : '' })}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         {b.links.map((l) => (
@@ -210,6 +215,7 @@ function BoardCard({ b }: { b: BoardDriver }) {
 }
 
 function ProblemRow({ p }: { p: DeviceProblem }) {
+  const { t } = useI18n()
   const id = p.hardwareId
   return (
     <div className="flex flex-wrap items-start gap-x-4 gap-y-3 py-4 first:pt-0 last:pb-0">
@@ -220,7 +226,7 @@ function ProblemRow({ p }: { p: DeviceProblem }) {
           <span className="ml-2 font-normal text-mute">{[p.kind, p.maker].filter(Boolean).join(' · ')}</span>
         </p>
         <p className="mt-0.5 text-[13px]">
-          {p.what} <span className="text-mute">(código {p.code})</span>
+          {p.what} <span className="text-mute">{t('drivers.code', { n: p.code })}</span>
         </p>
         <p className="mt-0.5 text-[12.5px] text-mute">{p.fix}</p>
       </div>
@@ -230,9 +236,9 @@ function ProblemRow({ p }: { p: DeviceProblem }) {
             size="sm"
             icon={Copy}
             tip={id}
-            onClick={() => void copy(id, 'Código do hardware copiado.')}
+            onClick={() => void copy(id, t('drivers.codeCopied'))}
           >
-            Copiar código
+            {t('drivers.copyCode')}
           </Button>
         )}
         {p.link && <Open link={p.link} />}
@@ -242,14 +248,15 @@ function ProblemRow({ p }: { p: DeviceProblem }) {
 }
 
 function Offers({ list, error }: { list: DriverOffer[] | null; error: string | null }) {
+  const { t } = useI18n()
   return (
     <Card
-      title="Oferecidos pelo Windows Update"
-      subtitle="Drivers que a Microsoft já testou com este hardware"
+      title={t('drivers.fromWu')}
+      subtitle={t('drivers.fromWuHint')}
       action={
         list?.length ? (
           <Button size="sm" variant="primary" onClick={() => void openExternal('ms-settings:windowsupdate-optionalupdates')}>
-            Instalar pelo Windows Update
+            {t('drivers.installWu')}
           </Button>
         ) : undefined
       }
@@ -258,18 +265,18 @@ function Offers({ list, error }: { list: DriverOffer[] | null; error: string | n
       {list?.length === 0 && (
         <p className="flex items-center gap-2 text-[13px]">
           <Check size={16} className="text-ok-2" aria-hidden />
-          Nenhum driver novo para este PC.
+          {t('drivers.noneNew')}
         </p>
       )}
       {!!list?.length && (
         <Table>
           <thead>
             <tr>
-              <Th>Driver</Th>
-              <Th>Tipo</Th>
-              <Th>Versão</Th>
-              <Th right>Data</Th>
-              <Th right>Tamanho</Th>
+              <Th>{t('drivers.driver')}</Th>
+              <Th>{t('common.type')}</Th>
+              <Th>{t('common.version')}</Th>
+              <Th right>{t('common.date')}</Th>
+              <Th right>{t('common.size')}</Th>
             </tr>
           </thead>
           <tbody>
@@ -297,26 +304,27 @@ function Offers({ list, error }: { list: DriverOffer[] | null; error: string | n
 }
 
 function Packages({ list }: { list: DriverPackage[] }) {
+  const { t } = useI18n()
   const [text, setText] = useState('')
   const want = fold(text)
   const rows = list.filter((p) => !want || fold(`${p.name} ${p.kind} ${p.provider}`).includes(want))
   return (
     <Card
-      title="Outros drivers instalados"
-      subtitle="Só os de fabricantes. Os da Microsoft são atualizados junto com o Windows."
-      action={list.length > 8 ? <SearchInput className="w-60" value={text} onChange={setText} placeholder="Buscar driver" /> : undefined}
+      title={t('drivers.others')}
+      subtitle={t('drivers.othersHint')}
+      action={list.length > 8 ? <SearchInput className="w-60" value={text} onChange={setText} placeholder={t('drivers.search')} /> : undefined}
     >
       {rows.length === 0 ? (
-        <Empty title={text ? 'Nada com este nome' : 'Nenhum driver de fabricante instalado'}>{!text && 'Este PC usa só os drivers que vêm com o Windows.'}</Empty>
+        <Empty title={text ? t('drivers.noMatch') : t('drivers.noOthers')}>{!text && t('drivers.onlyWindows')}</Empty>
       ) : (
         <Table className={cn(rows.length > 12 && 'max-h-[460px]')}>
           <thead>
             <tr>
-              <Th>Dispositivo</Th>
-              <Th>Tipo</Th>
-              <Th>Versão</Th>
-              <Th right>Data</Th>
-              <Th right>Página</Th>
+              <Th>{t('common.device')}</Th>
+              <Th>{t('common.type')}</Th>
+              <Th>{t('common.version')}</Th>
+              <Th right>{t('common.date')}</Th>
+              <Th right>{t('drivers.page')}</Th>
             </tr>
           </thead>
           <tbody>
@@ -326,7 +334,7 @@ function Packages({ list }: { list: DriverPackage[] }) {
                   <p className="font-medium">{p.name}</p>
                   <p className="text-[12px] text-mute">
                     {p.provider}
-                    {p.devices > 1 && ` · atende ${plural(p.devices, 'dispositivo', 'dispositivos')}`}
+                    {p.devices > 1 && t('drivers.serves', { n: p.devices })}
                   </p>
                 </Td>
                 <Td>{p.kind}</Td>

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useI18n } from '@/i18n'
 import { api, errorText, useApi, type Query } from './ipc'
 import { toast } from './toast'
 import type { Command, Commands } from '@/types/ipc'
 
-/** Comandos de consulta de um trabalho longo: a resposta sempre diz se ele está rodando. */
+/** Query commands of a long job: the answer always says whether it is running. */
 type JobStatus = { [K in Command]: Commands[K]['res'] extends { running: boolean } ? K : never }[Command]
 
 const call = api as (cmd: Command, args?: unknown) => Promise<unknown>
@@ -15,8 +16,9 @@ export interface Job<S> extends Query<S> {
   stop: () => Promise<void>
 }
 
-/** Padrão `start` / `status` / `stop`. Consulta rápido enquanto roda e para de consultar quando termina. */
+/** The `start` / `status` / `stop` pattern. Polls quickly while it runs and stops polling when it ends. */
 export function useJob<K extends JobStatus>(status: K, start: Command, stop: Command, every = 250): Job<Commands[K]['res']> {
+  const { t } = useI18n()
   const [busy, setBusy] = useState(false)
   const [active, setActive] = useState(false)
   const q = useApi(status, undefined, { every: active ? every : undefined })
@@ -25,11 +27,11 @@ export function useJob<K extends JobStatus>(status: K, start: Command, stop: Com
   const crashed = !running && !!(q.data as { crashed?: boolean } | undefined)?.crashed
   const started = useRef(false)
   useEffect(() => {
-    // Só avisa sobre um teste iniciado nesta tela, e uma vez.
+    // Only reports a test started on this screen, and only once.
     if (running) started.current = true
     if (crashed && started.current) {
       started.current = false
-      toast.error('Uma falha interna interrompeu o teste. Os detalhes estão em Configurações, no registro de erros.')
+      toast.error(t('toast.jobCrashed'))
     }
   }, [running, crashed])
   const { refresh } = q

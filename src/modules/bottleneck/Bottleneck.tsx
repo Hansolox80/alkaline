@@ -1,6 +1,7 @@
 import { Crosshair, Play, Scale, Square, Trash2 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Badge, Button, Card, cn, Empty, ErrorNote, IconButton, Loading, Meter, Note, Page, Segmented, SensorText, Stat, Table, Td, Term, Th, Tr, type BadgeTone } from '@/components/ui'
+import { useI18n, type PlainKey } from '@/i18n'
 import { dateTime, duration, num, pct, temp, timer } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { useJob } from '@/lib/job'
@@ -10,12 +11,12 @@ import { primaryGpu, useSnapshot, val } from '@/lib/telemetry'
 import { toast } from '@/lib/toast'
 import type { AvgMax, BottleneckNow, BottleneckReport, BottleneckSession, Verdict } from '@/types/ipc'
 
-const VERDICTS: Record<Verdict, { label: string; tone: BadgeTone; color: string }> = {
-  gpu: { label: 'GPU no limite', tone: 'neutral', color: 'var(--series-1)' },
-  cpu: { label: 'CPU no limite', tone: 'warn', color: 'var(--series-2)' },
-  vram: { label: 'VRAM no limite', tone: 'crit', color: 'var(--series-3)' },
-  none: { label: 'Nada no limite', tone: 'neutral', color: 'var(--series-4)' },
-  unknown: { label: 'Sem leitura da GPU', tone: 'neutral', color: 'var(--track)' },
+const VERDICTS: Record<Verdict, { label: PlainKey; tone: BadgeTone; color: string }> = {
+  gpu: { label: 'bottleneck.gpu', tone: 'neutral', color: 'var(--series-1)' },
+  cpu: { label: 'bottleneck.cpu', tone: 'warn', color: 'var(--series-2)' },
+  vram: { label: 'bottleneck.vram', tone: 'crit', color: 'var(--series-3)' },
+  none: { label: 'bottleneck.free', tone: 'neutral', color: 'var(--series-4)' },
+  unknown: { label: 'bottleneck.unknown', tone: 'neutral', color: 'var(--track)' },
 }
 
 const LENGTHS = [
@@ -27,6 +28,7 @@ const LENGTHS = [
 const prefs = persisted('bottleneck', { seconds: 60 })
 
 export default function BottleneckPage() {
+  const { t } = useI18n()
   const now = useApi('bottleneck.now', undefined, { every: 1000 })
   const history = useApi('bottleneck.history')
   const job = useJob('bottleneck.status', 'bottleneck.start', 'bottleneck.stop', 500)
@@ -45,7 +47,7 @@ export default function BottleneckPage() {
     await refresh()
   }
   return (
-    <Page title="Detector de gargalo" subtitle="Mostra o que segura o FPS: a CPU, a GPU ou a memória de vídeo">
+    <Page title={t('bottleneck.title')} subtitle={t('bottleneck.subtitle')}>
       {now.data ? <NowCard d={now.data} /> : <Card>{now.error ? <ErrorNote error={now.error} onRetry={() => void now.refresh()} /> : <Loading />}</Card>}
       <SessionCard job={job} />
       {report && <ReportCard r={report} />}
@@ -55,37 +57,38 @@ export default function BottleneckPage() {
 }
 
 function NowCard({ d }: { d: BottleneckNow }) {
+  const { t } = useI18n()
   const s = useSnapshot()
   const gpu = primaryGpu(s)
   const top = s?.cpu.cores[s.cpu.topCore]
   const core = top ?? null
-  // A thread do jogo pode saltar entre núcleos: vale a leitura mais alta das duas.
+  // The game's thread can hop between cores: the higher reading of the two counts.
   const cpu = core === null ? d.thread : Math.max(core, d.thread ?? 0)
   const load = val(gpu?.load)
   const [used, total] = [val(gpu?.vramUsed), val(gpu?.vramTotal)]
   const v = VERDICTS[d.verdict]
   return (
     <Card
-      eyebrow="Agora"
-      title={d.process ? d.process.replace(/\.exe$/i, '') : 'Nenhum jogo ou programa em primeiro plano'}
+      eyebrow={t('bottleneck.now')}
+      title={d.process ? d.process.replace(/\.exe$/i, '') : t('bottleneck.noProcess')}
       action={
         <Badge tone={d.process ? v.tone : 'neutral'} icon={Scale}>
-          {d.process ? v.label : 'Aguardando'}
+          {t(d.process ? v.label : 'bottleneck.waiting')}
         </Badge>
       }
     >
       <Balance cpu={cpu} gpu={load} verdict={d.process ? d.verdict : 'none'} thread={d.thread !== null && d.thread >= (core ?? 0)} />
-      <p className="mt-4 text-[14px]">{d.process ? d.text : 'Abra o jogo e volte aqui, ou deixe o alkaline em um segundo monitor. A leitura acompanha o último programa usado.'}</p>
+      <p className="mt-4 text-[14px]">{d.process ? d.text : t('bottleneck.openGame')}</p>
       <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-line-soft pt-5 md:grid-cols-3 xl:grid-cols-5">
-        <Stat label="FPS" value={d.fps ? num(d.fps.fps) : '—'} hint={d.fps ? `${num(d.fps.frametimeMs, 1)} ms por quadro` : 'Sem jogo desenhando na tela'} />
-        <Stat label={<Term k="1% low">1% low</Term>} value={d.fps?.low1 ? num(d.fps.low1) : '—'} hint={d.fps?.low01 ? `0,1% low ${num(d.fps.low01)}` : undefined} />
-        <Stat label="CPU total" value={s ? <SensorText value={s.cpu.load} format={pct} /> : '—'} hint={s && s.cpu.temp.state === 'available' ? temp(s.cpu.temp.value) : undefined} />
-        <Stat label="Núcleo mais ocupado" value={core === null ? '—' : pct(core)} hint={core === null || !s ? undefined : `Thread ${s.cpu.topCore + 1} de ${s.cpu.cores.length}`} />
-        {d.process && <Stat label="Tarefa principal do jogo" value={d.thread === null ? '—' : pct(d.thread)} hint="Em % de um núcleo" />}
+        <Stat label="FPS" value={d.fps ? num(d.fps.fps) : '—'} hint={d.fps ? t('bottleneck.perFrame', { ms: num(d.fps.frametimeMs, 1) }) : t('bottleneck.noFps')} />
+        <Stat label={<Term k="1% low">1% low</Term>} value={d.fps?.low1 ? num(d.fps.low1) : '—'} hint={d.fps?.low01 ? t('bottleneck.low01', { fps: num(d.fps.low01) }) : undefined} />
+        <Stat label={t('bottleneck.cpuTotal')} value={s ? <SensorText value={s.cpu.load} format={pct} /> : '—'} hint={s && s.cpu.temp.state === 'available' ? temp(s.cpu.temp.value) : undefined} />
+        <Stat label={t('bottleneck.topCore')} value={core === null ? '—' : pct(core)} hint={core === null || !s ? undefined : t('bottleneck.threadOf', { n: s.cpu.topCore + 1, total: s.cpu.cores.length })} />
+        {d.process && <Stat label={t('bottleneck.mainThread')} value={d.thread === null ? '—' : pct(d.thread)} hint={t('bottleneck.ofCore')} />}
         <Stat label="GPU" value={gpu ? <SensorText value={gpu.load} format={pct} /> : '—'} hint={gpu && gpu.temp.state === 'available' ? temp(gpu.temp.value) : undefined} />
-        <Stat label="VRAM" value={used !== null && total ? pct((used / total) * 100) : '—'} hint={used !== null && total ? `${num(used / 1024 ** 3, 1)} de ${num(total / 1024 ** 3, 1)} GB` : undefined} />
-        <Stat label="RAM" value={s ? pct(s.ram.load) : '—'} hint={s ? `${num(s.ram.used / 1024 ** 3, 1)} de ${num(s.ram.total / 1024 ** 3, 1)} GB` : undefined} />
-        <Stat label="Monitor" value={d.monitorHz ? `${num(d.monitorHz)} Hz` : '—'} hint="Principal" />
+        <Stat label="VRAM" value={used !== null && total ? pct((used / total) * 100) : '—'} hint={used !== null && total ? t('common.gbOf', { used: num(used / 1024 ** 3, 1), total: num(total / 1024 ** 3, 1) }) : undefined} />
+        <Stat label="RAM" value={s ? pct(s.ram.load) : '—'} hint={s ? t('common.gbOf', { used: num(s.ram.used / 1024 ** 3, 1), total: num(s.ram.total / 1024 ** 3, 1) }) : undefined} />
+        <Stat label="Monitor" value={d.monitorHz ? `${num(d.monitorHz)} Hz` : '—'} hint={t('bottleneck.mainMonitor')} />
       </div>
       {d.fpsError && (
         <div className="mt-5">
@@ -93,7 +96,7 @@ function NowCard({ d }: { d: BottleneckNow }) {
             action={
               d.fpsError.code === 'requires_admin' && (
                 <Button size="sm" onClick={() => void elevate()}>
-                  Reiniciar como Admin
+                  {t('common.restartAsAdmin')}
                 </Button>
               )
             }
@@ -107,8 +110,9 @@ function NowCard({ d }: { d: BottleneckNow }) {
   )
 }
 
-/** Os dois lados crescem a partir do centro. Quem encosta na borda está no limite. */
+/** Both sides grow from the center. Whoever touches the edge is at the limit. */
 function Balance({ cpu, gpu, verdict, thread }: { cpu: number | null; gpu: number | null; verdict: Verdict; thread: boolean }) {
+  const { t } = useI18n()
   const side = (label: string, hint: string, v: number | null, on: boolean, left: boolean) => (
     <div className={cn('min-w-0 flex-1', !left && 'text-right')}>
       <div className={cn('mb-2 flex items-baseline gap-2.5', !left && 'flex-row-reverse')}>
@@ -123,16 +127,17 @@ function Balance({ cpu, gpu, verdict, thread }: { cpu: number | null; gpu: numbe
   )
   return (
     <div className="flex items-end gap-[2px]">
-      {side('CPU', thread ? 'tarefa principal do jogo' : 'núcleo mais ocupado', cpu, verdict === 'cpu', true)}
-      {side('GPU', 'uso da placa de vídeo', gpu, verdict === 'gpu' || verdict === 'vram', false)}
+      {side('CPU', thread ? t('bottleneck.mainThreadLower') : t('bottleneck.topCoreLower'), cpu, verdict === 'cpu', true)}
+      {side('GPU', t('bottleneck.gpuUsage'), gpu, verdict === 'gpu' || verdict === 'vram', false)}
     </div>
   )
 }
 
 function Tips({ list }: { list: string[] }) {
+  const { t } = useI18n()
   return (
     <div className="mt-5 border-t border-line-soft pt-4">
-      <h3 className="mb-2 text-[13px] font-medium">O que fazer</h3>
+      <h3 className="mb-2 text-[13px] font-medium">{t('crashes.steps')}</h3>
       <ul className="flex flex-col gap-1.5 text-[13.5px] text-mute">
         {list.map((t) => (
           <li key={t} className="flex gap-2.5">
@@ -146,22 +151,23 @@ function Tips({ list }: { list: string[] }) {
 }
 
 function SessionCard({ job }: { job: ReturnType<typeof useJob<'bottleneck.status'>> }) {
+  const { t } = useI18n()
   const p = useStore(prefs)
   const s: BottleneckSession | undefined = job.data
   return (
     <Card
-      title="Sessão de análise"
-      subtitle="Jogue normalmente enquanto o alkaline mede em segundo plano. No fim, sai um diagnóstico da partida."
+      title={t('bottleneck.session')}
+      subtitle={t('bottleneck.sessionHint')}
       action={
         job.running ? (
           <Button variant="danger" icon={Square} onClick={() => void job.stop()}>
-            Encerrar agora
+            {t('bottleneck.finish')}
           </Button>
         ) : (
           <>
-            <Segmented label="Duração" options={LENGTHS} value={p.seconds} onChange={(seconds) => prefs.set({ seconds })} />
+            <Segmented label={t('common.duration')} options={LENGTHS} value={p.seconds} onChange={(seconds) => prefs.set({ seconds })} />
             <Button variant="primary" icon={Play} busy={job.busy} onClick={() => void job.start({ seconds: p.seconds })}>
-              Iniciar sessão
+              {t('bottleneck.start')}
             </Button>
           </>
         )
@@ -170,60 +176,61 @@ function SessionCard({ job }: { job: ReturnType<typeof useJob<'bottleneck.status
       {job.running && s ? (
         <div role="status">
           <div className="num mb-2 flex justify-between gap-4 text-[13px] text-mute">
-            <span>{s.phase === 'measuring' ? `Medindo ${s.process ?? ''}` : 'Volte ao jogo. A medição começa quando ele estiver em primeiro plano.'}</span>
-            <span>{s.phase === 'measuring' && `${timer(s.elapsed)} de ${timer(s.seconds)}`}</span>
+            <span>{s.phase === 'measuring' ? t('bottleneck.measuring', { name: s.process ?? '' }) : t('bottleneck.goBack')}</span>
+            <span>{s.phase === 'measuring' && t('common.timeOf', { now: timer(s.elapsed), total: timer(s.seconds) })}</span>
           </div>
-          <Meter label="Andamento da sessão" value={s.phase === 'measuring' ? s.elapsed : null} max={s.seconds || 1} />
-          {s.fpsError && <p className="mt-2 text-[13px] text-mute">Sem FPS nesta sessão: {s.fpsError.message}</p>}
+          <Meter label={t('bottleneck.progress')} value={s.phase === 'measuring' ? s.elapsed : null} max={s.seconds || 1} />
+          {s.fpsError && <p className="mt-2 text-[13px] text-mute">{t('bottleneck.fpsError', { why: s.fpsError.message })}</p>}
         </div>
       ) : s?.error ? (
         <Note tone="warn">{s.error}</Note>
       ) : (
-        <p className="text-[13px] text-mute">Sair do jogo com Alt + Tab não atrapalha: só contam os momentos com ele em primeiro plano.</p>
+        <p className="text-[13px] text-mute">{t('bottleneck.altTab')}</p>
       )}
     </Card>
   )
 }
 
 function ReportCard({ r }: { r: BottleneckReport }) {
+  const { t } = useI18n()
   const rows: [ReactNode, AvgMax | null, (v: number) => string][] = [
-    ['CPU total', r.cpu, pct],
-    ['Núcleo mais ocupado', r.core, pct],
-    ['Tarefa principal do jogo', r.thread, pct],
+    [t('bottleneck.cpuTotal'), r.cpu, pct],
+    [t('bottleneck.topCore'), r.core, pct],
+    [t('bottleneck.mainThread'), r.thread, pct],
     ['GPU', r.gpu, pct],
     ['VRAM', r.vram, pct],
     ['RAM', r.ram, pct],
-    ['Temperatura da CPU', r.cpuTemp, temp],
-    ['Temperatura da GPU', r.gpuTemp, temp],
+    [t('bottleneck.cpuTemp'), r.cpuTemp, temp],
+    [t('bottleneck.gpuTemp'), r.gpuTemp, temp],
   ]
   return (
     <Card eyebrow={`${r.process.replace(/\.exe$/i, '')}, ${dateTime(r.id)}`} title={r.title} action={<Badge>{duration(r.seconds * 1000)}</Badge>}>
       <p className="text-[14px]">{r.text}</p>
-      <div className="mt-4 flex h-3.5 gap-[2px] overflow-hidden rounded-full" role="img" aria-label={r.shares.map(([v, p]) => `${VERDICTS[v].label}: ${pct(p)}`).join(', ')}>
+      <div className="mt-4 flex h-3.5 gap-[2px] overflow-hidden rounded-full" role="img" aria-label={r.shares.map(([v, p]) => `${t(VERDICTS[v].label)}: ${pct(p)}`).join(', ')}>
         {r.shares.map(([v, p]) => (
-          <span key={v} style={{ width: `${p}%`, background: VERDICTS[v].color }} data-tip={`${VERDICTS[v].label}: ${pct(p)} do tempo`} />
+          <span key={v} style={{ width: `${p}%`, background: VERDICTS[v].color }} data-tip={t('bottleneck.shareTip', { what: t(VERDICTS[v].label), p: pct(p) })} />
         ))}
       </div>
       <ul className="num mt-2.5 flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-mute">
         {r.shares.map(([v, p]) => (
           <li key={v} className="flex items-center gap-2">
             <span className="size-2.5 rounded-[3px] ring-1 ring-line-strong" style={{ background: VERDICTS[v].color }} aria-hidden />
-            {VERDICTS[v].label} em {pct(p)} do tempo
+            {t('bottleneck.share', { what: t(VERDICTS[v].label), p: pct(p) })}
           </li>
         ))}
       </ul>
       <div className="mt-5 grid gap-x-10 gap-y-6 border-t border-line-soft pt-5 lg:grid-cols-[auto_minmax(0,1fr)]">
         <div className="flex gap-8 lg:flex-col lg:gap-4">
-          <Stat label="FPS médio" value={r.fps ? num(r.fps.avg) : '—'} hint={r.fps ? undefined : 'Medido só no modo completo'} />
+          <Stat label={t('estimate.average')} value={r.fps ? num(r.fps.avg) : '—'} hint={r.fps ? undefined : t('bottleneck.fpsAdmin')} />
           {r.fps && <Stat label={<Term k="1% low">1% low</Term>} value={num(r.fps.low1)} />}
-          {r.fps && <Stat label="0,1% low" value={num(r.fps.low01)} />}
+          {r.fps && <Stat label={t('bottleneck.low01Label')} value={num(r.fps.low01)} />}
         </div>
         <Table>
           <thead>
             <tr>
-              <Th>Leitura</Th>
-              <Th right>Média</Th>
-              <Th right>Máximo</Th>
+              <Th>{t('throttling.reading')}</Th>
+              <Th right>{t('common.average')}</Th>
+              <Th right>{t('common.maximum')}</Th>
             </tr>
           </thead>
           <tbody>
@@ -246,18 +253,19 @@ function ReportCard({ r }: { r: BottleneckReport }) {
 }
 
 function History({ list, current, onPick, onRemove }: { list: BottleneckReport[]; current: BottleneckReport | undefined; onPick: (id: number) => void; onRemove: (r: BottleneckReport) => void }) {
-  if (!list.length) return <Empty icon={Crosshair} title="Nenhuma sessão ainda" />
+  const { t } = useI18n()
+  if (!list.length) return <Empty icon={Crosshair} title={t('bottleneck.none')} />
   return (
-    <Card title="Sessões anteriores">
+    <Card title={t('bottleneck.previous')}>
       <Table className="max-h-[300px]">
         <thead>
           <tr>
-            <Th>Jogo</Th>
-            <Th>Data</Th>
-            <Th>Resultado</Th>
-            <Th right>FPS médio</Th>
+            <Th>{t('common.game')}</Th>
+            <Th>{t('common.date')}</Th>
+            <Th>{t('common.result')}</Th>
+            <Th right>{t('estimate.average')}</Th>
             <Th right>1% low</Th>
-            <Th aria-label="Ações" />
+            <Th aria-label={t('common.actions')} />
           </tr>
         </thead>
         <tbody>
@@ -273,7 +281,7 @@ function History({ list, current, onPick, onRemove }: { list: BottleneckReport[]
               <Td right>{r.fps ? num(r.fps.avg) : '—'}</Td>
               <Td right>{r.fps ? num(r.fps.low1) : '—'}</Td>
               <Td right onClick={(e) => e.stopPropagation()}>
-                <IconButton icon={Trash2} label={`Apagar a sessão de ${dateTime(r.id)}`} onClick={() => onRemove(r)} />
+                <IconButton icon={Trash2} label={t('bottleneck.delete', { when: dateTime(r.id) })} onClick={() => onRemove(r)} />
               </Td>
             </Tr>
           ))}

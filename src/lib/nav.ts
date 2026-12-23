@@ -2,9 +2,9 @@ import { api, errorCode, errorText } from './ipc'
 import { createStore, useStore } from './store'
 import { toast } from './toast'
 
-/** Aba ativa, no formato "pilar.aba". */
+/** Active tab, as "pillar.tab". */
 export const tabStore = createStore<string>(window.__ALKALINE__?.tab ?? 'overview.panel')
-/** Informação passada de uma tela a outra (ex.: qual sensor destacar). */
+/** Information handed from one screen to another (for example, which sensor to highlight). */
 export const intentStore = createStore<string | null>(null)
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -18,7 +18,7 @@ export function go(tab: string, intent: string | null = null): void {
 
 export const useTab = () => useStore(tabStore)
 
-/** Reabre o alkaline como Administrador, na mesma aba. */
+/** Reopens alkaline as Administrator, on the same tab. */
 export async function elevate(): Promise<void> {
   try {
     await api('app.elevate', { tab: tabStore.get() })

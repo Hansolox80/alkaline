@@ -1,30 +1,32 @@
 import { Laptop, MonitorSmartphone, Play, Router, Square } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Badge, Button, Card, Empty, Meter, Note, Page, Resolve, SearchInput, Table, Td, Th, Tr } from '@/components/ui'
-import { fold, plural } from '@/lib/format'
+import { useI18n } from '@/i18n'
+import { fold } from '@/lib/format'
 import { useJob } from '@/lib/job'
 import type { ScanStatus } from '@/types/ipc'
 
 const ROLE = {
-  this: { icon: Laptop, label: 'Este PC' },
-  router: { icon: Router, label: 'Roteador' },
-  device: { icon: MonitorSmartphone, label: '' },
+  this: { icon: Laptop, label: 'lan.thisPc' },
+  router: { icon: Router, label: 'lan.router' },
+  device: { icon: MonitorSmartphone, label: null },
 } as const
 
 export default function Lan() {
+  const { t } = useI18n()
   const job = useJob('network.scanStatus', 'network.scanStart', 'network.scanStop', 400)
   return (
     <Page
-      title="Aparelhos na rede"
-      subtitle="Lista quem está conectado à mesma rede que este PC"
+      title={t('lan.title')}
+      subtitle={t('lan.subtitle')}
       action={
         job.running ? (
           <Button icon={Square} onClick={() => void job.stop()}>
-            Parar
+            {t('common.stop')}
           </Button>
         ) : (
           <Button variant="primary" icon={Play} busy={job.busy} onClick={() => void job.start()}>
-            {job.data?.hosts.length ? 'Procurar de novo' : 'Procurar aparelhos'}
+            {job.data?.hosts.length ? t('lan.again') : t('lan.start')}
           </Button>
         )
       }
@@ -35,6 +37,7 @@ export default function Lan() {
 }
 
 function View({ d }: { d: ScanStatus }) {
+  const { t } = useI18n()
   const [text, setText] = useState('')
   const rows = useMemo(() => {
     const f = fold(text)
@@ -43,8 +46,8 @@ function View({ d }: { d: ScanStatus }) {
   if (!d.running && !d.hosts.length) {
     return (
       <Card>
-        <Empty icon={MonitorSmartphone} title={d.error ?? 'Nenhuma busca feita ainda'}>
-          A busca acontece só dentro da sua rede. Nada é enviado para a internet.
+        <Empty icon={MonitorSmartphone} title={d.error ?? t('lan.none')}>
+          {t('lan.noneHint')}
         </Empty>
       </Card>
     )
@@ -52,22 +55,22 @@ function View({ d }: { d: ScanStatus }) {
   return (
     <>
       {d.running && (
-        <Card title={d.range ? `Procurando em ${d.range}` : 'Procurando'}>
-          <Meter value={d.progress * 100} label="Progresso da busca" />
+        <Card title={d.range ? t('lan.searchingIn', { range: d.range }) : t('lan.searching')}>
+          <Meter value={d.progress * 100} label={t('lan.progress')} />
         </Card>
       )}
       {d.error && <Note tone="warn">{d.error}</Note>}
       <Card
-        title={plural(d.hosts.length, 'aparelho encontrado', 'aparelhos encontrados')}
-        subtitle={d.running ? undefined : `Rede ${d.range ?? ''}`}
-        action={<SearchInput value={text} onChange={setText} placeholder="Filtrar" className="w-52" />}
+        title={t('lan.found', { n: d.hosts.length })}
+        subtitle={d.running ? undefined : t('lan.network', { range: d.range ?? '' })}
+        action={<SearchInput value={text} onChange={setText} placeholder={t('lan.filter')} className="w-52" />}
       >
         <Table>
           <thead>
             <tr>
-              <Th>Aparelho</Th>
-              <Th>Endereço IP</Th>
-              <Th>Endereço MAC</Th>
+              <Th>{t('lan.device')}</Th>
+              <Th>{t('lan.ip')}</Th>
+              <Th>{t('lan.mac')}</Th>
               <Th />
             </tr>
           </thead>
@@ -79,25 +82,25 @@ function View({ d }: { d: ScanStatus }) {
                   <Td>
                     <span className="flex items-center gap-3">
                       <r.icon size={16} strokeWidth={1.6} className="shrink-0 text-mute" aria-hidden />
-                      <span className={h.name ? 'selectable font-medium' : 'text-mute'}>{h.name ?? 'Sem nome'}</span>
+                      <span className={h.name ? 'selectable font-medium' : 'text-mute'}>{h.name ?? t('lan.noName')}</span>
                     </span>
                   </Td>
                   <Td className="num selectable">{h.ip}</Td>
                   <Td className="num selectable">
-                    {h.mac ?? <span className="text-mute">Não informado</span>}
+                    {h.mac ?? <span className="text-mute">{t('common.notReported')}</span>}
                     {h.random && (
-                      <span className="ml-2 text-[12px] text-mute" data-tip="Celulares e notebooks modernos usam um endereço MAC aleatório por rede, por privacidade.">
-                        aleatório
+                      <span className="ml-2 text-[12px] text-mute" data-tip={t('lan.randomTip')}>
+                        {t('lan.random')}
                       </span>
                     )}
                   </Td>
-                  <Td right>{r.label && <Badge>{r.label}</Badge>}</Td>
+                  <Td right>{r.label && <Badge>{t(r.label)}</Badge>}</Td>
                 </Tr>
               )
             })}
           </tbody>
         </Table>
-        {!d.running && <p className="mt-3 text-[13px] text-mute">Se não reconhecer um aparelho, troque a senha do Wi-Fi. Aparelhos em economia de energia podem não aparecer.</p>}
+        {!d.running && <p className="mt-3 text-[13px] text-mute">{t('lan.unknownHint')}</p>}
       </Card>
     </>
   )

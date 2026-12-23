@@ -1,6 +1,7 @@
 import { Gamepad2, RotateCcw, Vibrate } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Badge, Button, Card, Empty, Meter, Page, Segmented, Stat, cn, type BadgeTone } from '@/components/ui'
+import { t, useI18n, type PlainKey } from '@/i18n'
 import { num, pct } from '@/lib/format'
 import { useVisible } from '@/lib/ipc'
 import { toast } from '@/lib/toast'
@@ -15,8 +16,9 @@ interface Pad {
   rumble: boolean
 }
 
-/** Lê os controles a cada quadro, só enquanto a tela está visível. */
+/** Reads the controllers on every frame, only while the screen is visible. */
 function usePads(): Pad[] {
+  const { t } = useI18n()
   const [pads, setPads] = useState<Pad[]>([])
   const visible = useVisible()
   useEffect(() => {
@@ -33,7 +35,7 @@ function usePads(): Pad[] {
         list.map((g) => ({
           index: g.index,
           // "Xbox 360 Controller (XInput STANDARD GAMEPAD)" → "Xbox 360 Controller"
-          id: g.id.replace(/\s*\((?:.*GAMEPAD|.*Vendor:.*)\)\s*$/i, '') || 'Controle',
+          id: g.id.replace(/\s*\((?:.*GAMEPAD|.*Vendor:.*)\)\s*$/i, '') || t('gamepad.controller'),
           standard: g.mapping === 'standard',
           axes: [...g.axes],
           buttons: g.buttons.map((b) => ({ pressed: b.pressed, value: b.value })),
@@ -47,24 +49,31 @@ function usePads(): Pad[] {
   return pads
 }
 
-const NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Voltar', 'Iniciar', 'Analógico E', 'Analógico D', '↑', '↓', '←', '→', 'Guia']
+/** Buttons of the standard mapping, in order. The entries in a list have a name to translate. */
+const NAMES: (string | [PlainKey])[] = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', ['gamepad.view'], ['gamepad.menu'], ['gamepad.leftClick'], ['gamepad.rightClick'], '↑', '↓', '←', '→', ['gamepad.guide']]
+
+function buttonName(i: number, standard: boolean): string {
+  const name = standard ? NAMES[i] : undefined
+  return name === undefined ? t('gamepad.button', { n: i + 1 }) : typeof name === 'string' ? name : t(name[0])
+}
 
 export default function GamepadPage() {
+  const { t } = useI18n()
   const pads = usePads()
   const [chosen, setChosen] = useState(0)
   const pad = pads.find((p) => p.index === chosen) ?? pads[0]
   return (
     <Page
-      title="Controle"
-      subtitle="Desvio dos analógicos, círculo completo, gatilhos, botões e vibração"
-      action={pads.length > 1 && <Segmented label="Controle" value={pad?.index ?? 0} onChange={setChosen} options={pads.map((p) => ({ value: p.index, label: `${p.index + 1}. ${p.id.slice(0, 22)}` }))} />}
+      title={t('gamepad.controller')}
+      subtitle={t('gamepad.subtitle')}
+      action={pads.length > 1 && <Segmented label={t('gamepad.controller')} value={pad?.index ?? 0} onChange={setChosen} options={pads.map((p) => ({ value: p.index, label: `${p.index + 1}. ${p.id.slice(0, 22)}` }))} />}
     >
       {pad ? (
         <View key={`${pad.index}${pad.id}`} pad={pad} />
       ) : (
         <Card>
-          <Empty icon={Gamepad2} title="Nenhum controle detectado">
-            Conecte o controle e aperte qualquer botão. O Windows só libera a leitura depois do primeiro toque.
+          <Empty icon={Gamepad2} title={t('gamepad.none')}>
+            {t('gamepad.noneHint')}
           </Empty>
         </Card>
       )}
@@ -73,16 +82,17 @@ export default function GamepadPage() {
 }
 
 function View({ pad }: { pad: Pad }) {
+  const { t } = useI18n()
   const [round, setRound] = useState(0)
   const sticks = pad.axes.length >= 4 ? 2 : pad.axes.length >= 2 ? 1 : 0
   return (
     <>
       <Card
         title={pad.id}
-        subtitle={pad.standard ? 'Mapeamento padrão reconhecido' : 'Mapeamento próprio: os nomes dos botões podem não bater'}
+        subtitle={pad.standard ? t('gamepad.standard') : t('gamepad.custom')}
         action={
           <Button size="sm" icon={RotateCcw} onClick={() => setRound((r) => r + 1)}>
-            Zerar
+            {t('gamepad.reset')}
           </Button>
         }
       >
@@ -95,14 +105,14 @@ function View({ pad }: { pad: Pad }) {
                 b.pressed ? 'border-transparent bg-ink text-canvas' : 'border-line bg-track/60 text-mute',
               )}
             >
-              {pad.standard ? (NAMES[i] ?? `Botão ${i + 1}`) : `Botão ${i + 1}`}
+              {buttonName(i, pad.standard)}
             </div>
           ))}
         </div>
       </Card>
       <div className="grid gap-5 lg:grid-cols-2">
         {Array.from({ length: sticks }, (_, i) => (
-          <Stick key={`${i}/${round}`} title={i === 0 ? 'Analógico esquerdo' : 'Analógico direito'} x={pad.axes[i * 2]!} y={pad.axes[i * 2 + 1]!} />
+          <Stick key={`${i}/${round}`} title={i === 0 ? t('gamepad.leftStick') : t('gamepad.rightStick')} x={pad.axes[i * 2]!} y={pad.axes[i * 2 + 1]!} />
         ))}
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
@@ -113,15 +123,16 @@ function View({ pad }: { pad: Pad }) {
   )
 }
 
-const DRIFT: Record<DriftLevel, { label: string; tone: BadgeTone }> = {
-  none: { label: 'Sem desvio', tone: 'ok' },
-  light: { label: 'Desvio leve', tone: 'warn' },
-  bad: { label: 'Com drift', tone: 'crit' },
+const DRIFT: Record<DriftLevel, { label: PlainKey; tone: BadgeTone }> = {
+  none: { label: 'gamepad.noDrift', tone: 'ok' },
+  light: { label: 'gamepad.lightDrift', tone: 'warn' },
+  bad: { label: 'gamepad.badDrift', tone: 'crit' },
 }
 
 const REST_MS = 3000
 
 function Stick({ title, x, y }: { title: string; x: number; y: number }) {
+  const { t } = useI18n()
   const [outline, setOutline] = useState<Outline>(emptyOutline)
   const [measuring, setMeasuring] = useState(false)
   const [drift, setDrift] = useState<number | null>(null)
@@ -130,24 +141,24 @@ function Stick({ title, x, y }: { title: string; x: number; y: number }) {
 
   useEffect(() => setOutline((o) => trace(o, x, y)), [x, y])
 
-  // Mede por 3 s com o analógico solto e fica com o maior afastamento do centro.
+  // Measures for 3 s with the stick released and keeps the largest distance from the center.
   useEffect(() => {
     if (!measuring) return
     let max = 0
     const start = performance.now()
-    const t = setInterval(() => {
+    const timer = setInterval(() => {
       max = Math.max(max, Math.hypot(last.current.x, last.current.y))
       if (performance.now() - start < REST_MS) return
       setDrift(max)
       setMeasuring(false)
     }, 16)
-    return () => clearInterval(t)
+    return () => clearInterval(timer)
   }, [measuring])
 
   const err = circularity(outline)
   const size = 220
   const c = size / 2
-  // Folga para controles que passam do círculo.
+  // Slack for controllers that go past the circle.
   const k = (c - 8) / 1.3
   const shape = outline
     .map((r, i) => {
@@ -156,7 +167,7 @@ function Stick({ title, x, y }: { title: string; x: number; y: number }) {
     })
     .join(' ')
   return (
-    <Card title={title} action={drift !== null && <Badge tone={DRIFT[driftLevel(drift)].tone}>{DRIFT[driftLevel(drift)].label}</Badge>}>
+    <Card title={title} action={drift !== null && <Badge tone={DRIFT[driftLevel(drift)].tone}>{t(DRIFT[driftLevel(drift)].label)}</Badge>}>
       <div className="flex flex-wrap items-center gap-8">
         <svg width={size} height={size} role="img" aria-label={`${title}: X ${num(x, 2)}, Y ${num(y, 2)}`} className="shrink-0">
           <circle cx={c} cy={c} r={k} fill="var(--track)" stroke="var(--line-strong)" />
@@ -169,36 +180,37 @@ function Stick({ title, x, y }: { title: string; x: number; y: number }) {
           <div className="grid grid-cols-2 gap-4">
             <Stat label="Horizontal" value={num(x, 3)} />
             <Stat label="Vertical" value={num(y, 3)} />
-            <Stat label="Desvio em repouso" value={drift === null ? '—' : pct(drift * 100, 1)} hint={drift === null ? 'ainda não medido' : 'do curso total'} />
-            <Stat label="Erro de círculo" value={err === null ? '—' : pct(err, 1)} hint={err === null ? `volta ${pct(coverage(outline) * 100)} completa` : err > 15 ? 'curso quadrado' : 'até 15% é comum'} />
+            <Stat label={t('gamepad.restDrift')} value={drift === null ? '—' : pct(drift * 100, 1)} hint={drift === null ? t('audio.notMeasured') : t('gamepad.ofTravel')} />
+            <Stat label={t('gamepad.circle')} value={err === null ? '—' : pct(err, 1)} hint={err === null ? t('gamepad.lap', { n: pct(coverage(outline) * 100) }) : err > 15 ? t('gamepad.square') : t('gamepad.common')} />
           </div>
           <div>
             <Button size="sm" busy={measuring} onClick={() => setMeasuring(true)}>
-              {measuring ? 'Solte o analógico' : 'Medir desvio'}
+              {measuring ? t('gamepad.letGo') : t('gamepad.measure')}
             </Button>
           </div>
         </div>
       </div>
-      <p className="mt-3 text-[13px] text-mute">Gire o analógico encostado na borda para desenhar o contorno. Para medir o desvio, solte e espere 3 segundos.</p>
+      <p className="mt-3 text-[13px] text-mute">{t('gamepad.stickHint')}</p>
     </Card>
   )
 }
 
 function Triggers({ left, right }: { left: number; right: number }) {
+  const { t } = useI18n()
   const [max, setMax] = useState([0, 0])
   useEffect(() => setMax((m) => (left > m[0]! || right > m[1]! ? [Math.max(m[0]!, left), Math.max(m[1]!, right)] : m)), [left, right])
   return (
-    <Card title="Gatilhos" subtitle="Aperte até o fim: devem chegar a 100% e voltar a 0%">
+    <Card title={t('gamepad.triggers')} subtitle={t('gamepad.triggersHint')}>
       <div className="flex flex-col gap-4">
-        {([['Esquerdo (LT)', left, max[0]!], ['Direito (RT)', right, max[1]!]] as const).map(([label, v, m]) => (
+        {([['gamepad.leftTrigger', left, max[0]!], ['gamepad.rightTrigger', right, max[1]!]] as const).map(([label, v, m]) => (
           <div key={label}>
             <div className="mb-1.5 flex justify-between text-[13px]">
-              <span className="text-mute">{label}</span>
+              <span className="text-mute">{t(label)}</span>
               <span className="num">
-                {pct(v * 100)} <span className="text-mute">· maior {pct(m * 100)}</span>
+                {pct(v * 100)} <span className="text-mute">{t('gamepad.highest', { n: pct(m * 100) })}</span>
               </span>
             </div>
-            <Meter value={v * 100} label={label} />
+            <Meter value={v * 100} label={t(label)} />
           </div>
         ))}
       </div>
@@ -207,31 +219,32 @@ function Triggers({ left, right }: { left: number; right: number }) {
 }
 
 function Rumble({ pad }: { pad: Pad }) {
+  const { t } = useI18n()
   const play = async (strong: number, weak: number) => {
     const act = navigator.getGamepads()[pad.index]?.vibrationActuator
     try {
       const r = await act?.playEffect('dual-rumble', { duration: 700, strongMagnitude: strong, weakMagnitude: weak })
-      if (r !== 'complete' && r !== 'preempted') toast.info('O controle não aceitou o comando de vibração.')
+      if (r !== 'complete' && r !== 'preempted') toast.info(t('gamepad.rumbleRefused'))
     } catch {
-      toast.info('Este controle não aceita vibração por este modo de conexão.')
+      toast.info(t('gamepad.rumbleMode'))
     }
   }
   return (
-    <Card title="Vibração" subtitle="Cada motor deve vibrar de um lado">
+    <Card title={t('gamepad.vibration')} subtitle={t('gamepad.vibrationHint')}>
       {pad.rumble ? (
         <div className="flex flex-wrap gap-2">
           <Button icon={Vibrate} onClick={() => void play(1, 0)}>
-            Motor forte
+            {t('gamepad.strong')}
           </Button>
           <Button icon={Vibrate} onClick={() => void play(0, 1)}>
-            Motor fraco
+            {t('gamepad.weak')}
           </Button>
           <Button icon={Vibrate} onClick={() => void play(1, 1)}>
-            Os dois
+            {t('audio.both')}
           </Button>
         </div>
       ) : (
-        <p className="text-[13px] text-mute">Este controle não informa suporte a vibração.</p>
+        <p className="text-[13px] text-mute">{t('gamepad.noRumble')}</p>
       )}
     </Card>
   )

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-/** Cabeçalho e respiro padrão de toda tela. */
+/** Standard header and breathing room of every screen. */
 export function Page({ title, subtitle, action, children }: { title: string; subtitle?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
     <div className="animate-enter mx-auto flex w-full max-w-[1480px] flex-col gap-5 px-8 pt-7 pb-10">

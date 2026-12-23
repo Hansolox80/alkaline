@@ -1,4 +1,4 @@
-/** Mede a taxa real da tela pelos instantes do requestAnimationFrame e conta quadros perdidos. */
+/** Measures the real refresh rate from the instants of requestAnimationFrame and counts dropped frames. */
 export class FrameMeter {
   dropped = 0
   private last: number | null = null
@@ -6,13 +6,13 @@ export class FrameMeter {
 
   constructor(private readonly keep = 240) {}
 
-  /** Registra um quadro e devolve quantas atualizações da tela se passaram desde o anterior. */
+  /** Records a frame and returns how many screen refreshes went by since the previous one. */
   push(ts: number): number {
     const prev = this.last
     this.last = ts
     if (prev === null) return 0
     const gap = ts - prev
-    // Voltar de outra janela não conta como quadro perdido.
+    // Coming back from another window doesn't count as a dropped frame.
     if (gap <= 0 || gap > 500) return 0
     this.gaps.push(gap)
     if (this.gaps.length > this.keep) this.gaps.shift()
@@ -22,12 +22,12 @@ export class FrameMeter {
     return n
   }
 
-  /** Mediana dos intervalos; `null` até haver amostras suficientes. */
+  /** Median of the intervals; `null` until there are enough samples. */
   hz(): number | null {
     if (this.gaps.length < 30) return null
     const s = [...this.gaps].sort((a, b) => a - b)
     const mid = s[s.length >> 1]!
-    // Média só dos quadros regulares: mais precisa que a mediana, sem o efeito dos perdidos.
+    // Average of the regular frames only: more precise than the median, without the effect of the dropped ones.
     const ok = s.filter((g) => Math.abs(g - mid) < mid * 0.25)
     return 1000 / (ok.reduce((a, b) => a + b, 0) / ok.length)
   }

@@ -1,20 +1,22 @@
 import { RotateCcw } from 'lucide-react'
 import { useMemo } from 'react'
 import { Badge, Button, Card, LineChart, Meter, Page, Resolve, Stat, Term, cn, type ChartSeries } from '@/components/ui'
-import { num, plural } from '@/lib/format'
+import { useI18n, type PlainKey } from '@/i18n'
+import { num } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { toast } from '@/lib/toast'
 import type { MouseStatus } from '@/types/ipc'
 
-const NAMES: Record<MouseStatus['buttons'][number]['id'], string> = {
-  left: 'Esquerdo',
-  right: 'Direito',
-  middle: 'Meio (roda)',
-  side1: 'Lateral 1',
-  side2: 'Lateral 2',
+const NAMES: Record<MouseStatus['buttons'][number]['id'], PlainKey> = {
+  left: 'mouse.left',
+  right: 'mouse.right',
+  middle: 'mouse.middle',
+  side1: 'mouse.side1',
+  side2: 'mouse.side2',
 }
 
 export default function Mouse() {
+  const { t, rich } = useI18n()
   const q = useApi('peripherals.mouse', undefined, { every: 150 })
   const reset = async () => {
     try {
@@ -27,14 +29,10 @@ export default function Mouse() {
   return (
     <Page
       title="Mouse"
-      subtitle={
-        <>
-          Mede a <Term k="Polling rate">taxa de leitura</Term> real e encontra cliques duplicados
-        </>
-      }
+      subtitle={rich('mouse.subtitle', { term: <Term k="Polling rate">{t('mouse.pollingTerm')}</Term> })}
       action={
         <Button icon={RotateCcw} onClick={() => void reset()}>
-          Zerar
+          {t('gamepad.reset')}
         </Button>
       }
     >
@@ -44,59 +42,60 @@ export default function Mouse() {
 }
 
 function View({ d }: { d: MouseStatus }) {
+  const { t } = useI18n()
   const target = d.nominal ?? 1000
   const { times, series } = useMemo(() => {
     let t = 0
     const times = d.intervals.map((v) => (t += v))
-    const series: ChartSeries[] = [{ id: 'ms', label: 'Intervalo', values: d.intervals, area: true }]
+    const series: ChartSeries[] = [{ id: 'ms', label: 'mouse.interval', values: d.intervals, area: true }]
     return { times, series }
   }, [d.intervals])
-  // Variação relativa ao intervalo ideal: até um quarto é normal no Windows.
+  // Variation relative to the ideal interval: up to a quarter is normal in Windows.
   const steady = d.avgMs !== null && d.p95Ms !== null && d.p5Ms !== null ? (d.p95Ms - d.p5Ms) / d.avgMs : null
   return (
     <>
-      <Card title="Taxa de leitura" subtitle="Mova o mouse em círculos rápidos, sem parar, por alguns segundos">
+      <Card title={t('mouse.polling')} subtitle={t('mouse.pollingHint')}>
         <div className="grid grid-cols-2 items-start gap-6 lg:grid-cols-4">
-          <Stat size="lg" label="Agora" value={d.hz === null ? '—' : `${num(d.hz)} Hz`} hint={d.hz === null ? 'mouse parado' : 'leituras por segundo'} />
-          <Stat label="Maior taxa sustentada" value={d.peak === null ? '—' : `${num(d.peak)} Hz`} hint={d.nominal === null ? undefined : `compatível com ${num(d.nominal)} Hz`} />
-          <Stat label="Intervalo médio" value={d.avgMs === null ? '—' : `${num(d.avgMs, 2)} ms`} hint={d.p95Ms === null ? undefined : `95% abaixo de ${num(d.p95Ms, 2)} ms`} />
+          <Stat size="lg" label={t('mouse.now')} value={d.hz === null ? '—' : `${num(d.hz)} Hz`} hint={d.hz === null ? t('mouse.still') : t('mouse.perSecond')} />
+          <Stat label={t('mouse.highest')} value={d.peak === null ? '—' : `${num(d.peak)} Hz`} hint={d.nominal === null ? undefined : t('mouse.matches', { n: num(d.nominal) })} />
+          <Stat label={t('mouse.avgInterval')} value={d.avgMs === null ? '—' : `${num(d.avgMs, 2)} ms`} hint={d.p95Ms === null ? undefined : t('mouse.p95', { n: num(d.p95Ms, 2) })} />
           <Stat
-            label="Regularidade"
-            value={steady === null ? '—' : steady < 0.5 ? 'Boa' : steady < 1.5 ? 'Média' : 'Irregular'}
+            label={t('mouse.steadiness')}
+            value={steady === null ? '—' : steady < 0.5 ? t('mouse.steady') : steady < 1.5 ? t('mouse.fair') : t('mouse.irregular')}
             tone={steady === null || steady < 1.5 ? 'neutral' : 'warn'}
-            hint={steady !== null && steady >= 1.5 ? 'tente outra porta USB ou aproxime o receptor' : undefined}
+            hint={steady !== null && steady >= 1.5 ? t('mouse.tryPort') : undefined}
           />
         </div>
         <div className="mt-5">
-          <Meter value={d.hz ?? 0} max={target} label="Taxa atual" />
+          <Meter value={d.hz ?? 0} max={target} label={t('monitor.rate')} />
         </div>
       </Card>
-      <Card title="Intervalo entre leituras" subtitle="Quanto mais plana a linha, mais regular é o mouse">
+      <Card title={t('mouse.between')} subtitle={t('mouse.betweenHint')}>
         <LineChart
           times={times}
           series={series}
-          label="Intervalo entre leituras do mouse em milissegundos"
+          label={t('mouse.chart')}
           height={190}
           unit="ms"
           digits={2}
           min={0}
           xAxis={false}
           maxGap={1e9}
-          empty="Mova o mouse para começar"
-          {...(d.nominal ? { refs: [{ value: 1000 / d.nominal, label: `ideal para ${num(d.nominal)} Hz` }] } : {})}
+          empty={t('mouse.moveIt')}
+          {...(d.nominal ? { refs: [{ value: 1000 / d.nominal, label: t('mouse.ideal', { n: num(d.nominal) }) }] } : {})}
         />
       </Card>
-      <Card title="Botões" subtitle="Clique várias vezes em cada botão, devagar. Se um clique contar como dois, o contato está gasto.">
+      <Card title={t('mouse.buttons')} subtitle={t('mouse.buttonsHint')}>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           {d.buttons.map((b) => (
             <div key={b.id} className={cn('rounded-xl border px-4 py-3.5 transition-colors duration-75', b.down ? 'border-line-strong bg-pill' : 'border-line bg-track/50')}>
-              <div className="text-[13px] text-mute">{NAMES[b.id]}</div>
+              <div className="text-[13px] text-mute">{t(NAMES[b.id])}</div>
               <div className="num mt-0.5 text-[22px] leading-8 font-semibold">{num(b.clicks)}</div>
               <div className="mt-1.5 h-6">
                 {b.chatter > 0 ? (
-                  <Badge tone="crit">{plural(b.chatter, 'duplicado', 'duplicados')}</Badge>
+                  <Badge tone="crit">{t('mouse.duplicates', { n: b.chatter })}</Badge>
                 ) : (
-                  <span className="num text-[12.5px] text-mute">{b.minGap === null ? 'sem cliques' : `menor pausa ${num(b.minGap)} ms`}</span>
+                  <span className="num text-[12.5px] text-mute">{b.minGap === null ? t('mouse.noClicks') : t('mouse.minGap', { n: num(b.minGap) })}</span>
                 )}
               </div>
             </div>

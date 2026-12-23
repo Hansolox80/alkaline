@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { GLOSSARY, type Term as TermKey } from '@/lib/glossary'
+import { useI18n } from '@/i18n'
+import { termName, termText, type Term as TermKey } from '@/lib/glossary'
 import { cn } from './cn'
 
 interface Tip {
@@ -9,8 +10,8 @@ interface Tip {
 }
 
 /**
- * Um único tooltip para o app inteiro. Qualquer elemento com `data-tip` ganha explicação ao passar o
- * mouse ou focar pelo teclado, sem custo por componente. Um texto cortado por falta de espaço mostra a versão inteira.
+ * A single tooltip for the whole app. Any element with `data-tip` gets an explanation when hovered or focused with
+ * the keyboard, at no cost per component. Text cut off for lack of space shows its full version.
  */
 export function TooltipHost() {
   const [tip, setTip] = useState<Tip | null>(null)
@@ -79,15 +80,16 @@ export function TooltipHost() {
   )
 }
 
-/** Sigla ou termo técnico com explicação. */
+/** Acronym or technical term with an explanation. */
 export function Term({ k, children, className }: { k: TermKey; children?: ReactNode; className?: string }) {
+  useI18n()
   return (
     <span
       tabIndex={0}
-      data-tip={GLOSSARY[k]}
+      data-tip={termText(k)}
       className={cn('underline decoration-faint decoration-dotted underline-offset-[3px]', className)}
     >
-      {children ?? k}
+      {children ?? termName(k)}
     </span>
   )
 }

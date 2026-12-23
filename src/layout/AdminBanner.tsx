@@ -1,19 +1,21 @@
 import { ShieldCheck, UserRound, X, type LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Button, IconButton } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import { useApp } from '@/lib/app'
 import { elevate } from '@/lib/nav'
 
-/** Convite discreto para o modo completo e, se o app abriu com a conta de outra pessoa, o que isso muda. */
+/** Quiet invitation to Full Mode and, if the app was opened with someone else's account, what that changes. */
 export function AdminBanner() {
+  const { t } = useI18n()
   const app = useApp()
   if (!app) return null
   const other = app.otherAccount
   return (
     <>
       {other && (
-        <Banner id="conta" icon={UserRound}>
-          O alkaline está aberto com a conta {other.app}. Ajustes pessoais, como mouse e barra de jogos, valem para ela, e não para a sua ({other.person}).
+        <Banner id="account" icon={UserRound}>
+          {t('banner.otherAccount', { app: other.app, person: other.person })}
         </Banner>
       )}
       {!app.elevated && (
@@ -22,19 +24,20 @@ export function AdminBanner() {
           icon={ShieldCheck}
           action={
             <Button size="sm" onClick={() => void elevate()}>
-              Desbloquear modo completo (Reiniciar como Admin)
+              {t('banner.unlock')}
             </Button>
           }
         >
-          Alguns sensores e ajustes exigem Administrador. O restante funciona normalmente.
+          {t('banner.admin')}
         </Banner>
       )}
     </>
   )
 }
 
-/** Dispensado até o próximo início do app. */
+/** Dismissed until the app starts again. */
 function Banner({ id, icon: Icon, action, children }: { id: string; icon: LucideIcon; action?: ReactNode; children: ReactNode }) {
+  const { t } = useI18n()
   const key = `alkaline.banner.${id}`
   const [hidden, setHidden] = useState(() => sessionStorage.getItem(key) === '1')
   if (hidden) return null
@@ -45,7 +48,7 @@ function Banner({ id, icon: Icon, action, children }: { id: string; icon: Lucide
       {action}
       <IconButton
         icon={X}
-        label="Dispensar"
+        label={t('common.dismiss')}
         size={14}
         className="size-7"
         onClick={() => {

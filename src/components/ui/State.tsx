@@ -1,5 +1,6 @@
 import { LoaderCircle, Lock, RefreshCw, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useI18n } from '@/i18n'
 import { errorCode, errorText, type Query } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
 import { Button } from './Button'
@@ -16,25 +17,27 @@ export function Empty({ icon: Icon, title, children, action }: { icon?: LucideIc
   )
 }
 
-export function Loading({ text = 'Carregando', className }: { text?: string; className?: string }) {
+export function Loading({ text, className }: { text?: string; className?: string }) {
+  const { t } = useI18n()
   return (
     <div role="status" className={cn('flex flex-1 items-center justify-center gap-2.5 py-10 text-[13px] text-mute', className)}>
       <LoaderCircle size={16} className="animate-spin" aria-hidden />
-      {text}
+      {text ?? t('state.loading')}
     </div>
   )
 }
 
-/** Erro de um comando. Falta de Admin vira convite para o modo completo. */
+/** Error of a command. A missing Admin right becomes an invitation to Full Mode. */
 export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  const { t } = useI18n()
   if (errorCode(error) === 'requires_admin') {
     return (
       <Empty
         icon={Lock}
-        title="Disponível no modo completo"
+        title={t('state.fullModeOnly')}
         action={
           <Button size="sm" onClick={() => void elevate()}>
-            Reiniciar como Admin
+            {t('common.restartAsAdmin')}
           </Button>
         }
       >
@@ -44,11 +47,11 @@ export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => 
   }
   return (
     <Empty
-      title="Não foi possível carregar"
+      title={t('state.loadFailed')}
       action={
         onRetry && (
           <Button size="sm" icon={RefreshCw} onClick={onRetry}>
-            Tentar de novo
+            {t('common.tryAgain')}
           </Button>
         )
       }
@@ -58,14 +61,14 @@ export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => 
   )
 }
 
-/** Resolve os três estados de uma consulta: carregando, erro ou conteúdo. */
+/** Handles the three states of a query: loading, error or content. */
 export function Resolve<T>({ q, children, loading }: { q: Query<T>; children: (d: T) => ReactNode; loading?: string }) {
   if (q.data !== undefined) return <>{children(q.data)}</>
   if (q.error) return <ErrorNote error={q.error} onRetry={() => void q.refresh()} />
   return <Loading {...(loading ? { text: loading } : {})} />
 }
 
-/** Aviso discreto em linha dentro de uma tela. */
+/** Quiet inline notice inside a screen. */
 export function Note({ icon: Icon, tone = 'neutral', children, action }: { icon?: LucideIcon; tone?: 'neutral' | 'warn' | 'crit'; children: ReactNode; action?: ReactNode }) {
   return (
     <div

@@ -1,8 +1,8 @@
 import type { GL } from './context'
 
 /**
- * Envia quadros no ritmo da GPU, sem depender da taxa do monitor. Mantém poucos quadros na fila: o bastante
- * para a GPU nunca ficar parada, mas sem acumular atraso.
+ * Sends frames at the pace of the GPU, regardless of the refresh rate of the monitor. Keeps few frames in the queue:
+ * enough for the GPU to never sit idle, but without building up delay.
  */
 export class Pump {
   private readonly queue: WebGLSync[] = []
@@ -13,11 +13,11 @@ export class Pump {
 
   constructor(
     private readonly gl: GL,
-    /** Desenha um quadro. */
+    /** Draws a frame. */
     private readonly draw: () => void,
-    /** Um quadro ficou pronto. `ms` é o tempo desde o anterior. */
+    /** A frame is ready. `ms` is the time since the previous one. */
     private readonly done: (ms: number, now: number) => void,
-    /** `precise` consulta a GPU sem intervalo: mede quadros curtos, mas ocupa um núcleo da CPU. */
+    /** `precise` polls the GPU without a pause: it measures short frames, but takes up one CPU core. */
     private readonly opts: { inflight: number; precise: boolean },
   ) {
     this.channel.port1.onmessage = this.step

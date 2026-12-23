@@ -1,9 +1,10 @@
+import { langStore, t } from '@/i18n'
 import { scoreLabel, bySeverity } from '@/modules/overview/audit'
 import type { Report } from '@/types/ipc'
 import { blocks, madeAt, ok, type Block } from './data'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
-const cell = (v: string | null | undefined) => (v ? esc(v) : '<i>Não informado</i>')
+const cell = (v: string | null | undefined) => (v ? esc(v) : `<i>${esc(t('common.notReported'))}</i>`)
 
 const CSS = `
 :root{color-scheme:dark;--bg:#1a1d20;--card:#23272c;--line:rgba(255,255,255,.08);--ink:#f3f5f7;--mute:#949ca5;--ok:#6ee7b7;--warn:#e5b567;--crit:#e06c75}
@@ -46,21 +47,25 @@ function block(b: Block): string {
   return `<section><h2>${esc(b.title)}</h2>${body}</section>`
 }
 
-/** Página única, sem scripts nem recursos externos. Todo texto vindo do sistema passa por `esc`. */
+/** Single page, without scripts or external resources. Every text that comes from the system goes through `esc`. */
 export function toHtml(r: Report): string {
   const audit = ok(r.audit)
   const score = audit ? `<div class="score"><b>${audit.score}</b>${esc(scoreLabel(audit.score))}</div>` : ''
   const findings = audit
-    ? `<section><h2>Auditoria de Saúde</h2><ul>${bySeverity(audit.findings)
+    ? `<section><h2>${esc(t('audit.title'))}</h2><ul>${bySeverity(audit.findings)
         .map((f) => `<li class="${f.severity}"><b>${esc(f.title)}</b><span>${esc(f.summary)}</span></li>`)
         .join('')}</ul></section>`
     : ''
-  const anon = r.anonymized ? 'Dados pessoais mascarados. ' : ''
+  const made = [
+    r.anonymized && `${t('export.masked')}.`,
+    t(r.elevated ? 'export.madeBy' : 'export.madeByStandard', { brand: r.brand.display }),
+    t('export.moment'),
+  ].filter((x) => x !== false)
   return `<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Relatório alkaline</title><style>${CSS}</style></head>
-<body><main><header>${LOGO}<div><h1>alkaline</h1><p>Relatório de hardware · ${esc(madeAt(r))}</p></div>${score}</header>
+<html lang="${langStore.get()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(t('export.pageTitle'))}</title><style>${CSS}</style></head>
+<body><main><header>${LOGO}<div><h1>${esc(r.brand.display)}</h1><p>${esc(t('export.pageSubtitle'))} · ${esc(madeAt(r))}</p></div>${score}</header>
 ${findings}${blocks(r).map(block).join('\n')}
-<footer>${anon}Gerado pelo alkaline ${esc(r.version)}${r.elevated ? '' : ' no modo padrão (sem Administrador)'}. As leituras de sensores são do momento da geração.</footer>
+<footer>${esc(made.join(' '))}</footer>
 </main></body></html>`
 }

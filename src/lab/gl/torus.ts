@@ -1,6 +1,6 @@
 import { bindTexture, createProgram, createTarget, FULLSCREEN, type GL, type Program, type Target } from './context'
 
-/** Toro de grafite com relevo procedural, sombras, oclusão e reflexo: quase só cálculo por pixel. */
+/** Graphite torus with procedural relief, shadows, occlusion and reflection: almost only per-pixel math. */
 const SCENE = `
 uniform vec2 uRes;
 uniform vec2 uJitter;
@@ -98,13 +98,13 @@ float occlusion(vec3 p, vec3 n) {
 const vec3 KEY = normalize(vec3(-.55, .8, .45));
 const vec3 RIM = normalize(vec3(.75, .25, -.7));
 
-/** Fundo de estúdio: quase preto, com um clarão suave atrás do objeto. */
+/** Studio backdrop: almost black, with a soft glow behind the object. */
 vec3 backdrop(vec3 d) {
   float g = exp(-7. * (d.x * d.x + (d.y - .1) * (d.y - .1)));
   return mix(vec3(.0085, .0095, .011), vec3(.036, .039, .045), g);
 }
 
-/** O que os reflexos enxergam: o fundo e as duas luzes. */
+/** What the reflections see: the backdrop and the two lights. */
 vec3 studio(vec3 d) {
   return backdrop(d) + vec3(1.7, 1.75, 1.82) * pow(max(dot(d, KEY), 0.), 28.) + vec3(.6, .66, .74) * pow(max(dot(d, RIM), 0.), 14.);
 }
@@ -137,7 +137,7 @@ void main() {
     float ao = occlusion(p, n);
     float sh = shadow(p + n * .006, KEY);
     vec3 c = shade(p, n, -rd, ground, sh, ao);
-    // O piso se dissolve no fundo com a distância.
+    // The floor dissolves into the backdrop with distance.
     float near = ground ? exp(-.05 * dot(p.xz, p.xz)) : 1.;
     c = mix(backdrop(rd), c, near);
     float fres = mix(ground ? .05 : .14, 1., pow(1. - max(dot(n, -rd), 0.), 5.));
@@ -161,7 +161,7 @@ void main() {
   c = pow(c, vec3(1. / 2.2));
   vec2 q = uv - .5;
   c *= 1. - .45 * dot(q, q);
-  // Pontilhado mínimo para não formar faixas nos tons escuros.
+  // Minimal dithering, so that the dark tones don't form bands.
   c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.;
   o = vec4(c, 1.);
 }`
@@ -179,9 +179,9 @@ const halton = (i: number, b: number) => {
 const TARGET_MS = 16
 const MAX_PASSES = 64
 
-/** Novo número de camadas e escala para o próximo ajuste, a partir do tempo médio por quadro. */
+/** New number of layers and scale for the next adjustment, from the average time per frame. */
 export function adapt(ms: number, passes: number, scale: number): { passes: number; scale: number } {
-  // Muda aos poucos: um salto grande demais poderia segurar a GPU por segundos e reiniciar o driver.
+  // Changes little by little: too large a jump could hold the GPU for seconds and reset the driver.
   const ratio = Math.min(2, Math.max(0.4, TARGET_MS / ms))
   const next = Math.round(passes * ratio)
   if (next < 1 || (passes === 1 && ratio < 0.75)) return { passes: 1, scale: Math.max(0.2, scale * Math.max(0.7, Math.sqrt(ratio))) }
@@ -190,8 +190,8 @@ export function adapt(ms: number, passes: number, scale: number): { passes: numb
 }
 
 /**
- * Carga máxima da GPU. Cada quadro soma várias imagens completas da cena com pequenos desvios, o que também
- * suaviza as bordas. A quantidade se ajusta para cada quadro levar cerca de 16 ms em qualquer placa.
+ * Maximum GPU load. Each frame adds up several full images of the scene with small offsets, which also smooths the
+ * edges. The amount adjusts itself so that each frame takes about 16 ms on any card.
  */
 export class Torus {
   private passes = 1
@@ -246,7 +246,7 @@ export class Torus {
       const k = (this.frame++ % 64) + 1
       gl.uniform2f(this.scene.u('uJitter'), halton(k, 2) - 0.5, halton(k, 3) - 0.5)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
-      // Entrega em partes: comandos longos demais travariam o restante da tela.
+      // Submits in parts: commands that are too long would freeze the rest of the screen.
       if (i % 4 === 3) gl.flush()
     }
     gl.disable(gl.BLEND)
@@ -254,7 +254,7 @@ export class Torus {
     this.front = 1 - this.front
   }
 
-  /** Copia o último quadro para a janela. */
+  /** Copies the last frame to the window. */
   show() {
     const { gl } = this
     const t = this.targets?.[this.front]
@@ -269,7 +269,7 @@ export class Torus {
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
-  /** Informa o tempo de um quadro pronto e reajusta a carga a cada poucos quadros. */
+  /** Reports the time of a finished frame and adjusts the load every few frames. */
   measured(ms: number) {
     this.acc.ms += ms
     this.acc.n++

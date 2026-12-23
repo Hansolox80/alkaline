@@ -1,5 +1,6 @@
 import { CircleAlert, CircleCheck, CircleHelp, Info, TriangleAlert, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useI18n, type PlainKey } from '@/i18n'
 import type { Severity } from '@/types/ipc'
 import { cn } from './cn'
 
@@ -27,15 +28,16 @@ export function Badge({ tone = 'neutral', icon: Icon, children, tip }: { tone?: 
   )
 }
 
-const sev: Record<Severity, { icon: LucideIcon; cls: string; label: string }> = {
-  critical: { icon: CircleAlert, cls: 'text-crit', label: 'Crítico' },
-  warn: { icon: TriangleAlert, cls: 'text-warn', label: 'Atenção' },
-  info: { icon: Info, cls: 'text-fill-2', label: 'Sugestão' },
-  unknown: { icon: CircleHelp, cls: 'text-faint', label: 'Sem dados' },
-  ok: { icon: CircleCheck, cls: 'text-ok-2', label: 'Certo' },
+const sev: Record<Severity, { icon: LucideIcon; cls: string; label: PlainKey }> = {
+  critical: { icon: CircleAlert, cls: 'text-crit', label: 'state.critical' },
+  warn: { icon: TriangleAlert, cls: 'text-warn', label: 'state.warn' },
+  info: { icon: Info, cls: 'text-fill-2', label: 'state.info' },
+  unknown: { icon: CircleHelp, cls: 'text-faint', label: 'state.unknown' },
+  ok: { icon: CircleCheck, cls: 'text-ok-2', label: 'state.ok' },
 }
 
 export function SeverityIcon({ severity, size = 16 }: { severity: Severity; size?: number }) {
+  const { t } = useI18n()
   const { icon: Icon, cls, label } = sev[severity]
-  return <Icon size={size} strokeWidth={1.9} className={cn('shrink-0', cls)} aria-label={label} />
+  return <Icon size={size} strokeWidth={1.9} className={cn('shrink-0', cls)} aria-label={t(label)} />
 }

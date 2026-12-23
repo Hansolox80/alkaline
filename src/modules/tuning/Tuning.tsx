@@ -1,6 +1,7 @@
 import { Check, RotateCcw } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Badge, Button, Card, Checkbox, Empty, Note, Page, Resolve, Segmented, SensorText, Slider } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import { useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
 import { clock, num, temp, watts } from '@/lib/format'
@@ -15,20 +16,21 @@ type Limit = NonNullable<GpuTuning['limit']>
 
 const show = (l: Limit, v: number) => (l.unit === 'watts' ? `${num(v)} W` : l.unit === 'mhz' ? `${v} MHz` : `${v > 0 ? '+' : ''}${num(v)}%`)
 
-/** Quanto do padrão. A escala da AMD já é uma variação sobre ele. */
+/** How much of the default. AMD's scale is already a change relative to it. */
 const share = (l: Limit, v: number) => (l.unit === 'percent' ? 100 + v : (v / l.default) * 100)
 
 export default function TuningPage() {
+  const { t } = useI18n()
   const q = useApi('tuning.status')
   return (
-    <Page title="Limite da placa de vídeo" subtitle="Menos energia deixa o PC mais frio e silencioso. O FPS cai menos que o consumo.">
-      <Resolve q={q} loading="Consultando a placa de vídeo">
+    <Page title={t('tuning.title')} subtitle={t('tuning.subtitle')}>
+      <Resolve q={q} loading={t('tuning.loading')}>
         {(rows) =>
           rows.length ? (
             rows.map((r) => <GpuCard key={r.key} r={r} refresh={q.refresh} />)
           ) : (
             <Card>
-              <Empty title="Nenhuma placa de vídeo dedicada ajustável">Placas NVIDIA e AMD Radeon aparecem aqui. Vídeo integrado divide o limite de energia com a CPU, e o Modo Eco cuida dele.</Empty>
+              <Empty title={t('tuning.none')}>{t('tuning.noneHint')}</Empty>
             </Card>
           )
         }
@@ -38,25 +40,26 @@ export default function TuningPage() {
 }
 
 function GpuCard({ r, refresh }: { r: GpuTuning; refresh: () => Promise<void> }) {
+  const { t } = useI18n()
   const live = useSnapshot()?.gpus.find((g) => r.name.startsWith(g.name) || g.name.startsWith(r.name))
   const l = r.limit
   return (
-    <Card title={r.name} action={r.changed && <Badge>Alterado aqui</Badge>}>
+    <Card title={r.name} action={r.changed && <Badge>{t('tuning.changed')}</Badge>}>
       <dl className="num mb-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <Reading label="Consumo agora">
+        <Reading label={t('tuning.powerNow')}>
           <SensorText value={live?.powerW} format={watts} />
         </Reading>
-        <Reading label="Temperatura">
+        <Reading label={t('sensors.temperature')}>
           <SensorText value={live?.temp} format={temp} />
         </Reading>
-        <Reading label="Clock">
+        <Reading label={t('sensors.clock')}>
           <SensorText value={live?.coreMhz} format={clock} />
         </Reading>
-        <Reading label="Uso">
+        <Reading label={t('blackbox.usage')}>
           <SensorText value={live?.load} format={(v) => `${num(v)}%`} />
         </Reading>
       </dl>
-      {l ? <Limiter key={`${l.current}`} r={r} l={l} refresh={refresh} /> : <Note>{r.note ?? 'O driver desta placa não permite mudar o limite.'}</Note>}
+      {l ? <Limiter key={`${l.current}`} r={r} l={l} refresh={refresh} /> : <Note>{r.note ?? t('tuning.locked')}</Note>}
     </Card>
   )
 }
@@ -69,6 +72,7 @@ const Reading = ({ label, children }: { label: string; children: ReactNode }) =>
 )
 
 function Limiter({ r, l, refresh }: { r: GpuTuning; l: Limit; refresh: () => Promise<void> }) {
+  const { t } = useI18n()
   const elevated = useApp()?.elevated ?? false
   const [v, setV] = useState(l.current)
   const [keep, setKeep] = useState(r.keep)
@@ -82,7 +86,7 @@ function Limiter({ r, l, refresh }: { r: GpuTuning; l: Limit; refresh: () => Pro
     setBusy(true)
     try {
       await api('tuning.set', { gpu: r.key, value, unit: l.unit, keep: value !== null && keep })
-      toast.ok(value === null ? 'A placa voltou ao limite de fábrica.' : `Limite aplicado: ${show(l, value)}.`)
+      toast.ok(value === null ? t('tuning.restored') : t('tuning.applied', { v: show(l, value) }))
     } catch (e) {
       fail(e)
     }
@@ -93,40 +97,40 @@ function Limiter({ r, l, refresh }: { r: GpuTuning; l: Limit; refresh: () => Pro
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="text-[13px] text-mute">{l.unit === 'mhz' ? 'Clock máximo' : 'Limite de energia'}</div>
+          <div className="text-[13px] text-mute">{l.unit === 'mhz' ? t('tuning.maxClock') : t('tuning.powerLimit')}</div>
           <div className="num text-[30px] leading-10 font-semibold tracking-[-0.02em]">
             {show(l, v)}
-            <span className="ml-2.5 text-[14px] font-normal tracking-normal text-mute">{Math.abs(share(l, v) - 100) < 0.5 ? 'padrão de fábrica' : `${num(share(l, v))}% do padrão`}</span>
+            <span className="ml-2.5 text-[14px] font-normal tracking-normal text-mute">{Math.abs(share(l, v) - 100) < 0.5 ? t('tuning.factory') : t('tuning.ofDefault', { n: num(share(l, v)) })}</span>
           </div>
         </div>
         <Segmented
-          label="Nível rápido"
+          label={t('tuning.quick')}
           value={preset ?? ''}
           onChange={(id) => setV(r.levels.find((x) => x.id === id)?.value ?? v)}
-          options={r.levels.map((x) => ({ value: x.id as string, label: PRESETS[x.id].label, tip: PRESETS[x.id].tip, disabled: locked }))}
+          options={r.levels.map((x) => ({ value: x.id as string, label: t(PRESETS[x.id].label), tip: t(PRESETS[x.id].tip), disabled: locked }))}
         />
       </div>
-      <Slider className="mt-5" label={l.unit === 'mhz' ? 'Clock máximo' : 'Limite de energia'} min={l.min} max={l.max} step={l.step} value={v} disabled={locked} onChange={setV} />
+      <Slider className="mt-5" label={l.unit === 'mhz' ? t('tuning.maxClock') : t('tuning.powerLimit')} min={l.min} max={l.max} step={l.step} value={v} disabled={locked} onChange={setV} />
       <div className="num relative mt-2 h-5 text-[12.5px] text-mute">
         <span className="absolute left-0">{show(l, l.min)}</span>
         {at > 12 && at < 88 && (
           <span className="absolute -translate-x-1/2" style={{ left: `${at}%` }}>
-            Padrão {show(l, l.default)}
+            {t('tuning.default', { v: show(l, l.default) })}
           </span>
         )}
         <span className="absolute right-0">{show(l, l.max)}</span>
       </div>
-      {l.unit === 'mhz' && <p className="mt-3 text-[13px] text-mute">Esta placa não aceita um limite em watts, comum em notebooks. Limitar o clock tem o mesmo efeito: menos energia e calor.</p>}
+      {l.unit === 'mhz' && <p className="mt-3 text-[13px] text-mute">{t('tuning.clockOnly')}</p>}
       {r.heldBy && (
         <div className="mt-4">
           <Note
             action={
-              <Button size="sm" onClick={() => go(r.heldBy!.includes('Eco') ? 'bench.eco' : 'games.profiles')}>
-                Abrir
+              <Button size="sm" onClick={() => go(r.heldBy === 'eco' ? 'bench.eco' : 'games.profiles')}>
+                {t('common.open')}
               </Button>
             }
           >
-            {r.heldBy}
+            {t(r.heldBy === 'eco' ? 'tuning.heldByEco' : 'tuning.heldByProfile')}
           </Note>
         </div>
       )}
@@ -135,24 +139,24 @@ function Limiter({ r, l, refresh }: { r: GpuTuning; l: Limit; refresh: () => Pro
           <Note
             action={
               <Button size="sm" onClick={() => void elevate()}>
-                Reiniciar como Admin
+                {t('common.restartAsAdmin')}
               </Button>
             }
           >
-            Mudar o limite exige o modo completo.
+            {t('tuning.needsAdmin')}
           </Note>
         </div>
       )}
       <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line-soft pt-4">
         <label className="mr-auto flex items-center gap-2.5 text-[13px] text-mute">
-          <Checkbox label="Manter depois de reiniciar" checked={keep} disabled={locked} onChange={setKeep} />
-          Manter depois de reiniciar o PC (com o alkaline abrindo junto em modo completo)
+          <Checkbox label={t('tuning.keep')} checked={keep} disabled={locked} onChange={setKeep} />
+          {t('tuning.keepHint')}
         </label>
         <Button icon={RotateCcw} disabled={locked || busy || (!r.changed && Math.abs(l.current - l.default) < l.step / 2)} onClick={() => void send(null)}>
-          Restaurar padrão
+          {t('tuning.restore')}
         </Button>
         <Button variant="primary" icon={Check} busy={busy} disabled={locked || !touched} onClick={() => void send(v)}>
-          Aplicar
+          {t('common.apply')}
         </Button>
       </div>
     </>

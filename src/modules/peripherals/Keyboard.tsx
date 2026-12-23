@@ -1,22 +1,23 @@
 import { RotateCcw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Badge, Button, Card, ErrorNote, Loading, Page, Segmented, Stat, Term, cn } from '@/components/ui'
-import { num, plural } from '@/lib/format'
+import { useI18n } from '@/i18n'
+import { num } from '@/lib/format'
 import { api, errorText, useVisible } from '@/lib/ipc'
 import { toast } from '@/lib/toast'
 import type { KeysStatus } from '@/types/ipc'
 import { HEIGHT, LAYOUTS, WIDTH, keyName, type LayoutId } from './keys'
 
-/** Só existem no ABNT2: a tecla "/ ?" ao lado do Shift e o "." do teclado numérico. */
+/** They only exist on ABNT2: the "/ ?" key next to Shift and the "." of the numeric keypad. */
 const ABNT_ONLY = [0x73, 0x7e]
-const SAVED = 'alkaline.teclado'
+const SAVED = 'alkaline.keyboard'
 
 interface Held {
   code: number
   ms: number
 }
 
-/** Cada consulta fica aberta no backend e volta no instante em que há tecla nova. */
+/** Each query stays open in the backend and returns the moment there is a new key. */
 function useKeys(): { data: KeysStatus | undefined; held: Held | undefined; error: unknown; reset: () => Promise<void> } {
   const [data, setData] = useState<KeysStatus>()
   const [held, setHeld] = useState<Held>()
@@ -62,7 +63,7 @@ function useKeys(): { data: KeysStatus | undefined; held: Held | undefined; erro
   return { data, held, error, reset }
 }
 
-/** Enquanto a tela está aberta, atalhos como Tab, F5 e Ctrl+K são só teclas a testar. */
+/** While the screen is open, shortcuts such as Tab, F5 and Ctrl+K are just keys to test. */
 function useKeyCapture() {
   useEffect(() => {
     const stop = (e: KeyboardEvent) => {
@@ -79,35 +80,38 @@ function useKeyCapture() {
 }
 
 export default function Keyboard() {
+  const { t, lang } = useI18n()
   const { data: d, held, error, reset } = useKeys()
-  const [layout, setLayout] = useState<LayoutId>(() => (localStorage.getItem(SAVED) === 'ansi' ? 'ansi' : 'abnt2'))
+  // Until the user picks one, the layout most common where the language is spoken.
+  const [picked, setPicked] = useState(() => localStorage.getItem(SAVED) as LayoutId | null)
+  const layout = picked ?? (lang === 'pt-BR' ? 'abnt2' : 'ansi')
   useKeyCapture()
   const choose = (l: LayoutId) => {
     localStorage.setItem(SAVED, l)
-    setLayout(l)
+    setPicked(l)
   }
   const seen = d?.seen
   useEffect(() => {
-    if (seen?.some((c) => ABNT_ONLY.includes(c))) setLayout('abnt2')
+    if (seen?.some((c) => ABNT_ONLY.includes(c))) setPicked('abnt2')
   }, [seen])
 
   return (
     <Page
-      title="Teclado"
-      subtitle="Aperte todas as teclas. As testadas ficam marcadas e as defeituosas aparecem abaixo."
+      title={t('keyboard.title')}
+      subtitle={t('keyboard.subtitle')}
       action={
         <>
           <Segmented
-            label="Padrão do teclado"
+            label={t('keyboard.layout')}
             value={layout}
             onChange={choose}
             options={[
               { value: 'abnt2', label: 'ABNT2' },
-              { value: 'ansi', label: 'ANSI (americano)' },
+              { value: 'ansi', label: t('keyboard.ansi') },
             ]}
           />
           <Button icon={RotateCcw} onClick={() => void reset()}>
-            Zerar
+            {t('gamepad.reset')}
           </Button>
         </>
       }
@@ -118,6 +122,7 @@ export default function Keyboard() {
 }
 
 function View({ d, held, layout }: { d: KeysStatus; held: Held | undefined; layout: LayoutId }) {
+  const { t, rich } = useI18n()
   const keys = LAYOUTS[layout]
   const bad = new Map(d.chatter)
   const down = new Set(d.down)
@@ -127,7 +132,7 @@ function View({ d, held, layout }: { d: KeysStatus; held: Held | undefined; layo
   return (
     <>
       <Card bodyClass="overflow-x-auto">
-        <div className="relative w-full min-w-[640px]" style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }} aria-label="Teclado na tela">
+        <div className="relative w-full min-w-[640px]" style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }} aria-label={t('keyboard.onScreen')}>
           {keys.map((k) => (
             <div
               key={k.code}
@@ -137,7 +142,7 @@ function View({ d, held, layout }: { d: KeysStatus; held: Held | undefined; layo
               <div
                 className={cn(
                   'flex h-full flex-col justify-center overflow-hidden rounded-md border px-0.5 text-center leading-tight whitespace-nowrap transition-colors duration-75',
-                  // Nomes longos em teclas de tamanho simples precisam de letra menor.
+                  // Long names on single-width keys need smaller letters.
                   k.w <= 1 && k.label.length > 3 ? 'text-[clamp(8.5px,0.76vw,12px)]' : 'text-[clamp(10px,0.9vw,13px)]',
                   bad.has(k.code)
                     ? 'border-crit/60 bg-crit/15 text-crit'
@@ -157,37 +162,33 @@ function View({ d, held, layout }: { d: KeysStatus; held: Held | undefined; layo
       </Card>
       <Card>
         <div className="grid grid-cols-2 gap-6 lg:grid-cols-5">
-          <Stat label="Teclas testadas" value={`${num(tested)} de ${num(keys.length)}`} hint={extra.length ? `mais ${plural(extra.length, 'tecla extra', 'teclas extras')}` : undefined} />
-          <Stat label="Ao mesmo tempo" value={num(d.down.length)} hint="pressionadas agora" />
+          <Stat label={t('keyboard.tested')} value={t('keyboard.testedOf', { n: num(tested), total: num(keys.length) })} hint={extra.length ? t('keyboard.plus', { n: extra.length }) : undefined} />
+          <Stat label={t('keyboard.atOnce')} value={num(d.down.length)} hint={t('keyboard.pressedNow')} />
           <Stat
-            label={<Term k="NKRO">Máximo simultâneo</Term>}
+            label={<Term k="NKRO">{t('keyboard.maxAtOnce')}</Term>}
             value={num(d.maxDown)}
-            hint={d.maxDown > 6 ? 'NKRO: sem limite de 6 teclas' : d.maxDown === 6 ? 'pelo menos 6 teclas' : 'aperte quantas conseguir'}
+            hint={d.maxDown > 6 ? t('keyboard.nkro') : d.maxDown === 6 ? t('keyboard.six') : t('keyboard.pressMany')}
           />
-          <Stat label="Atraso da repetição" value={d.repeat ? `${num(d.repeat.delayMs)} ms` : '—'} hint={d.repeat?.perSecond ? `depois, ${num(d.repeat.perSecond)} por segundo` : 'segure uma tecla'} />
-          <Stat label="Último toque" value={held ? `${num(held.ms)} ms` : '—'} hint={held ? `${keyName(held.code)} pressionada` : 'tempo com a tecla abaixada'} />
+          <Stat label={t('keyboard.repeat')} value={d.repeat ? `${num(d.repeat.delayMs)} ms` : '—'} hint={d.repeat?.perSecond ? t('keyboard.repeatRate', { n: num(d.repeat.perSecond) }) : t('keyboard.holdKey')} />
+          <Stat label={t('keyboard.last')} value={held ? `${num(held.ms)} ms` : '—'} hint={held ? t('keyboard.pressed', { key: keyName(held.code) }) : t('keyboard.heldTime')} />
         </div>
       </Card>
       <Card
-        title={
-          <>
-            Toques duplicados (<Term k="Chatter" />)
-          </>
-        }
-        action={<Badge tone={bad.size ? 'crit' : d.presses ? 'ok' : 'neutral'}>{bad.size ? plural(bad.size, 'tecla com defeito', 'teclas com defeito') : d.presses ? 'Nenhum até agora' : 'Aguardando toques'}</Badge>}
+        title={rich('keyboard.chatter', { term: <Term k="Chatter" /> })}
+        action={<Badge tone={bad.size ? 'crit' : d.presses ? 'ok' : 'neutral'}>{bad.size ? t('keyboard.faulty', { n: bad.size }) : d.presses ? t('keyboard.noneSoFar') : t('keyboard.waiting')}</Badge>}
       >
         {bad.size === 0 ? (
-          <p className="text-[13px] text-mute">Aperte cada tecla algumas vezes, sem pressa. Se um toque for registrado duas vezes, a tecla aparece aqui.</p>
+          <p className="text-[13px] text-mute">{t('keyboard.chatterHint')}</p>
         ) : (
           <ul className="flex flex-wrap gap-2">
             {[...bad].map(([code, n]) => (
               <li key={code} className="num rounded-lg border border-crit/40 bg-crit/10 px-3 py-1.5 text-[13px]">
-                <span className="font-medium">{keyName(code)}</span> · {plural(n, 'repique', 'repiques')}
+                <span className="font-medium">{keyName(code)}</span> · {t('keyboard.bounces', { n })}
               </li>
             ))}
           </ul>
         )}
-        <p className="mt-4 text-[13px] text-mute">Combinações reservadas pelo Windows, como Win + L e Ctrl + Alt + Del, continuam funcionando durante o teste.</p>
+        <p className="mt-4 text-[13px] text-mute">{t('keyboard.reserved')}</p>
       </Card>
     </>
   )

@@ -1,36 +1,89 @@
-import { describe, expect, it } from 'vitest'
-import { ago, bits, clock, driverDate, duration, fold, isoDate, mem, money, num, size, timer } from './format'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { loadLang } from '@/i18n'
+import { ago, apart, bits, clock, driverDate, duration, fold, isoDate, list, mem, money, num, size, stamp, temp, tempShort, timer } from './format'
+import { metricText, signed } from './measure'
+import { applyUnits, celsius } from './units'
 
-// O Intl usa espaço inseparável entre "R$" e o número.
+// Intl puts a no-break space between "R$" and the number.
 const plain = (s: string) => s.replace(/\u00a0/g, ' ')
+const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime()
 
-describe('formatação em português', () => {
-  it('números', () => {
-    expect(num(1234.5, 1)).toBe('1.234,5')
+afterEach(async () => {
+  await loadLang('en')
+  applyUnits({ temp: 'c', currency: 'USD' })
+})
+
+describe('in English', () => {
+  it('numbers', () => {
+    expect(num(1234.5, 1)).toBe('1,234.5')
     expect(num(-0.01)).toBe('0')
     expect(num(2, 1, 0)).toBe('2')
-    expect(plain(money(0.2125))).toBe('R$ 0,21')
+    expect(money(0.2125)).toBe('$0.21')
   })
-  it('tamanhos', () => {
+  it('sizes', () => {
     expect(mem(16 * 1024 ** 3)).toBe('16 GB')
-    expect(size(1536)).toBe('1,5 KB')
+    expect(size(1536)).toBe('1.5 KB')
     expect(size(0)).toBe('0 B')
-    expect(bits(2.5e9)).toBe('2,5 Gb/s')
+    expect(bits(2.5e9)).toBe('2.5 Gb/s')
   })
-  it('clock e tempo', () => {
-    expect(clock(5200)).toBe('5,20 GHz')
+  it('clocks and time', () => {
+    expect(clock(5200)).toBe('5.20 GHz')
     expect(clock(800)).toBe('800 MHz')
     expect(duration(90_061_000)).toBe('1 d 1 h')
     expect(timer(125)).toBe('02:05')
-    expect(ago(1000, 1000 + 86_400_000)).toBe('ontem')
+    expect(isoDate('2025-08-20')).toBe('Aug 20, 2025')
+    expect(isoDate('old')).toBe('old')
+    expect(driverDate(Date.UTC(2026, 11, 1))).toBe('Dec 1, 2026')
+    expect(stamp(at(23, 15))).toBe('2026-12-23_15-00')
+  })
+  it('how long ago', () => {
+    expect(ago(1000, 2000)).toBe('just now')
+    expect(ago(1000, 1000 + 86_400_000)).toBe('yesterday')
+    expect(ago(at(21, 20), at(23, 8))).toBe('2 days ago')
+    expect(ago(at(19, 13), at(23, 8))).toBe('4 days ago')
+  })
+  it('lists', () => {
+    expect(list(['CPU'])).toBe('CPU')
+    expect(list(['CPU', 'RAM', 'GPU'])).toBe('CPU, RAM, and GPU')
+  })
+})
+
+describe('in Portuguese', () => {
+  beforeEach(async () => {
+    await loadLang('pt-BR')
+    applyUnits({ temp: 'c', currency: 'BRL' })
+  })
+  it('numbers and sizes', () => {
+    expect(num(1234.5, 1)).toBe('1.234,5')
+    expect(plain(money(0.2125))).toBe('R$ 0,21')
+    expect(size(1536)).toBe('1,5 KB')
+    expect(clock(5200)).toBe('5,20 GHz')
+  })
+  it('dates and lists', () => {
     expect(isoDate('2025-08-20')).toBe('20/08/2025')
-    expect(isoDate('antiga')).toBe('antiga')
     expect(driverDate(Date.UTC(2026, 11, 1))).toBe('01/12/2026')
-    const at = (d: number, h: number) => new Date(2026, 11, d, h).getTime()
+    expect(ago(1000, 1000 + 86_400_000)).toBe('ontem')
     expect(ago(at(21, 20), at(23, 8))).toBe('há 2 dias')
-    expect(ago(at(19, 13), at(23, 8))).toBe('há 4 dias')
+    expect(list(['CPU', 'RAM', 'GPU'])).toBe('CPU, RAM e GPU')
   })
-  it('busca sem acento', () => {
-    expect(fold('Visão Geral')).toBe('visao geral')
+})
+
+describe('temperature units', () => {
+  it('shows °C as it came', () => {
+    expect(temp(72.4)).toBe('72 °C')
+    expect(apart(10, 20)).toBe('10 to 20 °C')
   })
+  it('converts readings to °F with the offset and differences without it', () => {
+    applyUnits({ temp: 'f', currency: 'USD' })
+    expect(temp(100)).toBe('212 °F')
+    expect(tempShort(0)).toBe('32°F')
+    expect(apart(10, 20)).toBe('18 to 36 °F')
+    expect(metricText({ value: 50, unit: '°C' })).toBe('122.0 °F')
+    expect(signed(-10, '°C')).toBe('−18.0 °F')
+    expect(celsius(212)).toBeCloseTo(100, 9)
+  })
+})
+
+it('searches ignore accents and case', () => {
+  expect(fold('Visão Geral')).toBe('visao geral')
 })

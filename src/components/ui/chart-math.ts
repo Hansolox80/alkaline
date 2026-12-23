@@ -1,4 +1,4 @@
-/** Tangentes de Fritsch–Carlson: a curva suave nunca passa dos valores medidos, ou seja, não inventa picos. */
+/** Fritsch–Carlson tangents: the smooth curve never goes past the measured values, so it doesn't invent peaks. */
 export function monotoneTangents(x: number[], y: number[]): number[] {
   const n = x.length
   if (n < 2) return new Array<number>(n).fill(0)
@@ -25,7 +25,7 @@ export function monotoneTangents(x: number[], y: number[]): number[] {
   return m
 }
 
-/** Faixa "redonda" que contém os dados, com folga. */
+/** "Round" range that contains the data, with some slack. */
 export function niceRange(lo: number, hi: number, ticks: number): { min: number; max: number; step: number } {
   if (!Number.isFinite(lo) || !Number.isFinite(hi)) return { min: 0, max: 1, step: 1 }
   const span = Math.max(hi - lo, Math.abs(hi) * 0.05, 1e-6)
@@ -39,13 +39,13 @@ export function niceRange(lo: number, hi: number, ticks: number): { min: number;
 
 const TIME_STEPS = [1, 2, 5, 10, 15, 20, 30, 60, 120, 180, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400]
 
-/** Maior passo "redondo", em ms, que gera no máximo `n` divisões no intervalo. */
+/** Largest "round" step, in ms, that yields at most `n` divisions in the interval. */
 export function timeStep(span: number, n: number): number {
   const raw = span / 1000 / Math.max(1, n)
   return 1000 * (TIME_STEPS.find((s) => s >= raw * 0.999) ?? Math.ceil(raw / 86400) * 86400)
 }
 
-/** Divide uma série em trechos contínuos: valores nulos e saltos de tempo interrompem a linha. */
+/** Splits a series into continuous stretches: null values and time jumps break the line. */
 export function segments(times: number[], values: (number | null)[], maxGap: number): { x: number[]; y: number[] }[] {
   const out: { x: number[]; y: number[] }[] = []
   let cur: { x: number[]; y: number[] } | null = null
@@ -68,7 +68,7 @@ export function segments(times: number[], values: (number | null)[], maxGap: num
   return out
 }
 
-/** Reduz a série mantendo mínimo e máximo de cada faixa, para que picos não sumam. */
+/** Thins out the series keeping the minimum and maximum of each bucket, so that peaks don't disappear. */
 export function decimate(times: number[], values: (number | null)[], limit: number): { t: number[]; v: (number | null)[] } {
   if (times.length <= limit) return { t: times, v: values }
   const size = Math.ceil(times.length / (limit / 2))
@@ -97,7 +97,7 @@ export function decimate(times: number[], values: (number | null)[], limit: numb
   return { t, v }
 }
 
-/** Índice do instante mais próximo de `t` em uma lista crescente. */
+/** Index of the moment closest to `t` in an increasing list. */
 export function nearest(times: number[], t: number): number {
   let lo = 0
   let hi = times.length - 1

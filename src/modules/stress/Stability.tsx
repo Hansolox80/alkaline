@@ -1,6 +1,7 @@
 import { Play, Square, Trash2 } from 'lucide-react'
 import { useEffect } from 'react'
 import { ask, Badge, Button, Card, Empty, Meter, Page, Resolve, Segmented, SettingRow, Stat, Table, Td, Term, Th, Toggle, Tr } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import { clock, dateTime, num, temp, timer } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { persisted, useStore } from '@/lib/store'
@@ -12,6 +13,7 @@ const MINUTES = [1, 5, 10, 30]
 const choice = persisted('stability', { minutes: 5, cpu: true, gpu: true })
 
 export default function StabilityPage() {
+  const { t } = useI18n()
   const { data: s, running, busy, begin, stop } = useStress()
   const p = useStore(prefs)
   const c = useStore(choice)
@@ -22,7 +24,7 @@ export default function StabilityPage() {
   }, [running, refresh])
 
   const clear = async () => {
-    if (!(await ask({ title: 'Apagar o histórico de testes?', body: 'Os resultados anteriores não podem ser recuperados.', confirm: 'Apagar', danger: true }))) return
+    if (!(await ask({ title: t('stability.clearTitle'), body: t('stability.clearBody'), confirm: t('common.delete'), danger: true }))) return
     try {
       await api('stress.clearHistory')
       await refresh()
@@ -33,12 +35,12 @@ export default function StabilityPage() {
 
   return (
     <Page
-      title="Verificador de estabilidade"
-      subtitle="Confirma se um overclock, undervolt ou perfil XMP aguenta carga sem errar"
+      title={t('stability.title')}
+      subtitle={t('stability.subtitle')}
       action={
         running ? (
           <Button variant="danger" icon={Square} onClick={() => void stop()}>
-            Parar
+            {t('common.stop')}
           </Button>
         ) : (
           <Button
@@ -48,7 +50,7 @@ export default function StabilityPage() {
             disabled={!c.cpu && !c.gpu}
             onClick={() => void begin({ cpu: c.cpu, gpu: c.gpu, kind: 'mixed', threads: 0, seconds: c.minutes * 60, cpuLimit: p.cpuLimit, gpuLimit: p.gpuLimit })}
           >
-            Verificar por {num(c.minutes)} min
+            {t('stability.checkFor', { n: num(c.minutes) })}
           </Button>
         )
       }
@@ -56,23 +58,23 @@ export default function StabilityPage() {
       {running && s ? (
         <Card>
           <div className="grid items-center gap-x-8 gap-y-4 xl:grid-cols-[auto_1fr_auto_auto_auto]">
-            <Stat size="lg" label={s.starting ? 'Preparando' : 'Restante'} value={s.seconds ? timer(s.seconds - s.elapsed) : timer(s.elapsed)} />
-            <Meter label="Progresso" value={s.seconds ? s.elapsed : null} max={s.seconds || 1} />
-            <Stat label="Contas da CPU" value={s.cpu ? num(s.cpu.checks) : '—'} hint={s.cpu ? (s.cpu.errors ? `${num(s.cpu.errors)} erradas` : 'todas certas') : 'fora do teste'} tone={s.cpu?.errors ? 'crit' : 'neutral'} />
-            <Stat label="Contas da GPU" value={s.gpu ? num(s.gpu.checks) : '—'} hint={s.gpu ? (s.gpu.artifacts ? `${num(s.gpu.artifacts)} erradas` : 'todas certas') : 'fora do teste'} tone={s.gpu?.artifacts ? 'crit' : 'neutral'} />
-            <Stat label={<Term k="WHEA">Erros de hardware</Term>} value={num(s.events.length)} hint="registrados pelo Windows" tone={s.events.length ? 'crit' : 'neutral'} />
+            <Stat size="lg" label={s.starting ? t('common.preparing') : t('stability.remaining')} value={s.seconds ? timer(s.seconds - s.elapsed) : timer(s.elapsed)} />
+            <Meter label={t('common.progress')} value={s.seconds ? s.elapsed : null} max={s.seconds || 1} />
+            <Stat label={t('stability.cpuMath')} value={s.cpu ? num(s.cpu.checks) : '—'} hint={s.cpu ? (s.cpu.errors ? t('stability.wrong', { n: num(s.cpu.errors) }) : t('stability.allRight')) : t('stability.outside')} tone={s.cpu?.errors ? 'crit' : 'neutral'} />
+            <Stat label={t('stability.gpuMath')} value={s.gpu ? num(s.gpu.checks) : '—'} hint={s.gpu ? (s.gpu.artifacts ? t('stability.wrong', { n: num(s.gpu.artifacts) }) : t('stability.allRight')) : t('stability.outside')} tone={s.gpu?.artifacts ? 'crit' : 'neutral'} />
+            <Stat label={<Term k="WHEA">{t('stability.hwErrors')}</Term>} value={num(s.events.length)} hint={t('stability.byWindows')} tone={s.events.length ? 'crit' : 'neutral'} />
           </div>
         </Card>
       ) : (
-        <Card title="Como verificar">
-          <SettingRow title="Duração" hint="Use 1 minuto entre um ajuste e outro e 30 minutos para a confirmação final.">
-            <Segmented label="Duração" options={MINUTES.map((m) => ({ value: m, label: `${m} min` }))} value={c.minutes} onChange={(minutes) => choice.set((v) => ({ ...v, minutes }))} />
+        <Card title={t('stability.how')}>
+          <SettingRow title={t('common.duration')} hint={t('stability.durationHint')}>
+            <Segmented label={t('common.duration')} options={MINUTES.map((m) => ({ value: m, label: `${m} min` }))} value={c.minutes} onChange={(minutes) => choice.set((v) => ({ ...v, minutes }))} />
           </SettingRow>
-          <SettingRow title="CPU e memória" hint="Carga mista com todas as contas conferidas em cada núcleo.">
-            <Toggle label="Verificar CPU e memória" checked={c.cpu} onChange={(cpu) => choice.set((v) => ({ ...v, cpu }))} />
+          <SettingRow title={t('stability.cpuRam')} hint={t('stability.cpuRamHint')}>
+            <Toggle label={t('stability.checkCpu')} checked={c.cpu} onChange={(cpu) => choice.set((v) => ({ ...v, cpu }))} />
           </SettingRow>
-          <SettingRow title="GPU" hint="Cena 3D pesada com contas conferidas a cada segundo.">
-            <Toggle label="Verificar GPU" checked={c.gpu} onChange={(gpu) => choice.set((v) => ({ ...v, gpu }))} />
+          <SettingRow title="GPU" hint={t('stability.gpuHint')}>
+            <Toggle label={t('stability.checkGpu')} checked={c.gpu} onChange={(gpu) => choice.set((v) => ({ ...v, gpu }))} />
           </SettingRow>
           <LimitFields disabled={running} />
         </Card>
@@ -80,11 +82,11 @@ export default function StabilityPage() {
       {!running && s?.end && <EndCard end={s.end} s={s} />}
       {running && <LiveParts s={s} running />}
       <Card
-        title="Registro"
+        title={t('stability.log')}
         action={
           history.data?.length ? (
             <Button size="sm" variant="ghost" icon={Trash2} onClick={() => void clear()}>
-              Apagar
+              {t('common.delete')}
             </Button>
           ) : null
         }
@@ -96,18 +98,19 @@ export default function StabilityPage() {
 }
 
 function Log({ entries }: { entries: StressEntry[] }) {
-  if (!entries.length) return <Empty title="Nenhum teste registrado">Cada teste terminado aparece aqui com o resultado, inclusive os da tela Stress test.</Empty>
+  const { t } = useI18n()
+  if (!entries.length) return <Empty title={t('stability.none')}>{t('stability.noneHint')}</Empty>
   return (
     <Table className="max-h-[440px]">
       <thead>
         <tr>
-          <Th>Resultado</Th>
-          <Th>Quando</Th>
-          <Th>Testado</Th>
-          <Th right>Duração</Th>
-          <Th right>CPU máx.</Th>
-          <Th right>GPU máx.</Th>
-          <Th right>Clock mín. da CPU</Th>
+          <Th>{t('common.result')}</Th>
+          <Th>{t('common.when')}</Th>
+          <Th>{t('stability.tested')}</Th>
+          <Th right>{t('common.duration')}</Th>
+          <Th right>{t('stability.cpuMax')}</Th>
+          <Th right>{t('stability.gpuMax')}</Th>
+          <Th right>{t('stability.cpuMinClock')}</Th>
         </tr>
       </thead>
       <tbody>

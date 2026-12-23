@@ -59,8 +59,8 @@ pub struct Row {
 
 fn holder(module: &str) -> Option<&'static str> {
     match module {
-        "eco" => Some("O Modo Eco está controlando este limite."),
-        "profiles" => Some("O perfil do jogo aberto está controlando este limite."),
+        "eco" => Some("eco"),
+        "profiles" => Some("profiles"),
         _ => None,
     }
 }

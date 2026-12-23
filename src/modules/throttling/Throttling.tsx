@@ -1,6 +1,7 @@
 import { Gauge } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Badge, Button, Card, Legend, LineChart, Note, Page, Resolve, Segmented, SensorText, Term, cn, sensorReason, type ChartSeries } from '@/components/ui'
+import { useI18n, type PlainKey } from '@/i18n'
 import { clock, num, temp, watts } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { elevate, go } from '@/lib/nav'
@@ -8,51 +9,48 @@ import type { Limit, ThrottlePart, Throttling as Data } from '@/types/ipc'
 
 const WINDOW = 15 * 60_000
 
-const TEXT: Record<Limit, { label: string; cpu: string; gpu: string }> = {
+const TEXT: Record<Limit, { label: PlainKey; cpu: PlainKey; gpu: PlainKey }> = {
   thermal: {
-    label: 'Temperatura',
-    cpu: 'A CPU chegou à temperatura máxima e baixou o clock para não superaquecer.',
-    gpu: 'A GPU chegou à temperatura limite e baixou o clock.',
+    label: 'sensors.temperature',
+    cpu: 'throttling.thermalCpu',
+    gpu: 'throttling.thermalGpu',
   },
   power: {
-    label: 'Limite de energia',
-    cpu: 'A CPU atingiu o consumo máximo permitido pela placa-mãe (PL1/PL2 na Intel, PPT na AMD).',
-    gpu: 'A placa atingiu o consumo máximo permitido. É comum em carga total e não indica defeito.',
+    label: 'gpu.powerLimit',
+    cpu: 'throttling.powerCpu',
+    gpu: 'throttling.powerGpu',
   },
   current: {
-    label: 'Corrente (EDP)',
-    cpu: 'A corrente elétrica chegou ao máximo permitido (EDP na Intel, EDC na AMD).',
-    gpu: 'Proteção de corrente. Se for frequente em um PC de mesa, confira os cabos de energia da placa.',
+    label: 'throttling.current',
+    cpu: 'throttling.currentCpu',
+    gpu: 'throttling.currentGpu',
   },
   vrm: {
-    label: 'VRM',
-    cpu: 'Os reguladores de tensão da placa-mãe esquentaram demais.',
-    gpu: 'Os reguladores de tensão da placa esquentaram demais.',
+    label: 'limit.vrm',
+    cpu: 'throttling.vrmCpu',
+    gpu: 'throttling.vrmGpu',
   },
   reliability: {
-    label: 'Tensão',
-    cpu: 'A tensão máxima segura foi atingida.',
-    gpu: 'A tensão máxima segura foi atingida. É o limite normal quando sobra energia e temperatura.',
+    label: 'common.voltage',
+    cpu: 'throttling.voltageCpu',
+    gpu: 'throttling.voltageGpu',
   },
   policy: {
-    label: 'Plano ou BIOS',
-    cpu: 'O plano de energia ou a BIOS limitou a frequência.',
-    gpu: 'O clock foi fixado ou reduzido por um programa.',
+    label: 'throttling.policy',
+    cpu: 'throttling.policyCpu',
+    gpu: 'throttling.policyGpu',
   },
 }
 
 const span = (s: number) => (s >= 60 ? `${num(s / 60, 1, 0)} min` : `${num(s)} s`)
 
 export default function ThrottlingPage() {
+  const { t, rich } = useI18n()
   const q = useApi('throttling.status', undefined, { every: 1000 })
   return (
     <Page
-      title="Raio-X de throttling"
-      subtitle={
-        <>
-          Quando e por que a CPU e a GPU <Term k="Throttling">reduzem o clock</Term>
-        </>
-      }
+      title={t('throttling.title')}
+      subtitle={rich('throttling.subtitle', { slow: <Term k="Throttling">{t('throttling.slowWord')}</Term> })}
     >
       <Resolve q={q}>
         {(d) => (
@@ -63,11 +61,11 @@ export default function ThrottlingPage() {
                 tone="warn"
                 action={
                   <Button size="sm" onClick={() => go('tools.optimizer')}>
-                    Ajustar energia
+                    {t('throttling.adjustPower')}
                   </Button>
                 }
               >
-                O plano de energia do Windows limita o processador a {d.planCap}%. Abaixo de 100% o turbo fica desligado.
+                {t('throttling.planCap', { p: d.planCap })}
               </Note>
             )}
             <div className="grid gap-5 xl:grid-cols-2">
@@ -83,8 +81,9 @@ export default function ThrottlingPage() {
 }
 
 function Part({ p, kind }: { p: ThrottlePart; kind: 'cpu' | 'gpu' }) {
+  const { t } = useI18n()
   const active = p.reasons.filter((r) => r.active)
-  // Tensão no limite é o comportamento normal da GPU em carga: não é tratado como problema.
+  // Voltage at its limit is the GPU's normal behavior under load: it isn't treated as a problem.
   const real = active.filter((r) => r.limit !== 'reliability')
   const shown = p.reasons.filter((r) => kind === 'gpu' || r.limit !== 'reliability')
   return (
@@ -93,19 +92,19 @@ function Part({ p, kind }: { p: ThrottlePart; kind: 'cpu' | 'gpu' }) {
       title={p.name}
       action={
         p.known || active.length ? (
-          <Badge tone={real.length ? 'warn' : 'ok'}>{real.length ? `Limitada: ${TEXT[real[0]!.limit].label.toLowerCase()}` : 'Sem limitação agora'}</Badge>
+          <Badge tone={real.length ? 'warn' : 'ok'}>{real.length ? t('throttling.limited', { reason: t(TEXT[real[0]!.limit].label).toLowerCase() }) : t('throttling.free')}</Badge>
         ) : (
-          <Badge>Motivo não informado</Badge>
+          <Badge>{t('throttling.unknown')}</Badge>
         )
       }
     >
       <dl className="num mb-4 grid grid-cols-4 gap-3">
         {(
           [
-            ['Temperatura', <SensorText value={p.temp} format={temp} />],
-            ['Clock', <SensorText value={p.clock} format={clock} />],
-            [p.powerLimit.state === 'available' ? `Consumo (limite ${watts(p.powerLimit.value)})` : 'Consumo', <SensorText value={p.power} format={watts} />],
-            ['Uso', <SensorText value={p.load} format={(v) => `${num(v)}%`} />],
+            [t('sensors.temperature'), <SensorText value={p.temp} format={temp} />],
+            [t('sensors.clock'), <SensorText value={p.clock} format={clock} />],
+            [p.powerLimit.state === 'available' ? t('throttling.powerOf', { w: watts(p.powerLimit.value) }) : t('sensors.power'), <SensorText value={p.power} format={watts} />],
+            [t('blackbox.usage'), <SensorText value={p.load} format={(v) => `${num(v)}%`} />],
           ] as const
         ).map(([label, value]) => (
           <div key={label} className="min-w-0">
@@ -120,14 +119,14 @@ function Part({ p, kind }: { p: ThrottlePart; kind: 'cpu' | 'gpu' }) {
             <Note
               action={
                 <Button size="sm" onClick={() => void elevate()}>
-                  Reiniciar como Admin
+                  {t('common.restartAsAdmin')}
                 </Button>
               }
             >
-              O motivo exato da limitação só pode ser lido no modo completo.
+              {t('throttling.adminOnly')}
             </Note>
           ) : (
-            <Note>{p.why ? `${sensorReason(p.why)}.` : 'O motivo exato não é informado por este hardware.'}</Note>
+            <Note>{p.why ? `${sensorReason(p.why)}.` : t('throttling.noReason')}</Note>
           )}
         </div>
       )}
@@ -136,10 +135,10 @@ function Part({ p, kind }: { p: ThrottlePart; kind: 'cpu' | 'gpu' }) {
           {shown.map((r) => (
             <li key={r.limit} className="flex items-center gap-3 border-b border-line-soft py-2.5">
               <span className={cn('size-2 shrink-0 rounded-full', r.active ? 'bg-warn' : r.seconds > 0 ? 'bg-fill' : 'bg-track ring-1 ring-line-strong')} />
-              <span className="min-w-0 flex-1 truncate" data-tip={TEXT[r.limit][kind]} tabIndex={0}>
-                {TEXT[r.limit].label}
+              <span className="min-w-0 flex-1 truncate" data-tip={t(TEXT[r.limit][kind])} tabIndex={0}>
+                {t(TEXT[r.limit].label)}
               </span>
-              <span className="num text-[13px] text-mute">{r.active ? 'agora' : r.seconds > 0 ? span(r.seconds) : 'não ocorreu'}</span>
+              <span className="num text-[13px] text-mute">{r.active ? t('chart.now') : r.seconds > 0 ? span(r.seconds) : t('throttling.never')}</span>
             </li>
           ))}
         </ul>
@@ -147,8 +146,8 @@ function Part({ p, kind }: { p: ThrottlePart; kind: 'cpu' | 'gpu' }) {
       {kind === 'cpu' && !p.known && p.baseMhz !== null && p.clock.state === 'available' && (
         <p className="mt-3 text-[13px] text-mute">
           {p.belowBaseSeconds > 0
-            ? `Indício de limitação: por ${span(p.belowBaseSeconds)} a CPU ficou abaixo do clock base (${clock(p.baseMhz)}) com uso acima de 70%.`
-            : `Nenhum indício: sob carga alta, o clock não ficou abaixo do base (${clock(p.baseMhz)}).`}
+            ? t('throttling.hint', { time: span(p.belowBaseSeconds), base: clock(p.baseMhz) })
+            : t('throttling.noHint', { base: clock(p.baseMhz) })}
         </p>
       )}
     </Card>
@@ -156,13 +155,14 @@ function Part({ p, kind }: { p: ThrottlePart; kind: 'cpu' | 'gpu' }) {
 }
 
 const VIEWS = {
-  clock: { label: 'Clock', unit: 'MHz', keys: ['cpuClock', 'gpuClock'] },
-  temp: { label: 'Temperatura', unit: '°C', keys: ['cpuTemp', 'gpuTemp'] },
-  power: { label: 'Consumo', unit: 'W', keys: ['cpuPower', 'gpuPower'] },
+  clock: { label: 'sensors.clock', unit: 'MHz', keys: ['cpuClock', 'gpuClock'] },
+  temp: { label: 'sensors.temperature', unit: '°C', keys: ['cpuTemp', 'gpuTemp'] },
+  power: { label: 'sensors.power', unit: 'W', keys: ['cpuPower', 'gpuPower'] },
 } as const
 type ViewId = keyof typeof VIEWS
 
 function History({ d }: { d: Data }) {
+  const { t } = useI18n()
   const [view, setView] = useState<ViewId>('clock')
   const v = VIEWS[view]
   const series = useMemo<ChartSeries[]>(
@@ -180,18 +180,18 @@ function History({ d }: { d: Data }) {
   const names = [...new Set(lanes.map((l) => `${l.who}:${l.limit}`))]
   return (
     <Card
-      title="Últimos 15 minutos"
+      title={t('blackbox.last15')}
       action={
         <>
           <Legend series={series} format={(x) => `${num(x)} ${v.unit}`} />
-          <Segmented label="Leitura" options={(Object.keys(VIEWS) as ViewId[]).map((k) => ({ value: k, label: VIEWS[k].label }))} value={view} onChange={setView} />
+          <Segmented label={t('throttling.reading')} options={(Object.keys(VIEWS) as ViewId[]).map((k) => ({ value: k, label: t(VIEWS[k].label) }))} value={view} onChange={setView} />
         </>
       }
     >
-      <LineChart times={d.series.ts} series={series} label={`${v.label} da CPU e da GPU`} height={220} unit={v.unit} windowMs={WINDOW} />
-      <h3 className="mt-5 mb-2 text-[13px] font-medium">Momentos com limitação</h3>
+      <LineChart times={d.series.ts} series={series} label={t('throttling.chart', { what: t(v.label) })} height={220} unit={v.unit} windowMs={WINDOW} />
+      <h3 className="mt-5 mb-2 text-[13px] font-medium">{t('throttling.moments')}</h3>
       {names.length === 0 ? (
-        <p className="text-[13px] text-mute">Nenhuma limitação registrada neste período.</p>
+        <p className="text-[13px] text-mute">{t('throttling.noMoments')}</p>
       ) : (
         <div className="flex flex-col gap-1.5">
           {names.map((n) => {
@@ -199,7 +199,7 @@ function History({ d }: { d: Data }) {
             return (
               <div key={n} className="grid grid-cols-[180px_1fr] items-center gap-3 text-[13px]">
                 <span className="truncate text-mute">
-                  {who} · {TEXT[limit].label}
+                  {who} · {t(TEXT[limit].label)}
                 </span>
                 <div className="relative h-3.5 overflow-hidden rounded bg-track">
                   {lanes

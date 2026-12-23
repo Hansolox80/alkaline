@@ -1,5 +1,8 @@
 import { Search } from 'lucide-react'
-import { useEffect, useId, useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ComponentProps, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useI18n } from '@/i18n'
+import { parseNumber } from '@/lib/parse'
+import { celsius, degrees, tempUnit } from '@/lib/units'
 import { cn } from './cn'
 
 export function Toggle({
@@ -36,7 +39,7 @@ export function Toggle({
   )
 }
 
-/** Linha de configuração: título, explicação e controle à direita. */
+/** Settings row: title, explanation and the control on the right. */
 export function SettingRow({ title, hint, children }: { title: ReactNode; hint?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-6 border-b border-line-soft py-3.5 last:border-0 last:pb-0 first:pt-0">
@@ -170,20 +173,14 @@ export function SearchInput({
   )
 }
 
-/** "1.234,5", "1234,5" e "0.85" são aceitos. Sem casas decimais, o ponto é separador de milhar. */
-export function parseNumber(text: string, digits: number): number {
-  const t = text.trim().replace(/\s/g, '')
-  if (t.includes(',')) return Number(t.replace(/\./g, '').replace(',', '.'))
-  return Number(digits === 0 ? t.replace(/\./g, '') : t)
-}
-
-/** Número com unidade. Aceita vírgula ou ponto e só confirma valores dentro da faixa. */
+/** Number with a unit. Accepts a comma or a point and only confirms values inside the range. */
 export function NumberInput({
   value,
   onCommit,
   min,
   max,
   digits = 0,
+  pad = digits,
   unit,
   label,
   width = 'w-28',
@@ -193,18 +190,25 @@ export function NumberInput({
   onCommit: (v: number) => void
   min: number
   max: number
+  /** Most decimal places accepted. */
   digits?: number
+  /** Fewest decimal places shown. */
+  pad?: number
   unit?: string
   label: string
   width?: string
   disabled?: boolean | undefined
 }) {
-  const show = (v: number) => v.toFixed(digits).replace('.', ',')
+  const { lang } = useI18n()
+  const show = (v: number) => {
+    let s = v.toFixed(digits)
+    for (let extra = digits - pad; extra > 0 && s.endsWith('0'); extra--) s = s.slice(0, -1)
+    return lang === 'en' ? s : s.replace('.', ',')
+  }
   const [text, setText] = useState(show(value))
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => setText(show(value)), [value, digits])
+  useEffect(() => setText(show(value)), [value, digits, lang])
   const commit = () => {
-    const v = parseNumber(text, digits)
+    const v = parseNumber(text, digits, lang)
     if (!Number.isFinite(v) || text.trim() === '') {
       setText(show(value))
       return
@@ -231,6 +235,11 @@ export function NumberInput({
       {unit && <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[12.5px] text-mute">{unit}</span>}
     </span>
   )
+}
+
+/** Temperature in the chosen unit. The value and the limits go in and out in °C. */
+export function TempInput({ value, min, max, onCommit, ...rest }: Omit<ComponentProps<typeof NumberInput>, 'unit' | 'digits'>) {
+  return <NumberInput value={Math.round(degrees(value))} min={Math.round(degrees(min))} max={Math.round(degrees(max))} unit={tempUnit()} onCommit={(v) => onCommit(Math.round(celsius(v)))} {...rest} />
 }
 
 export function Slider({
@@ -269,7 +278,7 @@ export function Slider({
       onChange={(e) => onChange(Number(e.target.value))}
       onPointerUp={(e) => onCommit?.(Number(e.currentTarget.value))}
       onKeyUp={(e) => onCommit?.(Number(e.currentTarget.value))}
-      // A origem na borda evita que o degradê recomece na ponta direita.
+      // Starting at the border keeps the gradient from beginning again at the right end.
       style={{ background: `linear-gradient(to right, var(--fill) ${p}%, var(--track) ${p}%) border-box` }}
       className={cn('slider h-1.5 w-full appearance-none rounded-full border border-line-soft disabled:opacity-45', className)}
     />

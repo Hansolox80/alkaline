@@ -1,6 +1,7 @@
 import { Lock, RotateCcw } from 'lucide-react'
 import { useMemo } from 'react'
 import { Badge, Button, Card, Empty, Legend, LineChart, Note, Page, Resolve, Stat, Table, Td, Term, Th, Tr, type BadgeTone, type ChartSeries } from '@/components/ui'
+import { useI18n, type PlainKey } from '@/i18n'
 import { useApp } from '@/lib/app'
 import { duration, num, pct } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
@@ -8,18 +9,19 @@ import { elevate } from '@/lib/nav'
 import { toast } from '@/lib/toast'
 import type { LatencyStatus } from '@/types/ipc'
 
-const LEVEL: Record<LatencyStatus['level'], { label: string; tone: BadgeTone; audio: string; games: string }> = {
-  measuring: { label: 'MEDINDO', tone: 'neutral', audio: 'Aguarde alguns segundos', games: 'Aguarde alguns segundos' },
-  great: { label: 'ÓTIMA', tone: 'ok', audio: 'Serve para gravação com buffer pequeno', games: 'Nenhum engasgo por driver' },
-  good: { label: 'BOA', tone: 'ok', audio: 'Serve para música e chamadas', games: 'Nenhum engasgo perceptível' },
-  warn: { label: 'ATENÇÃO', tone: 'warn', audio: 'Estalos possíveis com buffer pequeno', games: 'Engasgos curtos são possíveis' },
-  bad: { label: 'RUIM', tone: 'crit', audio: 'Estalos e falhas prováveis', games: 'Engasgos perceptíveis são prováveis' },
+const LEVEL: Record<LatencyStatus['level'], { label: PlainKey; tone: BadgeTone; audio: PlainKey; games: PlainKey }> = {
+  measuring: { label: 'latency.measuring', tone: 'neutral', audio: 'latency.wait', games: 'latency.wait' },
+  great: { label: 'latency.great', tone: 'ok', audio: 'latency.greatAudio', games: 'latency.greatGames' },
+  good: { label: 'latency.good', tone: 'ok', audio: 'latency.goodAudio', games: 'latency.goodGames' },
+  warn: { label: 'latency.warn', tone: 'warn', audio: 'latency.warnAudio', games: 'latency.warnGames' },
+  bad: { label: 'latency.bad', tone: 'crit', audio: 'latency.badAudio', games: 'latency.badGames' },
 }
 
-/** Microssegundos até 10 ms, como no eixo do gráfico; depois, milissegundos. */
+/** Microseconds up to 10 ms, like the axis of the chart; after that, milliseconds. */
 const us = (v: number) => (v >= 10_000 ? `${num(v / 1000, 1)} ms` : `${num(v)} µs`)
 
 export default function Latency() {
+  const { t, rich } = useI18n()
   const q = useApi('latency.status', undefined, { every: 1000 })
   const reset = async () => {
     try {
@@ -31,19 +33,15 @@ export default function Latency() {
   }
   return (
     <Page
-      title="Latência de drivers"
-      subtitle={
-        <>
-          Mede quanto tempo os drivers seguram a CPU (<Term k="DPC" />), causa comum de estalos no som e engasgos
-        </>
-      }
+      title={t('latency.title')}
+      subtitle={rich('latency.subtitle', { dpc: <Term k="DPC" /> })}
       action={
         <Button icon={RotateCcw} disabled={!q.data} onClick={() => void reset()}>
-          Zerar
+          {t('latency.reset')}
         </Button>
       }
     >
-      <Resolve q={q} loading="Iniciando a medição">
+      <Resolve q={q} loading={t('latency.starting')}>
         {(d) => <View d={d} />}
       </Resolve>
     </Page>
@@ -51,6 +49,7 @@ export default function Latency() {
 }
 
 function View({ d }: { d: LatencyStatus }) {
+  const { t } = useI18n()
   const l = LEVEL[d.level]
   const elevated = useApp()?.elevated
   const series = useMemo<ChartSeries[]>(
@@ -58,72 +57,72 @@ function View({ d }: { d: LatencyStatus }) {
       d.detailed
         ? [
             { id: 'dpc', label: 'DPC', values: d.series.dpc, area: true },
-            { id: 'isr', label: 'Interrupções', values: d.series.isr },
+            { id: 'isr', label: t('latency.isr'), values: d.series.isr },
           ]
-        : [{ id: 'wake', label: 'Atraso para acordar', values: d.series.wake, area: true }],
+        : [{ id: 'wake', label: t('latency.wake'), values: d.series.wake, area: true }],
     [d],
   )
   return (
     <>
       <Card
-        title="Pior caso desde o início"
-        subtitle={`Medindo há ${duration(d.elapsedMs)}. Use o PC normalmente, com som ou jogo aberto.`}
-        action={<Badge tone={l.tone}>{l.label}</Badge>}
+        title={t('latency.worst')}
+        subtitle={t('latency.worstHint', { time: duration(d.elapsedMs) })}
+        action={<Badge tone={l.tone}>{t(l.label)}</Badge>}
       >
         <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">
           {d.detailed ? (
             <>
-              <Stat label="Maior DPC" value={us(d.maxDpcUs ?? 0)} />
-              <Stat label="Maior interrupção" value={us(d.maxIsrUs ?? 0)} />
-              <Stat label="Acima de 1 ms" value={num(d.over1ms ?? 0)} hint="rotinas longas demais" />
-              <Stat label="Tempo de CPU" value={pct(d.dpcPct + d.isrPct, 1)} hint="gasto em DPC e interrupções" />
+              <Stat label={t('latency.maxDpc')} value={us(d.maxDpcUs ?? 0)} />
+              <Stat label={t('latency.maxIsr')} value={us(d.maxIsrUs ?? 0)} />
+              <Stat label={t('latency.over1ms')} value={num(d.over1ms ?? 0)} hint={t('latency.over1msHint')} />
+              <Stat label={t('latency.cpuTime')} value={pct(d.dpcPct + d.isrPct, 1)} hint={t('latency.cpuTimeHint')} />
             </>
           ) : (
             <>
-              <Stat label="Maior atraso" value={us(d.maxWakeUs)} hint="medido por este app" />
-              <Stat label="Tempo de CPU" value={pct(d.dpcPct + d.isrPct, 1)} hint="gasto em DPC e interrupções" />
+              <Stat label={t('latency.maxWake')} value={us(d.maxWakeUs)} hint={t('latency.maxWakeHint')} />
+              <Stat label={t('latency.cpuTime')} value={pct(d.dpcPct + d.isrPct, 1)} hint={t('latency.cpuTimeHint')} />
             </>
           )}
         </div>
         <div className="mt-5 grid gap-x-10 gap-y-1 border-t border-line-soft pt-4 text-[13.5px] md:grid-cols-2">
           <div>
-            <span className="text-mute">Áudio: </span>
-            {l.audio}
+            <span className="text-mute">{t('latency.audio')} </span>
+            {t(l.audio)}
           </div>
           <div>
-            <span className="text-mute">Jogos: </span>
-            {l.games}
+            <span className="text-mute">{t('latency.games')} </span>
+            {t(l.games)}
           </div>
         </div>
       </Card>
 
-      <Card title="Ao vivo" subtitle="Maior valor a cada meio segundo, em microssegundos (1.000 µs = 1 ms)" action={series.length > 1 && <Legend series={series} format={us} />}>
+      <Card title={t('gpu.live')} subtitle={t('latency.liveHint', { us: num(1000) })} action={series.length > 1 && <Legend series={series} format={us} />}>
         <LineChart
           times={d.series.ts}
           series={series}
-          label="Latência ao longo do tempo, em microssegundos"
+          label={t('latency.chart')}
           height={230}
           unit="µs"
           min={0}
           windowMs={120_000}
-          {...(d.level === 'warn' || d.level === 'bad' ? { refs: [{ value: d.detailed ? 1000 : 2000, label: 'limite confortável' }] } : {})}
+          {...(d.level === 'warn' || d.level === 'bad' ? { refs: [{ value: d.detailed ? 1000 : 2000, label: t('latency.comfort') }] } : {})}
         />
       </Card>
 
       {d.detailed ? (
-        <Card title="Drivers" subtitle="Ordenados pela rotina mais longa">
+        <Card title="Drivers" subtitle={t('latency.driversHint')}>
           {d.drivers.length === 0 ? (
-            <Empty title="Aguardando atividade dos drivers" />
+            <Empty title={t('latency.waiting')} />
           ) : (
             <Table>
               <thead>
                 <tr>
                   <Th>Driver</Th>
-                  <Th>Descrição</Th>
-                  <Th right>Mais longa</Th>
-                  <Th right>Média</Th>
-                  <Th right>Chamadas</Th>
-                  <Th right>Tempo total</Th>
+                  <Th>{t('common.description')}</Th>
+                  <Th right>{t('latency.longest')}</Th>
+                  <Th right>{t('common.average')}</Th>
+                  <Th right>{t('latency.calls')}</Th>
+                  <Th right>{t('latency.total')}</Th>
                 </tr>
               </thead>
               <tbody>
@@ -131,7 +130,7 @@ function View({ d }: { d: LatencyStatus }) {
                   <Tr key={x.name}>
                     <Td className="selectable font-medium">{x.name}</Td>
                     <Td>
-                      {[x.description, x.company].filter(Boolean).join(' · ') || <span className="text-mute">Sem descrição</span>}
+                      {[x.description, x.company].filter(Boolean).join(' · ') || <span className="text-mute">{t('common.noDescription')}</span>}
                       {x.hint && x.maxUs >= 500 && <span className="block text-[12.5px] text-mute">{x.hint}</span>}
                     </Td>
                     <Td right className={x.maxUs >= 2000 ? 'text-crit' : x.maxUs >= 1000 ? 'text-warn' : undefined}>
@@ -147,17 +146,17 @@ function View({ d }: { d: LatencyStatus }) {
           )}
         </Card>
       ) : elevated ? (
-        <Note>O Windows não liberou a medição detalhada por driver. Feche outros programas de medição, como LatencyMon ou xperf, e reabra esta tela.</Note>
+        <Note>{t('latency.denied')}</Note>
       ) : (
         <Note
           icon={Lock}
           action={
             <Button size="sm" onClick={() => void elevate()}>
-              Reiniciar como Admin
+              {t('common.restartAsAdmin')}
             </Button>
           }
         >
-          No modo completo, a tabela mostra a duração exata de cada rotina e qual driver é o responsável.
+          {t('latency.adminOnly')}
         </Note>
       )}
     </>

@@ -1,10 +1,11 @@
 import { StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import { I18nProvider, isLang, loadLang } from './i18n'
 import type { LabBoot } from '@/types/ipc'
 
 if (import.meta.env.PROD) {
-  // O app não é uma página: bloqueia menu de contexto e atalhos de navegador que fariam perder o estado.
+  // The app is not a page: blocks the context menu and the browser shortcuts that would lose its state.
   const editable = (t: EventTarget | null) => t instanceof Element && t.closest('input, textarea, .selectable')
   document.addEventListener('contextmenu', (e) => {
     if (!editable(e.target)) e.preventDefault()
@@ -16,7 +17,7 @@ if (import.meta.env.PROD) {
   })
 }
 
-/** No navegador (desenvolvimento) a janela de testes é aberta por `?lab=`. */
+/** In a browser (development) the test window opens through `?lab=`. */
 function labBoot(): LabBoot | undefined {
   const boot = window.__ALKALINE__?.lab
   if (boot || !import.meta.env.DEV) return boot
@@ -24,9 +25,16 @@ function labBoot(): LabBoot | undefined {
   return q ? (JSON.parse(q) as LabBoot) : undefined
 }
 
-const show = (node: ReactNode) => createRoot(document.getElementById('root')!).render(import.meta.env.DEV ? <StrictMode>{node}</StrictMode> : node)
+const show = (screen: ReactNode) => {
+  const node = <I18nProvider>{screen}</I18nProvider>
+  createRoot(document.getElementById('root')!).render(import.meta.env.DEV ? <StrictMode>{node}</StrictMode> : node)
+}
 
-// Cada janela carrega só o próprio código.
+/** In a browser the language comes from `?lang=` until the backend answers. */
+const asked = window.__ALKALINE__?.lang ?? new URLSearchParams(location.search).get('lang')
+
+// Each window loads only its own code, plus the dictionary of one language.
 const lab = labBoot()
-if (lab) void import('./lab/Lab').then(({ Lab }) => show(<Lab boot={lab} />))
-else void import('./App').then(({ App }) => show(<App />))
+const words = loadLang(isLang(asked) ? asked : 'en')
+if (lab) void Promise.all([import('./lab/Lab'), words]).then(([{ Lab }]) => show(<Lab boot={lab} />))
+else void Promise.all([import('./App'), words]).then(([{ App }]) => show(<App />))

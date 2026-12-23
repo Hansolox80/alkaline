@@ -1,9 +1,10 @@
+import { type PlainKey } from '@/i18n'
 import type { GpuPreset } from '@/types/ipc'
 
-/** Níveis rápidos do limite da placa de vídeo. Os valores vêm do backend, em frações do consumo de fábrica. */
-export const PRESETS: Record<GpuPreset, { label: string; tip: string }> = {
-  silent: { label: 'Silencioso', tip: 'Cerca de 70% do consumo padrão. Menos calor e ruído, com alguma perda de FPS.' },
-  balanced: { label: 'Equilibrado', tip: 'Cerca de 85% do consumo padrão. A perda de FPS costuma ser pequena.' },
-  standard: { label: 'Padrão', tip: 'O limite de fábrica da placa.' },
-  max: { label: 'Máximo', tip: 'O maior limite que o fabricante permite. Aumenta o calor e o consumo.' },
+/** Quick levels of the graphics card limit. The values come from the backend, as fractions of the factory power draw. */
+export const PRESETS: Record<GpuPreset, { label: PlainKey; tip: PlainKey }> = {
+  silent: { label: 'tuning.silent', tip: 'tuning.silentTip' },
+  balanced: { label: 'tuning.balanced', tip: 'tuning.balancedTip' },
+  standard: { label: 'tuning.standard', tip: 'tuning.standardTip' },
+  max: { label: 'tuning.max', tip: 'tuning.maxTip' },
 }

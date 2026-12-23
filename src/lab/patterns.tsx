@@ -1,4 +1,4 @@
-/** Padrões estáticos dos testes de monitor. */
+/** Static patterns of the monitor tests. */
 
 const HUES = ['255 255 255', '255 0 0', '0 255 0', '0 0 255']
 
@@ -19,7 +19,7 @@ export function Gradient({ step }: { step: number }) {
   )
 }
 
-/** Quadrados a 1, 2, 3... níveis de distância do preto ou do branco. */
+/** Squares 1, 2, 3... levels away from black or white. */
 export function Contrast({ step }: { step: number }) {
   const dark = step === 0
   const base = dark ? 0 : 255

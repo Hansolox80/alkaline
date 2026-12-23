@@ -1,4 +1,4 @@
-/** Símbolo do alkaline: um cristal em traço fino. Mesmo desenho do ícone do aplicativo. */
+/** The alkaline symbol: a crystal in thin strokes. The same drawing as the app icon. */
 export function Logo({ size = 24, stroke = 1.5 }: { size?: number; stroke?: number }) {
   return (
     <svg

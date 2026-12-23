@@ -1,3 +1,4 @@
+import { t } from '@/i18n'
 import { hertz, mem, num } from '@/lib/format'
 import { scoreLabel } from '@/modules/overview/audit'
 import { busLabel } from '@/modules/system/System'
@@ -32,7 +33,7 @@ function logo(c: CanvasRenderingContext2D, x: number, y: number, size: number) {
   c.restore()
 }
 
-/** Cartão 1600×900 com o resumo do PC, para compartilhar em fóruns e redes. */
+/** 1600×900 card with a summary of the PC, to share on forums and social media. */
 export async function drawCard(canvas: HTMLCanvasElement, r: Report): Promise<void> {
   await Promise.all([document.fonts.load(font(600, 34)), document.fonts.load(font(400, 24))])
   canvas.width = W
@@ -50,13 +51,13 @@ export async function drawCard(canvas: HTMLCanvasElement, r: Report): Promise<vo
   }
 
   logo(c, 72, 60, 60)
-  text('alkaline', 150, 104, font(600, 40), C.ink)
+  text(r.brand.display, 150, 104, font(600, 40), C.ink)
 
   const audit = ok(r.audit)
   if (audit) {
     const tone = audit.score >= 75 ? C.ok : audit.score >= 50 ? C.warn : C.crit
     text(`${audit.score}`, W - 72, 100, font(600, 52), tone, 200, 'right')
-    text(`Saúde: ${scoreLabel(audit.score)}`, W - 72, 132, font(400, 22), C.mute, 400, 'right')
+    text(t('export.health', { word: scoreLabel(audit.score) }), W - 72, 132, font(400, 22), C.mute, 400, 'right')
   }
 
   const s = ok(r.system)
@@ -65,23 +66,23 @@ export async function drawCard(canvas: HTMLCanvasElement, r: Report): Promise<vo
   const disks = ok(r.disks)?.disks ?? []
   const main = disks.find((d) => d.disk.system) ?? disks[0]
   const screen = s?.monitors.find((m) => m.primary) ?? s?.monitors[0]
-  const t = s?.cpu.topology
-  const none = 'Não informado'
+  const chip = s?.cpu.topology
+  const none = t('common.notReported')
   const cells: [string, string, string][] = [
-    ['Processador', s?.cpu.name ?? none, t ? `${t.cores} núcleos · ${t.threads} threads · ${mem(t.l3)} de cache L3` : ''],
-    ['Placa de vídeo', gpu?.name ?? none, gpu ? [gpu.vramBytes ? `${mem(gpu.vramBytes)} ${gpu.vramType ?? ''}` : 'Memória compartilhada', gpu.driverPublic && `driver ${gpu.driverPublic}`].filter(Boolean).join(' · ') : ''],
+    [t('system.cpu'), s?.cpu.name ?? none, chip ? t('export.cpuLine', { cores: chip.cores, threads: chip.threads, l3: mem(chip.l3) }) : ''],
+    [t('nav.hw.gpu.title'), gpu?.name ?? none, gpu ? [gpu.vramBytes ? `${mem(gpu.vramBytes)} ${gpu.vramType ?? ''}` : t('export.sharedMemory'), gpu.driverPublic && `driver ${gpu.driverPublic}`].filter(Boolean).join(' · ') : ''],
     [
-      'Memória',
+      t('gpu.memory'),
       s ? `${mem(s.memory.installed || s.memory.total, 0)} ${s.memory.kind ?? ''}`.trim() : none,
-      s ? [s.memory.configured && `${num(s.memory.configured)} MT/s`, s.memory.channels === 1 ? 'canal único' : s.memory.channels === 2 ? 'canal duplo' : null].filter(Boolean).join(' · ') : '',
+      s ? [s.memory.configured && `${num(s.memory.configured)} MT/s`, s.memory.channels === 1 ? t('system.single') : s.memory.channels === 2 ? t('system.dual') : null].filter(Boolean).join(' · ') : '',
     ],
-    ['Placa-mãe', s ? [s.smbios.boardMaker, s.smbios.boardProduct].filter(Boolean).join(' ') || none : none, s?.smbios.biosVersion ? `BIOS ${s.smbios.biosVersion}` : ''],
+    [t('export.board'), s ? [s.smbios.boardMaker, s.smbios.boardProduct].filter(Boolean).join(' ') || none : none, s?.smbios.biosVersion ? `BIOS ${s.smbios.biosVersion}` : ''],
     [
-      'Armazenamento',
+      t('panel.storage'),
       main?.disk.model ?? none,
-      main ? [busLabel(main.disk), main.smart.lifePct.state === 'available' && `${num(main.smart.lifePct.value)}% de vida útil`, disks.length > 1 && `+${disks.length - 1}`].filter(Boolean).join(' · ') : '',
+      main ? [busLabel(main.disk), main.smart.lifePct.state === 'available' && t('disks.lifeLabel', { p: num(main.smart.lifePct.value) }), disks.length > 1 && `+${disks.length - 1}`].filter(Boolean).join(' · ') : '',
     ],
-    ['Monitor', screen ? `${screen.current.width}×${screen.current.height} a ${hertz(screen.current.hz)}` : none, screen?.name ?? ''],
+    ['Monitor', screen ? t('export.screenLine', { w: screen.current.width, h: screen.current.height, hz: hertz(screen.current.hz) }) : none, screen?.name ?? ''],
   ]
 
   const gap = 24
@@ -106,5 +107,5 @@ export async function drawCard(canvas: HTMLCanvasElement, r: Report): Promise<vo
   })
 
   text(`${s?.os.name ?? 'Windows'} · ${madeAt(r)}`, 72, H - 48, font(400, 21), C.mute, 1000)
-  if (r.anonymized) text('Dados pessoais mascarados', W - 72, H - 48, font(400, 21), C.mute, 500, 'right')
+  if (r.anonymized) text(t('export.masked'), W - 72, H - 48, font(400, 21), C.mute, 500, 'right')
 }

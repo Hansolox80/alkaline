@@ -1,6 +1,7 @@
 import { Camera, Check, Circle, LoaderCircle, Pencil, Plus, Square, Trash2, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { ask, Button, Card, cn, DeltaText, Empty, IconButton, Meter, Modal, Note, Page, Resolve, Table, Td, TextInput, Th, Toggle, Tr } from '@/components/ui'
+import { t, useI18n, type PlainKey } from '@/i18n'
 import { dateTime } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { useJob } from '@/lib/job'
@@ -11,6 +12,7 @@ import { compareSnaps, find, GROUPS, highlights, type Block, type Row } from './
 import { NewSnapshot } from './NewSnapshot'
 
 export default function SnapshotsPage() {
+  const { t } = useI18n()
   const q = useApi('snapshots.list')
   const job = useJob('snapshots.status', 'snapshots.start', 'snapshots.stop', 400)
   const [creating, setCreating] = useState(false)
@@ -23,7 +25,7 @@ export default function SnapshotsPage() {
   const { refresh } = q
   useEffect(() => {
     if (!saved) return
-    // Um snapshot novo entra na comparação com o anterior.
+    // A new snapshot enters the comparison with the previous one.
     setPair({ a: null, b: null })
     void refresh()
   }, [saved, refresh])
@@ -34,32 +36,32 @@ export default function SnapshotsPage() {
   const pick = (side: 'a' | 'b', id: string) => {
     const now = { a: a?.id ?? null, b: b?.id ?? null }
     const other = side === 'a' ? 'b' : 'a'
-    // Escolher o mesmo dos dois lados troca os lugares.
+    // Choosing the same one for both sides swaps the places.
     setPair({ ...now, [side]: id, ...(now[other] === id ? { [other]: now[side] } : {}) })
   }
   const remove = async (x: Snap) => {
-    if (!(await ask({ title: `Apagar "${x.name}"?`, body: 'O snapshot não pode ser recuperado.', confirm: 'Apagar', danger: true }))) return
+    if (!(await ask({ title: t('snapshots.deleteTitle', { name: x.name }), body: t('snapshots.deleteBody'), confirm: t('common.delete'), danger: true }))) return
     await api('snapshots.delete', { id: x.id }).catch((e: unknown) => toast.error(errorText(e)))
     await refresh()
   }
 
   const create = (
     <Button variant="primary" icon={Plus} disabled={job.running} onClick={() => setCreating(true)}>
-      Novo snapshot
+      {t('snapshots.new')}
     </Button>
   )
   return (
-    <Page title="Snapshots" subtitle="Registra temperaturas, versões e pontuações com um nome, para comparar antes e depois de uma mudança" action={list.length || job.running ? create : undefined}>
+    <Page title={t('nav.bench.snapshots.title')} subtitle={t('snapshots.subtitle')} action={list.length || job.running ? create : undefined}>
       {s && job.running && <Running s={s} onStop={() => void job.stop()} />}
       {s && !job.running && s.error && <Note tone="crit">{s.error}</Note>}
-      {s && !job.running && s.stopped && <Note>Medição interrompida. Nada foi salvo.</Note>}
+      {s && !job.running && s.stopped && <Note>{t('snapshots.stopped')}</Note>}
       <Resolve q={q}>
         {() =>
           list.length === 0 ? (
             !job.running && (
               <Card>
-                <Empty icon={Camera} title="Nenhum snapshot ainda" action={create}>
-                  Crie um antes de trocar a pasta térmica, atualizar o driver ou mexer no overclock. Depois da mudança, crie outro e compare.
+                <Empty icon={Camera} title={t('snapshots.none')} action={create}>
+                  {t('snapshots.noneHint')}
                 </Empty>
               </Card>
             )
@@ -85,12 +87,13 @@ const STEP: Record<SnapStatus['steps'][number]['state'], [LucideIcon, string]> =
 }
 
 function Running({ s, onStop }: { s: SnapStatus; onStop: () => void }) {
+  const { t } = useI18n()
   return (
     <Card
-      title="Medindo"
+      title={t('snapshots.measuring')}
       action={
         <Button variant="danger" icon={Square} onClick={onStop}>
-          Parar
+          {t('common.stop')}
         </Button>
       }
     >
@@ -106,23 +109,24 @@ function Running({ s, onStop }: { s: SnapStatus; onStop: () => void }) {
           )
         })}
       </ol>
-      <Meter className="mt-4" label="Andamento da etapa" value={s.progress * 100} />
+      <Meter className="mt-4" label={t('snapshots.stepProgress')} value={s.progress * 100} />
     </Card>
   )
 }
 
-const TEMPS: [string, RegExp][] = [
-  ['CPU em repouso', /^idle\.cpu\.temp$/],
-  ['GPU em repouso', /^idle\.gpu\.temp$/],
-  ['CPU em carga', /^load\..*\.cpu\.temp$/],
-  ['GPU em carga', /^load\..*\.gpu\.temp$/],
+const TEMPS: [PlainKey, RegExp][] = [
+  ['snapshots.cpuIdle', /^idle\.cpu\.temp$/],
+  ['snapshots.gpuIdle', /^idle\.gpu\.temp$/],
+  ['snapshots.cpuLoad', /^load\..*\.cpu\.temp$/],
+  ['snapshots.gpuLoad', /^load\..*\.gpu\.temp$/],
 ]
 
 function List({ list, a, b, onPick, onEdit, onRemove }: { list: Snap[]; a: Snap | null; b: Snap | null; onPick: (side: 'a' | 'b', id: string) => void; onEdit: (s: Snap) => void; onRemove: (s: Snap) => void }) {
+  const { t } = useI18n()
   const radio = (side: 'a' | 'b', x: Snap) => (
-    <input type="radio" name={`lado-${side}`} aria-label={`${side === 'a' ? 'Antes' : 'Depois'}: ${x.name}`} checked={(side === 'a' ? a : b) === x} onChange={() => onPick(side, x.id)} className="size-4 cursor-pointer align-middle accent-(--ink)" />
+    <input type="radio" name={`side-${side}`} aria-label={`${side === 'a' ? t('snapshots.before') : t('snapshots.after')}: ${x.name}`} checked={(side === 'a' ? a : b) === x} onChange={() => onPick(side, x.id)} className="size-4 cursor-pointer align-middle accent-(--ink)" />
   )
-  // Só as medidas que existem: sem Admin, por exemplo, não há temperatura da CPU.
+  // Only the measurements that exist: without Admin, for example, there is no CPU temperature.
   const columns = TEMPS.filter(([, id]) => list.some((x) => find(x, id)?.value !== undefined))
   const value = (f: Fact | undefined) => (f?.value === undefined ? <span className="text-faint">—</span> : metricText({ value: f.value, unit: f.unit ?? '' }))
   return (
@@ -132,17 +136,17 @@ function List({ list, a, b, onPick, onEdit, onRemove }: { list: Snap[]; a: Snap 
           <tr>
             {list.length > 1 && (
               <>
-                <Th className="w-16">Antes</Th>
-                <Th className="w-16">Depois</Th>
+                <Th className="w-16">{t('snapshots.before')}</Th>
+                <Th className="w-16">{t('snapshots.after')}</Th>
               </>
             )}
-            <Th>Nome</Th>
+            <Th>{t('common.name')}</Th>
             {columns.map(([title]) => (
               <Th key={title} right>
-                {title}
+                {t(title)}
               </Th>
             ))}
-            <Th aria-label="Ações" />
+            <Th aria-label={t('common.actions')} />
           </tr>
         </thead>
         <tbody>
@@ -167,8 +171,8 @@ function List({ list, a, b, onPick, onEdit, onRemove }: { list: Snap[]; a: Snap 
                 </Td>
               ))}
               <Td right className="w-20">
-                <IconButton icon={Pencil} label={`Renomear ${x.name}`} onClick={() => onEdit(x)} />
-                <IconButton icon={Trash2} label={`Apagar ${x.name}`} onClick={() => onRemove(x)} />
+                <IconButton icon={Pencil} label={t('snapshots.rename', { name: x.name })} onClick={() => onEdit(x)} />
+                <IconButton icon={Trash2} label={t('common.deleteName', { name: x.name })} onClick={() => onRemove(x)} />
               </Td>
             </Tr>
           ))}
@@ -179,6 +183,7 @@ function List({ list, a, b, onPick, onEdit, onRemove }: { list: Snap[]; a: Snap 
 }
 
 function Edit({ snap, onClose, onSaved }: { snap: Snap; onClose: () => void; onSaved: () => void }) {
+  const { t } = useI18n()
   const [name, setName] = useState(snap.name)
   const [note, setNote] = useState(snap.note)
   const save = async () => {
@@ -192,20 +197,20 @@ function Edit({ snap, onClose, onSaved }: { snap: Snap; onClose: () => void; onS
   }
   return (
     <Modal
-      title="Editar snapshot"
+      title={t('snapshots.edit')}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancelar</Button>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button variant="primary" disabled={!name.trim()} onClick={() => void save()}>
-            Salvar
+            {t('common.save')}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3 pt-2">
-        <TextInput className="w-full" aria-label="Nome" value={name} maxLength={80} autoFocus onChange={(e) => setName(e.target.value)} />
-        <TextInput className="w-full" aria-label="Observação" placeholder="Observação (opcional)" value={note} maxLength={400} onChange={(e) => setNote(e.target.value)} />
+        <TextInput className="w-full" aria-label={t('common.name')} value={name} maxLength={80} autoFocus onChange={(e) => setName(e.target.value)} />
+        <TextInput className="w-full" aria-label={t('snapshots.note')} placeholder={t('snapshots.notePlaceholder')} value={note} maxLength={400} onChange={(e) => setNote(e.target.value)} />
       </div>
     </Modal>
   )
@@ -217,22 +222,24 @@ function text(f: Fact | undefined): string | null {
 }
 
 function Diff({ row }: { row: Row }) {
+  const { t } = useI18n()
   const { delta: d, a, b } = row
   if (!d || !b) {
-    if (!row.changed) return <span className="text-faint">igual</span>
-    return <span className="text-mute">{!a ? 'só no segundo' : !b ? 'só no primeiro' : 'mudou'}</span>
+    if (!row.changed) return <span className="text-faint">{t('snapshots.same')}</span>
+    return <span className="text-mute">{!a ? t('snapshots.onlySecond') : !b ? t('snapshots.onlyFirst') : t('snapshots.changed')}</span>
   }
   const neutral = b.better ? d : { ...d, verdict: 'same' as const }
   return (
     <>
       <span className={cn(!row.changed && 'text-mute')}>{signed(d.abs, b.unit ?? '')}</span>
-      {/* Porcentagem de porcentagem confunde: para uso, basta a diferença. */}
+      {/* A percentage of a percentage is confusing: for usage, the difference is enough. */}
       {b.unit !== '%' && <DeltaText className="ml-3 inline-block w-14" value={neutral} />}
     </>
   )
 }
 
 function Compare({ a, b }: { a: Snap | null; b: Snap }) {
+  const { t } = useI18n()
   const [only, setOnly] = useState(false)
   const all = useMemo(() => compareSnaps(a, b), [a, b])
   const blocks = only && a ? all.map((x) => ({ ...x, rows: x.rows.filter((r) => r.changed) })).filter((x) => x.rows.length) : all
@@ -240,13 +247,13 @@ function Compare({ a, b }: { a: Snap | null; b: Snap }) {
   const remarks = [...(a ? [a] : []), b].flatMap((x) => x.remarks.map((r) => [x, r] as const))
   return (
     <Card
-      title={a ? 'Comparação' : b.name}
-      subtitle={a ? `${a.name} (${dateTime(a.ts)}) e ${b.name} (${dateTime(b.ts)})` : 'Crie outro snapshot depois da mudança para comparar os dois.'}
+      title={a ? t('snapshots.comparison') : b.name}
+      subtitle={a ? t('snapshots.pair', { a: a.name, aWhen: dateTime(a.ts), b: b.name, bWhen: dateTime(b.ts) }) : t('snapshots.oneOnly')}
       action={
         a && (
           <label className="flex items-center gap-2.5 text-[13px] text-mute">
-            Só o que mudou
-            <Toggle label="Só o que mudou" checked={only} onChange={setOnly} />
+            {t('snapshots.onlyChanged')}
+            <Toggle label={t('snapshots.onlyChanged')} checked={only} onChange={setOnly} />
           </label>
         )
       }
@@ -256,7 +263,7 @@ function Compare({ a, b }: { a: Snap | null; b: Snap }) {
           {top.map(({ block, row }) => (
             <div key={row.id} className="min-w-0 rounded-lg border border-line px-4 py-3">
               <div className="truncate text-[12.5px] text-mute" data-tip={block.section || undefined}>
-                {row.label}, {block.group === 'scores' ? block.section.split(' · ')[0] : GROUPS[block.group].toLowerCase()}
+                {row.label}, {block.group === 'scores' ? block.section.split(' · ')[0] : t(GROUPS[block.group]).toLowerCase()}
               </div>
               <div className="num mt-1 flex items-baseline gap-2.5">
                 <span className="text-[22px] leading-7 font-semibold tracking-[-0.01em]">{signed(row.delta!.abs, row.b!.unit ?? '')}</span>
@@ -276,15 +283,15 @@ function Compare({ a, b }: { a: Snap | null; b: Snap }) {
         </div>
       )}
       {blocks.length === 0 ? (
-        <p className="py-6 text-center text-mute">Nada mudou além da variação normal entre medições.</p>
+        <p className="py-6 text-center text-mute">{t('snapshots.nothing')}</p>
       ) : (
         <Table>
           <thead>
             <tr>
               <Th className="w-[30%]" />
               {a && <Th className="max-w-[220px] truncate">{a.name}</Th>}
-              <Th className="max-w-[220px] truncate">{a ? b.name : 'Valor'}</Th>
-              {a && <Th right>Diferença</Th>}
+              <Th className="max-w-[220px] truncate">{a ? b.name : t('snapshots.value')}</Th>
+              {a && <Th right>{t('snapshots.difference')}</Th>}
             </tr>
           </thead>
           <tbody>
@@ -316,7 +323,7 @@ function Head({ block, first, span }: { block: Block; first: boolean; span: numb
   return (
     <tr>
       <th colSpan={span} scope="colgroup" className={cn('border-b border-line px-1 pb-2 text-left font-medium', first ? 'pt-6' : 'pt-4')}>
-        {first && <span className="text-[14px]">{GROUPS[block.group]}</span>}
+        {first && <span className="text-[14px]">{t(GROUPS[block.group])}</span>}
         {block.section && <span className={cn('text-[13px] font-normal text-mute', first && 'ml-2.5')}>{block.section}</span>}
       </th>
     </tr>

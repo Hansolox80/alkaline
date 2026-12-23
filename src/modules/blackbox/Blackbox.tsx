@@ -18,7 +18,8 @@ import {
   ask,
   type ChartSeries,
 } from '@/components/ui'
-import { ago, dateTime, duration, num, plural, time } from '@/lib/format'
+import { t, useI18n, type PlainKey } from '@/i18n'
+import { ago, dateTime, duration, num, temp, time } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { useLive, useNow } from '@/lib/telemetry'
 import { toast } from '@/lib/toast'
@@ -26,7 +27,7 @@ import type { Anomaly, BlackboxSeries } from '@/types/ipc'
 
 const GROUPS = {
   temp: {
-    label: 'Temperaturas',
+    label: 'blackbox.temps',
     unit: '°C',
     tracks: [
       ['cpuTemp', 'CPU'],
@@ -35,7 +36,7 @@ const GROUPS = {
     ],
   },
   load: {
-    label: 'Uso',
+    label: 'blackbox.usage',
     unit: '%',
     tracks: [
       ['cpuLoad', 'CPU'],
@@ -45,7 +46,7 @@ const GROUPS = {
     ],
   },
   clock: {
-    label: 'Clocks',
+    label: 'blackbox.clocks',
     unit: 'MHz',
     tracks: [
       ['cpuClock', 'CPU'],
@@ -53,7 +54,7 @@ const GROUPS = {
     ],
   },
   power: {
-    label: 'Energia',
+    label: 'blackbox.power',
     unit: 'W',
     tracks: [
       ['wallPower', 'Total'],
@@ -61,21 +62,22 @@ const GROUPS = {
       ['gpuPower', 'GPU'],
     ],
   },
-  fps: { label: 'FPS', unit: 'FPS', tracks: [['fps', 'FPS']] },
-} as const satisfies Record<string, { label: string; unit: string; tracks: readonly (readonly [keyof BlackboxSeries, string])[] }>
+  fps: { label: 'blackbox.fps', unit: 'FPS', tracks: [['fps', 'FPS']] },
+} as const satisfies Record<string, { label: PlainKey; unit: string; tracks: readonly (readonly [keyof BlackboxSeries, string])[] }>
 
 type GroupId = keyof typeof GROUPS
 const IDS = Object.keys(GROUPS) as GroupId[]
 
 const KINDS: Record<Anomaly['kind'], (peak: number) => string> = {
-  cpu_hot: (p) => `CPU chegou a ${num(p)} °C`,
-  gpu_hot: (p) => `GPU chegou a ${num(p)} °C`,
-  hotspot_hot: (p) => `Hotspot da GPU chegou a ${num(p)} °C`,
-  ram_full: (p) => `RAM com ${num(p)}% em uso`,
-  vram_full: (p) => `VRAM com ${num(p)}% em uso`,
+  cpu_hot: (p) => t('blackbox.cpuHot', { v: temp(p) }),
+  gpu_hot: (p) => t('blackbox.gpuHot', { v: temp(p) }),
+  hotspot_hot: (p) => t('blackbox.hotspotHot', { v: temp(p) }),
+  ram_full: (p) => t('blackbox.ramFull', { p: num(p) }),
+  vram_full: (p) => t('blackbox.vramFull', { p: num(p) }),
 }
 
 function Tracks({ data, height, marks, clock }: { data: BlackboxSeries; height: number; marks?: { t: number; label: string; tone?: 'warn' | 'crit' }[]; clock?: boolean }) {
+  const { t } = useI18n()
   const [group, setGroup] = useState<GroupId>('temp')
   const g = GROUPS[group]
   const series = useMemo(
@@ -88,13 +90,13 @@ function Tracks({ data, height, marks, clock }: { data: BlackboxSeries; height: 
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <Segmented label="Grupo de leituras" options={IDS.map((v) => ({ value: v, label: GROUPS[v].label }))} value={group} onChange={setGroup} />
-        <Legend series={series} format={(v) => `${num(v)} ${g.unit}`} />
+        <Segmented label={t('blackbox.group')} options={IDS.map((v) => ({ value: v, label: t(GROUPS[v].label) }))} value={group} onChange={setGroup} />
+        <Legend series={series} format={(v) => (g.unit === '°C' ? temp(v) : `${num(v)} ${g.unit}`)} />
       </div>
       <LineChart
         times={data.ts}
         series={series}
-        label={`${g.label} gravadas pela Caixa-Preta`}
+        label={t('blackbox.chartLabel', { group: t(g.label) })}
         height={height}
         unit={g.unit}
         xAxis={clock ? 'clock' : 'ago'}
@@ -102,7 +104,7 @@ function Tracks({ data, height, marks, clock }: { data: BlackboxSeries; height: 
         {...(g.unit === '%' ? { min: 0, max: 100 } : {})}
       />
       {group === 'fps' && !series.length && (
-        <p className="mt-3 text-[13px] text-mute">O FPS só é gravado no modo completo, com a medição ligada em Gargalo ou no Overlay.</p>
+        <p className="mt-3 text-[13px] text-mute">{t('blackbox.fpsHint')}</p>
       )}
     </>
   )
@@ -114,10 +116,11 @@ export default function Blackbox() {
 }
 
 function Main({ onOpen }: { onOpen: (id: number) => void }) {
+  const { t } = useI18n()
   const st = useApi('blackbox.status', undefined, { every: 2000 })
   const incidents = useApi('blackbox.incidents')
   const history = useApi('blackbox.history', undefined, { every: 5000 })
-  // Entre uma consulta e outra, o relógio mantém os textos relativos corretos.
+  // Between one query and the next, the clock keeps the relative texts right.
   const now = useNow(10_000)
   const live = useLive()
   const s = st.data
@@ -133,18 +136,18 @@ function Main({ onOpen }: { onOpen: (id: number) => void }) {
 
   return (
     <Page
-      title="Caixa-Preta"
-      subtitle="Grava os últimos 15 minutos no disco. Se o PC cair, você vê o que acontecia antes."
+      title={t('sidebar.blackbox')}
+      subtitle={t('blackbox.subtitle')}
       action={
         s && (
           <Badge tone={s.recording ? 'ok' : 'neutral'} icon={s.recording ? History : Power}>
-            {s.recording ? `Gravando · ${duration(s.coveredMs)}` : 'Gravação desligada'}
+            {s.recording ? t('blackbox.recording', { time: duration(s.coveredMs) }) : t('blackbox.off')}
           </Badge>
         )
       }
     >
       {s?.error && <Note tone="warn">{s.error}</Note>}
-      <Card title="Últimos 15 minutos" subtitle={live.stale ? 'Sem resposta do serviço de telemetria' : undefined}>
+      <Card title={t('blackbox.last15')} subtitle={live.stale ? t('blackbox.stale') : undefined}>
         <Resolve q={history}>
           {(h) => (
             <Tracks
@@ -157,11 +160,11 @@ function Main({ onOpen }: { onOpen: (id: number) => void }) {
       </Card>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <Card title="Anomalias" subtitle="Picos de temperatura e memória no limite">
+        <Card title={t('blackbox.anomalies')} subtitle={t('blackbox.anomaliesHint')}>
           {!s ? (
             <Loading />
           ) : s.anomalies.length === 0 ? (
-            <Empty title="Nenhuma anomalia">Temperaturas e memória dentro do esperado nos últimos 15 minutos.</Empty>
+            <Empty title={t('blackbox.noAnomaly')}>{t('blackbox.noAnomalyHint')}</Empty>
           ) : (
             <ul className="flex max-h-72 flex-col overflow-y-auto">
               {[...s.anomalies].reverse().map((a) => (
@@ -175,11 +178,11 @@ function Main({ onOpen }: { onOpen: (id: number) => void }) {
           )}
         </Card>
 
-        <Card title="Quedas registradas" subtitle="Reinícios sem encerramento correto do Windows">
+        <Card title={t('blackbox.incidents')} subtitle={t('blackbox.incidentsHint')}>
           <Resolve q={incidents}>
             {(list) =>
               list.length === 0 ? (
-                <Empty title="Nenhuma queda registrada">Se o PC desligar ou travar de repente, a gravação aparece aqui.</Empty>
+                <Empty title={t('blackbox.noIncident')}>{t('blackbox.noIncidentHint')}</Empty>
               ) : (
                 <ul className="flex max-h-72 flex-col overflow-y-auto">
                   {list.map((i) => (
@@ -202,9 +205,9 @@ function Main({ onOpen }: { onOpen: (id: number) => void }) {
         </Card>
       </div>
 
-      <Card title="Gravação">
-        <SettingRow title="Gravar continuamente" hint="Usa um arquivo de tamanho fixo (116 KB) e grava a cada 5 segundos.">
-          <Toggle label="Gravar continuamente" checked={s?.recording ?? false} disabled={!s} onChange={(v) => void toggle(v)} />
+      <Card title={t('blackbox.settings')}>
+        <SettingRow title={t('blackbox.continuous')} hint={t('blackbox.continuousHint')}>
+          <Toggle label={t('blackbox.continuous')} checked={s?.recording ?? false} disabled={!s} onChange={(v) => void toggle(v)} />
         </SettingRow>
       </Card>
     </Page>
@@ -212,10 +215,11 @@ function Main({ onOpen }: { onOpen: (id: number) => void }) {
 }
 
 function IncidentView({ id, onBack }: { id: number; onBack: () => void }) {
+  const { t } = useI18n()
   const q = useApi('blackbox.incident', { id })
   const [minutes, setMinutes] = useState(5)
   const remove = async () => {
-    const ok = await ask({ title: 'Apagar este registro?', body: 'Os dados desta queda são removidos do disco.', confirm: 'Apagar', danger: true })
+    const ok = await ask({ title: t('blackbox.deleteTitle'), body: t('blackbox.deleteBody'), confirm: t('common.delete'), danger: true })
     if (!ok) return
     try {
       await api('blackbox.deleteIncident', { id })
@@ -226,15 +230,15 @@ function IncidentView({ id, onBack }: { id: number; onBack: () => void }) {
   }
   return (
     <Page
-      title="Antes da queda"
-      subtitle={q.data ? `Última gravação em ${dateTime(q.data.ts)}` : undefined}
+      title={t('blackbox.before')}
+      subtitle={q.data ? t('blackbox.lastAt', { when: dateTime(q.data.ts) }) : undefined}
       action={
         <>
           <Button icon={ArrowLeft} onClick={onBack}>
-            Voltar
+            {t('common.back')}
           </Button>
           <Button icon={Trash2} variant="danger" onClick={() => void remove()}>
-            Apagar
+            {t('common.delete')}
           </Button>
         </>
       }
@@ -247,17 +251,17 @@ function IncidentView({ id, onBack }: { id: number; onBack: () => void }) {
           return (
             <>
               <Card
-                title="O que as leituras mostram"
+                title={t('blackbox.findings')}
                 subtitle={
                   d.bugcheck
-                    ? `O Windows registrou uma tela azul (${d.bugcheck}).`
+                    ? t('blackbox.bugcheck', { code: d.bugcheck })
                     : d.confirmed
-                      ? 'O Windows confirma um desligamento sem tela azul: energia, travamento total ou botão.'
-                      : 'O Windows ainda não registrou o motivo desta queda.'
+                      ? t('blackbox.powerLoss')
+                      : t('blackbox.unknownCause')
                 }
               >
                 {d.clues.length === 0 ? (
-                  <p className="text-mute">Nenhuma leitura fora do normal nos minutos finais.</p>
+                  <p className="text-mute">{t('blackbox.nothingOdd')}</p>
                 ) : (
                   <ul className="flex flex-col gap-2">
                     {d.clues.map((c) => (
@@ -272,17 +276,17 @@ function IncidentView({ id, onBack }: { id: number; onBack: () => void }) {
                 )}
               </Card>
               <Card
-                title={`Últimos ${plural(minutes, 'minuto', 'minutos')}`}
+                title={t('blackbox.lastMinutes', { n: minutes })}
                 action={
                   <Segmented
-                    label="Período"
+                    label={t('common.period')}
                     options={[2, 5, 15].map((v) => ({ value: v, label: `${v} min` }))}
                     value={minutes}
                     onChange={setMinutes}
                   />
                 }
               >
-                <Tracks data={cut} height={280} clock marks={[{ t: d.ts, label: 'Queda', tone: 'crit' }]} />
+                <Tracks data={cut} height={280} clock marks={[{ t: d.ts, label: t('blackbox.crash'), tone: 'crit' }]} />
               </Card>
             </>
           )

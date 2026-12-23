@@ -1,8 +1,9 @@
 import { ChevronRight, File, Folder, FolderOpen, FolderSearch, HardDrive, RefreshCw, Square } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Card, cn, Empty, ErrorNote, Loading, Meter, Note, Page, Resolve, toneFor } from '@/components/ui'
+import { rich, useI18n } from '@/i18n'
 import { fail } from '@/lib/fail'
-import { date, num, pct, plural, size, timer } from '@/lib/format'
+import { date, num, pct, size, timer } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import type { DiskBlock, DiskInner, DiskMapStatus, DiskView, Volume } from '@/types/ipc'
@@ -11,6 +12,7 @@ import { squarify, type Rect } from './treemap'
 const reveal = (target: string) => void api('app.reveal', { target }).catch(fail)
 
 export default function DiskMapPage() {
+  const { t } = useI18n()
   const [active, setActive] = useState(false)
   const q = useApi('diskmap.status', undefined, { every: active ? 250 : 20_000 })
   const s = q.data
@@ -31,17 +33,17 @@ export default function DiskMapPage() {
   }
   return (
     <Page
-      title="Mapa de disco"
-      subtitle="Cada bloco é uma pasta, com área proporcional ao espaço que ela ocupa"
+      title={t('nav.tools.diskmap.title')}
+      subtitle={t('diskmap.subtitle')}
       action={
         <div className="flex gap-2">
           {s?.done && !running && (
             <Button icon={RefreshCw} onClick={() => void start(s.root)}>
-              Analisar de novo
+              {t('diskmap.again')}
             </Button>
           )}
           <Button icon={FolderSearch} disabled={running} onClick={() => void pick()}>
-            Escolher pasta
+            {t('diskmap.pick')}
           </Button>
         </div>
       }
@@ -62,9 +64,10 @@ export default function DiskMapPage() {
 }
 
 function Volumes({ current, onPick }: { current: string | null; onPick: (root: string) => void }) {
+  const { t } = useI18n()
   const q = useApi('diskmap.volumes')
   return (
-    <Resolve q={q} loading="Lendo as unidades">
+    <Resolve q={q} loading={t('diskmap.loading')}>
       {(list) => (
         <div className={cn('grid gap-4', list.length > 2 ? 'md:grid-cols-3' : 'md:grid-cols-2')}>
           {list.map((v) => (
@@ -77,40 +80,43 @@ function Volumes({ current, onPick }: { current: string | null; onPick: (root: s
 }
 
 function VolumeCard({ v, active, onPick }: { v: Volume; active: boolean; onPick: () => void }) {
+  const { t } = useI18n()
   const used = ((v.total - v.free) / v.total) * 100
   return (
     <button type="button" onClick={onPick} className={cn('card-surface p-5 text-left transition-colors hover:border-line-strong', active && 'border-line-strong')}>
       <div className="flex items-center gap-2.5">
         <HardDrive size={17} strokeWidth={1.7} className="text-mute" aria-hidden />
         <span className="font-medium">
-          {v.label || 'Disco local'} ({v.letter})
+          {v.label || t('diskmap.localDisk')} ({v.letter})
         </span>
-        <span className="ml-auto text-[13px] text-mute">{active ? 'Analisado' : 'Analisar'}</span>
+        <span className="ml-auto text-[13px] text-mute">{active ? t('diskmap.analyzed') : t('diskmap.analyze')}</span>
       </div>
       <div className="num mt-3 mb-2 flex justify-between text-[13px]">
-        <span>{size(v.free)} livres</span>
-        <span className="text-mute">de {size(v.total)}</span>
+        <span>{t('diskmap.free', { size: size(v.free) })}</span>
+        <span className="text-mute">{t('diskmap.of', { size: size(v.total) })}</span>
       </div>
-      <Meter value={used} tone={toneFor(used, 85, 95)} label={`${v.letter} ${pct(used)} ocupado`} />
+      <Meter value={used} tone={toneFor(used, 85, 95)} label={t('diskmap.used', { drive: v.letter, n: pct(used) })} />
     </button>
   )
 }
 
 function Scanning({ s, onStop }: { s: DiskMapStatus; onStop: () => void }) {
+  const { t } = useI18n()
   return (
-    <Card title={`Analisando ${s.root}`} action={<Button icon={Square} onClick={onStop}>Parar</Button>}>
+    <Card title={t('diskmap.analyzing', { root: s.root })} action={<Button icon={Square} onClick={onStop}>{t('common.stop')}</Button>}>
       <div className="num mb-2 flex justify-between text-[13.5px]">
         <span>
-          {size(s.bytes)} em {plural(s.files, 'arquivo', 'arquivos')}
+          {t('diskmap.progressLine', { size: size(s.bytes), n: s.files })}
         </span>
         <span className="text-mute">{timer(s.seconds)}</span>
       </div>
-      {s.used ? <Meter value={s.bytes} max={s.used} label="Progresso da análise" /> : <p className="text-[13px] text-mute">O tamanho total só é conhecido no fim.</p>}
+      {s.used ? <Meter value={s.bytes} max={s.used} label={t('diskmap.progress')} /> : <p className="text-[13px] text-mute">{t('diskmap.unknownTotal')}</p>}
     </Card>
   )
 }
 
 function Map({ s }: { s: DiskMapStatus }) {
+  const { t } = useI18n()
   const [view, setView] = useState<DiskView | null>(null)
   const [error, setError] = useState<unknown>(null)
   const open = useCallback(async (dir: number) => {
@@ -123,7 +129,7 @@ function Map({ s }: { s: DiskMapStatus }) {
   }, [])
   useEffect(() => void open(0), [open])
   const up = view && view.crumbs.length > 1 ? view.crumbs[view.crumbs.length - 2]!.id : null
-  // Alt + seta ou Backspace sobem um nível, como no Explorer.
+  // Alt + arrow or Backspace goes up one level, like in Explorer.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLInputElement
@@ -136,13 +142,13 @@ function Map({ s }: { s: DiskMapStatus }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [up, open])
   const hidden = s.used ? s.used - s.bytes : 0
-  if (error) return <Card><Empty title="O mapa saiu da memória">{errorText(error)}</Empty></Card>
+  if (error) return <Card><Empty title={t('diskmap.gone')}>{errorText(error)}</Empty></Card>
   if (!view) return <Card><Loading /></Card>
   return (
     <>
       <Card>
         <div className="mb-4 flex items-center gap-3">
-          <nav aria-label="Caminho" className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5 text-[14px]">
+          <nav aria-label={t('diskmap.path')} className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5 text-[14px]">
             {view.crumbs.map((c, i) => (
               <span key={c.id} className="flex min-w-0 items-center gap-0.5">
                 {i > 0 && <ChevronRight size={14} className="shrink-0 text-faint" aria-hidden />}
@@ -157,36 +163,40 @@ function Map({ s }: { s: DiskMapStatus }) {
             ))}
           </nav>
           <span className="num shrink-0 text-[13px] text-mute">
-            {size(view.size)}, {plural(view.files, 'arquivo', 'arquivos')}
+            {size(view.size)}, {t('common.files', { n: view.files })}
           </span>
           <Button size="sm" icon={FolderOpen} onClick={() => reveal(view.path)}>
-            Abrir no Explorer
+            {t('diskmap.openExplorer')}
           </Button>
         </div>
-        {view.blocks.length ? <Treemap key={view.id} v={view} onOpen={(id) => void open(id)} /> : <Empty icon={Folder} title="Pasta vazia" />}
+        {view.blocks.length ? <Treemap key={view.id} v={view} onOpen={(id) => void open(id)} /> : <Empty icon={Folder} title={t('diskmap.emptyFolder')} />}
       </Card>
       <div className="grid items-start gap-5 xl:grid-cols-2">
         <Folders v={view} onOpen={(id) => void open(id)} />
         <BigFiles v={view} />
       </div>
       <p className="num text-[13px] text-mute">
-        Análise de {s.root} em {timer(s.seconds)}. O tamanho é o espaço ocupado no disco, que pode ser menor que o do arquivo quando o Windows o compacta.
-        {s.denied > 0 && ` ${plural(s.denied, 'pasta protegida não pôde ser lida', 'pastas protegidas não puderam ser lidas')}${s.root.endsWith(':\\') ? '; no modo completo aparecem mais' : ''}.`}
-        {s.used && hidden > s.used / 100 && ` Faltam ${size(hidden)} para o total usado: pastas protegidas, pontos de restauração e o controle interno do disco.`} Para liberar espaço com segurança, use o{' '}
-        <button type="button" className="text-ink underline decoration-line-strong underline-offset-2" onClick={() => go('tools.cleaner')}>
-          Limpador
-        </button>
-        .
+        {t('diskmap.summary', { root: s.root, time: timer(s.seconds) })}
+        {s.denied > 0 && t('diskmap.denied', { n: s.denied, more: s.root.endsWith(':\\') ? t('diskmap.moreInFull') : '' })}
+        {s.used && hidden > s.used / 100 && t('diskmap.hidden', { size: size(hidden) })}{' '}
+        {rich('diskmap.useCleaner', {
+          cleaner: (
+            <button type="button" className="text-ink underline decoration-line-strong underline-offset-2" onClick={() => go('tools.cleaner')}>
+              {t('nav.tools.cleaner.title')}
+            </button>
+          ),
+        })}
       </p>
     </>
   )
 }
 
-/** Espaço entre blocos e altura da faixa com o nome, em px. */
+/** Space between blocks and height of the strip with the name, in px. */
 const GAP = 2
 const HEAD = 24
 
 function Treemap({ v, onOpen }: { v: DiskView; onOpen: (id: number) => void }) {
+  const { t } = useI18n()
   const box = useRef<HTMLDivElement>(null)
   const [dim, setDim] = useState({ w: 0, h: 0 })
   useEffect(() => {
@@ -198,7 +208,7 @@ function Treemap({ v, onOpen }: { v: DiskView; onOpen: (id: number) => void }) {
   }, [])
   const rects = useMemo(() => squarify(v.blocks.map((b) => b.size), { x: 0, y: 0, ...dim }), [v, dim])
   return (
-    <div ref={box} role="group" aria-label={`Pastas de ${v.path}`} className="relative h-[clamp(320px,56vh,620px)] overflow-hidden rounded-lg">
+    <div ref={box} role="group" aria-label={t('diskmap.foldersOf', { path: v.path })} className="relative h-[clamp(320px,56vh,620px)] overflow-hidden rounded-lg">
       {dim.w > 0 && v.blocks.map((b, i) => <BlockView key={`${b.kind}${b.id ?? ''}`} b={b} r={rects[i]!} total={v.size} onOpen={onOpen} />)}
     </div>
   )
@@ -207,11 +217,12 @@ function Treemap({ v, onOpen }: { v: DiskView; onOpen: (id: number) => void }) {
 const place = (r: Rect) => ({ left: r.x, top: r.y, width: Math.max(0, r.w - GAP), height: Math.max(0, r.h - GAP) })
 
 function BlockView({ b, r, total, onOpen }: { b: DiskBlock; r: Rect; total: number; onOpen: (id: number) => void }) {
+  const { t } = useI18n()
   if (r.w < 3 || r.h < 3) return null
   const named = r.w > 52 && r.h > 22
   const nested = b.inner.length > 0 && r.w > 90 && r.h > 80
   const share = pct((b.size / total) * 100, 1)
-  const tip = `${b.name}\n${size(b.size)} (${share}), ${plural(b.files, 'arquivo', 'arquivos')}`
+  const tip = `${b.name}\n${size(b.size)} (${share}), ${t('common.files', { n: b.files })}`
   const { id } = b
   return (
     <div
@@ -240,7 +251,7 @@ function BlockView({ b, r, total, onOpen }: { b: DiskBlock; r: Rect; total: numb
   )
 }
 
-/** Os níveis de dentro de um bloco. Cada um só aparece se couber de forma legível. */
+/** The levels inside a block. Each one only shows up if it fits in a readable way. */
 function Inside({ list, path, box, onOpen }: { list: DiskInner[]; path: string; box: Rect; onOpen: (id: number) => void }) {
   const rects = squarify(list.map((x) => x.size), { ...box, x: 0, y: 0 })
   return (
@@ -279,9 +290,10 @@ function Inside({ list, path, box, onOpen }: { list: DiskInner[]; path: string; 
 }
 
 function Folders({ v, onOpen }: { v: DiskView; onOpen: (id: number) => void }) {
+  const { t } = useI18n()
   const list = v.blocks.slice(0, 12)
   return (
-    <Card title="Maiores pastas aqui">
+    <Card title={t('diskmap.biggestFolders')}>
       <ul>
         {list.map((b) => (
           <li key={`${b.kind}${b.id ?? ''}`} className="border-b border-line-soft last:border-0">
@@ -302,10 +314,11 @@ function Folders({ v, onOpen }: { v: DiskView; onOpen: (id: number) => void }) {
 }
 
 function BigFiles({ v }: { v: DiskView }) {
+  const { t } = useI18n()
   return (
-    <Card title="Maiores arquivos aqui dentro">
+    <Card title={t('diskmap.biggestFiles')}>
       {v.big.length === 0 ? (
-        <p className="text-[13.5px] text-mute">Nenhum arquivo de 64 MB ou mais nesta pasta.</p>
+        <p className="text-[13.5px] text-mute">{t('diskmap.noBig')}</p>
       ) : (
         <ul>
           {v.big.slice(0, 12).map((f) => (
@@ -313,16 +326,16 @@ function BigFiles({ v }: { v: DiskView }) {
               <div className="min-w-0 flex-1">
                 <div className="truncate">{f.path.slice(f.path.lastIndexOf('\\') + 1)}</div>
                 <div className="truncate text-[12.5px] text-mute" data-tip={f.path}>
-                  {f.path.slice(v.path.length).replace(/^\\/, '').replace(/\\?[^\\]*$/, '') || 'nesta pasta'}, {date(f.modified)}
+                  {f.path.slice(v.path.length).replace(/^\\/, '').replace(/\\?[^\\]*$/, '') || t('diskmap.thisFolder')}, {date(f.modified)}
                 </div>
               </div>
               <span className="num shrink-0">{size(f.size)}</span>
-              <Button size="sm" variant="ghost" icon={FolderOpen} tip="Mostrar no Explorer" aria-label={`Mostrar ${f.path} no Explorer`} onClick={() => reveal(f.path)} />
+              <Button size="sm" variant="ghost" icon={FolderOpen} tip={t('diskmap.showExplorer')} aria-label={t('diskmap.showIn', { path: f.path })} onClick={() => reveal(f.path)} />
             </li>
           ))}
         </ul>
       )}
-      {v.big.length > 12 && <p className="num mt-3 text-[13px] text-mute">Mais {num(v.big.length - 12)} acima de 64 MB.</p>}
+      {v.big.length > 12 && <p className="num mt-3 text-[13px] text-mute">{t('diskmap.moreBig', { n: num(v.big.length - 12) })}</p>}
     </Card>
   )
 }

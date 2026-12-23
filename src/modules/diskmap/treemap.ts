@@ -1,4 +1,4 @@
-/** Distribui áreas em blocos o mais quadrados possível (algoritmo "squarified", Bruls e outros, 2000). */
+/** Distributes areas into blocks as square as possible (the "squarified" algorithm, Bruls and others, 2000). */
 export interface Rect {
   x: number
   y: number
@@ -6,7 +6,7 @@ export interface Rect {
   h: number
 }
 
-/** `sizes` em ordem decrescente. Devolve um retângulo para cada um, na mesma ordem. */
+/** `sizes` in descending order. Returns one rectangle for each, in the same order. */
 export function squarify(sizes: readonly number[], box: Rect): Rect[] {
   const total = sizes.reduce((a, b) => a + b, 0)
   const out: Rect[] = []
@@ -19,7 +19,7 @@ export function squarify(sizes: readonly number[], box: Rect): Rect[] {
     let end = i + 1
     let sum = sizes[i]! * scale
     let worst = ratio(sizes[i]! * scale, sum, side)
-    // Entra mais um na fileira enquanto o pior formato melhora.
+    // One more joins the row while the worst shape improves.
     while (end < sizes.length) {
       const next = sum + sizes[end]! * scale
       const r = Math.max(ratio(sizes[i]! * scale, next, side), ratio(sizes[end]! * scale, next, side))
@@ -46,7 +46,7 @@ export function squarify(sizes: readonly number[], box: Rect): Rect[] {
   return out
 }
 
-/** Proporção do bloco de área `a` em uma fileira de área `sum` encostada no lado `side`. 1 é um quadrado. */
+/** Ratio of the block of area `a` in a row of area `sum` leaning on the side `side`. 1 is a square. */
 function ratio(a: number, sum: number, side: number): number {
   if (a <= 0) return Infinity
   const thick = sum / side

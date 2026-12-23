@@ -1,7 +1,7 @@
 import { persisted } from '@/lib/store'
 import type { BenchId, BenchJob, BenchQuality, BenchSetup } from '@/types/ipc'
 
-/** Opções escolhidas na tela de benchmarks. Os snapshots usam as mesmas, para os resultados serem comparáveis. */
+/** Options chosen on the benchmark screen. Snapshots use the same ones, so that the results can be compared. */
 export const prefs = persisted('bench', {
   tab: 'render' as BenchId,
   mode: 'both' as 'multi' | 'single' | 'both',
@@ -35,13 +35,13 @@ export function jobOf(id: BenchId, p: Prefs, drive: string): BenchJob {
   }
 }
 
-/** Unidade escolhida, se ainda existir; senão a do Windows. */
+/** The chosen drive, if it still exists; otherwise the Windows one. */
 export function systemDrive(setup: BenchSetup | undefined, chosen: string): string {
   const list = setup?.drives ?? []
   return (list.find((d) => d.letter === chosen) ?? list.find((d) => d.system) ?? list[0])?.letter ?? ''
 }
 
-/** Duração aproximada em segundos, com a preparação. */
+/** Approximate duration in seconds, including the preparation. */
 export function estimate(job: BenchJob): number {
   switch (job.id) {
     case 'render':

@@ -4,7 +4,7 @@
   "license": "MIT",
   "version": "1.0.0",
   "type": "module",
-  "description": "Suíte minimalista de diagnóstico, desempenho, controle e otimização para Windows",
+  "description": "Minimalist diagnostics, performance, control and optimization suite for Windows",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

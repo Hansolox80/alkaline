@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { TooltipHost } from '@/components/ui/Tooltip'
 import { SensorText } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import { api } from '@/lib/ipc'
 import { num, temp, timer, watts } from '@/lib/format'
 import type { StressHud } from '@/types/ipc'
@@ -13,12 +14,13 @@ import { Verifier } from './gl/verify'
 const BEAT_MS = 500
 const VERIFY_MS = 1000
 
-/** Janela do stress de GPU. Quem decide quando parar é o backend; aqui só se desenha e se informa o ritmo. */
+/** Window of the GPU stress test. The backend decides when to stop; here it only draws and reports the pace. */
 export default function StressScene() {
+  const { t } = useI18n()
   const canvas = useRef<HTMLCanvasElement>(null)
   const [hud, setHud] = useState<StressHud | null>(null)
   const [stats, setStats] = useState({ fps: 0, checks: 0 })
-  const [message, setMessage] = useState<string | null>('Preparando a cena. O driver pode levar alguns segundos.')
+  const [message, setMessage] = useState<string | null>(t('lab.preparing'))
 
   useEffect(() => {
     const el = canvas.current!
@@ -45,7 +47,7 @@ export default function StressScene() {
         setHud(h)
         if (!h && fps > 0) pump?.stop()
       } catch {
-        // Sem resposta do backend, o próximo sinal tenta de novo.
+        // Without an answer from the backend, the next beat tries again.
       }
     }
 
@@ -55,7 +57,7 @@ export default function StressScene() {
         e.preventDefault()
         if (!alive) return
         error = 'lost'
-        setMessage('A GPU parou de responder.')
+        setMessage(t('lab.gpuLost'))
         void beat()
       })
       renderer = rendererName(gl)
@@ -111,7 +113,7 @@ export default function StressScene() {
     }
 
     const id = setInterval(() => void beat(), BEAT_MS)
-    // No modo estrito do React a página monta duas vezes: o adiamento evita criar dois contextos.
+    // In React's strict mode the page mounts twice: deferring avoids creating two contexts.
     const boot = setTimeout(() => {
       run().catch((e: unknown) => {
         error = e instanceof Error ? e.message : String(e)
@@ -137,19 +139,19 @@ export default function StressScene() {
   return (
     <div className="flex h-full flex-col bg-black">
       <SceneBar
-        title="Stress test da GPU"
+        title={t('lab.stressTitle')}
         onClose={close}
         items={[
           ...(hud
             ? ([
-                ['Tempo', hud.seconds ? `${timer(hud.elapsed)} / ${timer(hud.seconds)}` : timer(hud.elapsed)],
+                [t('common.time'), hud.seconds ? `${timer(hud.elapsed)} / ${timer(hud.seconds)}` : timer(hud.elapsed)],
                 ['GPU', <SensorText value={hud.gpuTemp} format={temp} />],
-                ['Consumo', <SensorText value={hud.gpuW} format={watts} />],
+                [t('sensors.power'), <SensorText value={hud.gpuW} format={watts} />],
                 ['CPU', <SensorText value={hud.cpuTemp} format={temp} />],
               ] as [string, React.ReactNode][])
             : []),
           ['FPS', num(stats.fps)],
-          ['Conferências', num(stats.checks)],
+          [t('lab.checks'), num(stats.checks)],
         ]}
       />
       <div className="relative min-h-0 flex-1">

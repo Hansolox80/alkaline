@@ -9,10 +9,10 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 1420, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/sidecar/**'] } },
   build: {
-    // WebView2 acompanha o Chromium atual; não há navegadores antigos para atender.
+    // WebView2 follows the current Chromium; there are no old browsers to support.
     target: 'chrome120',
     sourcemap: false,
     chunkSizeWarningLimit: 700,
   },
-  test: { environment: 'node', include: ['src/**/*.test.ts'] },
+  test: { environment: 'node', include: ['src/**/*.test.ts'], setupFiles: ['src/test/setup.ts'] },
 } as Parameters<typeof defineConfig>[0])

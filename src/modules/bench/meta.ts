@@ -1,48 +1,49 @@
 import { Atom, Boxes, Bot, HardDrive, Image, MemoryStick, type LucideIcon } from 'lucide-react'
+import { t, type PlainKey } from '@/i18n'
 import type { BenchEntry, BenchId, Metric } from '@/types/ipc'
 
 interface Meta {
-  title: string
-  about: string
+  title: PlainKey
+  about: PlainKey
   icon: LucideIcon
-  /** Métricas mostradas no histórico. A primeira que existir é a principal. */
+  /** Metrics shown in the history. The first one that exists is the main one. */
   columns: string[]
 }
 
 export const BENCHES: Record<BenchId, Meta> = {
   render: {
-    title: 'Render CPU',
-    about: 'Desenha uma cena com reflexos e vidro calculando cada raio de luz. Mede a força bruta do processador.',
+    title: 'bench.render.title',
+    about: 'bench.render.about',
     icon: Image,
     columns: ['multi', 'single'],
   },
   scene: {
-    title: 'Cena 3D',
-    about: 'Desenha uma máquina em movimento, com luz, sombra e reflexo, sem limite de FPS. Mede a placa de vídeo.',
+    title: 'bench.scene.title',
+    about: 'bench.scene.about',
     icon: Boxes,
     columns: ['fps', 'low1', 'score'],
   },
   physics: {
-    title: 'Física CPU',
-    about: 'Simula partículas que colidem entre si, como areia. Exige processador e memória ao mesmo tempo.',
+    title: 'bench.physics.title',
+    about: 'bench.physics.about',
     icon: Atom,
     columns: ['score', 'steps'],
   },
   memory: {
-    title: 'Memória',
-    about: 'Mede quanto a CPU espera pela memória e carrega 1 GB de dados de jogo do disco escolhido.',
+    title: 'bench.memory.title',
+    about: 'bench.memory.about',
     icon: MemoryStick,
     columns: ['ram', 'read', 'load'],
   },
   disk: {
-    title: 'Disco',
-    about: 'Lê e grava sem passar pelo cache do Windows. O arquivo de teste é apagado no fim.',
+    title: 'bench.disk.title',
+    about: 'bench.disk.about',
     icon: HardDrive,
     columns: ['seq8.read', 'seq8.write', 'rnd1.read', 'rnd1.write'],
   },
   ai: {
-    title: 'IA local',
-    about: 'Mede a velocidade da RAM e da memória de vídeo e estima quais modelos de linguagem rodam bem aqui.',
+    title: 'bench.ai.title',
+    about: 'bench.ai.about',
     icon: Bot,
     columns: ['vram', 'ram'],
   },
@@ -50,27 +51,24 @@ export const BENCHES: Record<BenchId, Meta> = {
 
 export const BENCH_IDS = Object.keys(BENCHES) as BenchId[]
 
-/** Nomes curtos para cabeçalhos de tabela. */
-export const SHORT: Record<string, string> = {
-  multi: 'Multi-core',
-  single: 'Single-core',
-  score: 'Pontuação',
-  fps: 'FPS médio',
-  low1: '1% low',
-  steps: 'Passos',
-  ram: 'RAM',
-  read: 'Leitura',
-  load: 'Carregamento',
-  vram: 'VRAM',
-  'seq8.read': 'Leitura seq.',
-  'seq8.write': 'Gravação seq.',
-  'rnd1.read': 'Leitura 4 KB',
-  'rnd1.write': 'Gravação 4 KB',
+/** Short names for table headers. Names that are the same in every language need no message. */
+const SAME: Record<string, string> = { multi: 'Multi-core', single: 'Single-core', low1: '1% low', ram: 'RAM', vram: 'VRAM' }
+const SHORT: Record<string, PlainKey> = {
+  score: 'bench.short.score',
+  fps: 'estimate.average',
+  steps: 'bench.short.steps',
+  read: 'bench.short.read',
+  load: 'bench.short.load',
+  'seq8.read': 'bench.short.seqRead',
+  'seq8.write': 'bench.short.seqWrite',
+  'rnd1.read': 'bench.short.rndRead',
+  'rnd1.write': 'bench.short.rndWrite',
 }
+export const shortName = (id: string) => SAME[id] ?? (SHORT[id] ? t(SHORT[id]) : id)
 
 export const metric = (list: readonly Metric[], id: string): Metric | undefined => list.find((m) => m.id === id)
 
-/** Medida que resume o resultado. */
+/** The measurement that sums up the result. */
 export function headline(e: BenchEntry): Metric | undefined {
   for (const id of BENCHES[e.id].columns) {
     const m = metric(e.metrics, id)

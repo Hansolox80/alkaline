@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { cn, Select, Slider, TextInput } from '@/components/ui'
-import { pct } from '@/lib/format'
+import { labeled, t, useI18n, type PlainKey } from '@/i18n'
+import { pct, temp } from '@/lib/format'
 import type { RgbEffect, RgbLook } from '@/types/ipc'
 import { cleanHex, toHex, toTint } from './color'
 
-export const EFFECTS: { value: RgbEffect; label: string }[] = [
-  { value: 'fixed', label: 'Cor fixa' },
-  { value: 'breathing', label: 'Respiração' },
-  { value: 'rainbow', label: 'Arco-íris' },
-  { value: 'cpu_temp', label: 'Temperatura da CPU' },
-  { value: 'gpu_temp', label: 'Temperatura da GPU' },
-  { value: 'cpu_load', label: 'Carga da CPU' },
-  { value: 'audio', label: 'Áudio' },
-  { value: 'off', label: 'Apagado' },
+export const EFFECTS: { value: RgbEffect; label: PlainKey }[] = [
+  { value: 'fixed', label: 'rgb.fixed' },
+  { value: 'breathing', label: 'rgb.breathing' },
+  { value: 'rainbow', label: 'rgb.rainbow' },
+  { value: 'cpu_temp', label: 'rgb.cpuTemp' },
+  { value: 'gpu_temp', label: 'rgb.gpuTemp' },
+  { value: 'cpu_load', label: 'rgb.cpuLoad' },
+  { value: 'audio', label: 'rgb.audio' },
+  { value: 'off', label: 'rgb.dark' },
 ]
 
 export const FIRST: RgbLook = { effect: 'fixed', color: '#FFFFFF', brightness: 80, speed: 40 }
@@ -22,26 +23,26 @@ const usesColor = (e: RgbEffect) => e === 'fixed' || e === 'breathing' || e === 
 const usesSpeed = (e: RgbEffect) => e === 'breathing' || e === 'rainbow'
 export const isAnimated = (e: RgbEffect) => e !== 'fixed' && e !== 'off'
 
-/** Escala usada pelos efeitos de temperatura e de carga. */
-const SCALE: Partial<Record<RgbEffect, string>> = {
-  cpu_temp: 'Azul até 40 °C, verde e âmbar no caminho, vermelho a partir de 90 °C.',
-  gpu_temp: 'Azul até 40 °C, verde e âmbar no caminho, vermelho a partir de 85 °C.',
-  cpu_load: 'Azul com a CPU parada, vermelho a 100%.',
-  audio: 'O brilho acompanha o volume que sai na caixa ou no fone.',
+/** Scale used by the temperature and load effects. */
+function scaleOf(e: RgbEffect): string | null {
+  if (e === 'cpu_temp') return t('rgb.tempScale', { cool: temp(40), hot: temp(90) })
+  if (e === 'gpu_temp') return t('rgb.tempScale', { cool: temp(40), hot: temp(85) })
+  if (e === 'cpu_load') return t('rgb.loadScale')
+  return e === 'audio' ? t('rgb.audioScale') : null
 }
 
 /**
- * Efeito, cor, brilho e velocidade. As mudanças valem na hora: enquanto a pessoa arrasta, o componente acompanha.
- * `none` = texto da opção que não aplica nada.
+ * Effect, color, brightness and speed. Changes apply right away: the component follows while the control is dragged.
+ * `none` is the text of the option that applies nothing.
  */
 export function LookEditor({ look, none, allowed, onChange, label }: { look: RgbLook | null; none?: string; allowed?: ((e: RgbEffect) => boolean) | undefined; onChange: (l: RgbLook | null) => void; label: string }) {
+  const { t } = useI18n()
   const [draft, setDraft] = useState(look)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const key = JSON.stringify(look)
-  // A resposta do backend só substitui o rascunho quando não há mudança a caminho.
+  // The backend's answer only replaces the draft when there is no change on its way.
   useEffect(() => {
     if (timer.current === undefined) setDraft(look)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
   const last = useRef(onChange)
   last.current = onChange
@@ -56,36 +57,38 @@ export function LookEditor({ look, none, allowed, onChange, label }: { look: Rgb
   }
   const set = (patch: Partial<RgbLook>) => change({ ...(draft ?? FIRST), ...patch }, 90)
   const e = draft?.effect
-  const options = [...(none ? [{ value: NONE as RgbEffect | typeof NONE, label: none }] : []), ...EFFECTS.filter((x) => !allowed || allowed(x.value) || x.value === e)]
+  const scale = e && scaleOf(e)
+  const options = [...(none ? [{ value: NONE as RgbEffect | typeof NONE, label: none }] : []), ...labeled(EFFECTS.filter((x) => !allowed || allowed(x.value) || x.value === e))]
   return (
     <div className="flex flex-col gap-3.5">
       <div className="flex flex-wrap items-center gap-2.5">
-        <Select label={`Efeito: ${label}`} className="min-w-52 flex-1" value={e ?? NONE} options={options} onChange={(v) => (v === NONE ? change(null, 0) : change({ ...(draft ?? FIRST), effect: v }, 0))} />
-        {draft && usesColor(draft.effect) && <ColorField label={`Cor: ${label}`} value={draft.color} onChange={(color) => set({ color })} />}
+        <Select label={t('rgb.effectOf', { name: label })} className="min-w-52 flex-1" value={e ?? NONE} options={options} onChange={(v) => (v === NONE ? change(null, 0) : change({ ...(draft ?? FIRST), effect: v }, 0))} />
+        {draft && usesColor(draft.effect) && <ColorField label={t('rgb.colorOf', { name: label })} value={draft.color} onChange={(color) => set({ color })} />}
       </div>
       {draft && draft.effect !== 'off' && (
         <div className="grid grid-cols-[auto_minmax(0,1fr)_2.75rem] items-center gap-x-3 gap-y-2.5 text-[13px]">
-          <span className="text-mute">Brilho</span>
-          <Slider label={`Brilho: ${label}`} min={0} max={100} value={draft.brightness} onChange={(brightness) => set({ brightness })} />
+          <span className="text-mute">{t('rgb.brightness')}</span>
+          <Slider label={t('rgb.brightnessOf', { name: label })} min={0} max={100} value={draft.brightness} onChange={(brightness) => set({ brightness })} />
           <span className="num text-right">{pct(draft.brightness)}</span>
           {usesSpeed(draft.effect) && (
             <>
-              <span className="text-mute">Velocidade</span>
-              <Slider label={`Velocidade: ${label}`} min={1} max={100} value={draft.speed} onChange={(speed) => set({ speed })} />
+              <span className="text-mute">{t('common.speed')}</span>
+              <Slider label={t('rgb.speedOf', { name: label })} min={1} max={100} value={draft.speed} onChange={(speed) => set({ speed })} />
               <span className="num text-right">{pct(draft.speed)}</span>
             </>
           )}
         </div>
       )}
-      {e && SCALE[e] && <p className="text-[13px] text-mute">{SCALE[e]}</p>}
+      {scale && <p className="text-[13px] text-mute">{scale}</p>}
     </div>
   )
 }
 
 const QUICK = ['#FFFFFF', '#FFD6A0', '#FF3B30', '#FF9500', '#34C759', '#00C7BE', '#2F7BFF', '#AF52DE']
 
-/** Amostra que abre os ajustes de matiz e saturação. */
+/** Swatch that opens the hue and saturation controls. */
 export function ColorField({ value, onChange, label }: { value: string; onChange: (hex: string) => void; label: string }) {
+  const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const [text, setText] = useState(value)
   const box = useRef<HTMLDivElement>(null)
@@ -127,13 +130,13 @@ export function ColorField({ value, onChange, label }: { value: string; onChange
         <div className="absolute top-full right-0 z-20 mt-2 w-64 rounded-xl border border-line-strong bg-raised p-4 shadow-pop">
           <div className="mb-4 flex justify-between">
             {QUICK.map((c) => (
-              <button key={c} type="button" aria-label={`Usar ${c}`} onClick={() => onChange(c)} className={cn('size-5 rounded-full border', c === value ? 'border-ink' : 'border-line-strong')} style={{ background: c }} />
+              <button key={c} type="button" aria-label={t('rgb.useColor', { color: c })} onClick={() => onChange(c)} className={cn('size-5 rounded-full border', c === value ? 'border-ink' : 'border-line-strong')} style={{ background: c }} />
             ))}
           </div>
-          <Strip label="Matiz" max={359} value={tint.hue} onChange={(h) => pick(h, tint.sat || 100)} background="linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)" />
-          <Strip label="Saturação" max={100} value={tint.sat} onChange={(s) => pick(hue.current, s)} background={`linear-gradient(to right, #fff, ${toHex({ hue: hue.current, sat: 100 })})`} />
+          <Strip label={t('rgb.hue')} max={359} value={tint.hue} onChange={(h) => pick(h, tint.sat || 100)} background="linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)" />
+          <Strip label={t('rgb.saturation')} max={100} value={tint.sat} onChange={(s) => pick(hue.current, s)} background={`linear-gradient(to right, #fff, ${toHex({ hue: hue.current, sat: 100 })})`} />
           <TextInput
-            aria-label="Código da cor"
+            aria-label={t('rgb.colorCode')}
             className="num mt-1 w-full"
             maxLength={7}
             value={text}

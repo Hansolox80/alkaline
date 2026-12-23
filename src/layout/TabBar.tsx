@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import { go, useTab } from '@/lib/nav'
-import { pillarOf } from '@/modules/registry'
+import { pillarOf, titleOf } from '@/modules/registry'
 
-/** Sub-abas do pilar atual. Rola na horizontal quando não cabem. */
-export function TabBar({ version }: { version: string }) {
+/** Sub-tabs of the current pillar. Scrolls sideways when they don't fit. */
+export function TabBar({ version }: { version: string | undefined }) {
+  const { t, lang } = useI18n()
   const tab = useTab()
-  const { tabs, title } = pillarOf(tab)
+  const { id: pillar, tabs } = pillarOf(tab)
   const bar = useRef<HTMLDivElement>(null)
 
   const [edge, setEdge] = useState({ left: false, right: false })
@@ -28,8 +30,8 @@ export function TabBar({ version }: { version: string }) {
       ro.disconnect()
       el.removeEventListener('scroll', sync)
     }
-  }, [tab])
-  // As bordas esmaecem para mostrar que há mais abas.
+  }, [tab, lang])
+  // The edges fade to show that there are more tabs.
   const mask = edge.left || edge.right ? `linear-gradient(to right, ${edge.left ? 'transparent, #000 40px' : '#000'}, ${edge.right ? '#000 calc(100% - 40px), transparent' : '#000'})` : undefined
 
   return (
@@ -37,14 +39,14 @@ export function TabBar({ version }: { version: string }) {
       <div
         ref={bar}
         role="tablist"
-        aria-label={title}
+        aria-label={titleOf(t, pillar)}
         onWheel={(e) => {
           if (bar.current && e.deltaY) bar.current.scrollLeft += e.deltaY
         }}
         onKeyDown={(e) => {
           const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
           if (!d) return
-          const i = tabs.findIndex((t) => t.id === tab)
+          const i = tabs.findIndex((x) => x.id === tab)
           const next = tabs[(i + d + tabs.length) % tabs.length]
           if (next) {
             go(next.id)
@@ -54,28 +56,28 @@ export function TabBar({ version }: { version: string }) {
         style={{ maskImage: mask }}
         className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
       >
-        {tabs.map((t) => {
-          const on = t.id === tab
+        {tabs.map(({ id }) => {
+          const on = id === tab
           return (
             <button
-              key={t.id}
+              key={id}
               type="button"
               role="tab"
-              data-id={t.id}
+              data-id={id}
               aria-selected={on}
               tabIndex={on ? 0 : -1}
-              onClick={() => go(t.id)}
+              onClick={() => go(id)}
               className={cn(
                 'h-8 shrink-0 rounded-lg px-3 text-[13.5px] whitespace-nowrap transition-colors duration-100',
                 on ? 'bg-pill font-medium text-ink' : 'text-mute hover:bg-pill-hover hover:text-ink',
               )}
             >
-              {t.title}
+              {titleOf(t, id)}
             </button>
           )
         })}
       </div>
-      <span className="num shrink-0 text-[13px] text-mute">v{version}</span>
+      {version && <span className="num shrink-0 text-[13px] text-mute">v{version}</span>}
     </div>
   )
 }

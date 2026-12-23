@@ -1,4 +1,4 @@
-/** Sons de teste e medidas de nível, sem dependências da tela. */
+/** Test sounds and level measurements, without any dependency on the screen. */
 
 export const DB_MIN = -96
 
@@ -12,18 +12,18 @@ export function levels(samples: Float32Array): { rms: number; peak: number } {
   return { rms: Math.sqrt(sum / (samples.length || 1)), peak }
 }
 
-/** dB em relação ao máximo que o microfone consegue registrar (dBFS). */
+/** dB relative to the maximum the microphone can register (dBFS). */
 export const toDb = (v: number) => (v > 0 ? Math.max(DB_MIN, 20 * Math.log10(v)) : DB_MIN)
 
 export type NoiseLevel = 'great' | 'good' | 'fair' | 'loud'
 export const noiseLevel = (db: number): NoiseLevel => (db < -65 ? 'great' : db < -52 ? 'good' : db < -42 ? 'fair' : 'loud')
 
-/** A percepção de volume é logarítmica: metade do controle deve soar como metade do volume. */
+/** Volume is perceived logarithmically: half of the control must sound like half the volume. */
 export const gainOf = (volume: number) => (volume / 100) ** 2 * 0.6
 
 export type Side = 'left' | 'right' | 'both'
 
-/** Entrada ligada só aos canais escolhidos, sem vazar para o outro lado. */
+/** Input wired only to the chosen channels, without leaking to the other side. */
 function route(ctx: AudioContext, side: Side, gain: number): { input: GainNode; stop: () => void } {
   const input = ctx.createGain()
   const merger = ctx.createChannelMerger(2)
@@ -40,7 +40,7 @@ function route(ctx: AudioContext, side: Side, gain: number): { input: GainNode; 
   }
 }
 
-/** Duas notas curtas de um lado só. */
+/** Two short notes on one side only. */
 export function chime(ctx: AudioContext, side: Side, gain: number): void {
   const out = route(ctx, side, gain)
   const t = ctx.currentTime + 0.03
@@ -67,7 +67,7 @@ export interface Tone {
 
 const FADE = 0.03
 
-/** Tom contínuo. Entradas e saídas suaves evitam estalos que pareceriam defeito da caixa. */
+/** Continuous tone. Smooth starts and ends avoid pops that would seem like a speaker defect. */
 export function tone(ctx: AudioContext, hz: number, gain: number): Tone {
   const out = route(ctx, 'both', 0)
   const osc = ctx.createOscillator()
@@ -93,7 +93,7 @@ export const sweepAt = (sec: number) => SWEEP.from * (SWEEP.to / SWEEP.from) ** 
 export function sweep(ctx: AudioContext, gain: number, onEnd: () => void): Tone {
   const t = tone(ctx, SWEEP.from, gain)
   const out = ctx.currentTime
-  // A rampa exponencial percorre cada oitava no mesmo tempo, como o ouvido percebe.
+  // The exponential ramp goes through each octave in the same time, the way the ear perceives it.
   const timer = setInterval(() => {
     const s = ctx.currentTime - out
     t.setFrequency(sweepAt(s))

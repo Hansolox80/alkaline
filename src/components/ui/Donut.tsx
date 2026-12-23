@@ -3,7 +3,7 @@ import type { Tone } from './Meter'
 
 const stroke: Record<Tone, string> = { neutral: 'var(--fill)', ok: 'var(--ok-2)', warn: 'var(--warn)', crit: 'var(--crit)' }
 
-/** Anel de ocupação de 0 a 100%. */
+/** Usage ring, from 0 to 100%. */
 export function Donut({ value, size = 92, tone = 'neutral', children, label }: { value: number | null; size?: number; tone?: Tone; children?: ReactNode; label: string }) {
   const w = 8
   const r = (size - w) / 2

@@ -1,8 +1,8 @@
 import { createProgram, createTarget, FULLSCREEN, type GL, type Program, type Target } from './context'
 
 /**
- * Conferência de cálculos da GPU. O shader usa só inteiros e números de ponto flutuante com valores inteiros
- * pequenos: o resultado é exato em qualquer GPU, e qualquer diferença do valor calculado aqui é erro de hardware.
+ * Checks the calculations of the GPU. The shader uses only integers and floating-point numbers with small whole
+ * values: the result is exact on any GPU, and any difference from the value calculated here is a hardware error.
  */
 const CELL = 64
 const SIZE = 512
@@ -34,7 +34,7 @@ void main() {
   o = uvec4(x, y, uint(f), uint(g));
 }`
 
-/** O mesmo cálculo do shader, feito na CPU. */
+/** The same calculation as the shader, done on the CPU. */
 export function reference(salt: number, rounds = ROUNDS): Uint32Array {
   const out = new Uint32Array(CELL * CELL * 4)
   for (let i = 0; i < CELL * CELL; i++) {
@@ -55,7 +55,7 @@ export function reference(salt: number, rounds = ROUNDS): Uint32Array {
   return out
 }
 
-/** Quantos pontos da imagem lida diferem da referência, repetida em blocos. */
+/** How many points of the image read differ from the reference, repeated in blocks. */
 export function mismatches(pixels: Uint32Array, ref: Uint32Array, size = SIZE): number {
   let bad = 0
   for (let y = 0; y < size; y++) {
@@ -75,7 +75,7 @@ export class Verifier {
   private pending: { sync: WebGLSync; salt: number } | null = null
   private salt = 0
   checks = 0
-  /** Conferências com pelo menos um valor errado. */
+  /** Checks with at least one wrong value. */
   errors = 0
 
   private constructor(
@@ -95,7 +95,7 @@ export class Verifier {
     return new Verifier(gl, prog, target, pbo)
   }
 
-  /** Pede uma conferência à GPU. A resposta é lida depois em `poll`, sem travar o desenho. */
+  /** Asks the GPU for a check. The answer is read later in `poll`, without holding up the drawing. */
   request() {
     const { gl } = this
     if (this.pending) return
@@ -122,7 +122,7 @@ export class Verifier {
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo)
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.pixels)
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
-    // Contexto perdido devolve zeros: não é erro de cálculo, e a queda do driver é informada à parte.
+    // A lost context returns zeros: it isn't a calculation error, and the driver crash is reported separately.
     if (gl.isContextLost()) return
     this.checks++
     if (mismatches(this.pixels, this.refs[pending.salt]!)) this.errors++

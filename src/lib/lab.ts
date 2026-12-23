@@ -2,7 +2,7 @@ import { api, errorCode, errorText } from './ipc'
 import { toast } from './toast'
 import type { LabBoot } from '@/types/ipc'
 
-/** Abre a janela de testes em tela cheia no monitor escolhido. */
+/** Opens the full-screen test window on the chosen monitor. */
 export async function openLab(boot: LabBoot): Promise<void> {
   try {
     await api('app.lab', boot)
@@ -16,7 +16,7 @@ export async function closeLab(): Promise<void> {
   try {
     await api('app.labClose')
   } finally {
-    // No aplicativo a janela já foi fechada; no navegador, fecha a aba.
+    // In the app the window is already closed; in a browser, closes the tab.
     window.close()
   }
 }

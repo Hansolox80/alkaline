@@ -1,17 +1,19 @@
 import { Cpu, History, MemoryStick, Microchip, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { IconButton, Logo, SensorText, cn } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import { setConfig, useConfig } from '@/lib/app'
-import { num } from '@/lib/format'
+import { num, tempShort } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { go, useTab } from '@/lib/nav'
 import { primaryGpu, useLive } from '@/lib/telemetry'
-import { PILLARS, pillarOf } from '@/modules/registry'
+import { PILLARS, pillarOf, titleOf } from '@/modules/registry'
 
-/** Última aba visitada em cada pilar, para voltar ao mesmo lugar. */
+/** Last tab visited in each pillar, to come back to the same place. */
 const lastOf = new Map<string, string>()
 
 export function Sidebar() {
+  const { t } = useI18n()
   const tab = useTab()
   const collapsed = useConfig()?.sidebarCollapsed ?? false
   const current = pillarOf(tab)
@@ -28,23 +30,24 @@ export function Sidebar() {
         )}
         <IconButton
           icon={collapsed ? PanelLeftOpen : PanelLeftClose}
-          label={collapsed ? 'Expandir menu' : 'Recolher menu'}
+          label={collapsed ? t('sidebar.expand') : t('sidebar.collapse')}
           onClick={() => void setConfig({ sidebarCollapsed: !collapsed })}
           className={collapsed ? '' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}
         />
       </div>
 
-      <nav aria-label="Seções" className={cn('flex flex-1 flex-col gap-1 overflow-y-auto py-3', collapsed ? 'items-center' : 'px-2.5')}>
-        {PILLARS.filter((p) => p.tabs.length).map((p) => {
+      <nav aria-label={t('sidebar.sections')} className={cn('flex flex-1 flex-col gap-1 overflow-y-auto py-3', collapsed ? 'items-center' : 'px-2.5')}>
+        {PILLARS.map((p) => {
           const active = p.id === current.id
+          const title = titleOf(t, p.id)
           return (
             <button
               key={p.id}
               type="button"
               aria-current={active ? 'page' : undefined}
-              aria-label={p.title}
-              data-tip={collapsed ? p.title : undefined}
-              onClick={() => go(lastOf.get(p.id) ?? p.tabs[0]!.id)}
+              aria-label={title}
+              data-tip={collapsed ? title : undefined}
+              onClick={() => go(lastOf.get(p.id) ?? p.tabs[0].id)}
               className={cn(
                 'flex h-[38px] items-center rounded-lg text-[13.5px] transition-colors duration-100',
                 collapsed ? 'w-11 justify-center' : 'gap-3 px-3 text-left',
@@ -52,7 +55,7 @@ export function Sidebar() {
               )}
             >
               <p.icon size={17} strokeWidth={1.6} aria-hidden className="shrink-0" />
-              {!collapsed && <span className="truncate">{p.title}</span>}
+              {!collapsed && <span className="truncate">{title}</span>}
             </button>
           )
         })}
@@ -74,6 +77,7 @@ function Line({ icon: Icon, name, children }: { icon: LucideIcon; name: string; 
 }
 
 function Telemetry() {
+  const { t } = useI18n()
   const { snapshot: s, stale } = useLive()
   const g = primaryGpu(s)
   const bb = useApi('blackbox.status', undefined, { every: 5000 }).data
@@ -81,14 +85,14 @@ function Telemetry() {
   return (
     <footer className={cn('flex shrink-0 flex-col gap-3 border-t border-line px-5 py-4', stale && 'opacity-50')}>
       <Line icon={Cpu} name="CPU">
-        <SensorText value={s?.cpu.temp} format={(v) => `${num(v)}°C`} /> · <SensorText value={s?.cpu.load} format={(v) => `${num(v)}%`} />
+        <SensorText value={s?.cpu.temp} format={tempShort} /> · <SensorText value={s?.cpu.load} format={(v) => `${num(v)}%`} />
       </Line>
       <Line icon={Microchip} name="GPU">
         {g?.asleep ? (
-          <span data-tip="A GPU dedicada está em repouso para economizar bateria. O alkaline não a acorda.">em repouso</span>
+          <span data-tip={t('sidebar.gpuIdle')}>{t('sidebar.idle')}</span>
         ) : (
           <>
-            <SensorText value={g?.temp} format={(v) => `${num(v)}°C`} /> · <SensorText value={g?.load} format={(v) => `${num(v)}%`} />
+            <SensorText value={g?.temp} format={tempShort} /> · <SensorText value={g?.load} format={(v) => `${num(v)}%`} />
           </>
         )}
       </Line>
@@ -96,9 +100,9 @@ function Telemetry() {
         {s ? `${gb(s.ram.used)} / ${gb(s.ram.total)} GB` : '—'}
       </Line>
       <button type="button" onClick={() => go('overview.blackbox')} className="group text-left">
-        <Line icon={History} name="Caixa-Preta">
+        <Line icon={History} name={t('sidebar.blackbox')}>
           <span className={cn('group-hover:text-ink', !!bb?.recentIncident && 'text-warn')}>
-            {bb ? (bb.recentIncident ? 'Houve queda' : bb.recording ? 'Ativo' : 'Desligado') : '—'}
+            {bb ? (bb.recentIncident ? t('sidebar.incident') : bb.recording ? t('sidebar.active') : t('sidebar.off')) : '—'}
           </span>
         </Line>
       </button>

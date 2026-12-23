@@ -1,6 +1,7 @@
 import { ArrowRight, Check, ExternalLink, Lock, Minus, RotateCw, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { ask, Badge, Button, Card, cn, KV, Note, Page, Resolve } from '@/components/ui'
+import { t, useI18n } from '@/i18n'
 import { openExternal, useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
 import { isoDate } from '@/lib/format'
@@ -10,24 +11,26 @@ import type { BiosInfo } from '@/types/ipc'
 import { isRaptorDesktop, topics, type Topic, type TopicId } from './guide'
 
 export default function BiosPage() {
+  const { t } = useI18n()
   const q = useApi('bios.info')
   return (
-    <Page title="Guia de BIOS" subtitle="O que vale a pena ajustar na placa-mãe, passo a passo, com o que já está ativo no seu PC" action={q.data && <Restart d={q.data} />}>
+    <Page title={t('nav.bench.bios.title')} subtitle={t('bios.subtitle')} action={q.data && <Restart d={q.data} />}>
       <Resolve q={q}>{(d) => <Body d={d} />}</Resolve>
     </Page>
   )
 }
 
 function Restart({ d }: { d: BiosInfo }) {
+  const { t } = useI18n()
   const elevated = useApp()?.elevated ?? false
   const [busy, setBusy] = useState(false)
   if (d.uefi === false) return null
   const run = async () => {
     if (!elevated) return elevate()
     const ok = await ask({
-      title: 'Reiniciar o PC direto na BIOS?',
-      body: 'O computador reinicia em 3 segundos e abre a tela de configuração da placa-mãe. Salve seus trabalhos antes.',
-      confirm: 'Reiniciar agora',
+      title: t('bios.restartTitle'),
+      body: t('bios.restartBody'),
+      confirm: t('bios.restartNow'),
       danger: true,
     })
     if (!ok) return
@@ -36,44 +39,45 @@ function Restart({ d }: { d: BiosInfo }) {
     setBusy(false)
   }
   return (
-    <Button icon={elevated ? RotateCw : Lock} busy={busy} tip={elevated ? undefined : 'Exige o modo completo. Clique para reabrir como Administrador.'} onClick={() => void run()}>
-      Reiniciar direto na BIOS
+    <Button icon={elevated ? RotateCw : Lock} busy={busy} tip={elevated ? undefined : t('sensor.adminTip')} onClick={() => void run()}>
+      {t('bios.restart')}
     </Button>
   )
 }
 
-/** O que o PC informa sobre cada assunto: `true` já está certo. */
+/** What the PC reports about each topic: `true` is already right. */
 function state(id: TopicId, d: BiosInfo): { on: boolean | null; text: string } | null {
-  if (id === 'xmp' && d.ram) return { on: d.ram.current >= d.ram.rated, text: `${d.ram.current} de ${d.ram.rated} MT/s` }
+  if (id === 'xmp' && d.ram) return { on: d.ram.current >= d.ram.rated, text: t('bios.ramSpeed', { now: d.ram.current, rated: d.ram.rated }) }
   if (id === 'rebar' && d.rebar.length) {
     const known = d.rebar.filter((r) => r.on !== null)
-    if (!known.length) return { on: null, text: 'O Windows não informou' }
+    if (!known.length) return { on: null, text: t('eco.notReported') }
     const on = known.every((r) => r.on)
-    return { on, text: on ? 'Ativo' : 'Desativado' }
+    return { on, text: on ? t('bios.active') : t('bios.inactive') }
   }
   return null
 }
 
 function Body({ d }: { d: BiosInfo }) {
+  const { t } = useI18n()
   const list = topics(d)
   const [open, setOpen] = useState<TopicId>(() => {
     const asked = intentStore.get()
     intentStore.set(null)
-    return list.find((t) => t.id === asked)?.id ?? list.find((t) => state(t.id, d)?.on === false)?.id ?? 'before'
+    return list.find((x) => x.id === asked)?.id ?? list.find((x) => state(x.id, d)?.on === false)?.id ?? 'before'
   })
-  const topic = list.find((t) => t.id === open)!
+  const topic = list.find((x) => x.id === open)!
   return (
     <>
-      <Card title="Seu PC">
+      <Card title={t('bios.yourPc')}>
         <KV
           cols={2}
           rows={[
-            [d.notebook ? 'Modelo' : 'Placa-mãe', d.notebook ? (d.system ?? d.board) : (d.board ?? d.system)],
-            ['Tecla para entrar', d.key ? <Key key="k" d={d} /> : 'Consulte o manual da placa-mãe'],
-            ['Versão da BIOS', [d.version, d.date && isoDate(d.date)].filter(Boolean).join(', de ')],
-            ['Processador', d.cpu],
-            ['Modo de partida', d.uefi === null ? null : d.uefi ? 'UEFI' : 'Legado (CSM)'],
-            ['Secure Boot', d.secureBoot === null ? null : d.secureBoot ? 'Ativo' : 'Desativado'],
+            [d.notebook ? t('common.model') : t('bios.board'), d.notebook ? (d.system ?? d.board) : (d.board ?? d.system)],
+            [t('bios.key'), d.key ? <Key key="k" d={d} /> : t('bios.keyUnknown')],
+            [t('bios.version'), d.version && d.date ? t('bios.versionFrom', { version: d.version, date: isoDate(d.date) }) : (d.version ?? (d.date && isoDate(d.date)))],
+            [t('bios.cpu'), d.cpu],
+            [t('bios.bootMode'), d.uefi === null ? null : d.uefi ? 'UEFI' : t('bios.legacy')],
+            ['Secure Boot', d.secureBoot === null ? null : d.secureBoot ? t('bios.active') : t('bios.inactive')],
           ]}
         />
       </Card>
@@ -83,36 +87,35 @@ function Body({ d }: { d: BiosInfo }) {
           icon={TriangleAlert}
           action={
             <Button size="sm" icon={ExternalLink} onClick={() => void openExternal('https://community.intel.com/t5/Processors/Intel-Core-13th-and-14th-Gen-Vmin-Shift-Instabilty-Update-New/m-p/1686948')}>
-              Aviso da Intel
+              {t('bios.intelNotice')}
             </Button>
           }
         >
-          Processadores Intel de 13ª e 14ª geração para PCs de mesa podem perder estabilidade com BIOS antiga. Instale a BIOS mais nova do fabricante (microcódigo 0x12F ou posterior) e use o perfil Intel Default Settings.
-          {d.microcode && ` O seu está no microcódigo ${d.microcode}.`}
+          {t('bios.raptor', { yours: d.microcode ? t('bios.microcode', { v: d.microcode }) : '' })}
         </Note>
       )}
       <div className="grid items-start gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
-        <nav aria-label="Assuntos" className="card-surface flex flex-col p-2">
-          {list.map((t) => {
-            const s = state(t.id, d)
+        <nav aria-label={t('bios.topics')} className="card-surface flex flex-col p-2">
+          {list.map((x) => {
+            const s = state(x.id, d)
             return (
               <button
-                key={t.id}
+                key={x.id}
                 type="button"
-                aria-current={t.id === open}
-                onClick={() => setOpen(t.id)}
-                className={cn('flex items-center gap-3 rounded-lg px-3 py-2.5 text-left', t.id === open ? 'bg-pill' : 'hover:bg-pill-hover')}
+                aria-current={x.id === open}
+                onClick={() => setOpen(x.id)}
+                className={cn('flex items-center gap-3 rounded-lg px-3 py-2.5 text-left', x.id === open ? 'bg-pill' : 'hover:bg-pill-hover')}
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block font-medium">{t.title}</span>
+                  <span className="block font-medium">{x.title}</span>
                   {s && <span className="num block text-[12.5px] text-mute">{s.text}</span>}
                 </span>
-                {s && s.on !== null && (s.on ? <Check size={15} className="shrink-0 text-ok-2" aria-label="Certo" /> : <Minus size={15} className="shrink-0 text-warn" aria-label="Pode melhorar" />)}
+                {s && s.on !== null && (s.on ? <Check size={15} className="shrink-0 text-ok-2" aria-label={t('bios.right')} /> : <Minus size={15} className="shrink-0 text-warn" aria-label={t('bios.canImprove')} />)}
               </button>
             )
           })}
         </nav>
-        <Article key={topic.id} t={topic} s={state(topic.id, d)} />
+        <Article key={topic.id} topic={topic} s={state(topic.id, d)} />
       </div>
     </>
   )
@@ -127,16 +130,17 @@ function Key({ d }: { d: BiosInfo }) {
   )
 }
 
-function Article({ t, s }: { t: Topic; s: ReturnType<typeof state> }) {
+function Article({ topic, s }: { topic: Topic; s: ReturnType<typeof state> }) {
+  const { t } = useI18n()
   return (
-    <Card title={t.title} action={s && s.on !== null && <Badge tone={s.on ? 'ok' : 'warn'}>{s.text}</Badge>}>
+    <Card title={topic.title} action={s && s.on !== null && <Badge tone={s.on ? 'ok' : 'warn'}>{s.text}</Badge>}>
       <div className="flex max-w-[72ch] flex-col gap-5">
-        <p>{t.what}</p>
-        <p className="text-mute">{t.gain}</p>
+        <p>{topic.what}</p>
+        <p className="text-mute">{topic.gain}</p>
         <section>
-          <h3 className="mb-2 font-medium">Passo a passo</h3>
+          <h3 className="mb-2 font-medium">{t('bios.steps')}</h3>
           <ol className="flex flex-col gap-2.5">
-            {t.steps.map((x, i) => (
+            {topic.steps.map((x, i) => (
               <li key={x} className="flex gap-3">
                 <span className="num grid size-6 shrink-0 place-items-center rounded-full border border-line bg-track text-[12px] text-mute">{i + 1}</span>
                 <span>{x}</span>
@@ -145,9 +149,9 @@ function Article({ t, s }: { t: Topic; s: ReturnType<typeof state> }) {
           </ol>
         </section>
         <section>
-          <h3 className="mb-2 font-medium">Cuidados</h3>
+          <h3 className="mb-2 font-medium">{t('bios.care')}</h3>
           <ul className="flex flex-col gap-2 text-mute">
-            {t.care.map((x) => (
+            {topic.care.map((x) => (
               <li key={x} className="flex gap-3">
                 <span className="mt-[9px] size-1 shrink-0 rounded-full bg-fill" aria-hidden />
                 <span>{x}</span>
@@ -155,17 +159,17 @@ function Article({ t, s }: { t: Topic; s: ReturnType<typeof state> }) {
             ))}
           </ul>
         </section>
-        {(t.check || t.links) && (
+        {(topic.check || topic.links) && (
           <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-4">
-            {t.check && (
+            {topic.check && (
               <>
-                <span className="mr-auto text-[13px] text-mute">{t.check.text}</span>
-                <Button size="sm" icon={ArrowRight} onClick={() => go(t.check!.tab)}>
-                  {t.check.label}
+                <span className="mr-auto text-[13px] text-mute">{topic.check.text}</span>
+                <Button size="sm" icon={ArrowRight} onClick={() => go(topic.check!.tab)}>
+                  {topic.check.label}
                 </Button>
               </>
             )}
-            {t.links?.map((l) => (
+            {topic.links?.map((l) => (
               <Button key={l.url} size="sm" icon={ExternalLink} onClick={() => void openExternal(l.url)}>
                 {l.label}
               </Button>

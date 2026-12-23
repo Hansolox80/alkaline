@@ -3,7 +3,7 @@ import { cn } from './cn'
 
 interface Props {
   title?: ReactNode
-  /** Linha pequena acima do título. */
+  /** Small line above the title. */
   eyebrow?: ReactNode
   subtitle?: ReactNode
   action?: ReactNode
@@ -30,7 +30,7 @@ export function Card({ title, eyebrow, subtitle, action, className, bodyClass, c
   )
 }
 
-/** Título de seção dentro de uma página, fora de cartões. */
+/** Section title inside a page, outside of cards. */
 export function SectionTitle({ children, hint }: { children: ReactNode; hint?: ReactNode }) {
   return (
     <div className="mt-2 flex items-baseline gap-3">

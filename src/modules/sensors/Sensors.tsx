@@ -20,36 +20,38 @@ import {
   type BadgeTone,
   type Sort,
 } from '@/components/ui'
+import { labeled, t, useI18n, type PlainKey } from '@/i18n'
 import { useConfig } from '@/lib/app'
-import { fold, num, plural } from '@/lib/format'
+import { byName, fold, num } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { elevate, intentStore } from '@/lib/nav'
+import { degrees, tempUnit } from '@/lib/units'
 import type { ProviderStatus, SensorKind, SensorRow } from '@/types/ipc'
 
 type Filter = 'all' | SensorKind | 'data+'
-const FILTERS: { value: Filter; label: string }[] = [
-  { value: 'all', label: 'Todos' },
-  { value: 'temperature', label: 'Temperatura' },
-  { value: 'load', label: 'Carga' },
-  { value: 'clock', label: 'Clock' },
-  { value: 'power', label: 'Consumo' },
-  { value: 'voltage', label: 'Tensão' },
-  { value: 'fan', label: 'Ventoinha' },
-  { value: 'control', label: 'Controle' },
-  { value: 'data+', label: 'Dados' },
+const FILTERS: { value: Filter; label: PlainKey }[] = [
+  { value: 'all', label: 'common.all' },
+  { value: 'temperature', label: 'sensors.temperature' },
+  { value: 'load', label: 'sensors.load' },
+  { value: 'clock', label: 'sensors.clock' },
+  { value: 'power', label: 'sensors.power' },
+  { value: 'voltage', label: 'sensors.voltage' },
+  { value: 'fan', label: 'sensors.fan' },
+  { value: 'control', label: 'sensors.control' },
+  { value: 'data+', label: 'sensors.data' },
 ]
 
-const KIND: Record<SensorKind, string> = {
-  temperature: 'Temperatura',
-  load: 'Carga',
-  clock: 'Clock',
-  power: 'Consumo',
-  voltage: 'Tensão',
-  current: 'Corrente',
-  fan: 'Ventoinha',
-  control: 'Controle',
-  data: 'Dados',
-  throughput: 'Transferência',
+const KIND: Record<SensorKind, PlainKey> = {
+  temperature: 'sensors.temperature',
+  load: 'sensors.load',
+  clock: 'sensors.clock',
+  power: 'sensors.power',
+  voltage: 'sensors.voltage',
+  current: 'sensors.current',
+  fan: 'sensors.fan',
+  control: 'sensors.control',
+  data: 'sensors.data',
+  throughput: 'sensors.throughput',
 }
 
 const matches = (k: SensorKind, f: Filter) =>
@@ -67,23 +69,28 @@ const digits: Record<SensorKind, number> = {
   data: 1,
   throughput: 2,
 }
-export const sensorNum = (r: { kind: SensorKind; unit: string }, v: number | null) => (v === null ? '—' : `${num(v, digits[r.kind])} ${r.unit}`)
+export function sensorNum(r: { kind: SensorKind; unit: string }, v: number | null): string {
+  if (v === null) return '—'
+  if (r.kind === 'temperature') return `${num(degrees(v), digits.temperature)} ${tempUnit()}`
+  return `${num(v, digits[r.kind])} ${r.unit}`
+}
 
 type Key = 'name' | 'kind' | 'value' | 'min' | 'max'
 
 const cur = (r: SensorRow) => (r.value.state === 'available' ? r.value.value : null)
 
-/** Leituras existentes primeiro; sem leitura sempre no fim, em qualquer direção. */
+/** Existing readings first; rows without a reading always at the end, in either direction. */
 function compare(a: SensorRow, b: SensorRow, s: Sort<Key>): number {
   const d = s.desc ? -1 : 1
-  if (s.key === 'name') return d * a.name.localeCompare(b.name, 'pt-BR', { numeric: true })
-  if (s.key === 'kind') return d * KIND[a.kind].localeCompare(KIND[b.kind]) || a.name.localeCompare(b.name, 'pt-BR', { numeric: true })
+  if (s.key === 'name') return d * byName(a.name, b.name)
+  if (s.key === 'kind') return d * byName(t(KIND[a.kind]), t(KIND[b.kind])) || byName(a.name, b.name)
   const [x, y] = s.key === 'value' ? [cur(a), cur(b)] : [a[s.key], b[s.key]]
   if (x === null || y === null) return Number(x === null) - Number(y === null)
   return d * (x - y)
 }
 
 export default function Sensors() {
+  const { t } = useI18n()
   const every = useConfig()?.intervalMs ?? 1000
   const q = useApi('sensors.list', undefined, { every })
   const [find, setFind] = useState('')
@@ -96,7 +103,7 @@ export default function Sensors() {
 
   const groups = useMemo(() => {
     const f = fold(find)
-    const rows = (q.data ?? []).filter((r) => matches(r.kind, filter) && fold(`${r.name} ${r.hw} ${KIND[r.kind]}`).includes(f))
+    const rows = (q.data ?? []).filter((r) => matches(r.kind, filter) && fold(`${r.name} ${r.hw} ${t(KIND[r.kind])}`).includes(f))
     if (sort) return [{ hw: null, rows: [...rows].sort((a, b) => compare(a, b, sort)) }]
     const by = new Map<string, SensorRow[]>()
     for (const r of rows) {
@@ -105,7 +112,7 @@ export default function Sensors() {
       else by.set(r.hw, [r])
     }
     return [...by].map(([hw, rows]) => ({ hw, rows }))
-  }, [q.data, find, filter, sort])
+  }, [q.data, find, filter, sort, t])
 
   const picked = q.data?.find((r) => r.id === selected)
   const total = groups.reduce((n, g) => n + g.rows.length, 0)
@@ -113,24 +120,24 @@ export default function Sensors() {
 
   return (
     <Page
-      title="Sensores"
-      subtitle="Todas as leituras do PC. Clique em uma linha para ver o gráfico."
+      title={t('nav.hw.sensors.title')}
+      subtitle={t('sensors.subtitle')}
       action={
         <>
           <Button icon={Settings2} onClick={() => setSources((v) => !v)} aria-expanded={sources}>
-            Fontes de leitura
+            {t('sensors.sources')}
           </Button>
           <Button icon={RotateCcw} onClick={() => void api('sensors.reset').then(q.refresh)}>
-            Zerar mín. e máx.
+            {t('sensors.reset')}
           </Button>
         </>
       }
     >
       {sources && <Providers />}
       <div className="flex flex-wrap items-center gap-3">
-        <SearchInput value={find} onChange={setFind} placeholder="Buscar sensor" className="w-64" />
-        <Segmented label="Tipo de sensor" options={FILTERS} value={filter} onChange={setFilter} />
-        <span className="num ml-auto text-[13px] text-mute">{plural(total, 'sensor', 'sensores')}</span>
+        <SearchInput value={find} onChange={setFind} placeholder={t('sensors.search')} className="w-64" />
+        <Segmented label={t('sensors.kind')} options={labeled(FILTERS)} value={filter} onChange={setFilter} />
+        <span className="num ml-auto text-[13px] text-mute">{t('sensors.count', { n: total })}</span>
       </div>
 
       {picked && <History row={picked} every={every} onClose={() => setSelected(null)} />}
@@ -139,25 +146,25 @@ export default function Sensors() {
         <Resolve q={q}>
           {() =>
             total === 0 ? (
-              <Empty title="Nenhum sensor encontrado">Altere a busca ou o filtro.</Empty>
+              <Empty title={t('sensors.none')}>{t('sensors.noneHint')}</Empty>
             ) : (
               <Table>
                 <thead>
                   <tr>
                     <SortTh k="name" {...head}>
-                      Sensor
+                      {t('sensors.sensor')}
                     </SortTh>
                     <SortTh k="kind" {...head}>
-                      Tipo
+                      {t('common.type')}
                     </SortTh>
                     <SortTh k="value" right {...head}>
-                      Atual
+                      {t('common.current')}
                     </SortTh>
                     <SortTh k="min" right {...head}>
-                      Mín.
+                      {t('sensors.min')}
                     </SortTh>
                     <SortTh k="max" right {...head}>
-                      Máx.
+                      {t('sensors.max')}
                     </SortTh>
                   </tr>
                 </thead>
@@ -173,12 +180,12 @@ export default function Sensors() {
                     {g.rows.map((r) => (
                       <Tr key={r.id} selected={r.id === selected} onClick={() => setSelected(r.id === selected ? null : r.id)}>
                         <Td className={cn(g.hw && 'first:pl-4')}>
-                          <button type="button" className="text-left" aria-pressed={r.id === selected} data-tip={`Fonte: ${r.source}`}>
+                          <button type="button" className="text-left" aria-pressed={r.id === selected} data-tip={t('sensors.source', { name: r.source })}>
                             {r.name}
                           </button>
                           {!g.hw && <span className="ml-2 text-[12px] text-mute">{r.hw}</span>}
                         </Td>
-                        <Td className="text-mute">{KIND[r.kind]}</Td>
+                        <Td className="text-mute">{t(KIND[r.kind])}</Td>
                         <Td right>
                           <SensorText value={r.value} format={(v) => sensorNum(r, v)} />
                         </Td>
@@ -202,31 +209,32 @@ export default function Sensors() {
 }
 
 function History({ row, every, onClose }: { row: SensorRow; every: number; onClose: () => void }) {
+  const { t } = useI18n()
   const q = useApi('sensors.history', { ids: [row.id] }, { every })
   const values = q.data?.[0] ?? []
-  // O histórico guarda uma leitura por ciclo; o eixo do tempo vem do intervalo configurado.
+  // The history keeps one reading per cycle; the time axis comes from the configured interval.
   const now = Date.now()
   const times = values.map((_, i) => now - (values.length - 1 - i) * every)
   return (
     <Card
       title={row.name}
-      subtitle={`${row.hw} · fonte: ${row.source}`}
+      subtitle={t('sensors.from', { hw: row.hw, source: row.source })}
       action={
         <>
           <span className="num text-[13px] text-mute">
-            mín. <span className="text-ink">{sensorNum(row, row.min)}</span> · máx. <span className="text-ink">{sensorNum(row, row.max)}</span>
+            {t('sensors.minLower')} <span className="text-ink">{sensorNum(row, row.min)}</span> {t('sensors.maxLower')} <span className="text-ink">{sensorNum(row, row.max)}</span>
           </span>
           <span className="text-[22px] font-semibold">
             <SensorText value={row.value} format={(v) => sensorNum(row, v)} />
           </span>
-          <IconButton icon={X} label="Fechar gráfico" onClick={onClose} />
+          <IconButton icon={X} label={t('sensors.closeChart')} onClick={onClose} />
         </>
       }
     >
       <LineChart
         times={times}
         series={[{ id: row.id, label: row.name, values, area: true }]}
-        label={`Histórico de ${row.name}`}
+        label={t('sensors.history', { name: row.name })}
         height={180}
         unit={row.unit}
         digits={digits[row.kind]}
@@ -236,18 +244,19 @@ function History({ row, every, onClose }: { row: SensorRow; every: number; onClo
   )
 }
 
-const STATE: Record<ProviderStatus['state'], { label: string; tone: BadgeTone }> = {
-  active: { label: 'Ativo', tone: 'ok' },
-  requires_admin: { label: 'Requer Admin', tone: 'neutral' },
-  missing_component: { label: 'Falta componente', tone: 'warn' },
-  not_present: { label: 'Não se aplica', tone: 'neutral' },
-  failed: { label: 'Falhou', tone: 'crit' },
+const STATE: Record<ProviderStatus['state'], { label: PlainKey; tone: BadgeTone }> = {
+  active: { label: 'sensors.active', tone: 'ok' },
+  requires_admin: { label: 'sensor.requiresAdminShort', tone: 'neutral' },
+  missing_component: { label: 'sensors.missing', tone: 'warn' },
+  not_present: { label: 'sensors.absent', tone: 'neutral' },
+  failed: { label: 'sensors.failed', tone: 'crit' },
 }
 
 function Providers() {
+  const { t } = useI18n()
   const q = useApi('sensors.providers', undefined, { every: 5000 })
   return (
-    <Card title="Fontes de leitura" subtitle="De onde o alkaline tira cada dado neste PC">
+    <Card title={t('sensors.sources')} subtitle={t('sensors.sourcesHint')}>
       <Resolve q={q}>
         {(list) => (
           <ul>
@@ -259,10 +268,10 @@ function Providers() {
                 </div>
                 {p.state === 'requires_admin' && (
                   <Button size="sm" onClick={() => void elevate()}>
-                    Reiniciar como Admin
+                    {t('common.restartAsAdmin')}
                   </Button>
                 )}
-                <Badge tone={STATE[p.state].tone}>{STATE[p.state].label}</Badge>
+                <Badge tone={STATE[p.state].tone}>{t(STATE[p.state].label)}</Badge>
               </li>
             ))}
           </ul>

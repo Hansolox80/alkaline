@@ -4,7 +4,7 @@ import type { PingStats } from '@/types/ipc'
 
 export const ms = (v: number | null) => (v === null ? '—' : v < 10 ? `${num(v, 1)} ms` : `${num(v)} ms`)
 
-/** Limites usados em jogos online: até 60 ms é confortável; acima de 120 ms o atraso é perceptível. */
+/** Limits used in online games: up to 60 ms is comfortable; above 120 ms the delay is noticeable. */
 export const pingTone = (v: number | null): Tone => (v === null ? 'neutral' : v >= 120 ? 'crit' : v >= 60 ? 'warn' : 'neutral')
 export const jitterTone = (v: number | null): Tone => (v === null ? 'neutral' : v >= 30 ? 'crit' : v >= 10 ? 'warn' : 'neutral')
 export const lossTone = (s: PingStats): Tone => (s.lossPct >= 3 ? 'crit' : s.lossPct >= 0.5 ? 'warn' : 'neutral')

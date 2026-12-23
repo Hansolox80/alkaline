@@ -1,4 +1,4 @@
-/** Geometria da curva de ventoinha. Espelha as regras de `fans/curve.rs`. */
+/** Geometry of the fan curve. Mirrors the rules of `fans/curve.rs`. */
 
 export type Point = [number, number]
 
@@ -8,7 +8,7 @@ export const MAX_POINTS = 12
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
-/** Rotação pedida em uma temperatura. Fora dos pontos, vale o primeiro ou o último. */
+/** Speed requested at a temperature. Outside the points, the first or the last one applies. */
 export function percentAt(points: readonly Point[], t: number): number {
   const i = points.findIndex((p) => p[0] >= t)
   if (i < 0) return points.at(-1)?.[1] ?? 100
@@ -18,7 +18,7 @@ export function percentAt(points: readonly Point[], t: number): number {
   return p0 + ((p1 - p0) * (t - t0)) / (t1 - t0)
 }
 
-/** Move um ponto sem passar dos vizinhos: a rotação nunca cai quando a temperatura sobe. */
+/** Moves a point without passing its neighbors: the speed never drops when the temperature rises. */
 export function movePoint(points: readonly Point[], i: number, t: number, p: number): Point[] {
   const prev = points[i - 1]
   const next = points[i + 1]
@@ -27,7 +27,7 @@ export function movePoint(points: readonly Point[], i: number, t: number, p: num
   return points.map((x, k) => (k === i ? [nt, np] : x))
 }
 
-/** Acrescenta um ponto. Sem posição, divide ao meio o maior intervalo de temperatura. Devolve o índice novo. */
+/** Adds a point. Without a position, splits the widest temperature gap in half. Returns the new index. */
 export function addPoint(points: readonly Point[], at?: Point): { points: Point[]; index: number } | null {
   if (points.length >= MAX_POINTS) return null
   let t: number

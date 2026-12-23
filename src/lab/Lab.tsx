@@ -7,7 +7,7 @@ const VIEWS: Record<LabBoot['view'], LazyExoticComponent<ComponentType<{ options
   bench: lazy(() => import('./BenchScene')),
 }
 
-/** Janela à parte com a GPU ligada: testes de monitor e cenas 3D. */
+/** Separate window with the GPU on: monitor tests and 3D scenes. */
 export function Lab({ boot }: { boot: LabBoot }) {
   const View = VIEWS[boot.view]
   return (

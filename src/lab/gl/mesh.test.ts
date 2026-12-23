@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { blade, gear, lathe, type Mesh } from './mesh'
 
-/** Volume com sinal: positivo quando todas as faces apontam para fora. */
+/** Signed volume: positive when every face points outward. */
 function volume({ data, index }: Mesh): number {
   let v = 0
   for (let i = 0; i < index.length; i += 3) {
@@ -11,7 +11,7 @@ function volume({ data, index }: Mesh): number {
   return v
 }
 
-/** Parte dos triângulos cuja normal média concorda com a ordem dos vértices. */
+/** Share of the triangles whose average normal agrees with the order of the vertices. */
 function agree({ data, index }: Mesh): number {
   let [ok, all] = [0, 0]
   for (let i = 0; i < index.length; i += 3) {
@@ -27,19 +27,19 @@ function agree({ data, index }: Mesh): number {
   return ok / all
 }
 
-describe('malhas', () => {
-  it('cilindro fechado tem volume e normais certos', () => {
+describe('meshes', () => {
+  it('a closed cylinder has the right volume and normals', () => {
     const m = lathe([[-1, 0], [-1, 1], [1, 1], [1, 0]], 256)
     expect(volume(m)).toBeCloseTo(2 * Math.PI, 2)
     expect(agree(m)).toBe(1)
   })
-  it('engrenagem é um sólido fechado virado para fora', () => {
+  it('a gear is a closed solid facing outward', () => {
     const m = gear(24, 0.4, 0.3)
     expect(volume(m)).toBeGreaterThan(0.5)
     expect(agree(m)).toBe(1)
     expect(m.data.every(Number.isFinite)).toBe(true)
   })
-  it('pá tem normais para fora', () => {
+  it('a blade has outward normals', () => {
     const m = blade(24, 20)
     expect(agree(m)).toBeGreaterThan(0.97)
     expect(Math.max(...m.data.filter((_, i) => i % 6 === 1))).toBeCloseTo(1, 5)

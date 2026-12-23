@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useI18n, type PlainKey } from '@/i18n'
 import { api } from '@/lib/ipc'
 import { num, timer } from '@/lib/format'
 import type { BenchQuality, BenchSceneOptions } from '@/types/ipc'
@@ -8,16 +9,17 @@ import { Machine } from './gl/machine'
 import { Pump } from './gl/pump'
 
 const BEAT_MS = 500
-/** Aquecimento, fora da medição: o clock da GPU sobe e os shaders terminam de carregar. */
+/** Warm-up, outside the measurement: the GPU clock rises and the shaders finish loading. */
 const WARM = 3
-const QUALITY: Record<BenchQuality, string> = { low: 'Baixo', medium: 'Médio', high: 'Alto', ultra: 'Ultra' }
+const QUALITY: Record<BenchQuality, PlainKey> = { low: 'estimate.low', medium: 'estimate.medium', high: 'estimate.high', ultra: 'estimate.ultra' }
 
-/** Benchmark de GPU. A cena é desenhada na resolução escolhida, sem depender do tamanho da janela nem do monitor. */
+/** GPU benchmark. The scene is drawn at the chosen resolution, regardless of the size of the window and of the monitor. */
 export default function BenchScene({ options }: { options: unknown }) {
+  const { t } = useI18n()
   const { width, height, quality, seconds } = options as BenchSceneOptions
   const canvas = useRef<HTMLCanvasElement>(null)
   const [stats, setStats] = useState({ fps: 0, left: seconds })
-  const [message, setMessage] = useState<string | null>('Preparando a cena. O driver pode levar alguns segundos.')
+  const [message, setMessage] = useState<string | null>(t('lab.preparing'))
 
   useEffect(() => {
     const el = canvas.current!
@@ -43,7 +45,7 @@ export default function BenchScene({ options }: { options: unknown }) {
         const go = await api('bench.beat', { renderer, fps, progress: Math.max(0, clock) / seconds, frames, error })
         if (!go) pump?.stop()
       } catch {
-        // O próximo sinal tenta de novo.
+        // The next beat tries again.
       }
     }
 
@@ -53,7 +55,7 @@ export default function BenchScene({ options }: { options: unknown }) {
         e.preventDefault()
         if (!alive) return
         error = 'lost'
-        setMessage('A GPU parou de responder.')
+        setMessage(t('lab.gpuLost'))
         void beat()
       })
       renderer = rendererName(gl)
@@ -78,7 +80,7 @@ export default function BenchScene({ options }: { options: unknown }) {
           else if (!finished) {
             finished = true
             pump?.stop()
-            setMessage('Pronto')
+            setMessage(t('lab.done'))
             void beat(times.map((t) => Math.round(t * 1000) / 1000))
           }
         },
@@ -101,7 +103,7 @@ export default function BenchScene({ options }: { options: unknown }) {
     }
 
     const id = setInterval(() => !finished && void beat(), BEAT_MS)
-    // No modo estrito do React a página monta duas vezes: o adiamento evita criar dois contextos.
+    // In React's strict mode the page mounts twice: deferring avoids creating two contexts.
     const boot = setTimeout(() => {
       run().catch((e: unknown) => {
         error = e instanceof Error ? e.message : String(e)
@@ -127,12 +129,12 @@ export default function BenchScene({ options }: { options: unknown }) {
   return (
     <div className="flex h-full flex-col bg-black">
       <SceneBar
-        title="Benchmark da GPU"
+        title={t('lab.benchTitle')}
         onClose={close}
         items={[
-          ['Resolução', `${width}×${height}`],
-          ['Qualidade', QUALITY[quality]],
-          ['Restante', timer(stats.left)],
+          [t('system.resolution'), `${width}×${height}`],
+          [t('estimate.quality'), t(QUALITY[quality])],
+          [t('stability.remaining'), timer(stats.left)],
           ['FPS', num(stats.fps)],
         ]}
       />

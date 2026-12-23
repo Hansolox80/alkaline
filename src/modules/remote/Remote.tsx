@@ -1,20 +1,22 @@
 import { Copy, KeyRound, LocateFixed, PictureInPicture2, ShieldAlert, Smartphone } from 'lucide-react'
 import { useState } from 'react'
 import { Badge, Button, Card, IconButton, Note, NumberInput, Page, Resolve, Segmented, Select, SettingRow, Slider, Toggle } from '@/components/ui'
+import { labeled, useI18n, type PlainKey } from '@/i18n'
 import { copy } from '@/lib/copy'
 import { useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
-import { num, pct, plural, time } from '@/lib/format'
+import { num, pct, time } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
 import { toast } from '@/lib/toast'
 import type { RemoteStatus, WidgetStatus } from '@/types/ipc'
 
 export default function RemotePage() {
+  const { t } = useI18n()
   const remote = useApi('remote.status', undefined, { every: 1500 })
   const widget = useApi('widget.status', undefined, { every: 1500 })
   return (
-    <Page title="Painel remoto" subtitle="O PC em outra tela: no celular, em um mini-widget ou em um display externo">
+    <Page title={t('remote.title')} subtitle={t('remote.subtitle')}>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <Resolve q={remote}>{(s) => <Phone s={s.phone} run={runner(remote.refresh)} />}</Resolve>
         <div className="flex min-w-0 flex-col gap-5">
@@ -26,7 +28,7 @@ export default function RemotePage() {
   )
 }
 
-/** Executa um comando e atualiza a tela. A consulta descarta respostas mais antigas que a mudança. */
+/** Runs a command and refreshes the screen. The query discards answers older than the change. */
 type Run = (work: () => Promise<unknown>, done?: string) => Promise<void>
 
 const runner =
@@ -42,6 +44,7 @@ const runner =
   }
 
 function Phone({ s, run }: { s: RemoteStatus['phone']; run: Run }) {
+  const { t } = useI18n()
   const [busy, setBusy] = useState(false)
   const [chosen, setChosen] = useState('')
   const a = s.addresses.find((x) => x.name === chosen) ?? s.addresses[0]
@@ -51,36 +54,36 @@ function Phone({ s, run }: { s: RemoteStatus['phone']; run: Run }) {
     setBusy(false)
   }
   return (
-    <Card title="No celular" subtitle="Uma página com CPU, GPU, RAM, rede e FPS. Ela só mostra: o celular não altera nada no PC." action={<Toggle label="Painel no celular" checked={s.on} disabled={busy} onChange={(on) => void turn(on)} />}>
-      {s.on && !a && <Note tone="warn">Este PC não está em uma rede local agora. Conecte-o ao Wi-Fi ou ao roteador.</Note>}
+    <Card title={t('remote.phone')} subtitle={t('remote.phoneHint')} action={<Toggle label={t('remote.phoneLabel')} checked={s.on} disabled={busy} onChange={(on) => void turn(on)} />}>
+      {s.on && !a && <Note tone="warn">{t('remote.noLan')}</Note>}
       {s.on && a && (
         <>
           <Firewall state={s.firewall} run={run} />
           <div className="mt-4 flex flex-wrap items-start gap-6">
             {a.qr && (
-              // Fundo branco nos dois temas: muitas câmeras não leem um código invertido.
-              <svg viewBox={`-4 -4 ${a.qr.size + 8} ${a.qr.size + 8}`} className="size-52 shrink-0 rounded-xl border border-line" role="img" aria-label="QR Code do painel" shapeRendering="crispEdges">
+              // White background in both themes: many cameras can't read an inverted code.
+              <svg viewBox={`-4 -4 ${a.qr.size + 8} ${a.qr.size + 8}`} className="size-52 shrink-0 rounded-xl border border-line" role="img" aria-label={t('remote.qr')} shapeRendering="crispEdges">
                 <rect x={-4} y={-4} width={a.qr.size + 8} height={a.qr.size + 8} fill="#fff" />
                 <path d={a.qr.path} fill="#000" />
               </svg>
             )}
             <div className="min-w-56 flex-1">
               <ol className="flex list-decimal flex-col gap-1.5 pl-4 marker:text-mute">
-                <li>Conecte o celular à mesma rede do PC.</li>
-                <li>Aponte a câmera para o código e abra o link.</li>
+                <li>{t('remote.step1')}</li>
+                <li>{t('remote.step2')}</li>
               </ol>
               {s.addresses.length > 1 && (
                 <div className="mt-4">
-                  <Select label="Conexão do PC" value={a.name} onChange={setChosen} options={s.addresses.map((x) => ({ value: x.name, label: x.name }))} className="w-full" />
+                  <Select label={t('remote.connection')} value={a.name} onChange={setChosen} options={s.addresses.map((x) => ({ value: x.name, label: x.name }))} className="w-full" />
                 </div>
               )}
               <div className="mt-4 flex items-center gap-2 text-[13px]">
                 <span className="num selectable min-w-0 truncate text-mute">{a.url.split('/#')[0]}</span>
-                <IconButton icon={Copy} label="Copiar o endereço com o código" onClick={() => void copy(a.url, 'Endereço copiado. Quem tiver este endereço vê o painel.')} />
+                <IconButton icon={Copy} label={t('remote.copy')} onClick={() => void copy(a.url, t('remote.copied'))} />
               </div>
               <div className="mt-4">
                 {s.clients.length === 0 ? (
-                  <p className="text-[13px] text-mute">Nenhum aparelho conectado.</p>
+                  <p className="text-[13px] text-mute">{t('remote.noDevices')}</p>
                 ) : (
                   <ul className="flex flex-col gap-1.5 text-[13px]">
                     {s.clients.map((c) => (
@@ -88,7 +91,7 @@ function Phone({ s, run }: { s: RemoteStatus['phone']; run: Run }) {
                         <Smartphone size={15} className="shrink-0 text-ok-2" aria-hidden />
                         <span className="font-medium">{c.device}</span>
                         <span className="num truncate text-mute">
-                          {c.ip}, desde {time(c.since)}
+                          {t('remote.since', { ip: c.ip, when: time(c.since) })}
                         </span>
                       </li>
                     ))}
@@ -100,16 +103,16 @@ function Phone({ s, run }: { s: RemoteStatus['phone']; run: Run }) {
         </>
       )}
       <div className="mt-4 border-t border-line-soft pt-1">
-        <SettingRow title="Ligar junto com o alkaline" hint="Sem isto, o painel volta desligado na próxima vez.">
-          <Toggle label="Ligar o painel junto com o alkaline" checked={s.restoreOnStart} onChange={(on) => void run(() => api('remote.config', { restoreOnStart: on }))} />
+        <SettingRow title={t('remote.autoOn')} hint={t('remote.autoOnHint')}>
+          <Toggle label={t('remote.autoOnLabel')} checked={s.restoreOnStart} onChange={(on) => void run(() => api('remote.config', { restoreOnStart: on }))} />
         </SettingRow>
-        <SettingRow title="Porta" hint="Mude só se outro programa já usa esta.">
-          <NumberInput label="Porta do painel" min={1024} max={65535} value={s.port} onCommit={(port) => void run(() => api('remote.config', { port }))} />
+        <SettingRow title={t('common.port')} hint={t('remote.portHint')}>
+          <NumberInput label={t('remote.portLabel')} min={1024} max={65535} value={s.port} onCommit={(port) => void run(() => api('remote.config', { port }))} />
         </SettingRow>
         {s.on && (
-          <SettingRow title="Trocar o código" hint="Desconecta os aparelhos atuais. Eles precisam ler o novo QR Code.">
-            <Button size="sm" icon={KeyRound} onClick={() => void run(() => api('remote.renew'), 'Código trocado.')}>
-              Trocar
+          <SettingRow title={t('remote.renew')} hint={t('remote.renewHint')}>
+            <Button size="sm" icon={KeyRound} onClick={() => void run(() => api('remote.renew'), t('remote.renewed'))}>
+              {t('remote.change')}
             </Button>
           </SettingRow>
         )}
@@ -119,6 +122,7 @@ function Phone({ s, run }: { s: RemoteStatus['phone']; run: Run }) {
 }
 
 function Firewall({ state, run }: { state: RemoteStatus['phone']['firewall']; run: Run }) {
+  const { t } = useI18n()
   const elevated = useApp()?.elevated ?? false
   if (state !== 'blocked' && state !== 'ask') return null
   return (
@@ -127,28 +131,29 @@ function Firewall({ state, run }: { state: RemoteStatus['phone']['firewall']; ru
       tone={state === 'blocked' ? 'warn' : 'neutral'}
       action={
         elevated ? (
-          <Button size="sm" onClick={() => void run(() => api('remote.allow'), 'Liberado só para a rede local. Dá para desfazer em Restaurar.')}>
-            Liberar
+          <Button size="sm" onClick={() => void run(() => api('remote.allow'), t('remote.allowed'))}>
+            {t('remote.allow')}
           </Button>
         ) : (
           <Button size="sm" onClick={() => void elevate()}>
-            Reiniciar como Admin
+            {t('common.restartAsAdmin')}
           </Button>
         )
       }
     >
-      {state === 'blocked' ? 'O Firewall do Windows está bloqueando o alkaline nesta rede. O celular não consegue abrir a página.' : 'O Firewall do Windows ainda não tem uma regra para o alkaline. Se ele perguntar, escolha Permitir.'}
+      {state === 'blocked' ? t('remote.blocked') : t('remote.noRule')}
     </Note>
   )
 }
 
-const SIZES: { value: WidgetStatus['size']; label: string }[] = [
-  { value: 'small', label: 'Pequeno' },
-  { value: 'medium', label: 'Médio' },
-  { value: 'large', label: 'Grande' },
+const SIZES: { value: WidgetStatus['size']; label: PlainKey }[] = [
+  { value: 'small', label: 'remote.small' },
+  { value: 'medium', label: 'remote.medium' },
+  { value: 'large', label: 'remote.large' },
 ]
 
 function Widget({ s, run }: { s: WidgetStatus; run: Run }) {
+  const { t } = useI18n()
   const [opacity, setOpacity] = useState<number | null>(null)
   const shown = opacity ?? Math.round(s.opacity * 100)
   const set = (args: Parameters<typeof api<'widget.config'>>[1]) => run(() => api('widget.config', args))
@@ -157,14 +162,14 @@ function Widget({ s, run }: { s: WidgetStatus; run: Run }) {
     await api('app.window', { action: 'tray' }).catch(fail)
   }
   return (
-    <Card title="Mini-widget" subtitle="Painel translúcido na área de trabalho com CPU, GPU, RAM e rede." action={<Toggle label="Mini-widget" checked={s.on} onChange={(on) => void run(() => api('widget.enable', { on }))} />}>
-      <SettingRow title="Tamanho">
-        <Segmented label="Tamanho do mini-widget" options={SIZES} value={s.size} onChange={(size) => void set({ size })} />
+    <Card title={t('remote.widget')} subtitle={t('remote.widgetHint')} action={<Toggle label={t('remote.widget')} checked={s.on} onChange={(on) => void run(() => api('widget.enable', { on }))} />}>
+      <SettingRow title={t('common.size')}>
+        <Segmented label={t('remote.widgetSize')} options={labeled(SIZES)} value={s.size} onChange={(size) => void set({ size })} />
       </SettingRow>
-      <SettingRow title="Opacidade do fundo">
+      <SettingRow title={t('remote.opacity')}>
         <div className="flex w-52 items-center gap-3">
           <Slider
-            label="Opacidade do fundo"
+            label={t('remote.opacity')}
             min={30}
             max={100}
             value={shown}
@@ -177,71 +182,72 @@ function Widget({ s, run }: { s: WidgetStatus; run: Run }) {
           <span className="num w-10 text-right text-[13px]">{pct(shown)}</span>
         </div>
       </SettingRow>
-      <SettingRow title="Sempre por cima" hint="Some enquanto um jogo ou vídeo estiver em tela cheia.">
-        <Toggle label="Mini-widget sempre por cima" checked={s.alwaysOnTop} onChange={(alwaysOnTop) => void set({ alwaysOnTop })} />
+      <SettingRow title={t('remote.onTop')} hint={t('remote.onTopHint')}>
+        <Toggle label={t('remote.onTopLabel')} checked={s.alwaysOnTop} onChange={(alwaysOnTop) => void set({ alwaysOnTop })} />
       </SettingRow>
-      <SettingRow title="Abrir junto com o alkaline">
-        <Toggle label="Abrir o mini-widget junto com o alkaline" checked={s.restoreOnStart} onChange={(restoreOnStart) => void set({ restoreOnStart })} />
+      <SettingRow title={t('remote.openWith')}>
+        <Toggle label={t('remote.openWithLabel')} checked={s.restoreOnStart} onChange={(restoreOnStart) => void set({ restoreOnStart })} />
       </SettingRow>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button size="sm" icon={PictureInPicture2} onClick={() => void only()}>
-          Ficar só com o mini-widget
+          {t('remote.onlyWidget')}
         </Button>
         {s.on && (
           <Button size="sm" variant="ghost" icon={LocateFixed} onClick={() => void set({ recenter: true })}>
-            Voltar ao canto
+            {t('remote.toCorner')}
           </Button>
         )}
       </div>
-      <p className="mt-3 text-[13px] text-mute">Arraste para mover. Clique duplo abre o alkaline, e o botão direito mostra as opções.</p>
+      <p className="mt-3 text-[13px] text-mute">{t('remote.widgetHelp')}</p>
     </Card>
   )
 }
 
-/** Chaves da linha enviada ao display, na ordem em que saem. */
-const KEYS: [string, string][] = [
-  ['c, ct', 'CPU: uso em % e temperatura em °C'],
-  ['g, gt', 'GPU: uso em % e temperatura em °C'],
-  ['r, v', 'RAM e VRAM em uso, em %'],
-  ['d, u', 'Rede em KB/s: recebendo e enviando'],
-  ['f', 'FPS do jogo aberto (só com Admin)'],
+/** Keys of the line sent to the display, in the order they come out. */
+const KEYS: [string, PlainKey][] = [
+  ['c, ct', 'remote.keyCpu'],
+  ['g, gt', 'remote.keyGpu'],
+  ['r, v', 'remote.keyMemory'],
+  ['d, u', 'remote.keyNet'],
+  ['f', 'remote.keyFps'],
 ]
 
 function Display({ s, run }: { s: RemoteStatus['display']; run: Run }) {
+  const { t } = useI18n()
   const set = (args: Parameters<typeof api<'remote.display'>>[1]) => void run(() => api('remote.display', args))
-  // Uma porta escolhida antes continua na lista mesmo com o cabo fora.
-  const ports = s.port && !s.ports.some((p) => p.name === s.port) ? [...s.ports, { name: s.port, label: 'desconectada' }] : s.ports
+  // A port chosen before stays in the list even with the cable unplugged.
+  const ports = s.port && !s.ports.some((p) => p.name === s.port) ? [...s.ports, { name: s.port, label: t('remote.unplugged') }] : s.ports
   const live = s.live
   return (
     <Card
-      title="Display na porta serial"
-      subtitle="Envia uma linha de JSON por segundo para um display OLED ou LCD com Arduino, ESP32 ou similar."
-      action={<Toggle label="Display na porta serial" checked={live !== null} disabled={!live && !s.port} onChange={(on) => set({ on })} />}
+      title={t('remote.display')}
+      subtitle={t('remote.displayHint')}
+      action={<Toggle label={t('remote.display')} checked={live !== null} disabled={!live && !s.port} onChange={(on) => set({ on })} />}
     >
       {ports.length === 0 ? (
-        <p className="text-[13px] text-mute">Nenhuma porta COM neste PC. Conecte o aparelho pelo USB.</p>
+        <p className="text-[13px] text-mute">{t('remote.noCom')}</p>
       ) : (
         <>
-          <SettingRow title="Porta">
-            <Select label="Porta COM" value={s.port} onChange={(port) => port && set({ port })} options={[...(s.port ? [] : [{ value: '', label: 'Escolher' }]), ...ports.map((p) => ({ value: p.name, label: p.label ? `${p.name}, ${p.label}` : p.name }))]} className="max-w-56" />
+          <SettingRow title={t('common.port')}>
+            <Select label={t('remote.comPort')} value={s.port} onChange={(port) => port && set({ port })} options={[...(s.port ? [] : [{ value: '', label: t('remote.choose') }]), ...ports.map((p) => ({ value: p.name, label: p.label ? `${p.name}, ${p.label}` : p.name }))]} className="max-w-56" />
           </SettingRow>
-          <SettingRow title="Velocidade" hint="A mesma do programa gravado no aparelho.">
-            <Select label="Velocidade em bauds" value={s.baud} onChange={(baud) => set({ baud })} options={s.bauds.map((b) => ({ value: b, label: num(b) }))} />
+          <SettingRow title={t('common.speed')} hint={t('remote.baudHint')}>
+            <Select label={t('remote.baud')} value={s.baud} onChange={(baud) => set({ baud })} options={s.bauds.map((b) => ({ value: b, label: num(b) }))} />
           </SettingRow>
         </>
       )}
-      <SettingRow title="Ligar junto com o alkaline">
-        <Toggle label="Ligar o display junto com o alkaline" checked={s.restoreOnStart} onChange={(restoreOnStart) => set({ restoreOnStart })} />
+      <SettingRow title={t('remote.autoOn')}>
+        <Toggle label={t('remote.displayAuto')} checked={s.restoreOnStart} onChange={(restoreOnStart) => set({ restoreOnStart })} />
       </SettingRow>
       {live && (
         <div className="mt-3">
           {live.error ? (
-            <Note tone="warn">{live.error} O alkaline tenta de novo a cada 3 segundos.</Note>
+            <Note tone="warn">{t('remote.retry', { why: live.error })}</Note>
           ) : (
             <>
               <div className="mb-2 flex items-center gap-2.5 text-[13px]">
-                <Badge tone={live.connected ? 'ok' : 'neutral'}>{live.connected ? 'Enviando' : 'Abrindo a porta'}</Badge>
-                {live.sent > 0 && <span className="num text-mute">{plural(live.sent, 'linha enviada', 'linhas enviadas')}</span>}
+                <Badge tone={live.connected ? 'ok' : 'neutral'}>{live.connected ? t('remote.sending') : t('remote.openingPort')}</Badge>
+                {live.sent > 0 && <span className="num text-mute">{t('remote.lines', { n: live.sent })}</span>}
               </div>
               {live.last && <code className="selectable block overflow-x-auto rounded-lg border border-line bg-track px-3 py-2 font-mono text-[12px] whitespace-nowrap">{live.last}</code>}
             </>
@@ -252,11 +258,11 @@ function Display({ s, run }: { s: RemoteStatus['display']; run: Run }) {
         {KEYS.map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="font-mono text-[12.5px]">{k}</dt>
-            <dd className="text-mute">{v}</dd>
+            <dd className="text-mute">{t(v)}</dd>
           </div>
         ))}
       </dl>
-      <p className="mt-2 text-[13px] text-mute">Sem leitura, o valor vai como null. Cada linha termina com uma quebra de linha.</p>
+      <p className="mt-2 text-[13px] text-mute">{t('remote.nullHint')}</p>
     </Card>
   )
 }

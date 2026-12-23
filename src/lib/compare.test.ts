@@ -2,19 +2,19 @@ import { describe, expect, it } from 'vitest'
 import { delta, previous } from './compare'
 
 describe('delta', () => {
-  it('entende quando menor é melhor', () => {
+  it('understands when lower is better', () => {
     expect(delta(110, 100, false)).toEqual({ abs: 10, pct: 10, verdict: 'better' })
     expect(delta(110, 100, true).verdict).toBe('worse')
     expect(delta(80, 100, true)).toEqual({ abs: -20, pct: -20, verdict: 'better' })
   })
-  it('ignora a variação normal entre medições', () => {
+  it('ignores the normal variation between measurements', () => {
     expect(delta(101.5, 100, false).verdict).toBe('same')
     expect(delta(5, 0, false)).toEqual({ abs: 5, pct: null, verdict: 'better' })
     expect(delta(0, 0, false).verdict).toBe('same')
   })
 })
 
-it('acha o resultado comparável anterior', () => {
+it('finds the previous comparable result', () => {
   const list = [
     { ts: 1, key: 'a' },
     { ts: 2, key: 'b' },

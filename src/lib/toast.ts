@@ -12,7 +12,7 @@ let next = 1
 
 function push(kind: Toast['kind'], text: string, action?: Toast['action']) {
   const id = next++
-  // Mensagem repetida substitui a anterior em vez de empilhar.
+  // A repeated message replaces the previous one instead of piling up.
   toasts.set((l) => [...l.filter((t) => t.text !== text), { id, kind, text, ...(action && { action }) }].slice(-4))
   setTimeout(() => dismiss(id), kind === 'error' || action ? 8000 : 4000)
 }

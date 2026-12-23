@@ -1,6 +1,7 @@
 import { AudioLines, Mic, MicOff, Play, Settings2, Square, Volume2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge, Button, Card, Empty, LineChart, Note, Page, Select, Slider, Stat, Toggle, cn, type BadgeTone, type ChartSeries } from '@/components/ui'
+import { useI18n, type PlainKey } from '@/i18n'
 import { openExternal } from '@/lib/app'
 import { num } from '@/lib/format'
 import { useVisible } from '@/lib/ipc'
@@ -8,13 +9,13 @@ import { toast } from '@/lib/toast'
 import { DB_MIN, chime, gainOf, levels, noiseLevel, sweep, toDb, tone, type NoiseLevel, type Side, type Tone } from './sound'
 
 declare global {
-  /** Existe no Chromium desde a versão 110, mas ainda não nas definições do TypeScript. */
+  /** Exists in Chromium since version 110, but not yet in the TypeScript definitions. */
   interface AudioContext {
     setSinkId(id: string): Promise<void>
   }
 }
 
-/** Um contexto de áudio por tela, criado no primeiro som e fechado ao sair. */
+/** One audio context per screen, created on the first sound and closed on leaving. */
 function useAudio(): { open: () => Promise<AudioContext>; setSink: (id: string) => Promise<void> } {
   const ref = useRef<AudioContext | null>(null)
   useEffect(
@@ -40,7 +41,7 @@ function useAudio(): { open: () => Promise<AudioContext>; setSink: (id: string) 
   )
 }
 
-/** Os nomes dos aparelhos só aparecem depois da permissão de microfone. */
+/** Device names only show up after the microphone permission. */
 function useDevices(granted: boolean): MediaDeviceInfo[] {
   const [list, setList] = useState<MediaDeviceInfo[]>([])
   useEffect(() => {
@@ -59,16 +60,17 @@ function useDevices(granted: boolean): MediaDeviceInfo[] {
 }
 
 export default function AudioPage() {
+  const { t } = useI18n()
   const audio = useAudio()
   const [granted, setGranted] = useState(false)
   const devices = useDevices(granted)
   return (
     <Page
-      title="Áudio e microfone"
-      subtitle="Confere os dois lados da caixa ou fone, a faixa de frequências e o ruído do microfone"
+      title={t('audio.title')}
+      subtitle={t('audio.subtitle')}
       action={
         <Button icon={Settings2} onClick={() => void openExternal('ms-settings:sound')}>
-          Som no Windows
+          {t('audio.windows')}
         </Button>
       }
     >
@@ -85,6 +87,7 @@ const toSlider = (hz: number) => Math.round((Math.log10(hz / 20) / 3) * 1000)
 const hzText = (hz: number) => (hz >= 1000 ? `${num(hz / 1000, 2)} kHz` : `${num(hz)} Hz`)
 
 function Output({ audio, devices }: { audio: Audio; devices: MediaDeviceInfo[] }) {
+  const { t } = useI18n()
   const [volume, setVolume] = useState(35)
   const [hz, setHz] = useState(440)
   const [playing, setPlaying] = useState<'tone' | 'sweep' | null>(null)
@@ -96,10 +99,10 @@ function Output({ audio, devices }: { audio: Audio; devices: MediaDeviceInfo[] }
     current.current = null
     setPlaying(null)
   }, [])
-  // Sair da tela interrompe o som.
+  // Leaving the screen stops the sound.
   useEffect(() => stop, [stop])
 
-  const fail = () => toast.error('Não foi possível tocar. Confira se há uma saída de som ligada.')
+  const fail = () => toast.error(t('audio.playFailed'))
   const side = async (s: Side) => {
     try {
       chime(await audio.open(), s, gainOf(volume))
@@ -127,31 +130,31 @@ function Output({ audio, devices }: { audio: Audio; devices: MediaDeviceInfo[] }
   }
   return (
     <Card
-      title="Saída de som"
-      action={devices.length > 1 && <Select label="Aparelho de saída" value={device} onChange={(v) => void change(v)} options={[{ value: '', label: 'Padrão do Windows' }, ...devices.filter((d) => d.deviceId !== 'default' && d.deviceId !== 'communications').map((d) => ({ value: d.deviceId, label: d.label }))]} className="max-w-72" />}
+      title={t('audio.output')}
+      action={devices.length > 1 && <Select label={t('audio.outputDevice')} value={device} onChange={(v) => void change(v)} options={[{ value: '', label: t('audio.default') }, ...devices.filter((d) => d.deviceId !== 'default' && d.deviceId !== 'communications').map((d) => ({ value: d.deviceId, label: d.label }))]} className="max-w-72" />}
     >
       <div className="grid gap-x-12 gap-y-7 lg:grid-cols-2">
         <div>
-          <h3 className="mb-1 font-medium">Esquerda e direita</h3>
-          <p className="mb-3 text-[13px] text-mute">O som deve sair só do lado indicado.</p>
+          <h3 className="mb-1 font-medium">{t('audio.sides')}</h3>
+          <p className="mb-3 text-[13px] text-mute">{t('audio.sidesHint')}</p>
           <div className="flex flex-wrap gap-2">
             <Button icon={Volume2} onClick={() => void side('left')}>
-              Esquerda
+              {t('audio.left')}
             </Button>
             <Button icon={Volume2} onClick={() => void side('both')}>
-              Os dois
+              {t('audio.both')}
             </Button>
             <Button icon={Volume2} onClick={() => void side('right')}>
-              Direita
+              {t('audio.right')}
             </Button>
           </div>
         </div>
         <div>
-          <h3 className="mb-1 font-medium">Volume do teste</h3>
-          <p className="mb-3 text-[13px] text-mute">Comece baixo, principalmente com fones.</p>
+          <h3 className="mb-1 font-medium">{t('audio.volume')}</h3>
+          <p className="mb-3 text-[13px] text-mute">{t('audio.volumeHint')}</p>
           <div className="flex items-center gap-4">
             <Slider
-              label="Volume do teste"
+              label={t('audio.volume')}
               min={0}
               max={100}
               value={volume}
@@ -164,13 +167,13 @@ function Output({ audio, devices }: { audio: Audio; devices: MediaDeviceInfo[] }
           </div>
         </div>
         <div className="lg:col-span-2">
-          <h3 className="mb-1 font-medium">Frequências</h3>
+          <h3 className="mb-1 font-medium">{t('audio.frequencies')}</h3>
           <p className="mb-3 text-[13px] text-mute">
-            Na varredura, o som vai do grave de 20 Hz ao agudo de 20 kHz em 15 segundos. Zumbidos ou trepidação indicam peça solta. É normal não ouvir os extremos.
+            {t('audio.sweepHint')}
           </p>
           <div className="flex flex-wrap items-center gap-4">
             <Slider
-              label="Frequência"
+              label={t('audio.frequency')}
               min={0}
               max={1000}
               value={toSlider(hz)}
@@ -184,20 +187,20 @@ function Output({ audio, devices }: { audio: Audio; devices: MediaDeviceInfo[] }
             <span className="num w-24 text-right">{hzText(hz)}</span>
             {playing === 'tone' ? (
               <Button icon={Square} onClick={stop}>
-                Parar
+                {t('common.stop')}
               </Button>
             ) : (
               <Button icon={Play} onClick={() => void start('tone')}>
-                Tocar tom
+                {t('audio.playTone')}
               </Button>
             )}
             {playing === 'sweep' ? (
               <Button icon={Square} onClick={stop}>
-                Parar
+                {t('common.stop')}
               </Button>
             ) : (
               <Button icon={AudioLines} onClick={() => void start('sweep')}>
-                Varredura
+                {t('audio.sweep')}
               </Button>
             )}
           </div>
@@ -207,11 +210,11 @@ function Output({ audio, devices }: { audio: Audio; devices: MediaDeviceInfo[] }
   )
 }
 
-const NOISE: Record<NoiseLevel, { label: string; tone: BadgeTone; text: string }> = {
-  great: { label: 'Muito baixo', tone: 'ok', text: 'Pronto para gravação.' },
-  good: { label: 'Baixo', tone: 'ok', text: 'Bom para chamadas e transmissões.' },
-  fair: { label: 'Perceptível', tone: 'warn', text: 'Quem ouve nota um chiado. Aproxime o microfone e reduza o ganho no Windows.' },
-  loud: { label: 'Alto', tone: 'crit', text: 'O ruído atrapalha a voz. Verifique ventilador, cabo e o reforço (boost) do microfone.' },
+const NOISE: Record<NoiseLevel, { label: PlainKey; tone: BadgeTone; text: PlainKey }> = {
+  great: { label: 'audio.great', tone: 'ok', text: 'audio.greatText' },
+  good: { label: 'audio.good', tone: 'ok', text: 'audio.goodText' },
+  fair: { label: 'audio.fair', tone: 'warn', text: 'audio.fairText' },
+  loud: { label: 'audio.loud', tone: 'crit', text: 'audio.loudText' },
 }
 
 interface MicState {
@@ -224,6 +227,7 @@ interface MicState {
 const HISTORY = 200
 
 function Input({ audio, devices, onGranted }: { audio: Audio; devices: MediaDeviceInfo[]; onGranted: () => void }) {
+  const { t } = useI18n()
   const [mic, setMic] = useState<MicState | null>(null)
   const [problem, setProblem] = useState<'denied' | 'missing' | 'busy' | null>(null)
   const [device, setDevice] = useState('')
@@ -243,7 +247,7 @@ function Input({ audio, devices, onGranted }: { audio: Audio; devices: MediaDevi
     setOpening(true)
     setProblem(null)
     try {
-      // Sem os filtros do navegador, para medir o microfone como ele é.
+      // Without the browser filters, to measure the microphone as it is.
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { ...(id ? { deviceId: { exact: id } } : {}), echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
       const ctx = await audio.open()
       const source = ctx.createMediaStreamSource(stream)
@@ -265,14 +269,14 @@ function Input({ audio, devices, onGranted }: { audio: Audio; devices: MediaDevi
   const list = devices.filter((d) => d.deviceId !== 'default' && d.deviceId !== 'communications')
   return (
     <Card
-      title="Microfone"
-      subtitle="O som é processado só neste PC e nunca é gravado em disco"
+      title={t('audio.mic')}
+      subtitle={t('audio.micHint')}
       action={
         <>
-          {mic && list.length > 1 && <Select label="Microfone" value={device} onChange={(v) => void open(v)} options={[{ value: '', label: 'Padrão do Windows' }, ...list.map((d) => ({ value: d.deviceId, label: d.label }))]} className="max-w-72" />}
+          {mic && list.length > 1 && <Select label={t('audio.mic')} value={device} onChange={(v) => void open(v)} options={[{ value: '', label: t('audio.default') }, ...list.map((d) => ({ value: d.deviceId, label: d.label }))]} className="max-w-72" />}
           {mic && (
             <Button icon={MicOff} onClick={close}>
-              Desligar
+              {t('eco.turnOff')}
             </Button>
           )}
         </>
@@ -283,17 +287,17 @@ function Input({ audio, devices, onGranted }: { audio: Audio; devices: MediaDevi
       ) : (
         <Empty
           icon={Mic}
-          title={problem === null ? 'O microfone está desligado' : { denied: 'O acesso ao microfone foi bloqueado', missing: 'Nenhum microfone encontrado', busy: 'Outro programa está usando o microfone com exclusividade' }[problem]}
+          title={problem === null ? t('audio.micOff') : { denied: t('audio.denied'), missing: t('audio.missing'), busy: t('audio.busy') }[problem]}
           action={
             <div className="flex gap-2">
-              {problem === 'denied' && <Button onClick={() => void openExternal('ms-settings:privacy-microphone')}>Abrir privacidade do Windows</Button>}
+              {problem === 'denied' && <Button onClick={() => void openExternal('ms-settings:privacy-microphone')}>{t('audio.openPrivacy')}</Button>}
               <Button variant="primary" icon={Mic} busy={opening} onClick={() => void open(device)}>
-                Ligar microfone
+                {t('audio.micOn')}
               </Button>
             </div>
           }
         >
-          {problem === 'denied' ? 'Permita o microfone para aplicativos da área de trabalho e tente de novo.' : 'Mede o nível da voz, o ruído de fundo e permite ouvir a própria gravação.'}
+          {problem === 'denied' ? t('audio.allowHint') : t('audio.micAbout')}
         </Empty>
       )}
     </Card>
@@ -301,6 +305,7 @@ function Input({ audio, devices, onGranted }: { audio: Audio; devices: MediaDevi
 }
 
 function MicView({ mic }: { mic: MicState }) {
+  const { t } = useI18n()
   const visible = useVisible()
   const [now, setNow] = useState({ db: DB_MIN, peak: DB_MIN })
   const [hist, setHist] = useState<{ t: number[]; v: number[] }>({ t: [], v: [] })
@@ -337,11 +342,11 @@ function MicView({ mic }: { mic: MicState }) {
     const { source, ctx } = mic
     source.connect(ctx.destination)
     return () => {
-      // A conexão some junto com o microfone; só desfaz se ela ainda existir.
+      // The connection disappears along with the microphone; only undo it if it still exists.
       try {
         source.disconnect(ctx.destination)
       } catch {
-        /* já desconectado */
+        /* already disconnected */
       }
     }
   }, [monitor, mic])
@@ -356,7 +361,7 @@ function MicView({ mic }: { mic: MicState }) {
   }, [])
 
   const measure = () => {
-    // Meio segundo de espera para o clique do mouse não entrar na conta.
+    // Half a second of waiting so that the mouse click doesn't count.
     quiet.current = { from: Date.now() + 500, sum: 0, n: 0 }
     setJob('noise')
     setNoise(null)
@@ -379,7 +384,7 @@ function MicView({ mic }: { mic: MicState }) {
         setJob('play')
       } catch {
         setJob(null)
-        toast.error('Não foi possível reproduzir a gravação.')
+        toast.error(t('audio.replayFailed'))
       }
     }
     r.start()
@@ -388,39 +393,39 @@ function MicView({ mic }: { mic: MicState }) {
     rec.current.timer = setTimeout(() => r.state === 'recording' && r.stop(), 5000)
   }
 
-  const series = useMemo<ChartSeries[]>(() => [{ id: 'db', label: 'Nível', values: hist.v, area: true }], [hist])
+  const series = useMemo<ChartSeries[]>(() => [{ id: 'db', label: t('audio.level'), values: hist.v, area: true }], [hist])
   const clip = now.peak > -0.5
   const s = mic.stream.getAudioTracks()[0]?.getSettings()
   const n = noise === null ? null : NOISE[noiseLevel(noise)]
   return (
     <div className="flex flex-col gap-5">
       <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">
-        <Stat label="Nível agora" value={`${num(now.db)} dBFS`} hint={clip ? 'saturando: reduza o ganho' : 'fale normalmente: ideal entre −30 e −12'} tone={clip ? 'crit' : 'neutral'} />
-        <Stat label="Pico" value={`${num(now.peak)} dBFS`} />
-        <Stat label="Ruído de fundo" value={noise === null ? '—' : `${num(noise)} dBFS`} hint={noise === null ? 'ainda não medido' : undefined} />
-        <Stat label="Formato" value={s?.sampleRate ? `${num(s.sampleRate / 1000, 1, 0)} kHz` : '—'} hint={s?.channelCount ? (s.channelCount === 1 ? 'mono' : 'estéreo') : undefined} />
+        <Stat label={t('audio.levelNow')} value={`${num(now.db)} dBFS`} hint={clip ? t('audio.clipping') : t('audio.levelHint')} tone={clip ? 'crit' : 'neutral'} />
+        <Stat label={t('audio.peak')} value={`${num(now.peak)} dBFS`} />
+        <Stat label={t('audio.noise')} value={noise === null ? '—' : `${num(noise)} dBFS`} hint={noise === null ? t('audio.notMeasured') : undefined} />
+        <Stat label={t('audio.format')} value={s?.sampleRate ? `${num(s.sampleRate / 1000, 1, 0)} kHz` : '—'} hint={s?.channelCount ? (s.channelCount === 1 ? t('audio.mono') : t('audio.stereo')) : undefined} />
       </div>
-      <LineChart times={hist.t} series={series} label="Nível do microfone" height={150} unit="dBFS" min={-90} max={0} windowMs={10_000} />
+      <LineChart times={hist.t} series={series} label={t('audio.micLevel')} height={150} unit="dBFS" min={-90} max={0} windowMs={10_000} />
       {n && (
         <div className="flex items-center gap-3">
-          <Badge tone={n.tone}>{n.label}</Badge>
-          <span className="text-[13px] text-mute">{n.text}</span>
+          <Badge tone={n.tone}>{t(n.label)}</Badge>
+          <span className="text-[13px] text-mute">{t(n.text)}</span>
         </div>
       )}
       <div className="flex flex-wrap items-center gap-3">
         <Button busy={job === 'noise'} disabled={job !== null} onClick={measure}>
-          {job === 'noise' ? 'Fique em silêncio' : 'Medir ruído de fundo'}
+          {job === 'noise' ? t('audio.quiet') : t('audio.measureNoise')}
         </Button>
         <Button icon={job === 'record' ? undefined : Mic} busy={job === 'record'} disabled={job !== null} onClick={record}>
-          {job === 'record' ? 'Gravando 5 segundos' : job === 'play' ? 'Reproduzindo' : 'Gravar 5 s e ouvir'}
+          {job === 'record' ? t('audio.recording') : job === 'play' ? t('audio.playing') : t('audio.record')}
         </Button>
         <label className={cn('ml-auto flex items-center gap-3 text-[13px]', job && 'opacity-50')}>
-          Ouvir ao vivo
-          <Toggle label="Ouvir o microfone ao vivo" checked={monitor} disabled={job !== null} onChange={setMonitor} />
+          {t('audio.live')}
+          <Toggle label={t('audio.liveLabel')} checked={monitor} disabled={job !== null} onChange={setMonitor} />
         </label>
       </div>
-      {monitor && <Note tone="warn">Use fones: com caixas de som, o microfone capta a si mesmo e apita.</Note>}
-      <p className="text-[13px] text-mute">dBFS é a distância até o máximo que o microfone registra. Não é o volume do ambiente em decibéis, que exige um medidor calibrado.</p>
+      {monitor && <Note tone="warn">{t('audio.feedback')}</Note>}
+      <p className="text-[13px] text-mute">{t('audio.dbfs')}</p>
     </div>
   )
 }

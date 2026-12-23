@@ -1,4 +1,5 @@
-/** Desenho do teclado por código de varredura, que é a posição física e não muda com o idioma. */
+import { t } from '@/i18n'
+/** Keyboard drawing by scan code, which is the physical position and doesn't change with the language. */
 
 export interface KeyCap {
   code: number
@@ -7,7 +8,7 @@ export interface KeyCap {
   w: number
   h: number
   label: string
-  /** Legenda com Shift. */
+  /** Legend with Shift. */
   top?: string
 }
 
@@ -15,11 +16,11 @@ export type LayoutId = 'abnt2' | 'ansi'
 
 type Cell = [code: number, label: string, w?: number, top?: string]
 
-/** Coloca as teclas lado a lado a partir de `x`. */
+/** Lays the keys side by side starting at `x`. */
 function row(y: number, x: number, cells: (Cell | number)[]): KeyCap[] {
   const out: KeyCap[] = []
   for (const c of cells) {
-    // Um número solto é um espaço vazio.
+    // A bare number is an empty space.
     if (typeof c === 'number') {
       x += c
       continue
@@ -92,7 +93,7 @@ const ABNT2: KeyCap[] = [
   ...row(1.25, 0, [[0x29, "'", 1, '"'], ...digits('!@#$%¨&*()'), [0x0c, '-', 1, '_'], [0x0d, '=', 1, '+'], [0x0e, 'Backspace', 2]]),
   ...row(2.25, 0, [[0x0f, 'Tab', 1.5], ...letters(0x10, 'QWERTYUIOP'), [0x1a, '´', 1, '`'], [0x1b, '[', 1, '{']]),
   ...row(3.25, 0, [[0x3a, 'Caps', 1.75], ...letters(0x1e, 'ASDFGHJKL'), [0x27, 'Ç'], [0x28, '~', 1, '^'], [0x2b, ']', 1, '}']]),
-  // O Enter ocupa as duas linhas; a parte de baixo é a mais estreita.
+  // Enter takes both rows; the lower part is the narrower one.
   { code: 0x1c, label: 'Enter', x: 13.75, y: 2.25, w: 1.25, h: 2 },
   ...row(4.25, 0, [[0x2a, 'Shift', 1.25], [0x56, '\\', 1, '|'], ...letters(0x2c, 'ZXCVBNM'), [0x33, ',', 1, '<'], [0x34, '.', 1, '>'], [0x35, ';', 1, ':'], [0x73, '/', 1, '?'], [0x36, 'Shift', 1.75]]),
   ...bottomRow,
@@ -107,5 +108,6 @@ export const LAYOUTS: Record<LayoutId, KeyCap[]> = { abnt2: ABNT2, ansi: ANSI }
 export const WIDTH = PAD + 4
 export const HEIGHT = 6.25
 
-const names = new Map([...ANSI, ...ABNT2].map((k) => [k.code, k.label || 'Espaço']))
-export const keyName = (code: number): string => names.get(code) ?? `Tecla 0x${code.toString(16).toUpperCase()}`
+const names = new Map([...ANSI, ...ABNT2].map((k) => [k.code, k.label]))
+/** Only the space bar has no legend. */
+export const keyName = (code: number): string => (names.has(code) ? names.get(code) || t('keyboard.space') : t('keyboard.key', { code: code.toString(16).toUpperCase() }))

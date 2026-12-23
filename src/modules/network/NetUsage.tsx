@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { Card, Legend, LineChart, Page, Resolve, SearchInput, sensorReason, type ChartSeries } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import { bits, num, rate } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { useSnapshot, val } from '@/lib/telemetry'
@@ -14,7 +15,7 @@ interface History {
   up: (number | null)[]
 }
 
-/** Guarda os últimos minutos enquanto a tela está aberta, a partir da telemetria leve que já existe. */
+/** Keeps the last minutes while the screen is open, from the light telemetry that already exists. */
 function useNetHistory(): History {
   const s = useSnapshot()
   const h = useRef<History>({ ts: [], down: [], up: [] })
@@ -29,6 +30,7 @@ function useNetHistory(): History {
 }
 
 export default function NetUsage() {
+  const { t } = useI18n()
   const s = useSnapshot()
   const h = useNetHistory()
   const info = useApi('network.info')
@@ -36,32 +38,32 @@ export default function NetUsage() {
   const [text, setText] = useState('')
   const series = useMemo<ChartSeries[]>(
     () => [
-      { id: 'down', label: 'Recebendo', values: h.down, area: true },
-      { id: 'up', label: 'Enviando', values: h.up },
+      { id: 'down', label: t('netUsage.receiving'), values: h.down, area: true },
+      { id: 'up', label: t('netUsage.sending'), values: h.up },
     ],
     [h],
   )
   const a = info.data?.adapter
   return (
-    <Page title="Banda por programa" subtitle="Quem está baixando e enviando agora">
+    <Page title={t('nav.net.usage.title')} subtitle={t('netUsage.subtitle')}>
       <Card
-        title={a ? a.name : 'Tráfego do PC'}
-        subtitle={a ? [a.description, a.linkBps > 0 ? `conexão de ${bits(a.linkBps)}` : ''].filter(Boolean).join(' · ') : undefined}
+        title={a ? a.name : t('netUsage.traffic')}
+        subtitle={a ? [a.description, a.linkBps > 0 ? t('netUsage.link', { speed: bits(a.linkBps) }) : ''].filter(Boolean).join(' · ') : undefined}
         action={<Legend series={series} />}
       >
         <div className="mb-4 flex gap-10">
-          <Speed icon={ArrowDown} label="Recebendo" v={s?.net.down} />
-          <Speed icon={ArrowUp} label="Enviando" v={s?.net.up} />
+          <Speed icon={ArrowDown} label={t('netUsage.receiving')} v={s?.net.down} />
+          <Speed icon={ArrowUp} label={t('netUsage.sending')} v={s?.net.up} />
         </div>
-        <LineChart times={h.ts} series={series} label="Velocidade da rede em megabits por segundo" height={190} unit="Mb/s" digits={1} min={0} windowMs={KEEP * 1000} />
+        <LineChart times={h.ts} series={series} label={t('netUsage.chart')} height={190} unit="Mb/s" digits={1} min={0} windowMs={KEEP * 1000} />
       </Card>
-      <Card title="Programas" action={<SearchInput value={text} onChange={setText} placeholder="Filtrar programa" className="w-56" />}>
-        <Resolve q={q} loading="Medindo o uso">
+      <Card title={t('netUsage.programs')} action={<SearchInput value={text} onChange={setText} placeholder={t('netUsage.filter')} className="w-56" />}>
+        <Resolve q={q} loading={t('netUsage.loading')}>
           {(d) => (
             <>
               {d.ready && d.apps.every((x) => x.down === null) && (
                 <div className="mb-2">
-                  <AdminNote denied={NET_DENIED}>A velocidade por programa exige o modo completo. Abaixo, as conexões abertas por cada um.</AdminNote>
+                  <AdminNote denied={t(NET_DENIED)}>{t('netUsage.needsAdmin')}</AdminNote>
                 </div>
               )}
               <AppList d={d} by="net" limit={40} query={text} />
@@ -74,6 +76,7 @@ export default function NetUsage() {
 }
 
 function Speed({ icon: Icon, label, v }: { icon: typeof ArrowDown; label: string; v: Parameters<typeof val>[0] }) {
+  const { t } = useI18n()
   const n = val(v)
   return (
     <div className="flex items-center gap-3">
@@ -81,7 +84,7 @@ function Speed({ icon: Icon, label, v }: { icon: typeof ArrowDown; label: string
       <div>
         <div className="text-[13px] text-mute">{label}</div>
         {n === null ? (
-          <div className="text-mute">{v ? sensorReason(v) : 'Aguardando'}</div>
+          <div className="text-mute">{v ? sensorReason(v) : t('bottleneck.waiting')}</div>
         ) : (
           <div className="num text-[22px] leading-7 font-semibold">
             {num((n * 8) / 1e6, 1)} Mb/s <span className="text-[13px] font-normal text-mute">{rate(n)}</span>

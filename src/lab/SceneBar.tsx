@@ -1,9 +1,11 @@
 import { X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { IconButton, Logo } from '@/components/ui'
+import { useI18n } from '@/i18n'
 
-/** Barra de título das janelas 3D: leituras ao vivo e o botão de encerrar. */
+/** Title bar of the 3D windows: live readings and the button to close. */
 export function SceneBar({ title, items, onClose }: { title: string; items: [label: string, value: ReactNode][]; onClose: () => void }) {
+  const { t } = useI18n()
   return (
     <header data-tauri-drag-region className="flex h-11 shrink-0 items-center gap-3 border-b border-line bg-chrome pr-2 pl-4">
       <Logo size={18} />
@@ -17,12 +19,12 @@ export function SceneBar({ title, items, onClose }: { title: string; items: [lab
           </div>
         ))}
       </dl>
-      <IconButton icon={X} label="Encerrar (Esc)" onClick={onClose} />
+      <IconButton icon={X} label={t('lab.close')} onClick={onClose} />
     </header>
   )
 }
 
-/** Mensagem no centro da janela enquanto a cena não aparece. */
+/** Message in the center of the window while the scene doesn't show up. */
 export function SceneMessage({ children }: { children: ReactNode }) {
   return <div className="absolute inset-0 flex items-center justify-center text-[14px] text-mute">{children}</div>
 }

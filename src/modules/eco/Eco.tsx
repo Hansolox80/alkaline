@@ -1,6 +1,7 @@
 import { Leaf, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { Button, Card, cn, KV, Note, Page, Resolve, SensorText } from '@/components/ui'
+import { useI18n, type PlainKey } from '@/i18n'
 import { fail } from '@/lib/fail'
 import { clock, dateTime, temp, watts } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
@@ -8,22 +9,24 @@ import { elevate } from '@/lib/nav'
 import { primaryGpu, useSnapshot } from '@/lib/telemetry'
 import type { EcoLevel, EcoStatus } from '@/types/ipc'
 
-const LEVELS: Record<EcoLevel, { label: string; about: string }> = {
-  light: { label: 'Leve', about: 'Desliga o turbo da CPU. Bom para jogar com menos calor.' },
-  quiet: { label: 'Silencioso', about: 'Para filmes, trabalho e jogos leves à noite.' },
-  minimum: { label: 'Mínimo', about: 'O menor consumo. Jogos pesados ficam lentos.' },
+const LEVELS: Record<EcoLevel, { label: PlainKey; about: PlainKey }> = {
+  light: { label: 'eco.light', about: 'eco.lightHint' },
+  quiet: { label: 'eco.quiet', about: 'eco.quietHint' },
+  minimum: { label: 'eco.minimum', about: 'eco.minimumHint' },
 }
 
 export default function EcoPage() {
+  const { t } = useI18n()
   const q = useApi('eco.status', undefined, { every: 3000 })
   return (
-    <Page title="Modo Eco" subtitle="Um clique para um PC frio e silencioso. Desligar devolve tudo como estava.">
+    <Page title={t('nav.bench.eco.title')} subtitle={t('eco.subtitle')}>
       <Resolve q={q}>{(d) => <Body d={d} refresh={q.refresh} />}</Resolve>
     </Page>
   )
 }
 
 function Body({ d, refresh }: { d: EcoStatus; refresh: () => Promise<void> }) {
+  const { t } = useI18n()
   const [busy, setBusy] = useState(false)
   const snap = useSnapshot()
   const gpu = primaryGpu(snap)
@@ -37,7 +40,7 @@ function Body({ d, refresh }: { d: EcoStatus; refresh: () => Promise<void> }) {
     await refresh()
     setBusy(false)
   }
-  const cpu = d.cpu && (d.cpu[0] === d.cpu[1] ? `${d.cpu[0]}%` : `${d.cpu[0]}% na tomada, ${d.cpu[1]}% na bateria`)
+  const cpu = d.cpu && (d.cpu[0] === d.cpu[1] ? `${d.cpu[0]}%` : t('eco.byPower', { ac: d.cpu[0], dc: d.cpu[1] }))
   return (
     <>
       <Card>
@@ -46,16 +49,16 @@ function Body({ d, refresh }: { d: EcoStatus; refresh: () => Promise<void> }) {
             <Leaf size={26} strokeWidth={1.6} aria-hidden />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="text-[20px] leading-7 font-semibold">{d.on ? 'Modo Eco ligado' : 'Modo Eco desligado'}</div>
-            <p className="num text-[13px] text-mute">{d.on && d.since ? `Desde ${dateTime(d.since)}. Você também pode desligar pelo ícone na bandeja.` : 'Escolha um nível e ligue. O atalho também fica no menu do ícone da bandeja.'}</p>
+            <div className="text-[20px] leading-7 font-semibold">{d.on ? t('eco.isOn') : t('eco.isOff')}</div>
+            <p className="num text-[13px] text-mute">{d.on && d.since ? t('eco.since', { when: dateTime(d.since) }) : t('eco.pick')}</p>
           </div>
           <Button variant={d.on ? 'secondary' : 'primary'} busy={busy} onClick={() => void set(!d.on, d.level)}>
-            {d.on ? 'Desligar' : 'Ligar agora'}
+            {d.on ? t('eco.turnOff') : t('eco.turnOn')}
           </Button>
         </div>
       </Card>
 
-      <div role="radiogroup" aria-label="Nível do Modo Eco" className="grid gap-4 md:grid-cols-3">
+      <div role="radiogroup" aria-label={t('eco.level')} className="grid gap-4 md:grid-cols-3">
         {d.levels.map((l) => {
           const on = l.level === d.level
           return (
@@ -68,19 +71,19 @@ function Body({ d, refresh }: { d: EcoStatus; refresh: () => Promise<void> }) {
               onClick={() => !on && void set(d.on, l.level)}
               className={cn('card-surface p-5 text-left disabled:opacity-60', on ? 'border-line-strong ring-1 ring-fill' : 'hover:border-line-strong')}
             >
-              <div className="text-[15px] font-semibold">{LEVELS[l.level].label}</div>
-              <p className="mt-1 min-h-10 text-[13px] text-mute">{LEVELS[l.level].about}</p>
+              <div className="text-[15px] font-semibold">{t(LEVELS[l.level].label)}</div>
+              <p className="mt-1 min-h-10 text-[13px] text-mute">{t(LEVELS[l.level].about)}</p>
               <dl className="num mt-3 flex gap-6 text-[13px]">
                 <div>
-                  <dt className="text-mute">CPU até</dt>
+                  <dt className="text-mute">{t('eco.cpuUpTo')}</dt>
                   <dd className="text-[17px] font-semibold">{l.cpuPercent}%</dd>
                 </div>
                 <div>
-                  <dt className="text-mute">GPU até</dt>
+                  <dt className="text-mute">{t('eco.gpuUpTo')}</dt>
                   <dd className="text-[17px] font-semibold">{l.gpuPercent}%</dd>
                 </div>
               </dl>
-              {!d.on && d.cpu && d.cpu[0] <= l.cpuPercent && <p className="num mt-2 text-[12.5px] text-mute">O plano atual já limita a CPU a {d.cpu[0]}% na tomada.</p>}
+              {!d.on && d.cpu && d.cpu[0] <= l.cpuPercent && <p className="num mt-2 text-[12.5px] text-mute">{t('eco.already', { n: d.cpu[0] })}</p>}
             </button>
           )
         })}
@@ -92,41 +95,41 @@ function Body({ d, refresh }: { d: EcoStatus; refresh: () => Promise<void> }) {
           icon={TriangleAlert}
           action={
             <Button size="sm" onClick={() => void set(true, d.level)}>
-              Aplicar neste plano
+              {t('eco.applyHere')}
             </Button>
           }
         >
-          O plano de energia do Windows mudou depois que o modo foi ligado, e o limite da CPU ficou no plano anterior.
+          {t('eco.planChanged')}
         </Note>
       )}
       {d.gpuError && (
         <Note tone="warn" icon={TriangleAlert}>
-          {d.gpuError} O limite da CPU continua valendo.
+          {t('eco.gpuFailed', { why: d.gpuError })}
         </Note>
       )}
       {d.gpuNeedsAdmin && (
         <Note
           action={
             <Button size="sm" onClick={() => void elevate()}>
-              Reiniciar como Admin
+              {t('common.restartAsAdmin')}
             </Button>
           }
         >
-          Sem o modo completo, só a CPU é limitada. A placa de vídeo entra quando o alkaline abre como Administrador.
+          {t('eco.cpuOnly')}
         </Note>
       )}
 
-      <Card title="Em vigor agora">
+      <Card title={t('eco.inEffect')}>
         <KV
           rows={[
-            ['Estado máximo do processador', cpu ?? 'O Windows não informou'],
-            ...(d.gpus.length ? d.gpus.map((g): [string, string] => [g.name, `Até ${g.value}`]) : [['Placa de vídeo', 'Sem limite do Modo Eco'] as [string, string]]),
-            ['Clock da CPU', <SensorText key="c" value={snap?.cpu.clockMhz} format={clock} />],
-            ['Temperatura da CPU', <SensorText key="t" value={snap?.cpu.temp} format={temp} />],
-            ['Consumo da placa de vídeo', <SensorText key="g" value={gpu?.powerW} format={watts} />],
+            [t('eco.maxState'), cpu ?? t('eco.notReported')],
+            ...(d.gpus.length ? d.gpus.map((g): [string, string] => [g.name, t('eco.upTo', { v: g.value })]) : [[t('nav.hw.gpu.title'), t('eco.noLimit')] as [string, string]]),
+            [t('eco.cpuClock'), <SensorText key="c" value={snap?.cpu.clockMhz} format={clock} />],
+            [t('eco.cpuTemp'), <SensorText key="t" value={snap?.cpu.temp} format={temp} />],
+            [t('eco.gpuPower'), <SensorText key="g" value={gpu?.powerW} format={watts} />],
           ]}
         />
-        <p className="mt-4 text-[13px] text-mute">Os valores originais ficam guardados antes de cada mudança. O modo nunca aumenta um limite que você já tinha deixado menor.</p>
+        <p className="mt-4 text-[13px] text-mute">{t('eco.note')}</p>
       </Card>
     </>
   )

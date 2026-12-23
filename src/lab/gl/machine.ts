@@ -1,18 +1,19 @@
+import { t } from '@/i18n'
 import type { BenchQuality } from '@/types/ipc'
 import { bindTexture, createProgram, createTarget, FULLSCREEN, SceneError, type GL, type Program, type Target } from './context'
 import { blade, gear, lathe, type Mesh } from './mesh'
 
-/** O que muda de uma qualidade para outra. */
+/** What changes from one quality to another. */
 interface Preset {
-  /** Segmentos das curvas, em relação à qualidade alta. */
+  /** Segments of the curves, relative to high quality. */
   detail: number
-  /** Pás em cada estágio da turbina, em relação à qualidade alta. */
+  /** Blades in each turbine stage, relative to high quality. */
   crowd: number
   shadow: number
   shadowTaps: number
   lights: number
   msaa: number
-  /** Escala do reflexo no piso; 0 desliga. */
+  /** Scale of the reflection on the floor; 0 turns it off. */
   mirror: number
   bloom: boolean
 }
@@ -31,7 +32,7 @@ const SPIN = `
 vec3 spin(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z); }
 `
 
-/** Cada peça gira em torno de um eixo paralelo a X, com velocidade própria. */
+/** Each part spins around an axis parallel to X, at its own speed. */
 const VERTEX = `
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNormal;
@@ -53,7 +54,7 @@ void main() {
   float a = aSpin.z * uTime + aSpin.w;
   vec4 p = vec4(aPos, 1.);
   vec3 w = spin(vec3(dot(aM0, p), dot(aM1, p), dot(aM2, p)), a) + vec3(0., aSpin.xy);
-  // A matriz não tem escala desigual relevante para a luz: a normal usa a mesma transformação.
+  // The matrix has no uneven scale that matters for the light: the normal uses the same transform.
   vec3 n = spin(vec3(dot(aM0.xyz, aNormal), dot(aM1.xyz, aNormal), dot(aM2.xyz, aNormal)), a);
   if (uFlip < 0.) { w.y = 2. * uFloor - w.y; n.y = -n.y; }
   vPos = w;
@@ -77,7 +78,7 @@ float noise(vec3 x) {
              mix(mix(hash(i + e.xxy), hash(i + e.yxy), f.x), mix(hash(i + e.xyy), hash(i + e.yyy), f.x), f.y), f.z);
 }
 
-/** Refletor retangular do estúdio. A aspereza da superfície borra as bordas. */
+/** Rectangular studio light. The roughness of the surface blurs its edges. */
 float panel(vec3 d, vec3 c, vec3 u, vec3 v, vec2 size, float blur) {
   vec3 n = normalize(cross(u, v));
   float k = dot(d, n) * sign(dot(c, n));
@@ -142,7 +143,7 @@ vec3 brdf(vec3 n, vec3 v, vec3 l, vec3 base, float metal, float rough) {
 }
 
 void main() {
-  // No reflexo, o que está abaixo do piso não existe.
+  // In the reflection, whatever is below the floor doesn't exist.
   if (uFlip < 0. && vPos.y > uFloor) discard;
   vec3 n = normalize(vNormal), v = normalize(uEye - vPos);
   if (dot(n, v) < 0.) n = -n;
@@ -150,7 +151,7 @@ void main() {
   float rough = clamp(vLook.z * (.72 + .56 * grain), .05, 1.);
   vec3 base = vec3(vLook.x) * (.93 + .14 * grain) * vec3(.985, .995, 1.01);
   float metal = vLook.y;
-  // As peças mais próximas do eixo recebem menos luz do ambiente.
+  // The parts closest to the shaft receive less ambient light.
   float open = smoothstep(.1, 1.9, length(vPos.yz)) * .55 + .45;
   vec3 r = reflect(-v, n);
   float nv = max(dot(n, v), 0.);
@@ -170,7 +171,7 @@ void main() {
 }
 `
 
-/** Piso polido: sombra, reflexo do estúdio e, nas qualidades altas, reflexo da própria máquina. */
+/** Polished floor: shadow, reflection of the studio and, at the high qualities, reflection of the machine itself. */
 const GROUND_VERTEX = `
 uniform mat4 uView;
 uniform float uFloor;
@@ -208,7 +209,7 @@ void main() {
     s += inside ? texture(uShadow, vec3(c.xy + vec2(cos(a), sin(a)) * r * uTexel * 14., c.z - .0007)) : 1.;
   }
   s /= float(TAPS);
-  // Linhas finas a cada metro dão escala à cena.
+  // Thin lines at every meter give the scene its scale.
   vec2 line = abs(fract(vPos.xz * .5) - .5) / fwidth(vPos.xz * .5);
   float grid = 1. - min(min(line.x, line.y), 1.);
   vec3 base = vec3(.045, .047, .05) * (.8 + .4 * g) + .02 * grid;
@@ -253,7 +254,7 @@ void main() {
 }
 `
 
-/** Redução com filtro de 13 amostras; na primeira passada, mantém só o que é mais claro que o branco. */
+/** Downscale with a 13-sample filter; on the first pass, keeps only what is brighter than white. */
 const DOWN = `
 uniform sampler2D uTex;
 uniform vec2 uTexel;
@@ -335,18 +336,18 @@ function ortho(size: number, near: number, far: number): Mat {
   return new Float32Array([1 / size, 0, 0, 0, 0, 1 / size, 0, 0, 0, 0, -2 / (far - near), 0, 0, 0, -(far + near) / (far - near), 1])
 }
 
-/** Peça repetida: matriz 3×4 por linhas, giro (y, z, velocidade, fase) e aparência (tom, metal, aspereza, brilho próprio). */
+/** Repeated part: 3×4 row-major matrix, spin (y, z, speed, phase) and look (tone, metal, roughness, own glow). */
 interface Part {
   mesh: Mesh
   copies: number[][]
 }
 
 interface Place {
-  /** Escala em x, y e z. */
+  /** Scale in x, y and z. */
   s?: V3
-  /** Ângulo em torno do eixo X, antes do giro. */
+  /** Angle around the X axis, before the spin. */
   a?: number
-  /** Posição, no referencial que gira. */
+  /** Position, in the spinning frame of reference. */
   p?: V3
   pivot?: [y: number, z: number]
   speed?: number
@@ -364,24 +365,24 @@ const DARK: Place['look'] = [0.2, 1, 0.38, 0]
 const BRIGHT: Place['look'] = [0.82, 1, 0.16, 0]
 const RUBBER: Place['look'] = [0.035, 0, 0.6, 0]
 
-/** Monta o motor: turbina de seis estágios, carcaça aberta, eixo e trem de engrenagens. */
+/** Builds the engine: six-stage turbine, open casing, shaft and gear train. */
 export function machineParts(detail: number, crowd: number): Part[] {
   const seg = (n: number) => Math.max(8, Math.round(n * detail))
   const parts: Part[] = []
   const add = (mesh: Mesh, copies: Place[]) => parts.push({ mesh, copies: copies.map(place) })
   const turn = (n: number) => Array.from({ length: n }, (_, i) => (i / n) * 2 * Math.PI)
 
-  // Estágios: raio, posição, quantidade de pás e sentido.
+  // Stages: radius, position, number of blades and direction.
   const stages = Array.from({ length: 6 }, (_, i) => ({ x: -2.6 + i * 0.62, r: 1.62 - i * 0.135, blades: Math.round((26 + i * 5) * crowd), speed: (i % 2 ? -1 : 1) * (1.05 + i * 0.16) }))
   const wing = blade(seg(30), seg(26))
   add(
     wing,
     stages.flatMap(({ x, r, blades, speed }, k) => turn(blades).map((a) => ({ s: [0.52, r - 0.5, 0.52] as V3, a, p: [x, 0.5 * Math.cos(a), 0.5 * Math.sin(a)] as V3, speed, look: k % 2 ? DARK : STEEL }))),
   )
-  // Cubo de cada estágio.
+  // Hub of each stage.
   const hub = lathe([[-0.2, 0], [-0.2, 0.44], [-0.16, 0.5], [0.16, 0.5], [0.2, 0.44], [0.2, 0]], seg(96))
   add(hub, stages.map(({ x, speed }, k) => ({ p: [x, 0, 0], speed, look: k % 2 ? STEEL : DARK })))
-  // Cone frontal e eixo.
+  // Nose cone and shaft.
   const nose = Array.from({ length: seg(22) + 1 }, (_, i, l = seg(22)) => {
     const t = (i / l) * (Math.PI / 2)
     return [-0.95 * Math.cos(t), 0.5 * Math.sin(t)] as [number, number]
@@ -389,17 +390,17 @@ export function machineParts(detail: number, crowd: number): Part[] {
   add(lathe(nose, seg(96)), [{ p: [-2.8, 0, 0], speed: 1.05, look: BRIGHT }])
   add(lathe([[-3, 0], [-3, 0.17], [3.4, 0.17], [3.4, 0.13], [3.7, 0.13], [3.7, 0]], seg(72)), [{ speed: 1.05, look: BRIGHT }])
 
-  // Aros da carcaça e longarinas.
+  // Casing rings and stringers.
   const hoop = lathe([[-0.05, 1], [-0.05, 1.045], [-0.035, 1.06], [0.035, 1.06], [0.05, 1.045], [0.05, 1], [-0.05, 1]], seg(200))
   const hoops = [...stages.map((s) => ({ x: s.x + 0.31, r: s.r + 0.08 })), { x: -2.96, r: 1.7 }, { x: 0.76, r: 1.7 }]
   add(hoop, hoops.map(({ x, r }) => ({ s: [1, r, r], p: [x, 0, 0], look: DARK })))
   const bar = lathe([[0, 0], [0, 0.03], [1, 0.03], [1, 0]], seg(20))
   add(bar, turn(12).map((a) => ({ s: [3.75, 1, 1], a, p: [-2.98, 1.66 * Math.cos(a + 0.13), 1.66 * Math.sin(a + 0.13)], look: STEEL })))
-  // Parafusos dos aros.
+  // Ring bolts.
   const bolt = lathe([[-0.045, 0], [-0.045, 0.034], [-0.035, 0.04], [0.035, 0.04], [0.045, 0.034], [0.045, 0]], 6, true)
   add(bolt, hoops.flatMap(({ x, r }) => turn(Math.round(36 * crowd)).map((a) => ({ s: [1.7, 1, 1] as V3, p: [x, r * 1.03 * Math.cos(a), r * 1.03 * Math.sin(a)] as V3, look: BRIGHT }))))
 
-  // Trem de engrenagens. Dentes: 36, 24, 18; o módulo é o mesmo, então encaixam.
+  // Gear train. Teeth: 36, 24, 18; the module is the same, so they mesh.
   const pitch = 0.0305
   const train: { teeth: number; x: number; y: number; z: number; look: Place['look'] }[] = [
     { teeth: 36, x: 1.75, y: 0, z: 0, look: STEEL },
@@ -417,7 +418,7 @@ export function machineParts(detail: number, crowd: number): Part[] {
     cut.set(g.teeth, mesh)
     const r = g.teeth * pitch
     const speed = i === 0 ? 1.05 : (-1.05 * 36) / g.teeth
-    // Fase que põe um dente da menor no vão da maior, na linha entre os centros.
+    // Phase that puts a tooth of the smaller one in the gap of the larger one, on the line between the centers.
     const line = i === 0 ? 0 : angles[i - 1]!
     const step = (2 * Math.PI) / g.teeth
     const phase = i === 0 ? 0 : line + Math.PI + ((line * 36) / g.teeth) + step * 0.5 + step * 0.45 * 2
@@ -426,21 +427,21 @@ export function machineParts(detail: number, crowd: number): Part[] {
       ...(i === 0 ? [] : [{ s: [1, r * 0.74, r * 0.74] as V3, p: [g.x + 0.62, 0, 0] as V3, pivot: at[i]!, speed, phase, look: DARK }]),
     ])
   })
-  // Eixos e mancais das engrenagens.
+  // Gear shafts and bearings.
   const pin = lathe([[-0.75, 0], [-0.75, 0.1], [0.95, 0.1], [0.95, 0]], seg(40))
   add(pin, at.slice(1).map((pivot, i) => ({ p: [1.75, 0, 0], pivot, speed: (-1.05 * 36) / train[i + 1]!.teeth, look: BRIGHT })))
   const plate = lathe([[-0.06, 0.12], [-0.06, 0.27], [-0.04, 0.3], [0.04, 0.3], [0.06, 0.27], [0.06, 0.12], [-0.06, 0.12]], seg(64))
   add(plate, at.flatMap((pivot) => [1.06, 2.78].map((x) => ({ p: [x, 0, 0] as V3, pivot, look: DARK }))))
-  // Bielas que unem os mancais ao centro.
+  // Struts that join the bearings to the center.
   const link = lathe([[0, 0], [0, 0.055], [1, 0.055], [1, 0]], seg(24))
   const spoke = (a: number, len: number, x: number): number[] => {
     const [c, k] = [Math.cos(a), Math.sin(a)]
-    // Leva o eixo X da peça para a direção radial.
+    // Takes the X axis of the part to the radial direction.
     return [0, 0, 1, x, c * len, -k, 0, c * 0.2, k * len, c, 0, k * 0.2, 0, 0, 0, 0, ...STEEL]
   }
   parts.push({ mesh: link, copies: angles.flatMap((a, i) => [1.06, 2.78].map((x) => spoke(a, reach(36, train[i + 1]!.teeth) - 0.42, x))) })
 
-  // Pés de borracha e coluna de apoio.
+  // Rubber feet and support column.
   const foot = lathe([[0, 0], [0, 0.42], [0.12, 0.42], [0.2, 0.2], [0.72, 0.16], [0.72, 0]], seg(72))
   const stand = (x: number): number[] => [0, 1, 0, x, 1, 0, 0, FLOOR, 0, 0, 1, 0, 0, 0, 0, 0, ...RUBBER]
   parts.push({ mesh: foot, copies: [-2.35, 0.45, 2.78].map(stand) })
@@ -448,7 +449,7 @@ export function machineParts(detail: number, crowd: number): Part[] {
 }
 
 export class Machine {
-  /** Triângulos enviados por quadro, somando sombra e reflexo. */
+  /** Triangles sent per frame, adding shadow and reflection. */
   readonly triangles: number
   private readonly vaos: { vao: WebGLVertexArrayObject; count: number; copies: number }[] = []
   private readonly shadowMap: { fbo: WebGLFramebuffer; tex: WebGLTexture }
@@ -482,7 +483,7 @@ export class Machine {
   }
 
   static async create(gl: GL, width: number, height: number, quality: BenchQuality): Promise<Machine> {
-    if (!gl.getExtension('EXT_color_buffer_float')) throw new SceneError('Esta GPU não desenha em alta faixa dinâmica.')
+    if (!gl.getExtension('EXT_color_buffer_float')) throw new SceneError(t('lab.noHdr'))
     const q = PRESETS[quality]
     const consts = `const int TAPS = ${q.shadowTaps};\nconst int LIGHTS = ${q.lights};\n`
     const [body, ground, depth, down, up, finish, show] = await Promise.all([
@@ -552,7 +553,7 @@ export class Machine {
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at!, gl.RENDERBUFFER, b)
       return b
     })
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) throw new SceneError('Não há memória de vídeo para esta resolução e qualidade.')
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) throw new SceneError(t('lab.noVram'))
     return { fbo, samples, buffers }
   }
 
@@ -588,7 +589,7 @@ export class Machine {
     bindTexture(gl, 0, this.shadowMap.tex, p.u('uShadow'))
   }
 
-  /** Desenha o quadro do instante `t`, em segundos. O mesmo instante gera sempre a mesma imagem. */
+  /** Draws the frame of the instant `t`, in seconds. The same instant always produces the same image. */
   draw(t: number) {
     const { gl, p, q, width, height } = this
     const a = -0.62 + 0.62 * Math.sin(t * 0.21) + 0.12 * Math.sin(t * 0.47)
@@ -677,7 +678,7 @@ export class Machine {
     pass(this.out)
   }
 
-  /** Copia o último quadro pronto para a janela. */
+  /** Copies the last finished frame to the window. */
   show(w: number, h: number) {
     const { gl, p } = this
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)

@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Grid3x3, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
 import { IconButton, Segmented } from '@/components/ui'
 import { TooltipHost } from '@/components/ui/Tooltip'
+import { t, useI18n, type PlainKey } from '@/i18n'
 import { closeLab } from '@/lib/lab'
 import { Contrast, Gradient } from './patterns'
 import { Motion, SPEEDS } from './Motion'
@@ -9,40 +10,40 @@ import { Motion, SPEEDS } from './Motion'
 type TestId = 'pixels' | 'uniformity' | 'gradient' | 'contrast' | 'motion'
 
 interface TestDef {
-  label: string
-  help: string
-  /** Quantas variações as setas percorrem. */
+  label: PlainKey
+  help: PlainKey
+  /** How many variations the arrow keys go through. */
   steps: number
   name: (i: number) => string
   view: ComponentType<{ step: number; grid: boolean }>
 }
 
-const COLORS: [name: string, css: string][] = [
-  ['Preto', '#000000'],
-  ['Branco', '#ffffff'],
-  ['Vermelho', '#ff0000'],
-  ['Verde', '#00ff00'],
-  ['Azul', '#0000ff'],
-  ['Ciano', '#00ffff'],
-  ['Magenta', '#ff00ff'],
-  ['Amarelo', '#ffff00'],
-  ['Cinza', '#808080'],
+const COLORS: [name: PlainKey, css: string][] = [
+  ['lab.black', '#000000'],
+  ['lab.white', '#ffffff'],
+  ['lab.red', '#ff0000'],
+  ['lab.green', '#00ff00'],
+  ['lab.blue', '#0000ff'],
+  ['lab.cyan', '#00ffff'],
+  ['lab.magenta', '#ff00ff'],
+  ['lab.yellow', '#ffff00'],
+  ['lab.gray', '#808080'],
 ]
 const GRAYS = [5, 10, 20, 35, 50, 75, 100]
 
 const TESTS: Record<TestId, TestDef> = {
   pixels: {
-    label: 'Pixels',
-    help: 'Procure pontos de cor diferente do fundo. Percorra todas as cores.',
+    label: 'monitor.pixels',
+    help: 'lab.pixelsHelp',
     steps: COLORS.length,
-    name: (i) => COLORS[i]![0],
+    name: (i) => t(COLORS[i]![0]),
     view: ({ step }) => <div className="h-full" style={{ background: COLORS[step]![1] }} />,
   },
   uniformity: {
-    label: 'Uniformidade',
-    help: 'O cinza deve ser igual em toda a tela. Cantos claros ou manchas são vazamento de luz.',
+    label: 'monitor.uniformity',
+    help: 'lab.uniformityHelp',
     steps: GRAYS.length,
-    name: (i) => `Cinza ${GRAYS[i]}%`,
+    name: (i) => t('lab.grayAt', { n: GRAYS[i]! }),
     view: ({ step, grid }) => {
       const v = Math.round((GRAYS[step]! / 100) * 255)
       return (
@@ -59,22 +60,22 @@ const TESTS: Record<TestId, TestDef> = {
     },
   },
   gradient: {
-    label: 'Degradê',
-    help: 'As faixas devem mudar de tom suavemente. Degraus visíveis indicam poucas cores (6 bits) ou ajuste errado.',
+    label: 'monitor.gradient',
+    help: 'lab.gradientHelp',
     steps: 2,
-    name: (i) => (i === 0 ? 'Suave' : 'Em 32 tons'),
+    name: (i) => (i === 0 ? t('lab.smooth') : t('lab.steps32')),
     view: Gradient,
   },
   contrast: {
-    label: 'Contraste',
-    help: 'Você deve distinguir todos os quadrados do fundo. Se os primeiros somem, ajuste brilho e contraste do monitor.',
+    label: 'monitor.contrast',
+    help: 'lab.contrastHelp',
     steps: 2,
-    name: (i) => (i === 0 ? 'Tons escuros' : 'Tons claros'),
+    name: (i) => (i === 0 ? t('lab.darkShades') : t('lab.brightShades')),
     view: Contrast,
   },
   motion: {
-    label: 'Movimento',
-    help: 'Siga o bloco com os olhos. Rastros atrás dele são ghosting; bordas dobradas indicam taxa baixa.',
+    label: 'monitor.motion',
+    help: 'lab.motionHelp',
     steps: SPEEDS.length,
     name: (i) => `${SPEEDS[i]} px/s`,
     view: Motion,
@@ -82,8 +83,9 @@ const TESTS: Record<TestId, TestDef> = {
 }
 const IDS = Object.keys(TESTS) as TestId[]
 
-/** Janela de testes de monitor: uma imagem por vez, em tela cheia, com controles que somem sozinhos. */
+/** Monitor test window: one image at a time, in full screen, with controls that hide by themselves. */
 export default function MonitorLab() {
+  const { t } = useI18n()
   const [id, setId] = useState<TestId>('pixels')
   const [step, setStep] = useState(0)
   const [grid, setGrid] = useState(false)
@@ -97,9 +99,9 @@ export default function MonitorLab() {
     timer.current = setTimeout(() => setAwake(false), 3000)
   }, [])
   const move = useCallback((d: number) => setStep((s) => (s + d + test.steps) % test.steps), [test.steps])
-  const choose = (t: TestId) => {
-    setId(t)
-    setStep(t === 'motion' ? 1 : 0)
+  const choose = (next: TestId) => {
+    setId(next)
+    setStep(next === 'motion' ? 1 : 0)
   }
 
   useEffect(() => {
@@ -133,17 +135,17 @@ export default function MonitorLab() {
         className={`absolute bottom-8 left-1/2 flex w-[min(880px,94vw)] -translate-x-1/2 flex-col gap-3 rounded-xl border border-line-strong bg-raised px-5 py-4 shadow-pop transition-opacity duration-200 ${awake ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
       >
         <div className="flex items-center gap-4">
-          <Segmented label="Teste" options={IDS.map((t) => ({ value: t, label: TESTS[t].label }))} value={id} onChange={choose} />
+          <Segmented label={t('lab.test')} options={IDS.map((x) => ({ value: x, label: t(TESTS[x].label) }))} value={id} onChange={choose} />
           <div className="ml-auto flex items-center gap-1">
-            {id === 'uniformity' && <IconButton icon={Grid3x3} label="Mostrar grade (G)" onClick={() => setGrid((g) => !g)} className={grid ? 'bg-pill text-ink' : ''} />}
-            <IconButton icon={ChevronLeft} label="Anterior" onClick={() => move(-1)} />
+            {id === 'uniformity' && <IconButton icon={Grid3x3} label={t('lab.grid')} onClick={() => setGrid((g) => !g)} className={grid ? 'bg-pill text-ink' : ''} />}
+            <IconButton icon={ChevronLeft} label={t('lab.previous')} onClick={() => move(-1)} />
             <span className="num w-28 text-center text-[13px]">{test.name(step)}</span>
-            <IconButton icon={ChevronRight} label="Próximo" onClick={() => move(1)} />
+            <IconButton icon={ChevronRight} label={t('lab.next')} onClick={() => move(1)} />
             <span className="mx-2 h-5 w-px bg-line-strong" />
-            <IconButton icon={X} label="Sair (Esc)" onClick={() => void closeLab()} />
+            <IconButton icon={X} label={t('lab.exit')} onClick={() => void closeLab()} />
           </div>
         </div>
-        <p className="text-[13px] text-mute">{test.help}</p>
+        <p className="text-[13px] text-mute">{t(test.help)}</p>
       </div>
       <TooltipHost />
     </div>

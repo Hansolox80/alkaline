@@ -1,7 +1,8 @@
 import { FolderOpen, Gamepad2, Play, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { ask, Badge, Button, Card, Checkbox, cn, Empty, IconButton, Note, Page, Resolve, SearchInput, Segmented, SortTh, Stat, Table, Td, Tr, type Sort } from '@/components/ui'
-import { ago, fold, num, plural, size } from '@/lib/format'
+import { useI18n } from '@/i18n'
+import { ago, byName, fold, num, size } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import { useNow } from '@/lib/telemetry'
@@ -24,6 +25,7 @@ const STORES: Record<StoreId, string> = {
 type Key = 'name' | 'size' | 'played'
 
 export default function LibraryPage() {
+  const { t } = useI18n()
   const q = useApi('library.list')
   const [measuring, setMeasuring] = useState(true)
   const sizes = useApi('library.status', undefined, { every: measuring ? 700 : undefined })
@@ -34,7 +36,7 @@ export default function LibraryPage() {
   const [chosen, setChosen] = useState<string | null>(null)
   const now = useNow(60_000)
 
-  // Mede as pastas só enquanto esta tela está aberta.
+  // Measures the folders only while this screen is open.
   const ready = q.data !== undefined
   useEffect(() => {
     if (!ready) return
@@ -56,8 +58,7 @@ export default function LibraryPage() {
     const dir = sort.desc ? -1 : 1
     return list
       .filter((g) => (store === 'all' || g.store === store) && fold(g.name).includes(t))
-      .sort((a, b) => dir * (sort.key === 'name' ? a.name.localeCompare(b.name) : of(a) - of(b) || b.name.localeCompare(a.name)))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+      .sort((a, b) => dir * (sort.key === 'name' ? byName(a.name, b.name) : of(a) - of(b) || byName(b.name, a.name)))
   }, [q.data, sizes.data, store, text, sort])
   const game = list.find((g) => g.id === chosen) ?? null
   const total = rows.reduce((t, g) => t + (bytes(g) ?? 0), 0)
@@ -68,40 +69,40 @@ export default function LibraryPage() {
   }
   return (
     <Page
-      title="Jogos e saves"
-      subtitle="Tamanho real, pasta dos saves e limpeza segura de cada jogo instalado"
+      title={t('nav.games.library.title')}
+      subtitle={t('library.subtitle')}
       action={
         <Button icon={RefreshCw} onClick={() => void q.refresh().then(() => measure(true))}>
-          Procurar de novo
+          {t('library.again')}
         </Button>
       }
     >
-      <Resolve q={q} loading="Procurando jogos nas lojas instaladas">
+      <Resolve q={q} loading={t('library.loading')}>
         {() =>
           list.length === 0 ? (
             <Card>
-              <Empty icon={Gamepad2} title="Nenhum jogo encontrado">
-                O alkaline procura jogos instalados por Steam, Epic Games, GOG, EA app, Ubisoft Connect, Rockstar, Battle.net, Riot, Roblox e Xbox.
+              <Empty icon={Gamepad2} title={t('library.none')}>
+                {t('library.noneHint')}
               </Empty>
             </Card>
           ) : (
             <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
               <Card>
                 <div className="mb-4 flex flex-wrap items-center gap-3">
-                  <SearchInput className="w-56" value={text} onChange={setText} placeholder="Buscar jogo" />
-                  {stores.length > 1 && <Segmented label="Loja" value={store} onChange={setStore} options={[{ value: 'all' as const, label: 'Todas' }, ...stores.map((s) => ({ value: s, label: STORES[s] }))]} />}
+                  <SearchInput className="w-56" value={text} onChange={setText} placeholder={t('estimate.search')} />
+                  {stores.length > 1 && <Segmented label={t('library.store')} value={store} onChange={setStore} options={[{ value: 'all' as const, label: t('library.allStores') }, ...stores.map((s) => ({ value: s, label: STORES[s] }))]} />}
                 </div>
                 <Table className="max-h-[calc(100vh-330px)] min-h-[260px]">
                   <thead>
                     <tr>
                       <SortTh k="name" sort={sort} onSort={setSort}>
-                        Jogo
+                        {t('common.game')}
                       </SortTh>
                       <SortTh k="played" sort={sort} onSort={setSort} right>
-                        Última partida
+                        {t('library.lastPlayed')}
                       </SortTh>
                       <SortTh k="size" sort={sort} onSort={setSort} right>
-                        Tamanho
+                        {t('common.size')}
                       </SortTh>
                     </tr>
                   </thead>
@@ -120,8 +121,8 @@ export default function LibraryPage() {
                         <Td right>
                           {bytes(g) === null || bytes(g) === undefined ? '—' : size(bytes(g)!)}
                           {measured(g) === undefined && g.declared !== null && (
-                            <span className="block text-[12px] text-mute" data-tip="Valor informado pela loja. A pasta ainda não foi medida.">
-                              pela loja
+                            <span className="block text-[12px] text-mute" data-tip={t('library.byStoreTip')}>
+                              {t('library.byStore')}
                             </span>
                           )}
                         </Td>
@@ -130,11 +131,10 @@ export default function LibraryPage() {
                   </tbody>
                 </Table>
                 <p className="num mt-3 text-[13px] text-mute">
-                  {plural(rows.length, 'jogo', 'jogos')}, {size(total)} no total.
-                  {running && sizes.data?.current && ` Medindo ${sizes.data.current}.`}
+                  {t('library.total', { n: rows.length, size: size(total), current: running && sizes.data?.current ? t('library.measuring', { name: sizes.data.current }) : '' })}
                 </p>
               </Card>
-              {game ? <Detail key={game.id} g={game} measured={sizes.data?.sizes[game.id]} onCleaned={() => void measure(false)} /> : <Card><Empty icon={Gamepad2} title="Escolha um jogo">Os saves, a pasta de instalação e o que pode ser limpo aparecem aqui.</Empty></Card>}
+              {game ? <Detail key={game.id} g={game} measured={sizes.data?.sizes[game.id]} onCleaned={() => void measure(false)} /> : <Card><Empty icon={Gamepad2} title={t('library.pick')}>{t('library.pickHint')}</Empty></Card>}
             </div>
           )
         }
@@ -146,35 +146,36 @@ export default function LibraryPage() {
 const open = (target: string) => void api('app.reveal', { target }).catch((e: unknown) => toast.error(errorText(e)))
 
 function Detail({ g, measured: m, onCleaned }: { g: Game; measured: GameSizes['sizes'][string] | undefined; onCleaned: () => void }) {
+  const { t } = useI18n()
   const q = useApi('library.detail', { id: g.id })
   const launch = async () => {
     try {
       await api('library.launch', { id: g.id })
-      toast.info(`Abrindo ${g.name}.`)
+      toast.info(t('library.opening', { name: g.name }))
     } catch (e) {
       toast.error(errorText(e))
     }
   }
   return (
-    <Card eyebrow={STORES[g.store]} title={g.name} action={q.data?.running && <Badge tone="ok">Aberto agora</Badge>}>
+    <Card eyebrow={STORES[g.store]} title={g.name} action={q.data?.running && <Badge tone="ok">{t('library.running')}</Badge>}>
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" icon={Play} tip={g.launch ? undefined : 'Esta loja não informa como iniciar o jogo. O alkaline abre o programa da pasta dele.'} onClick={() => void launch()}>
-          Jogar
+        <Button variant="primary" icon={Play} tip={g.launch ? undefined : t('library.noLaunch')} onClick={() => void launch()}>
+          {t('library.play')}
         </Button>
         <Button icon={FolderOpen} onClick={() => open(g.path)}>
-          Pasta do jogo
+          {t('library.folder')}
         </Button>
         <Button icon={SlidersHorizontal} onClick={() => go('games.profiles', JSON.stringify({ name: g.name, game: g.id }))}>
-          Criar perfil
+          {t('library.newProfile')}
         </Button>
       </div>
       <div className="mt-5 grid grid-cols-2 gap-6">
-        <Stat label="Tamanho no disco" value={m ? size(m.bytes) : '—'} hint={!m ? 'Aguardando a medição' : m.workshop > 0 ? `${size(m.workshop)} da Oficina Steam` : plural(m.files, 'arquivo', 'arquivos')} />
-        <Stat label="Informado pela loja" value={g.declared === null ? '—' : size(g.declared)} />
+        <Stat label={t('library.sizeOnDisk')} value={m ? size(m.bytes) : '—'} hint={!m ? t('library.waiting') : m.workshop > 0 ? t('library.workshop', { size: size(m.workshop) }) : t('common.files', { n: m.files })} />
+        <Stat label={t('library.declared')} value={g.declared === null ? '—' : size(g.declared)} />
       </div>
       <p className="selectable mt-3 text-[12.5px] break-all text-mute">{g.path}</p>
       <div className="mt-5 border-t border-line-soft pt-5">
-        <Resolve q={q} loading="Procurando saves e arquivos temporários">
+        <Resolve q={q} loading={t('library.detailLoading')}>
           {(d) => (
             <>
               <Saves d={d} />
@@ -188,11 +189,12 @@ function Detail({ g, measured: m, onCleaned }: { g: Game; measured: GameSizes['s
 }
 
 function Saves({ d }: { d: GameDetail }) {
+  const { t } = useI18n()
   return (
     <section>
-      <h3 className="mb-2 font-medium">Saves e configurações</h3>
+      <h3 className="mb-2 font-medium">{t('library.saves')}</h3>
       {d.saves.length === 0 ? (
-        <p className="text-[13px] text-mute">Nenhuma pasta reconhecida nos lugares comuns. Alguns jogos guardam tudo na nuvem ou dentro da própria pasta.</p>
+        <p className="text-[13px] text-mute">{t('library.noSaves')}</p>
       ) : (
         <ul className="flex flex-col">
           {d.saves.map((s) => (
@@ -202,14 +204,14 @@ function Saves({ d }: { d: GameDetail }) {
                   <span className="truncate text-[13px]" data-tip={s.path}>
                     {s.path}
                   </span>
-                  {!s.certain && <Badge tip="A pasta foi encontrada pelo nome parecido. Confira antes de copiar ou apagar.">Provável</Badge>}
+                  {!s.certain && <Badge tip={t('library.likelyTip')}>{t('library.likely')}</Badge>}
                 </div>
                 <div className="num text-[12.5px] text-mute">
-                  {s.source}, {size(s.bytes)}, {plural(s.files, 'arquivo', 'arquivos')}
-                  {s.modified > 0 && `, alterado ${ago(s.modified)}`}
+                  {s.source}, {size(s.bytes)}, {t('common.files', { n: s.files })}
+                  {s.modified > 0 && t('library.changed', { when: ago(s.modified) })}
                 </div>
               </div>
-              <IconButton icon={FolderOpen} label={`Abrir ${s.path}`} onClick={() => open(s.path)} />
+              <IconButton icon={FolderOpen} label={t('library.open', { path: s.path })} onClick={() => open(s.path)} />
             </li>
           ))}
         </ul>
@@ -219,6 +221,7 @@ function Saves({ d }: { d: GameDetail }) {
 }
 
 function Junk({ g, d, onCleaned }: { g: Game; d: GameDetail; onCleaned: () => void }) {
+  const { t } = useI18n()
   const [off, setOff] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [freed, setFreed] = useState<string | null>(null)
@@ -226,15 +229,15 @@ function Junk({ g, d, onCleaned }: { g: Game; d: GameDetail; onCleaned: () => vo
   const total = picked.reduce((t, j) => t + j.bytes, 0)
   const clean = async () => {
     const ok = await ask({
-      title: `Liberar ${size(total)}?`,
-      body: 'São registros, relatórios de falha e caches que o jogo recria sozinho. Os saves não são tocados. A primeira abertura depois da limpeza pode demorar um pouco mais.',
-      confirm: 'Limpar',
+      title: t('library.cleanTitle', { size: size(total) }),
+      body: t('library.cleanBody'),
+      confirm: t('common.clean'),
     })
     if (!ok) return
     setBusy(true)
     try {
       const r = await api('library.clean', { id: g.id, items: picked.map((j) => j.id) })
-      setFreed(`${size(r.bytes)} liberados em ${plural(r.files, 'arquivo', 'arquivos')}.${r.kept ? ` ${plural(r.kept, 'arquivo em uso foi mantido', 'arquivos em uso foram mantidos')}.` : ''}`)
+      setFreed(t('library.freed', { size: size(r.bytes), n: r.files, kept: r.kept ? ` ${t('library.kept', { n: r.kept })}.` : '' }))
       onCleaned()
     } catch (e) {
       toast.error(errorText(e))
@@ -244,14 +247,14 @@ function Junk({ g, d, onCleaned }: { g: Game; d: GameDetail; onCleaned: () => vo
   }
   return (
     <section className="mt-6">
-      <h3 className="mb-2 font-medium">Pode ser limpo</h3>
+      <h3 className="mb-2 font-medium">{t('library.canClean')}</h3>
       {freed && (
         <div className="mb-3" role="status">
           <Note>{freed}</Note>
         </div>
       )}
       {d.junk.length === 0 ? (
-        <p className="text-[13px] text-mute">Nenhum registro, relatório de falha ou cache encontrado para este jogo.</p>
+        <p className="text-[13px] text-mute">{t('library.noJunk')}</p>
       ) : (
         <>
           <ul className="flex flex-col">
@@ -280,9 +283,9 @@ function Junk({ g, d, onCleaned }: { g: Game; d: GameDetail; onCleaned: () => vo
             ))}
           </ul>
           <div className="mt-3 flex items-center justify-between gap-4">
-            <span className="text-[13px] text-mute">{d.running ? 'Feche o jogo antes de limpar.' : `${num(picked.length)} de ${num(d.junk.length)} selecionados`}</span>
+            <span className="text-[13px] text-mute">{d.running ? t('library.closeFirst') : t('library.selected', { n: num(picked.length), total: num(d.junk.length) })}</span>
             <Button icon={Trash2} busy={busy} disabled={!picked.length || d.running} onClick={() => void clean()}>
-              Limpar {size(total)}
+              {t('library.clean', { size: size(total) })}
             </Button>
           </div>
         </>

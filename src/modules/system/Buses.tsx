@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Badge, Card, Empty, Note, Page, Resolve, SearchInput, Segmented, Table, Td, Term, Th, Tr } from '@/components/ui'
-import { fold, num, plural } from '@/lib/format'
+import { useI18n } from '@/i18n'
+import { byName, fold, num } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import type { PciDevice, PcieLink, UsbDevice } from '@/types/ipc'
 
@@ -8,18 +9,19 @@ export const linkText = (l: PcieLink) => `${l.gen}.0 x${l.width}`
 const usbSpeed = (m: number) => (m >= 1000 ? `${num(m / 1000, 1, 0)} Gb/s` : `${num(m, 1, 0)} Mb/s`)
 
 export default function Buses() {
+  const { t } = useI18n()
   const q = useApi('system.buses', undefined, { every: 15_000 })
   const [bus, setBus] = useState<'pcie' | 'usb'>('pcie')
   const [find, setFind] = useState('')
   return (
     <Page
-      title="PCIe e USB"
-      subtitle="A velocidade que cada dispositivo negociou de fato, comparada ao que ele suporta"
+      title={t('buses.title')}
+      subtitle={t('buses.subtitle')}
       action={
         <>
-          <SearchInput value={find} onChange={setFind} placeholder="Filtrar dispositivos" className="w-56" />
+          <SearchInput value={find} onChange={setFind} placeholder={t('buses.filter')} className="w-56" />
           <Segmented
-            label="Barramento"
+            label={t('gpu.bus')}
             options={[
               { value: 'pcie', label: `PCIe${q.data ? ` · ${q.data.pcie.length}` : ''}` },
               { value: 'usb', label: `USB${q.data ? ` · ${q.data.usb.filter((u) => !u.isHub).length}` : ''}` },
@@ -30,7 +32,7 @@ export default function Buses() {
         </>
       }
     >
-      <Resolve q={q} loading="Lendo os barramentos">
+      <Resolve q={q} loading={t('buses.loading')}>
         {(d) => (bus === 'pcie' ? <Pcie list={d.pcie} find={find} /> : <Usb list={d.usb} find={find} />)}
       </Resolve>
     </Page>
@@ -38,34 +40,35 @@ export default function Buses() {
 }
 
 function Pcie({ list, find }: { list: PciDevice[]; find: string }) {
+  const { t } = useI18n()
   const shown = useMemo(() => {
     const f = fold(find)
     return list
       .filter((d) => fold(`${d.name} ${d.class}`).includes(f))
-      .sort((a, b) => Number(b.narrow) - Number(a.narrow) || b.link.maxWidth - a.link.maxWidth || a.name.localeCompare(b.name))
+      .sort((a, b) => Number(b.narrow) - Number(a.narrow) || b.link.maxWidth - a.link.maxWidth || byName(a.name, b.name))
   }, [list, find])
   const narrow = list.filter((d) => d.narrow)
   return (
     <>
       {narrow.length > 0 && (
         <Note tone="warn">
-          {plural(narrow.length, 'dispositivo usa', 'dispositivos usam')} menos pistas do que suporta. Em desktop, confira o slot e o encaixe da placa.
+          {t('buses.narrow', { n: narrow.length })}
         </Note>
       )}
       <Card>
         {shown.length === 0 ? (
-          <Empty title="Nenhum dispositivo encontrado" />
+          <Empty title={t('buses.none')} />
         ) : (
           <Table>
             <thead>
               <tr>
-                <Th>Dispositivo</Th>
-                <Th>Tipo</Th>
+                <Th>{t('common.device')}</Th>
+                <Th>{t('common.type')}</Th>
                 <Th>
-                  <Term k="PCIe">Atual</Term>
+                  <Term k="PCIe">{t('common.current')}</Term>
                 </Th>
-                <Th>Máximo</Th>
-                <Th>Situação</Th>
+                <Th>{t('common.maximum')}</Th>
+                <Th>{t('common.status')}</Th>
               </tr>
             </thead>
             <tbody>
@@ -82,11 +85,11 @@ function Pcie({ list, find }: { list: PciDevice[]; find: string }) {
                   </Td>
                   <Td>
                     {d.narrow ? (
-                      <Badge tone="warn">Menos pistas</Badge>
+                      <Badge tone="warn">{t('buses.fewerLanes')}</Badge>
                     ) : d.slow ? (
-                      <Badge tip="A maioria dos dispositivos reduz a geração em repouso e sobe quando há uso.">Economia de energia</Badge>
+                      <Badge tip={t('buses.powerSavingTip')}>{t('buses.powerSaving')}</Badge>
                     ) : (
-                      <span className="text-mute">No máximo</span>
+                      <span className="text-mute">{t('buses.atMax')}</span>
                     )}
                   </Td>
                 </Tr>
@@ -100,28 +103,29 @@ function Pcie({ list, find }: { list: PciDevice[]; find: string }) {
 }
 
 function Usb({ list, find }: { list: UsbDevice[]; find: string }) {
+  const { t } = useI18n()
   const [hubs, setHubs] = useState(false)
   const shown = useMemo(() => {
     const f = fold(find)
     return list
       .filter((d) => (hubs || !d.isHub) && fold(`${d.name} ${d.class} ${d.hub}`).includes(f))
-      .sort((a, b) => Number(b.belowCapability) - Number(a.belowCapability) || (b.speedMbps ?? 0) - (a.speedMbps ?? 0) || a.name.localeCompare(b.name))
+      .sort((a, b) => Number(b.belowCapability) - Number(a.belowCapability) || (b.speedMbps ?? 0) - (a.speedMbps ?? 0) || byName(a.name, b.name))
   }, [list, find, hubs])
   const slow = list.filter((d) => d.belowCapability)
   return (
     <>
       {slow.length > 0 && (
         <Note tone="warn">
-          {plural(slow.length, 'dispositivo aceita', 'dispositivos aceitam')} USB 3 mas está em porta ou cabo USB 2. Troque para uma porta SuperSpeed.
+          {t('buses.slow', { n: slow.length })}
         </Note>
       )}
       <Card
         action={
           <Segmented
-            label="Mostrar hubs"
+            label={t('buses.showHubs')}
             options={[
-              { value: 0, label: 'Dispositivos' },
-              { value: 1, label: 'Com hubs' },
+              { value: 0, label: t('buses.devices') },
+              { value: 1, label: t('buses.withHubs') },
             ]}
             value={hubs ? 1 : 0}
             onChange={(v) => setHubs(v === 1)}
@@ -129,17 +133,17 @@ function Usb({ list, find }: { list: UsbDevice[]; find: string }) {
         }
       >
         {shown.length === 0 ? (
-          <Empty title="Nenhum dispositivo USB encontrado" />
+          <Empty title={t('buses.noUsb')} />
         ) : (
           <Table>
             <thead>
               <tr>
-                <Th>Dispositivo</Th>
-                <Th>Tipo</Th>
-                <Th>Porta</Th>
-                <Th>Identificação</Th>
-                <Th right>Velocidade</Th>
-                <Th>Situação</Th>
+                <Th>{t('common.device')}</Th>
+                <Th>{t('common.type')}</Th>
+                <Th>{t('common.port')}</Th>
+                <Th>{t('buses.id')}</Th>
+                <Th right>{t('common.speed')}</Th>
+                <Th>{t('common.status')}</Th>
               </tr>
             </thead>
             <tbody>
@@ -157,7 +161,7 @@ function Usb({ list, find }: { list: UsbDevice[]; find: string }) {
                     {d.speedMbps === null ? '—' : usbSpeed(d.speedMbps)}
                     <div className="text-[12px] text-mute">USB {d.version}</div>
                   </Td>
-                  <Td>{d.belowCapability ? <Badge tone="warn">Abaixo do suportado</Badge> : <span className="text-mute">Normal</span>}</Td>
+                  <Td>{d.belowCapability ? <Badge tone="warn">{t('buses.below')}</Badge> : <span className="text-mute">{t('buses.normal')}</span>}</Td>
                 </Tr>
               ))}
             </tbody>

@@ -1,32 +1,33 @@
 import { History, ShieldPlus, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import { Badge, Button, Card, Empty, Note, Page, Resolve, ask } from '@/components/ui'
+import { useI18n, type PlainKey } from '@/i18n'
 import { loadApp, openExternal, useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
-import { dateTime, plural } from '@/lib/format'
+import { dateTime } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
 import { toast } from '@/lib/toast'
 import type { ChangeEntry, RestorePoints } from '@/types/ipc'
 
-/** Nome de cada módulo como a pessoa o conhece na interface. */
-const MODULES: Record<string, string> = {
-  overview: 'Auditoria de Saúde',
-  assistant: 'PC novo',
-  optimizer: 'Otimizador',
-  startup: 'Inicialização',
-  usbcom: 'USB e COM',
-  tuning: 'Limite da GPU',
-  eco: 'Modo Eco',
-  fans: 'Ventoinhas',
-  profiles: 'Perfis de jogo',
-  drivers: 'Drivers',
-  remote: 'Painel remoto',
-  autostart: 'Abrir com o Windows',
-  app: 'alkaline',
+/** Name of each module as people know it in the interface. */
+const MODULES: Record<string, PlainKey> = {
+  overview: 'restore.audit',
+  assistant: 'nav.overview.newpc.title',
+  optimizer: 'nav.tools.optimizer.title',
+  startup: 'nav.tools.startup.title',
+  usbcom: 'nav.tools.usbcom.title',
+  tuning: 'nav.bench.tuning.title',
+  eco: 'nav.bench.eco.title',
+  fans: 'nav.bench.fans.title',
+  profiles: 'restore.profiles',
+  drivers: 'nav.tools.drivers.title',
+  remote: 'nav.tools.remote.title',
+  autostart: 'restore.autostart',
 }
 
 export default function Changes() {
+  const { t } = useI18n()
   const q = useApi('app.changes')
   const lost = useApp()?.lostHistory
   const [busy, setBusy] = useState<number | 'all' | null>(null)
@@ -42,7 +43,7 @@ export default function Changes() {
     setBusy(c.id)
     try {
       await api('app.revert', { id: c.id })
-      toast.ok(c.needsReboot ? 'Valor original restaurado. Reinicie o PC para concluir.' : 'Valor original restaurado.')
+      toast.ok(c.needsReboot ? t('restore.doneReboot') : t('restore.done'))
     } catch (e) {
       fail(e)
     }
@@ -51,16 +52,16 @@ export default function Changes() {
 
   const revertAll = async () => {
     const ok = await ask({
-      title: 'Restaurar o estado original?',
-      body: `${plural(active.length, 'alteração volta', 'alterações voltam')} ao valor que existia antes do alkaline, da mais recente para a mais antiga.`,
-      confirm: 'Restaurar tudo',
+      title: t('restore.askTitle'),
+      body: t('restore.askBody', { n: active.length }),
+      confirm: t('restore.all'),
     })
     if (!ok) return
     setBusy('all')
     try {
       const r = await api('app.revertAll')
-      if (r.errors.length) toast.error(`${plural(r.count, 'item restaurado', 'itens restaurados')}. Falhou: ${r.errors.join('; ')}`)
-      else toast.ok(`${plural(r.count, 'item restaurado', 'itens restaurados')}.`)
+      if (r.errors.length) toast.error(t('restore.someFailed', { n: r.count, list: r.errors.join('; ') }))
+      else toast.ok(`${t('restore.restored', { n: r.count })}.`)
     } catch (e) {
       toast.error(errorText(e))
     }
@@ -69,11 +70,11 @@ export default function Changes() {
 
   return (
     <Page
-      title="Restaurar"
-      subtitle="Tudo que o alkaline alterou no Windows, com o valor original guardado antes de cada mudança"
+      title={t('restore.title')}
+      subtitle={t('restore.subtitle')}
       action={
         <Button variant="primary" icon={Undo2} busy={busy === 'all'} disabled={!active.length || busy !== null} onClick={() => void revertAll()}>
-          Restaurar Estado Original
+          {t('restore.button')}
         </Button>
       }
     >
@@ -82,43 +83,43 @@ export default function Changes() {
           tone="warn"
           action={
             <Button size="sm" onClick={() => void api('app.reveal', { target: lost }).catch((e) => toast.error(errorText(e)))}>
-              Mostrar arquivo
+              {t('restore.showFile')}
             </Button>
           }
         >
-          O histórico anterior estava danificado e não pôde ser lido. O alkaline guardou uma cópia dele e começou outro.
+          {t('restore.lost')}
         </Note>
       )}
       <Resolve q={q}>
         {() =>
           list.length === 0 ? (
             <Card>
-              <Empty icon={History} title="Nenhuma alteração até agora">
-                Quando você aplicar um ajuste, ele aparece aqui com um botão para desfazer.
+              <Empty icon={History} title={t('restore.none')}>
+                {t('restore.noneHint')}
               </Empty>
             </Card>
           ) : (
-            <Card title={active.length ? plural(active.length, 'alteração ativa', 'alterações ativas') : 'Nenhuma alteração ativa'}>
+            <Card title={active.length ? t('restore.active', { n: active.length }) : t('restore.noneActive')}>
               <ul>
                 {list.map((c) => (
                   <li key={c.id} className="flex items-center gap-4 border-b border-line-soft py-3 last:border-0 last:pb-0">
                     <div className="min-w-0 flex-1">
                       <div className="font-medium">{c.title}</div>
                       <div className="num truncate text-[13px] text-mute" data-tip={c.target}>
-                        {MODULES[c.module] ?? c.module} · {dateTime(c.ts)}
+                        {MODULES[c.module] ? t(MODULES[c.module]!) : 'alkaline'} · {dateTime(c.ts)}
                       </div>
                     </div>
                     {c.status === 'reverted' ? (
-                      <Badge>Desfeita{c.revertedTs ? ` em ${dateTime(c.revertedTs)}` : ''}</Badge>
+                      <Badge>{t('restore.undone', { when: c.revertedTs ? t('restore.on', { when: dateTime(c.revertedTs) }) : '' })}</Badge>
                     ) : (
                       <>
                         {c.status === 'pending' && (
-                          <Badge tone="warn" tip="O alkaline foi interrompido durante esta alteração. Desfazer garante o valor original.">
-                            Incompleta
+                          <Badge tone="warn" tip={t('restore.incompleteTip')}>
+                            {t('restore.incomplete')}
                           </Badge>
                         )}
                         <Button size="sm" icon={Undo2} busy={busy === c.id} disabled={busy !== null} onClick={() => void revert(c)}>
-                          Desfazer
+                          {t('restore.undo')}
                         </Button>
                       </>
                     )}
@@ -130,13 +131,14 @@ export default function Changes() {
         }
       </Resolve>
       <RestorePointsCard />
-      <Note>O histórico fica em rollback_history.json, na pasta de dados do alkaline. Apagar esse arquivo impede o desfazer.</Note>
+      <Note>{t('restore.fileNote')}</Note>
     </Page>
   )
 }
 
-/** Pontos de Restauração do próprio Windows: uma rede de segurança a mais, para o sistema inteiro. */
+/** Windows' own Restore Points: one more safety net, for the whole system. */
 function RestorePointsCard() {
+  const { t } = useI18n()
   const elevated = useApp()?.elevated ?? false
   const q = useApi('app.restorePoints', undefined, { enabled: elevated })
   const [busy, setBusy] = useState(false)
@@ -144,7 +146,7 @@ function RestorePointsCard() {
     setBusy(true)
     try {
       const p = await api('app.createRestorePoint', { name: 'alkaline' })
-      toast.ok(`Ponto de restauração "${p.name}" criado.`)
+      toast.ok(t('restore.pointCreated', { name: p.name }))
     } catch (e) {
       toast.error(errorText(e))
     }
@@ -153,53 +155,54 @@ function RestorePointsCard() {
   }
   return (
     <Card
-      title="Pontos de Restauração do Windows"
-      subtitle="Guardam o Registro, os drivers e os arquivos do sistema. Úteis antes de trocar drivers ou aplicar muitos ajustes."
+      title={t('restore.points')}
+      subtitle={t('restore.pointsHint')}
       action={
         elevated ? (
           <Button icon={ShieldPlus} busy={busy} onClick={() => void create()}>
-            {busy ? 'Criando, leva até um minuto' : 'Criar ponto de restauração'}
+            {busy ? t('restore.creating') : t('restore.create')}
           </Button>
         ) : (
           <Button icon={ShieldPlus} onClick={() => void elevate()}>
-            Reiniciar como Admin para criar
+            {t('restore.createAsAdmin')}
           </Button>
         )
       }
     >
       {elevated ? (
-        <Resolve q={q} loading="Lendo os pontos de restauração">
+        <Resolve q={q} loading={t('restore.loadingPoints')}>
           {(d) => <Points d={d} />}
         </Resolve>
       ) : (
-        <p className="text-[13.5px] text-mute">O Windows só deixa um Administrador ver e criar pontos de restauração.</p>
+        <p className="text-[13.5px] text-mute">{t('restore.pointsAdmin')}</p>
       )}
     </Card>
   )
 }
 
 function Points({ d }: { d: RestorePoints }) {
+  const { t } = useI18n()
   if (d.enabled === false) {
     return (
       <Note
         tone="warn"
         action={
           <Button size="sm" onClick={() => void openExternal('SystemPropertiesProtection.exe')}>
-            Abrir Proteção do Sistema
+            {t('restore.openProtection')}
           </Button>
         }
       >
-        A Proteção do Sistema está desligada, então o Windows não cria pontos de restauração.
+        {t('restore.protectionOff')}
       </Note>
     )
   }
-  if (!d.points.length) return <p className="text-[13.5px] text-mute">Nenhum ponto de restauração guardado.</p>
+  if (!d.points.length) return <p className="text-[13.5px] text-mute">{t('restore.noPoints')}</p>
   return (
     <ul>
       {d.points.slice(0, 6).map((p) => (
         <li key={p.id} className="flex items-center justify-between gap-4 border-b border-line-soft py-2.5 last:border-0 last:pb-0">
-          <span className="truncate">{p.name || 'Sem nome'}</span>
-          <span className="num shrink-0 text-[13px] text-mute">{p.ts ? dateTime(p.ts) : 'Data não informada'}</span>
+          <span className="truncate">{p.name || t('restore.noName')}</span>
+          <span className="num shrink-0 text-[13px] text-mute">{p.ts ? dateTime(p.ts) : t('restore.noDate')}</span>
         </li>
       ))}
     </ul>

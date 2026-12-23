@@ -10,6 +10,7 @@ export {
   Select,
   SettingRow,
   Slider,
+  TempInput,
   TextInput,
   Toggle,
   type Option,

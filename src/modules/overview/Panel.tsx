@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
 import { useMemo, useState } from 'react'
 import { BigSensor, Card, Legend, LineChart, Meter, Page, Segmented, SensorText, Term, toneFor, type ChartSeries } from '@/components/ui'
+import { t, useI18n, type PlainKey } from '@/i18n'
 import { useConfig } from '@/lib/app'
-import { clock, diskSize, mem, money, num, pct, plural, watts } from '@/lib/format'
+import { clock, diskSize, mem, money, num, pct, tempShort, watts } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import { primaryGpu, useLive, val } from '@/lib/telemetry'
@@ -10,8 +11,9 @@ import type { CpuLive, GpuLive, Limit, Point, SensorValue } from '@/types/ipc'
 import { AuditCard } from './AuditCard'
 
 export default function Panel() {
+  const { t } = useI18n()
   return (
-    <Page title="Visão Geral" subtitle="Auditoria e diagnóstico de saúde do sistema em tempo real">
+    <Page title={t('panel.title')} subtitle={t('panel.subtitle')}>
       <div className="grid grid-cols-6 gap-5">
         <ThermalCard className="col-span-6 xl:col-span-4" />
         <AuditCard className="col-span-6 xl:col-span-2" />
@@ -36,11 +38,12 @@ const WINDOWS = [
 const track = (p: Point[], k: 'cpuTemp' | 'gpuTemp' | 'gpuHotspot') => p.map((x) => x[k])
 
 function ThermalCard({ className }: { className?: string }) {
+  const { t } = useI18n()
   const { points, snapshot: s } = useLive()
   const [minutes, setMinutes] = useState<1 | 5 | 15>(5)
   const g = primaryGpu(s)
   const interval = useConfig()?.intervalMs ?? 1000
-  // Nem toda GPU informa hotspot. Nesse caso a curva é a do núcleo, com o nome certo.
+  // Not every GPU reports a hotspot. When it doesn't, the curve is the core's, with the right name.
   const hotspot = points.some((p) => p.gpuHotspot !== null)
   const { times, series } = useMemo(() => {
     const from = (points.at(-1)?.ts ?? 0) - minutes * 60_000
@@ -59,14 +62,14 @@ function ThermalCard({ className }: { className?: string }) {
 
   return (
     <Card
-      title="Fluxo Térmico & Temperaturas"
+      title={t('panel.thermal')}
       className={className ?? ''}
       action={
         <>
-          <Legend series={[...series].reverse()} format={(v) => `(${num(v)}°C)`} />
+          <Legend series={[...series].reverse()} format={(v) => `(${tempShort(v)})`} />
           {missing.map((m) => (
             <span key={m.name} className="inline-flex items-center gap-1.5 text-[13px] text-mute">
-              {m.name} {g?.asleep && m.name === 'GPU' ? <span className="text-[12.5px]">em repouso</span> : <SensorText value={m.value} format={(v) => v} />}
+              {m.name} {g?.asleep && m.name === 'GPU' ? <span className="text-[12.5px]">{t('panel.asleepLower')}</span> : <SensorText value={m.value} format={(v) => v} />}
             </span>
           ))}
         </>
@@ -75,7 +78,7 @@ function ThermalCard({ className }: { className?: string }) {
       <LineChart
         times={times}
         series={series}
-        label="Temperaturas da CPU e da GPU ao longo do tempo"
+        label={t('panel.thermalLabel')}
         height="fill"
         className="min-h-52"
         min={20}
@@ -84,7 +87,7 @@ function ThermalCard({ className }: { className?: string }) {
         windowMs={minutes * 60_000}
         maxGap={interval * 4}
       />
-      <Segmented className="mt-3 self-start" label="Período" options={WINDOWS} value={minutes} onChange={setMinutes} />
+      <Segmented className="mt-3 self-start" label={t('common.period')} options={WINDOWS} value={minutes} onChange={setMinutes} />
     </Card>
   )
 }
@@ -127,46 +130,47 @@ function Stat({
 
 const Dot = () => <span aria-hidden>·</span>
 
-const LIMITS: Record<Limit, string> = {
-  thermal: 'temperatura',
-  power: 'limite de energia',
-  current: 'corrente',
-  vrm: 'VRM',
-  reliability: 'tensão',
-  policy: 'política de energia',
+const LIMITS: Record<Limit, PlainKey> = {
+  thermal: 'limit.thermal',
+  power: 'limit.power',
+  current: 'limit.current',
+  vrm: 'limit.vrm',
+  reliability: 'limit.reliability',
+  policy: 'limit.policy',
 }
 
-export const limitText = (l: Limit[]) => l.map((x) => LIMITS[x]).join(', ')
+export const limitText = (l: Limit[]) => l.map((x) => t(LIMITS[x])).join(', ')
 
 function throttling(c: CpuLive): ReactNode {
-  if (c.limitsKnown) return c.limits.length ? <span className="text-warn">{limitText(c.limits)}</span> : 'Nenhum'
-  // Sem leitura dos registradores, o Windows ainda informa quando limita a frequência máxima.
+  if (c.limitsKnown) return c.limits.length ? <span className="text-warn">{limitText(c.limits)}</span> : t('limit.none')
+  // Without access to the registers, Windows still tells when it limits the maximum frequency.
   const p = val(c.perfLimit)
-  if (p !== null) return p < 100 ? <span className="text-warn">limite de {num(p)}% pelo Windows</span> : 'Nenhum pelo Windows'
+  if (p !== null) return p < 100 ? <span className="text-warn">{t('limit.windows', { p: num(p) })}</span> : t('limit.noneWindows')
   return <SensorText value={c.perfLimit} format={(v) => v} />
 }
 
 function CpuCard() {
+  const { t } = useI18n()
   const c = useLive().snapshot?.cpu
   const info = useApi('system.info').data
   return (
     <Stat
       title="CPU"
-      model={c?.name ?? 'Lendo'}
+      model={c?.name ?? t('common.reading')}
       tab="hw.system"
-      big={<BigSensor value={c?.temp} format={(v) => `${num(v)}°C`} />}
+      big={<BigSensor value={c?.temp} format={tempShort} />}
       line={
         <>
           <SensorText value={c?.clockMhz} format={clock} /> <Dot /> <SensorText value={c?.powerW} format={watts} />
           {info && (
             <>
-              <Dot /> <span>{plural(info.cpu.topology.cores, 'Núcleo', 'Núcleos')}</span>
+              <Dot /> <span>{t('panel.cores', { n: info.cpu.topology.cores })}</span>
             </>
           )}
         </>
       }
-      load={<SensorText value={c?.load} format={(v) => `${num(v)}% carga`} />}
-      meter={<Meter value={val(c?.load)} label="Carga da CPU" />}
+      load={<SensorText value={c?.load} format={(v) => t('panel.load', { v: num(v) })} />}
+      meter={<Meter value={val(c?.load)} label={t('panel.cpuLoad')} />}
       foot={
         <>
           <Term k="Throttling" />: {c ? throttling(c) : '—'}
@@ -177,32 +181,33 @@ function CpuCard() {
 }
 
 function gpuBig(g: GpuLive | undefined): ReactNode {
-  if (g?.asleep) return <span className="text-[24px] text-mute">Em repouso</span>
-  return <BigSensor value={g?.temp} format={(v) => `${num(v)}°C`} />
+  if (g?.asleep) return <span className="text-[24px] text-mute">{t('panel.asleep')}</span>
+  return <BigSensor value={g?.temp} format={tempShort} />
 }
 
 function GpuCard() {
+  const { t } = useI18n()
   const g = primaryGpu(useLive().snapshot)
   const used = val(g?.vramUsed)
   const total = val(g?.vramTotal)
   return (
     <Stat
       title="GPU"
-      model={g?.name ?? 'Lendo'}
+      model={g?.name ?? t('common.reading')}
       tab="hw.gpu"
       big={gpuBig(g)}
       line={
         g?.asleep ? (
-          'Desligada para poupar energia'
+          t('panel.gpuOff')
         ) : (
           <>
             <SensorText value={g?.coreMhz} format={(v) => `${num(v)} MHz`} /> <Dot /> <SensorText value={g?.powerW} format={watts} /> <Dot />{' '}
-            <Term k="Hotspot">Hotspot</Term> <SensorText value={g?.hotspot} format={(v) => `${num(v)}°C`} />
+            <Term k="Hotspot">Hotspot</Term> <SensorText value={g?.hotspot} format={tempShort} />
           </>
         )
       }
-      load={g?.asleep ? '0% carga' : <SensorText value={g?.load} format={(v) => `${num(v)}% carga`} />}
-      meter={<Meter value={g?.asleep ? 0 : val(g?.load)} label="Carga da GPU" />}
+      load={g?.asleep ? t('panel.zeroLoad') : <SensorText value={g?.load} format={(v) => t('panel.load', { v: num(v) })} />}
+      meter={<Meter value={g?.asleep ? 0 : val(g?.load)} label={t('panel.gpuLoad')} />}
       foot={
         <>
           <Term k="VRAM" />: {used !== null && total !== null ? `${num(used / 1024 ** 3, 1)} / ${num(total / 1024 ** 3, 1)} GB` : <SensorText value={g?.vramUsed} format={(v) => mem(v)} />}
@@ -213,19 +218,20 @@ function GpuCard() {
 }
 
 function StorageCard() {
+  const { t } = useI18n()
   const q = useApi('disks.list', undefined, { every: 60_000 })
   const main = q.data?.disks.find((d) => d.disk.system) ?? q.data?.disks[0]
   const vol = q.data?.volumes.find((v) => v.system) ?? q.data?.volumes[0]
   const used = vol && vol.total > 0 ? ((vol.total - vol.free) / vol.total) * 100 : null
   const smart = main?.smart
   const link = main?.disk.link
-  const status = { healthy: 'Saudável', warning: 'Atenção', critical: 'Crítico', unknown: 'Sem S.M.A.R.T.' }[smart?.status ?? 'unknown']
-  // HDs e alguns SSDs não informam vida restante: mostra o veredito no lugar da porcentagem.
+  const status = { healthy: t('panel.healthy'), warning: t('state.warn'), critical: t('state.critical'), unknown: t('panel.noSmart') }[smart?.status ?? 'unknown']
+  // Hard drives and some SSDs don't report their remaining life: the verdict is shown instead of the percentage.
   const life = val(smart?.lifePct)
   return (
     <Stat
-      title="Armazenamento"
-      model={main ? `${main.disk.model} · ${diskSize(main.disk.size)}` : q.error ? 'Não foi possível ler' : 'Lendo'}
+      title={t('panel.storage')}
+      model={main ? `${main.disk.model} · ${diskSize(main.disk.size)}` : q.error ? t('panel.unreadable') : t('common.reading')}
       tab="hw.disks"
       big={
         life !== null ? (
@@ -238,16 +244,15 @@ function StorageCard() {
       }
       line={
         <>
-          <span>Saúde</span> <Dot /> <SensorText value={smart?.temp} format={(v) => `${num(v)}°C`} /> <Dot />{' '}
-          <SensorText value={smart?.written} format={(v) => `${num(v / 1e12, v < 1e13 ? 1 : 0)}`} /> <Term k="TBW">TBW</Term> gravados
+          <span>{t('panel.health')}</span> <Dot /> <SensorText value={smart?.temp} format={tempShort} /> <Dot />{' '}
+          <SensorText value={smart?.written} format={(v) => `${num(v / 1e12, v < 1e13 ? 1 : 0)}`} /> <Term k="TBW">TBW</Term> {t('panel.written')}
         </>
       }
-      load={used !== null && vol ? `${vol.letter} ${pct(used)} ocupado` : '—'}
-      meter={<Meter value={used} tone={toneFor(used, 90, 97)} label="Espaço ocupado" />}
+      load={used !== null && vol ? t('panel.used', { drive: vol.letter, p: pct(used) }) : '—'}
+      meter={<Meter value={used} tone={toneFor(used, 90, 97)} label={t('panel.usedLabel')} />}
       foot={
         <>
-          Interface: {link ? `PCIe ${link.gen}.0 x${link.width}` : main ? main.disk.bus : '—'}
-          {vol && ` · ${mem(vol.free, 0)} livres`}
+          {t('panel.interface', { link: link ? `PCIe ${link.gen}.0 x${link.width}` : main ? main.disk.bus : '—', free: vol ? t('panel.free', { size: mem(vol.free, 0) }) : '' })}
         </>
       }
     />
@@ -255,25 +260,26 @@ function StorageCard() {
 }
 
 function BlackboxCard() {
+  const { t } = useI18n()
   const { points } = useLive()
   const st = useApi('blackbox.status', undefined, { every: 5000 }).data
-  // Curva da maior temperatura entre CPU e GPU, que é o que interessa em uma queda.
+  // Curve of the higher temperature between CPU and GPU, which is what matters in a crash.
   const p = points
   const hot = useMemo(() => p.map((x) => Math.max(x.cpuTemp ?? -1, x.gpuHotspot ?? x.gpuTemp ?? -1)).map((v) => (v < 0 ? null : v)), [p])
   const n = st?.anomalies.length ?? 0
   return (
     <section className="card-surface flex min-w-0 flex-col p-5">
-      <div className="text-[13px] text-mute">Gravador Caixa-Preta</div>
+      <div className="text-[13px] text-mute">{t('panel.recorder')}</div>
       <h2 className="text-[15px] leading-6 font-semibold">
         <button type="button" onClick={() => go('overview.blackbox')} className="hover:underline hover:decoration-faint hover:underline-offset-4">
-          Caixa-Preta (Últimos 15 min)
+          {t('panel.blackbox')}
         </button>
       </h2>
       <LineChart
         className="mt-3"
         times={p.map((x) => x.ts)}
-        series={[{ id: 'hot', label: 'Maior temperatura', values: hot, area: true, color: 'series-2' }]}
-        label="Maior temperatura entre CPU e GPU nos últimos 15 minutos"
+        series={[{ id: 'hot', label: t('panel.hottest'), values: hot, area: true, color: 'series-2' }]}
+        label={t('panel.hottestLabel')}
         height={64}
         windowMs={15 * 60_000}
         yAxis={false}
@@ -284,40 +290,41 @@ function BlackboxCard() {
         {!st
           ? '—'
           : st.recentIncident
-            ? <span className="text-warn">O PC reiniciou sem encerrar direito. Abra a Caixa-Preta para ver os minutos anteriores.</span>
+            ? <span className="text-warn">{t('panel.incident')}</span>
             : st.error
               ? <span className="text-warn">{st.error}</span>
-              : `Status: ${st.recording ? 'Monitoramento contínuo ativo' : 'Gravação desligada'} · ${plural(n, 'anomalia', 'anomalias')} ou falhas registradas`}
+              : t('panel.status', { state: st.recording ? t('panel.recording') : t('blackbox.off'), n })}
       </div>
     </section>
   )
 }
 
 function EnergyCard() {
+  const { t } = useI18n()
   const p = useLive().snapshot?.power
   const cfg = useConfig()
   const battery = p?.source === 'battery'
   return (
     <section className="card-surface flex min-w-0 flex-col p-5">
-      <div className="text-[13px] text-mute">Energia & Custo</div>
+      <div className="text-[13px] text-mute">{t('panel.energy')}</div>
       <h2 className="text-[15px] leading-6 font-semibold">
         <button type="button" onClick={() => go('hw.energy')} className="hover:underline hover:decoration-faint hover:underline-offset-4">
-          Consumo & Custo Estimado
+          {t('panel.energyTitle')}
         </button>
       </h2>
       <div className="num mt-1 text-[13px] text-mute">
-        Consumo atual: <SensorText value={p?.wallW} format={watts} />
-        {!battery && cfg && ` · Eficiência da fonte: ~${num(cfg.psuEfficiency)}%`}
-        {battery && ' · Medido pela bateria'}
+        {t('panel.drawNow')} <SensorText value={p?.wallW} format={watts} />
+        {!battery && cfg && t('panel.efficiency', { p: num(cfg.psuEfficiency) })}
+        {battery && t('panel.byBattery')}
       </div>
       <div className="mt-auto pt-4">
         <span className="text-[22px] leading-7 font-semibold">
-          <BigSensor value={p?.costHour} format={(v) => `${money(v)} / hora`} />
+          <BigSensor value={p?.costHour} format={(v) => t('panel.perHour', { v: money(v) })} />
         </span>{' '}
-        {val(p?.costMonth) !== null && <span className="num text-mute">(~{money(val(p?.costMonth) ?? 0)} / mês estimado)</span>}
+        {val(p?.costMonth) !== null && <span className="num text-mute">{t('panel.perMonth', { v: money(val(p?.costMonth) ?? 0) })}</span>}
         {val(p?.costHour) !== null && !!p?.missing.length && (
-          <div className="mt-1 truncate text-[12.5px] text-faint" data-tip={`Sem leitura de: ${p.missing.join(', ')}. O valor real é maior.`}>
-            Parcial: sem leitura de {p.missing.join(', ')}
+          <div className="mt-1 truncate text-[12.5px] text-faint" data-tip={t('panel.missingTip', { list: p.missing.join(', ') })}>
+            {t('panel.missing', { list: p.missing.join(', ') })}
           </div>
         )}
       </div>

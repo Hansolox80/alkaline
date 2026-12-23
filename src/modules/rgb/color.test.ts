@@ -1,20 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { cleanHex, toHex, toTint } from './color'
 
-describe('cores', () => {
-  it('lê códigos com e sem o jogo da velha', () => {
+describe('colors', () => {
+  it('reads codes with and without the hash sign', () => {
     expect(cleanHex(' ff8000 ')).toBe('#FF8000')
     expect(cleanHex('#0af0aF')).toBe('#0AF0AF')
     expect(cleanHex('#FFF')).toBeNull()
-    expect(cleanHex('azul')).toBeNull()
+    expect(cleanHex('blue')).toBeNull()
   })
-  it('converte matiz e saturação', () => {
+  it('converts hue and saturation', () => {
     expect(toHex({ hue: 0, sat: 100 })).toBe('#FF0000')
     expect(toHex({ hue: 120, sat: 100 })).toBe('#00FF00')
     expect(toHex({ hue: 240, sat: 50 })).toBe('#8080FF')
     expect(toHex({ hue: 90, sat: 0 })).toBe('#FFFFFF')
   })
-  it('vai e volta sem mudar a cor', () => {
+  it('goes back and forth without changing the color', () => {
     for (const hue of [0, 30, 75, 140, 210, 285, 359]) {
       for (const sat of [25, 60, 100]) {
         const t = toTint(toHex({ hue, sat }))
@@ -23,7 +23,7 @@ describe('cores', () => {
       }
     }
   })
-  it('guarda o matiz quando a cor é branca', () => {
+  it('keeps the hue when the color is white', () => {
     expect(toTint('#FFFFFF', 200)).toEqual({ hue: 200, sat: 0 })
   })
 })

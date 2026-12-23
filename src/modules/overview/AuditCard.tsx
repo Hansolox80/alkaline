@@ -1,8 +1,9 @@
 import { ChevronRight, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Badge, Button, Card, ErrorNote, IconButton, Loading, Modal, SeverityIcon, cn } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import { useApp } from '@/lib/app'
-import { ago, plural } from '@/lib/format'
+import { ago } from '@/lib/format'
 import { intentStore } from '@/lib/nav'
 import { useStore } from '@/lib/store'
 import type { Finding } from '@/types/ipc'
@@ -12,6 +13,7 @@ const tone = (n: number) => (n >= 75 ? 'ok' : n >= 50 ? 'warn' : 'crit')
 const ROWS = 5
 
 export function AuditCard({ className }: { className?: string }) {
+  const { t } = useI18n()
   const { data, busy, error } = useStore(auditStore)
   const [open, setOpen] = useState<string | null>(null)
 
@@ -19,7 +21,7 @@ export function AuditCard({ className }: { className?: string }) {
     const asked = intentStore.get() === 'audit'
     if (asked) intentStore.set(null)
     void runAudit(asked)
-    // Quem volta depois de mexer no Windows encontra a verificação refeita, não a de antes.
+    // Anyone coming back after changing something in Windows finds a fresh check, not the old one.
     const back = () => {
       const last = auditStore.get().data?.ts
       if (last && Date.now() - last > 5 * 60_000) void runAudit(true)
@@ -30,18 +32,18 @@ export function AuditCard({ className }: { className?: string }) {
 
   const list = data ? bySeverity(data.findings) : []
   const issues = list.filter(isIssue)
-  // Pendências primeiro; o espaço que sobra confirma o que está certo.
+  // Open issues first; the space left over confirms what is fine.
   const shown = list.slice(0, ROWS)
   const rest = list.length - shown.length
 
   return (
     <Card
-      title="Auditoria de Saúde"
+      title={t('audit.title')}
       className={cn('@container', className)}
       action={
         data && (
           <>
-            <Badge tone={tone(data.score)} tip={`Nota ${data.score} de 100. Cada pendência desconta pontos conforme a gravidade.`}>
+            <Badge tone={tone(data.score)} tip={t('audit.scoreTip', { score: data.score })}>
               <span className="num">
                 {data.score}
                 <span className="@max-[360px]:hidden"> · {scoreLabel(data.score)}</span>
@@ -49,7 +51,7 @@ export function AuditCard({ className }: { className?: string }) {
             </Badge>
             <IconButton
               icon={RefreshCw}
-              label={`Verificar de novo (última: ${ago(data.ts)})`}
+              label={t('audit.again', { when: ago(data.ts) })}
               className={cn('-mr-1 size-7', busy && '[&>svg]:animate-spin')}
               disabled={busy}
               onClick={() => void runAudit(true)}
@@ -58,7 +60,7 @@ export function AuditCard({ className }: { className?: string }) {
         )
       }
     >
-      {!data && (error ? <ErrorNote error={error} onRetry={() => void runAudit(true)} /> : <Loading text="Verificando o PC" />)}
+      {!data && (error ? <ErrorNote error={error} onRetry={() => void runAudit(true)} /> : <Loading text={t('audit.checking')} />)}
       {data && (
         <>
           <ul className="-mx-2 flex flex-1 flex-col">
@@ -81,7 +83,7 @@ export function AuditCard({ className }: { className?: string }) {
           </ul>
           {rest > 0 && (
             <Button variant="ghost" size="sm" className="mt-1 -ml-2 self-start" onClick={() => setOpen('')}>
-              {issues.length > ROWS ? `Ver mais ${plural(issues.length - ROWS, 'pendência', 'pendências')}` : `Ver mais ${plural(rest, 'item', 'itens')}`}
+              {issues.length > ROWS ? t('audit.moreIssues', { n: issues.length - ROWS }) : t('audit.moreItems', { n: rest })}
             </Button>
           )}
         </>
@@ -92,13 +94,14 @@ export function AuditCard({ className }: { className?: string }) {
 }
 
 function AuditDialog({ findings, focus, score, onClose }: { findings: Finding[]; focus: string; score: number; onClose: () => void }) {
+  const { t } = useI18n()
   const [sel, setSel] = useState(focus)
   const issues = findings.filter(isIssue)
   const rest = findings.filter((f) => !isIssue(f))
   return (
-    <Modal title={`Auditoria de Saúde · nota ${score}`} onClose={onClose} width={640} footer={<Button onClick={onClose}>Fechar</Button>}>
-      {issues.length > 0 && <Group title={plural(issues.length, 'ponto a melhorar', 'pontos a melhorar')} list={issues} sel={sel} onSel={setSel} onClose={onClose} />}
-      {rest.length > 0 && <Group title="Tudo certo" list={rest} sel={sel} onSel={setSel} onClose={onClose} />}
+    <Modal title={t('audit.dialogTitle', { score })} onClose={onClose} width={640} footer={<Button onClick={onClose}>{t('common.close')}</Button>}>
+      {issues.length > 0 && <Group title={t('audit.toImprove', { n: issues.length })} list={issues} sel={sel} onSel={setSel} onClose={onClose} />}
+      {rest.length > 0 && <Group title={t('audit.allGood')} list={rest} sel={sel} onSel={setSel} onClose={onClose} />}
     </Modal>
   )
 }
@@ -117,6 +120,7 @@ function Group({ title, list, sel, onSel, onClose }: { title: string; list: Find
 }
 
 function Item({ f, open, onToggle, onClose }: { f: Finding; open: boolean; onToggle: () => void; onClose: () => void }) {
+  const { t } = useI18n()
   const elevated = useApp()?.elevated ?? false
   const [busy, setBusy] = useState(false)
   const act = async () => {
@@ -143,10 +147,10 @@ function Item({ f, open, onToggle, onClose }: { f: Finding; open: boolean; onTog
           {f.action && (
             <div className="mt-3 flex items-center gap-3">
               <Button size="sm" variant={isIssue(f) ? 'primary' : 'secondary'} busy={busy} onClick={() => void act()}>
-                {locked ? 'Reiniciar como Admin' : f.action.label}
+                {locked ? t('common.restartAsAdmin') : f.action.label}
               </Button>
-              {locked && <span className="text-[12.5px] text-mute">Este ajuste exige o modo completo.</span>}
-              {f.action.needsReboot && !locked && <span className="text-[12.5px] text-mute">Vale depois de reiniciar o PC.</span>}
+              {locked && <span className="text-[12.5px] text-mute">{t('common.needsFullMode')}</span>}
+              {f.action.needsReboot && !locked && <span className="text-[12.5px] text-mute">{t('common.afterReboot')}</span>}
             </div>
           )}
         </div>

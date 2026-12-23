@@ -1,34 +1,53 @@
-/** Explicações curtas exibidas em tooltips. */
-export const GLOSSARY = {
-  XMP: 'Perfil gravado na memória que ativa a velocidade anunciada na embalagem. Fica desligado até você ativar na BIOS. Em placas AMD o equivalente é o EXPO.',
-  HAGS: 'Agendamento de GPU acelerado por hardware: a própria placa de vídeo organiza a fila de quadros, aliviando a CPU.',
-  DPC: 'Chamada de procedimento adiada: tarefas urgentes que os drivers pedem à CPU. Quando uma demora demais, o som estala e o jogo engasga.',
-  WHEA: 'Registro do Windows para erros informados pelo próprio hardware, como CPU, memória ou PCIe.',
-  TBW: 'Total de terabytes gravados no SSD desde novo. Cada modelo tem um limite garantido pelo fabricante.',
-  Bufferbloat: 'Aumento da latência quando a internet está em uso pesado. É a causa comum de lag quando alguém baixa algo na rede.',
-  Throttling: 'Redução automática de clock para respeitar um limite de temperatura, energia ou corrente.',
-  Hotspot: 'O ponto mais quente do chip da GPU. É normal ficar de 10 a 20 °C acima da temperatura média do núcleo.',
-  'S.M.A.R.T.': 'Autodiagnóstico do disco: contadores de desgaste, erros e temperatura mantidos por ele mesmo.',
-  'Resizable BAR': 'Permite que a CPU acesse toda a memória da GPU de uma vez. Aumenta o FPS em parte dos jogos.',
-  '1% low': 'Média dos quadros mais lentos (1% deles). Mostra as engasgadas que a média de FPS esconde.',
-  Frametime: 'Tempo que cada quadro leva para ficar pronto. 60 FPS equivalem a 16,7 ms por quadro.',
-  VRAM: 'Memória da placa de vídeo. Quando acaba, texturas vão para a RAM e o jogo engasga.',
-  TDP: 'Potência térmica de referência do chip, em watts.',
-  VRM: 'Circuito que alimenta a CPU ou a GPU. Se esquenta demais, também força a redução de clock.',
-  Jitter: 'Variação da latência entre um pacote e outro. Valores altos deixam o jogo online irregular.',
-  PSU: 'Fonte de alimentação. A eficiência diz quanto da energia da tomada chega de fato aos componentes.',
-  PCIe: 'Barramento que liga GPU e SSDs à CPU. A geração define a velocidade e o "x" define o número de pistas.',
-  VBS: 'Segurança baseada em virtualização: isola partes do Windows. Pode custar alguns por cento de desempenho em jogos.',
-  TPM: 'Chip de segurança exigido pelo Windows 11, usado para guardar chaves de criptografia.',
-  NVMe: 'Protocolo de SSDs ligados direto ao PCIe, muito mais rápidos que os SATA.',
-  'DWM/WDDM': 'Modelo de driver de vídeo do Windows. Versões novas trazem recursos como o HAGS.',
-  PawnIO: 'Driver assinado e de código aberto que permite ler sensores internos da CPU e da placa-mãe.',
-  Overlay: 'Painel desenhado por cima do jogo, sem capturar mouse nem teclado.',
-  NKRO: 'Reconhecimento simultâneo de todas as teclas, sem perder toques em combinações.',
-  'Polling rate': 'Quantas vezes por segundo o mouse informa a posição ao PC. 1000 Hz equivalem a uma vez por milissegundo.',
-  'Quantização': 'Reduz a precisão dos números do modelo para ele ocupar menos memória. Q4 usa cerca de 4 bits por número e Q8 usa 8: mais fiel, porém maior e mais lento.',
-  'Tokens por segundo': 'Um token é um pedaço de palavra. Dez tokens por segundo já acompanham uma leitura confortável.',
-  Chatter: 'Defeito em que um toque é registrado duas vezes por desgaste do contato.',
+import { t, type PlainKey } from '@/i18n'
+import { apart } from './format'
+
+/** Short explanations shown in tooltips and in the command palette. */
+const TEXTS = {
+  XMP: 'glossary.xmp',
+  HAGS: 'glossary.hags',
+  DPC: 'glossary.dpc',
+  WHEA: 'glossary.whea',
+  TBW: 'glossary.tbw',
+  Bufferbloat: 'glossary.bufferbloat',
+  Throttling: 'glossary.throttling',
+  Hotspot: 'glossary.hotspot',
+  'S.M.A.R.T.': 'glossary.smart',
+  'Resizable BAR': 'glossary.rebar',
+  '1% low': 'glossary.low1',
+  Frametime: 'glossary.frametime',
+  VRAM: 'glossary.vram',
+  TDP: 'glossary.tdp',
+  VRM: 'glossary.vrm',
+  Jitter: 'glossary.jitter',
+  PSU: 'glossary.psu',
+  PCIe: 'glossary.pcie',
+  VBS: 'glossary.vbs',
+  TPM: 'glossary.tpm',
+  NVMe: 'glossary.nvme',
+  'DWM/WDDM': 'glossary.wddm',
+  PawnIO: 'glossary.pawnio',
+  Overlay: 'glossary.overlay',
+  NKRO: 'glossary.nkro',
+  'Polling rate': 'glossary.polling',
+  Quantization: 'glossary.quantization',
+  'Tokens per second': 'glossary.tokens',
+  Chatter: 'glossary.chatter',
 } as const
 
-export type Term = keyof typeof GLOSSARY
+export type Term = keyof typeof TEXTS
+export const TERMS = Object.keys(TEXTS) as Term[]
+
+/** Most terms are the same everywhere. These change with the language. */
+const NAMES: Partial<Record<Term, PlainKey>> = {
+  Quantization: 'glossary.quantizationName',
+  'Tokens per second': 'glossary.tokensName',
+}
+
+export function termName(k: Term): string {
+  const name = NAMES[k]
+  return name ? t(name) : k
+}
+
+export function termText(k: Term): string {
+  return k === 'Hotspot' ? t('glossary.hotspot', { range: apart(10, 20) }) : t(TEXTS[k])
+}

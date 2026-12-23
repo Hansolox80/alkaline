@@ -4,7 +4,7 @@ import { cn } from './cn'
 
 const tones: Record<Tone, string> = { neutral: '', ok: 'text-ok', warn: 'text-warn', crit: 'text-crit' }
 
-/** Número de destaque com rótulo. */
+/** Headline number with a label. */
 export function Stat({ label, value, hint, tone = 'neutral', size = 'md' }: { label: ReactNode; value: ReactNode; hint?: ReactNode; tone?: Tone; size?: 'md' | 'lg' }) {
   return (
     <div className="min-w-0">

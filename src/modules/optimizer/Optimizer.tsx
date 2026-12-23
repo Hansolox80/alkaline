@@ -2,43 +2,45 @@ import { Lock, RotateCcw, Sparkles, Undo2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { ApplyDialog } from '@/components/ApplyDialog'
 import { Badge, Button, Card, cn, Empty, IconButton, Meter, Page, Resolve, SearchInput, Segmented, Toggle } from '@/components/ui'
+import { t, useI18n } from '@/i18n'
 import { useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
-import { dateTime, fold, mem, num, pct, plural } from '@/lib/format'
+import { dateTime, fold, mem, num, pct } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
 import { toast } from '@/lib/toast'
 import type { BackgroundApps, RunningApp, TweakRow } from '@/types/ipc'
 
 export default function OptimizerPage() {
+  const { t } = useI18n()
   const q = useApi('optimizer.status', undefined, { every: 5000 })
   const [batch, setBatch] = useState(false)
   const elevated = useApp()?.elevated ?? false
-  const todo = (q.data ?? []).filter((t) => t.on === false && (elevated || !t.needsAdmin))
+  const todo = (q.data ?? []).filter((x) => x.on === false && (elevated || !x.needsAdmin))
 
   const apply = async (list: TweakRow[], on: boolean) => {
-    const r = await api('optimizer.set', { tweaks: list.map((t) => t.id), on })
+    const r = await api('optimizer.set', { tweaks: list.map((x) => x.id), on })
     await q.refresh()
     if (r.failed.length) toast.error(r.failed.map((f) => `${f.title}: ${f.message}`).join(' '))
-    else if (r.needsReboot) toast.info('Pronto. Reinicie o Windows para o HAGS valer.')
-    else if (list.length > 1) toast.ok(`${plural(r.changed, 'ajuste aplicado', 'ajustes aplicados')}.`)
+    else if (r.needsReboot) toast.info(t('optimizer.rebootHags'))
+    else if (list.length > 1) toast.ok(`${t('optimizer.applied', { n: r.changed })}.`)
   }
   return (
     <Page
-      title="Otimizador do Windows"
-      subtitle="Ajustes para jogos e programas em segundo plano, com o valor original guardado antes de cada mudança"
+      title={t('optimizer.title')}
+      subtitle={t('optimizer.subtitle')}
       action={
         <Button variant="primary" icon={Sparkles} disabled={!todo.length} onClick={() => setBatch(true)}>
-          {q.data && !todo.length ? 'Tudo aplicado' : 'Aplicar recomendados'}
+          {q.data && !todo.length ? t('optimizer.allDone') : t('optimizer.applyAll')}
         </Button>
       }
     >
-      <Card title="Ajustes para jogos">
-        <Resolve q={q} loading="Lendo o estado do Windows">
+      <Card title={t('optimizer.forGames')}>
+        <Resolve q={q} loading={t('optimizer.loading')}>
           {(rows) => (
             <ul>
-              {rows.map((t) => (
-                <Tweak key={t.id} t={t} locked={t.needsAdmin && !elevated} onSet={(on) => apply([t], on).catch(fail)} onUndone={q.refresh} />
+              {rows.map((x) => (
+                <Tweak key={x.id} x={x} locked={x.needsAdmin && !elevated} onSet={(on) => apply([x], on).catch(fail)} onUndone={q.refresh} />
               ))}
             </ul>
           )}
@@ -47,10 +49,10 @@ export default function OptimizerPage() {
       <Background />
       {batch && (
         <ApplyDialog
-          title="Aplicar os ajustes recomendados"
-          confirm="Aplicar"
-          items={todo.map((t) => ({ title: t.title, hint: t.needsReboot ? `${t.detail} Vale depois de reiniciar o Windows.` : t.detail }))}
-          note={!elevated && q.data?.some((t) => t.on === false && t.needsAdmin) ? 'O HAGS fica de fora: ele exige o modo completo.' : undefined}
+          title={t('optimizer.askTitle')}
+          confirm={t('common.apply')}
+          items={todo.map((x) => ({ title: x.title, hint: x.needsReboot ? t('newpc.whyReboot', { why: x.detail }) : x.detail }))}
+          note={!elevated && q.data?.some((x) => x.on === false && x.needsAdmin) ? t('optimizer.hagsOut') : undefined}
           onApply={() => apply(todo, true)}
           onClose={() => setBatch(false)}
         />
@@ -59,7 +61,8 @@ export default function OptimizerPage() {
   )
 }
 
-function Tweak({ t, locked, onSet, onUndone }: { t: TweakRow; locked: boolean; onSet: (on: boolean) => Promise<void>; onUndone: () => Promise<void> }) {
+function Tweak({ x, locked, onSet, onUndone }: { x: TweakRow; locked: boolean; onSet: (on: boolean) => Promise<void>; onUndone: () => Promise<void> }) {
+  const { t } = useI18n()
   const [busy, setBusy] = useState(false)
   const run = async (f: () => Promise<unknown>) => {
     setBusy(true)
@@ -70,78 +73,80 @@ function Tweak({ t, locked, onSet, onUndone }: { t: TweakRow; locked: boolean; o
     <li className="flex items-center gap-5 border-b border-line-soft py-3.5 first:pt-0 last:border-0 last:pb-0">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">{t.title}</span>
-          {t.pending && <Badge tone="warn">Falta reiniciar o Windows</Badge>}
-          {t.changed !== null && <Badge tip={`Alterado pelo alkaline em ${dateTime(t.changed)}`}>Alterado aqui</Badge>}
+          <span className="font-medium">{x.title}</span>
+          {x.pending && <Badge tone="warn">{t('optimizer.needsReboot')}</Badge>}
+          {x.changed !== null && <Badge tip={t('optimizer.changedOn', { when: dateTime(x.changed) })}>{t('tuning.changed')}</Badge>}
         </div>
-        <p className="mt-0.5 text-[13px] text-mute">{t.on === null ? t.reason : t.detail}</p>
+        <p className="mt-0.5 text-[13px] text-mute">{x.on === null ? x.reason : x.detail}</p>
       </div>
-      {t.changed !== null && !locked && <IconButton icon={Undo2} label="Voltar ao que era antes do alkaline" disabled={busy} onClick={() => void run(() => api('optimizer.undo', { tweak: t.id }).then(onUndone))} />}
-      {locked && t.on !== null ? (
-        <button type="button" data-tip="Exige o modo completo. Clique para reabrir como Administrador." onClick={() => void elevate()} className="flex items-center gap-1.5 text-[13px] text-mute hover:text-ink">
+      {x.changed !== null && !locked && <IconButton icon={Undo2} label={t('optimizer.undo')} disabled={busy} onClick={() => void run(() => api('optimizer.undo', { tweak: x.id }).then(onUndone))} />}
+      {locked && x.on !== null ? (
+        <button type="button" data-tip={t('sensor.adminTip')} onClick={() => void elevate()} className="flex items-center gap-1.5 text-[13px] text-mute hover:text-ink">
           <Lock size={13} aria-hidden />
-          {t.on ? 'Ligado' : 'Desligado'}
+          {t(x.on ? 'optimizer.on' : 'optimizer.off')}
         </button>
       ) : (
-        <Toggle label={t.title} checked={t.on ?? false} disabled={busy || t.on === null} onChange={(on) => void run(() => onSet(on))} />
+        <Toggle label={x.title} checked={x.on ?? false} disabled={busy || x.on === null} onChange={(on) => void run(() => onSet(on))} />
       )}
     </li>
   )
 }
 
-/* ───────────── Programas em segundo plano ───────────── */
+/* ───────────── Background programs ───────────── */
 
 type Row = RunningApp & { loses: string | null; open: boolean }
 
-/** Fechar um programa menor que isto não faz diferença. */
+/** Closing a program smaller than this makes no difference. */
 const SMALL = 8 * 1024 * 1024
 
 function Background() {
+  const { t } = useI18n()
   const [scope, setScope] = useState<'hidden' | 'all'>('hidden')
   const [text, setText] = useState('')
   const q = useApi('optimizer.apps', undefined, { every: 4000 })
   return (
     <Card
-      title="Programas em segundo plano"
-      subtitle="Desligar um programa pede para ele fechar. Se houver algo para salvar, ele continua aberto. Partes do Windows, drivers, antivírus e anti-cheats não aparecem aqui."
+      title={t('optimizer.background')}
+      subtitle={t('optimizer.backgroundHint')}
       action={q.data && <Memory ram={q.data.ram} />}
     >
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <SearchInput className="w-56" value={text} onChange={setText} placeholder="Buscar programa" />
+        <SearchInput className="w-56" value={text} onChange={setText} placeholder={t('optimizer.search')} />
         <Segmented
-          label="Quais programas"
+          label={t('optimizer.which')}
           value={scope}
           onChange={setScope}
           options={[
-            { value: 'hidden', label: 'Sem janela aberta' },
-            { value: 'all', label: 'Todos' },
+            { value: 'hidden', label: t('optimizer.hidden') },
+            { value: 'all', label: t('common.all') },
           ]}
         />
         {q.data && q.data.closed.length > 0 && (
           <Button className="ml-auto" icon={RotateCcw} onClick={() => void reopen([]).then(q.refresh)}>
-            Reabrir {plural(q.data.closed.length, 'programa', 'programas')}
+            {t('optimizer.reopen', { n: q.data.closed.length })}
           </Button>
         )}
       </div>
-      <Resolve q={q} loading="Procurando programas abertos">
+      <Resolve q={q} loading={t('optimizer.looking')}>
         {(d) => <Programs d={d} all={scope === 'all'} text={text} onChange={q.refresh} />}
       </Resolve>
-      <p className="mt-4 text-[13px] text-mute">O Windows já usa a memória livre como cache e a devolve quando um jogo precisa. Por isso o alkaline fecha programas que ocupam memória de verdade, em vez de esvaziar o cache, o que só deixaria o PC mais lento.</p>
+      <p className="mt-4 text-[13px] text-mute">{t('optimizer.cacheNote')}</p>
     </Card>
   )
 }
 
 function Memory({ ram }: { ram: BackgroundApps['ram'] }) {
+  const { t } = useI18n()
   const used = (ram.used / ram.total) * 100
   return (
     <div className="w-52">
       <div className="num mb-1.5 flex justify-between text-[13px]">
-        <span className="text-mute">RAM em uso</span>
+        <span className="text-mute">{t('optimizer.ramInUse')}</span>
         <span>
-          {num(ram.used / 1024 ** 3, 1)} de {num(ram.total / 1024 ** 3, 1)} GB
+          {t('common.gbOf', { used: num(ram.used / 1024 ** 3, 1), total: num(ram.total / 1024 ** 3, 1) })}
         </span>
       </div>
-      <Meter value={used} label={`RAM em uso: ${pct(used)}`} />
+      <Meter value={used} label={t('optimizer.ramMeter', { n: pct(used) })} />
     </div>
   )
 }
@@ -149,15 +154,16 @@ function Memory({ ram }: { ram: BackgroundApps['ram'] }) {
 const reopen = async (apps: string[]) => {
   try {
     const failed = await api('optimizer.reopen', { apps })
-    if (failed.length) toast.error(`Não abriu: ${failed.join(', ')}.`)
+    if (failed.length) toast.error(t('optimizer.notOpened', { list: failed.join(', ') }))
   } catch (e) {
     fail(e)
   }
 }
 
 function Programs({ d, all, text, onChange }: { d: BackgroundApps; all: boolean; text: string; onChange: () => Promise<void> }) {
+  const { t } = useI18n()
   const [busy, setBusy] = useState<string | null>(null)
-  // A posição de cada programa fica fixa: a lista se atualiza sozinha e um item não pode fugir do cursor.
+  // The position of each program stays fixed: the list refreshes by itself and an item can't run away from the cursor.
   const order = useRef(new Map<string, number>())
   const list: Row[] = [...d.apps.map((a) => ({ ...a, open: true })), ...d.closed.map((a) => ({ ...a, loses: null, open: false }))]
   for (const a of list) if (!order.current.has(a.exe)) order.current.set(a.exe, order.current.size)
@@ -172,8 +178,8 @@ function Programs({ d, all, text, onChange }: { d: BackgroundApps; all: boolean;
       if (on) await reopen([a.exe])
       else {
         const r = await api('optimizer.close', { apps: [a.exe] })
-        if (r.kept.length) toast.info(`${a.title} continua aberto. Veja se há algo para salvar.`)
-        else toast.ok(`${a.title} fechado: ${mem(r.freed)} liberados.`)
+        if (r.kept.length) toast.info(t('optimizer.stillOpen', { name: a.title }))
+        else toast.ok(t('optimizer.closed', { name: a.title, size: mem(r.freed) }))
       }
     } catch (e) {
       fail(e)
@@ -181,7 +187,7 @@ function Programs({ d, all, text, onChange }: { d: BackgroundApps; all: boolean;
     await onChange()
     setBusy(null)
   }
-  if (!rows.length) return <Empty title={text ? 'Nenhum programa com este nome' : 'Nada rodando em segundo plano'}>{!all && !text && 'Programas com janela aberta aparecem em "Todos".'}</Empty>
+  if (!rows.length) return <Empty title={text ? t('optimizer.noMatch') : t('optimizer.nothing')}>{!all && !text && t('optimizer.nothingHint')}</Empty>
   return (
     <>
       <ul className="grid gap-x-8 md:grid-cols-2">
@@ -192,15 +198,15 @@ function Programs({ d, all, text, onChange }: { d: BackgroundApps; all: boolean;
                 {a.title}
               </div>
               <div className="truncate text-[12.5px] text-mute">
-                {a.open ? [a.exe, a.window && 'janela aberta', a.loses].filter(Boolean).join(' · ') : 'Fechado por você. Ligue para abrir de novo.'}
+                {a.open ? [a.exe, a.window && t('optimizer.window'), a.loses].filter(Boolean).join(' · ') : t('optimizer.closedByYou')}
               </div>
             </div>
             <span className="num shrink-0 text-right">{mem(a.memory)}</span>
-            <Toggle label={`${a.title} aberto`} checked={a.open} disabled={busy !== null} onChange={(on) => void set(a, on)} />
+            <Toggle label={t('optimizer.isOpen', { name: a.title })} checked={a.open} disabled={busy !== null} onChange={(on) => void set(a, on)} />
           </li>
         ))}
       </ul>
-      {!all && !search && small > 0 && <p className="num mt-3 text-[13px] text-mute">Mais {plural(small, 'programa com menos de 8 MB aparece', 'programas com menos de 8 MB aparecem')} em "Todos".</p>}
+      {!all && !search && small > 0 && <p className="num mt-3 text-[13px] text-mute">{t('optimizer.small', { n: small })}</p>}
     </>
   )
 }

@@ -3,10 +3,10 @@ import { HEIGHT, LAYOUTS, WIDTH, keyName, type LayoutId } from './keys'
 
 describe.each(Object.keys(LAYOUTS) as LayoutId[])('layout %s', (id) => {
   const keys = LAYOUTS[id]
-  it('não repete códigos', () => {
+  it("doesn't repeat codes", () => {
     expect(new Set(keys.map((k) => k.code)).size).toBe(keys.length)
   })
-  it('não sobrepõe teclas e cabe na área', () => {
+  it("keys don't overlap and fit in the area", () => {
     for (const [i, a] of keys.entries()) {
       expect(a.x + a.w).toBeLessThanOrEqual(WIDTH + 1e-9)
       expect(a.y + a.h).toBeLessThanOrEqual(HEIGHT + 1e-9)
@@ -18,13 +18,13 @@ describe.each(Object.keys(LAYOUTS) as LayoutId[])('layout %s', (id) => {
   })
 })
 
-it('tem o número de teclas de cada padrão', () => {
+it('has the number of keys of each standard', () => {
   expect(LAYOUTS.ansi).toHaveLength(104)
   expect(LAYOUTS.abnt2).toHaveLength(107)
 })
 
-it('nomeia as teclas', () => {
-  expect(keyName(0x39)).toBe('Espaço')
+it('names the keys', () => {
+  expect(keyName(0x39)).toBe('Space')
   expect(keyName(0x27)).toBe('Ç')
-  expect(keyName(0x7f)).toBe('Tecla 0x7F')
+  expect(keyName(0x7f)).toBe('Key 0x7F')
 })

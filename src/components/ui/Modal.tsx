@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { useI18n } from '@/i18n'
 import { createStore, useStore } from '@/lib/store'
 import { Button } from './Button'
 
@@ -17,7 +18,7 @@ export function Modal({
 }) {
   const box = useRef<HTMLDialogElement>(null)
   useEffect(() => {
-    // `showModal` prende o foco e trata o Esc de forma nativa.
+    // `showModal` traps the focus and handles Esc natively.
     const el = box.current
     el?.showModal()
     return () => el?.close()
@@ -55,20 +56,21 @@ interface Question {
 
 const question = createStore<Question | null>(null)
 
-/** Pergunta de confirmação. Resolve `true` só se a pessoa confirmar. */
+/** Confirmation question. Resolves to `true` only if the person confirms. */
 export function ask(q: Omit<Question, 'resolve'>): Promise<boolean> {
   return new Promise((resolve) => {
     question.get()?.resolve(false)
     question.set({ ...q, resolve })
   })
 }
-/** Fecha a pergunta aberta como se a pessoa tivesse cancelado. */
+/** Closes the open question as if the person had canceled it. */
 ask.dismiss = () => {
   question.get()?.resolve(false)
   question.set(null)
 }
 
 export function ConfirmHost() {
+  const { t } = useI18n()
   const q = useStore(question)
   if (!q) return null
   const end = (ok: boolean) => {
@@ -81,7 +83,7 @@ export function ConfirmHost() {
       onClose={() => end(false)}
       footer={
         <>
-          <Button onClick={() => end(false)}>{q.cancel ?? 'Cancelar'}</Button>
+          <Button onClick={() => end(false)}>{q.cancel ?? t('common.cancel')}</Button>
           <Button variant={q.danger ? 'danger' : 'primary'} onClick={() => end(true)} autoFocus>
             {q.confirm}
           </Button>

@@ -29,7 +29,7 @@ export interface Sort<K extends string> {
   desc: boolean
 }
 
-/** Cabeçalho clicável de ordenação. */
+/** Clickable header for sorting. */
 export function SortTh<K extends string>({
   k,
   sort,
@@ -38,7 +38,7 @@ export function SortTh<K extends string>({
   children,
 }: {
   k: K
-  /** `null` = ordem original. */
+  /** `null` = original order. */
   sort: Sort<K> | null
   onSort: (s: Sort<K>) => void
   right?: boolean

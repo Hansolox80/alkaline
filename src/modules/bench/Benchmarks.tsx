@@ -1,6 +1,7 @@
 import { Play, Square, Trash2 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ask, Button, Card, cn, DeltaText, IconButton, Note, Page, Segmented, Select, Table, Td, Th, Tr } from '@/components/ui'
+import { rich, useI18n } from '@/i18n'
 import { delta, previous } from '@/lib/compare'
 import { ago, dateTime, mem } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
@@ -9,11 +10,12 @@ import { useJob } from '@/lib/job'
 import { useStore } from '@/lib/store'
 import { toast } from '@/lib/toast'
 import type { BenchEntry, BenchId, BenchSetup, BenchStatus } from '@/types/ipc'
-import { BENCHES, BENCH_IDS, headline, metric, SHORT } from './meta'
+import { BENCHES, BENCH_IDS, headline, metric, shortName } from './meta'
 import { jobOf, prefs, setPrefs as set, systemDrive, type Prefs } from './prefs'
 import { AiTable, DiskGrid, FrameView, MemoryView, MetricList, Progress } from './views'
 
 export default function BenchmarksPage() {
+  const { t } = useI18n()
   const job = useJob('bench.status', 'bench.start', 'bench.stop', 330)
   const results = useApi('bench.results')
   const setup = useApi('bench.setup')
@@ -22,7 +24,7 @@ export default function BenchmarksPage() {
   const s = job.data
   const current = job.running ? (s?.id ?? null) : null
 
-  // Mostra o teste em andamento ao abrir a tela e busca o histórico quando um termina.
+  // Shows the running test when the screen opens and fetches the history when one ends.
   useEffect(() => {
     if (current) set({ tab: current })
   }, [current])
@@ -46,15 +48,15 @@ export default function BenchmarksPage() {
     }
   }
   const remove = async (e: BenchEntry) => {
-    const ok = await ask({ title: 'Apagar este resultado?', body: `${BENCHES[e.id].title}, ${dateTime(e.ts)}. Ele deixa de aparecer nas comparações.`, confirm: 'Apagar', danger: true })
+    const ok = await ask({ title: t('bench.deleteTitle'), body: t('bench.deleteBody', { name: t(BENCHES[e.id].title), when: dateTime(e.ts) }), confirm: t('common.delete'), danger: true })
     if (!ok) return
     await api('bench.deleteResult', { ts: e.ts }).catch((err: unknown) => toast.error(errorText(err)))
     await refresh()
   }
 
   return (
-    <Page title="Benchmarks" subtitle="Seis testes com histórico neste PC, para comparar antes e depois de cada mudança">
-      <div role="tablist" aria-label="Testes" className="grid grid-cols-3 gap-3 xl:grid-cols-6">
+    <Page title={t('nav.bench.benchmarks.title')} subtitle={t('bench.subtitle')}>
+      <div role="tablist" aria-label={t('bench.tests')} className="grid grid-cols-3 gap-3 xl:grid-cols-6">
         {BENCH_IDS.map((id) => (
           <Tile key={id} id={id} last={all.findLast((e) => e.id === id)} selected={p.tab === id} running={current === id} onSelect={() => (setPicked(null), set({ tab: id }))} />
         ))}
@@ -65,18 +67,18 @@ export default function BenchmarksPage() {
             <View id={p.tab} entry={entry} before={entry && previous(list, entry)} live={live} frame={s?.id === p.tab ? s.frame : 0} />
             {live && <Progress s={live} />}
             {!job.running && s?.id === p.tab && s.error && <Note tone="crit">{s.error}</Note>}
-            {!job.running && s?.id === p.tab && s.stopped && <Note>Teste interrompido. Nada foi salvo.</Note>}
+            {!job.running && s?.id === p.tab && s.stopped && <Note>{t('bench.stopped')}</Note>}
           </div>
           <div className="flex flex-col gap-5">
-            <p className="text-[13px] leading-5 text-mute">{BENCHES[p.tab].about}</p>
+            <p className="text-[13px] leading-5 text-mute">{t(BENCHES[p.tab].about)}</p>
             <Options p={p} setup={setup.data} drive={drive} disabled={job.running} />
             {live ? (
               <Button variant="danger" icon={Square} onClick={() => void job.stop()}>
-                Parar
+                {t('common.stop')}
               </Button>
             ) : (
-              <Button variant="primary" icon={Play} busy={job.busy} disabled={job.running || (needsDrive(p.tab) && !drive)} onClick={() => void start()} {...(job.running && current ? { tip: `Aguarde o teste ${BENCHES[current].title} terminar` } : {})}>
-                Iniciar
+              <Button variant="primary" icon={Play} busy={job.busy} disabled={job.running || (needsDrive(p.tab) && !drive)} onClick={() => void start()} {...(job.running && current ? { tip: t('bench.waitFor', { name: t(BENCHES[current].title) }) } : {})}>
+                {t('common.start')}
               </Button>
             )}
             <Numbers live={live} entry={entry} before={entry && previous(list, entry)} />
@@ -91,6 +93,7 @@ export default function BenchmarksPage() {
 const needsDrive = (id: BenchId) => id === 'memory' || id === 'disk'
 
 function Tile({ id, last, selected, running, onSelect }: { id: BenchId; last: BenchEntry | undefined; selected: boolean; running: boolean; onSelect: () => void }) {
+  const { t } = useI18n()
   const { title, icon: Icon } = BENCHES[id]
   const main = last && headline(last)
   return (
@@ -103,10 +106,10 @@ function Tile({ id, last, selected, running, onSelect }: { id: BenchId; last: Be
     >
       <span className="flex w-full items-center gap-2 text-[13px] text-mute">
         <Icon size={16} strokeWidth={1.75} aria-hidden />
-        <span className={cn('truncate', selected && 'text-ink')}>{title}</span>
+        <span className={cn('truncate', selected && 'text-ink')}>{t(title)}</span>
       </span>
-      <span className={cn('num text-[17px] leading-6 font-semibold', !main && 'font-normal text-faint')}>{running ? 'Rodando' : main ? metricText(main) : '—'}</span>
-      <span className="text-[12px] text-mute">{running ? 'em andamento' : last ? ago(last.ts) : 'nunca testado'}</span>
+      <span className={cn('num text-[17px] leading-6 font-semibold', !main && 'font-normal text-faint')}>{running ? t('bench.running') : main ? metricText(main) : '—'}</span>
+      <span className="text-[12px] text-mute">{running ? t('bench.inProgress') : last ? ago(last.ts) : t('bench.never')}</span>
     </button>
   )
 }
@@ -121,10 +124,11 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function Options({ p, setup, drive, disabled }: { p: Prefs; setup: BenchSetup | undefined; drive: string; disabled: boolean }) {
-  const drives = (setup?.drives ?? []).map((d) => ({ value: d.letter, label: `${d.letter} ${d.label || d.model || 'Disco'} (${mem(d.free)} livres)` }))
+  const { t } = useI18n()
+  const drives = (setup?.drives ?? []).map((d) => ({ value: d.letter, label: t('bench.driveOption', { letter: d.letter, name: d.label || d.model || t('usage.disk'), free: mem(d.free) }) }))
   const pick = (
-    <Field label="Unidade">
-      <Select className="w-full" label="Unidade" options={drives} value={drive} disabled={disabled || !drives.length} onChange={(v) => set({ drive: v })} />
+    <Field label={t('bench.drive')}>
+      <Select className="w-full" label={t('bench.drive')} options={drives} value={drive} disabled={disabled || !drives.length} onChange={(v) => set({ drive: v })} />
     </Field>
   )
   const body = () => {
@@ -132,27 +136,27 @@ function Options({ p, setup, drive, disabled }: { p: Prefs; setup: BenchSetup | 
       case 'render':
         return (
           <>
-            <Field label="Núcleos">
+            <Field label={t('bench.cores')}>
               <Segmented
-                label="Núcleos"
+                label={t('bench.cores')}
                 value={p.mode}
                 onChange={(mode) => set({ mode })}
                 options={[
-                  { value: 'both', label: 'Todos e um' },
-                  { value: 'multi', label: 'Todos' },
-                  { value: 'single', label: 'Um' },
+                  { value: 'both', label: t('bench.coresBoth') },
+                  { value: 'multi', label: t('bench.coresAll') },
+                  { value: 'single', label: t('bench.coresOne') },
                 ]}
               />
             </Field>
-            <Field label={p.mode === 'both' ? 'Duração de cada parte' : 'Duração'}>
+            <Field label={p.mode === 'both' ? t('bench.eachPart') : t('common.duration')}>
               <Segmented
-                label="Duração"
+                label={t('common.duration')}
                 value={p.seconds}
                 onChange={(seconds) => set({ seconds })}
                 options={[
                   { value: 15, label: '15 s' },
                   { value: 60, label: '1 min' },
-                  { value: 600, label: '10 min', tip: 'Mostra quanto o desempenho cai quando o PC esquenta' },
+                  { value: 600, label: '10 min', tip: t('bench.longTip') },
                 ]}
               />
             </Field>
@@ -161,9 +165,9 @@ function Options({ p, setup, drive, disabled }: { p: Prefs; setup: BenchSetup | 
       case 'scene':
         return (
           <>
-            <Field label="Resolução">
+            <Field label={t('system.resolution')}>
               <Segmented
-                label="Resolução"
+                label={t('system.resolution')}
                 value={p.height}
                 onChange={(height) => set({ height })}
                 options={[
@@ -174,22 +178,22 @@ function Options({ p, setup, drive, disabled }: { p: Prefs; setup: BenchSetup | 
                 ]}
               />
             </Field>
-            <Field label="Qualidade">
+            <Field label={t('estimate.quality')}>
               <Segmented
-                label="Qualidade"
+                label={t('estimate.quality')}
                 value={p.quality}
                 onChange={(quality) => set({ quality })}
                 options={[
-                  { value: 'low', label: 'Baixo' },
-                  { value: 'medium', label: 'Médio' },
-                  { value: 'high', label: 'Alto' },
-                  { value: 'ultra', label: 'Ultra' },
+                  { value: 'low', label: t('estimate.low') },
+                  { value: 'medium', label: t('estimate.medium') },
+                  { value: 'high', label: t('estimate.high') },
+                  { value: 'ultra', label: t('estimate.ultra') },
                 ]}
               />
             </Field>
-            <Field label="Duração">
+            <Field label={t('common.duration')}>
               <Segmented
-                label="Duração"
+                label={t('common.duration')}
                 value={p.sceneSeconds}
                 onChange={(sceneSeconds) => set({ sceneSeconds })}
                 options={[
@@ -203,15 +207,15 @@ function Options({ p, setup, drive, disabled }: { p: Prefs; setup: BenchSetup | 
         )
       case 'physics':
         return (
-          <Field label="Partículas">
+          <Field label={t('bench.particles')}>
             <Segmented
-              label="Partículas"
+              label={t('bench.particles')}
               value={p.grains}
               onChange={(grains) => set({ grains })}
               options={[
-                { value: 250_000, label: '250 mil' },
-                { value: 500_000, label: '500 mil' },
-                { value: 1_000_000, label: '1 milhão' },
+                { value: 250_000, label: t('bench.p250') },
+                { value: 500_000, label: t('bench.p500') },
+                { value: 1_000_000, label: t('bench.p1000') },
               ]}
             />
           </Field>
@@ -222,22 +226,22 @@ function Options({ p, setup, drive, disabled }: { p: Prefs; setup: BenchSetup | 
         return (
           <>
             {pick}
-            <Field label="Tamanho do arquivo">
+            <Field label={t('bench.fileSize')}>
               <Segmented
-                label="Tamanho do arquivo"
+                label={t('bench.fileSize')}
                 value={p.sizeMb}
                 onChange={(sizeMb) => set({ sizeMb })}
                 options={[
                   { value: 256, label: '256 MB' },
                   { value: 1024, label: '1 GB' },
-                  { value: 4096, label: '4 GB', tip: 'Passa do cache rápido de alguns SSDs. Grava cerca de 13 GB no total.' },
+                  { value: 4096, label: '4 GB', tip: t('bench.bigFileTip') },
                 ]}
               />
             </Field>
           </>
         )
       case 'ai':
-        return setup && <p className="text-[13px] text-mute">{setup.gpu ? `Placa testada: ${setup.gpu}` : 'Sem placa de vídeo dedicada: só a RAM será medida.'}</p>
+        return setup && <p className="text-[13px] text-mute">{setup.gpu ? t('bench.cardTested', { name: setup.gpu }) : t('bench.noCard')}</p>
     }
   }
   return (
@@ -247,19 +251,20 @@ function Options({ p, setup, drive, disabled }: { p: Prefs; setup: BenchSetup | 
   )
 }
 
-/** Área principal: imagem, curva ou tabela, conforme o teste. */
+/** Main area: image, curve or table, depending on the test. */
 function View({ id, entry, before, live, frame }: { id: BenchId; entry: BenchEntry | null; before: BenchEntry | null; live: BenchStatus | null; frame: number }) {
+  const { t } = useI18n()
   switch (id) {
     case 'render':
     case 'physics':
-      return <FrameView version={frame}>{live ? 'Preparando a primeira imagem' : id === 'render' ? 'A cena aparece aqui enquanto é calculada' : 'As partículas aparecem aqui durante a simulação'}</FrameView>
+      return <FrameView version={frame}>{live ? t('bench.firstFrame') : id === 'render' ? t('bench.renderEmpty') : t('bench.physicsEmpty')}</FrameView>
     case 'memory':
       return <MemoryView points={live ? live.curve : (entry?.curve ?? [])} metrics={live ? live.live : (entry?.metrics ?? [])} before={live ? null : before} />
     case 'disk':
       return <DiskGrid metrics={live ? live.live : (entry?.metrics ?? [])} before={live ? null : before} active={live?.live.at(-1)?.id} />
     case 'ai':
       if (!live && entry?.models?.length) return <AiTable models={entry.models} />
-      return <Blank>{live ? 'Medindo a velocidade da memória' : 'A lista de modelos aparece aqui depois do teste'}</Blank>
+      return <Blank>{live ? t('bench.aiMeasuring') : t('bench.aiEmpty')}</Blank>
     case 'scene':
       return <SceneView entry={entry} before={before} live={live} />
   }
@@ -270,39 +275,38 @@ function Blank({ children }: { children: ReactNode }) {
 }
 
 function SceneView({ entry, before, live }: { entry: BenchEntry | null; before: BenchEntry | null; live: BenchStatus | null }) {
-  if (!live && !entry) return <Blank>A cena abre em uma janela própria, na resolução escolhida</Blank>
+  const { t } = useI18n()
+  if (!live && !entry) return <Blank>{t('bench.sceneEmpty')}</Blank>
   const m = live ? live.live[0] : metric(entry!.metrics, 'fps')
   const low = live ? undefined : metric(entry!.metrics, 'low1')
   const old = before && metric(before.metrics, 'fps')
   return (
     <div className="flex min-h-[260px] flex-1 flex-col items-center justify-center rounded-lg bg-track px-8 text-center">
       <div className="num text-[64px] leading-[72px] font-semibold tracking-[-0.03em]">{m ? metricText({ ...m, unit: '' }) : '—'}</div>
-      <div className="mt-1 text-[14px] text-mute">{live ? 'FPS agora' : 'FPS médio'}</div>
+      <div className="mt-1 text-[14px] text-mute">{live ? t('bench.fpsNow') : t('estimate.average')}</div>
       {low && (
         <div className="num mt-4 text-[13.5px] text-mute">
-          1% low de <span className="font-medium text-ink">{metricText(low)}</span>
-          {m && old && (
-            <>
-              {' '}
-              e média <DeltaText value={delta(m.value, old.value, false)} /> em relação à anterior
-            </>
-          )}
+          {rich(m && old ? 'bench.lowAndDelta' : 'bench.low', {
+            low: <span className="font-medium text-ink">{metricText(low)}</span>,
+            delta: m && old && <DeltaText value={delta(m.value, old.value, false)} />,
+          })}
         </div>
       )}
       {!live && entry && (
         <div className="mt-1 text-[13px] text-mute">
           {entry.config}
-          {entry.gpu && ` em ${entry.gpu}`}
+          {entry.gpu && t('bench.onGpu', { name: entry.gpu })}
         </div>
       )}
     </div>
   )
 }
 
-/** Memória e disco mostram os números na área principal. */
+/** Memory and disk show their numbers in the main area. */
 const inView = (id: BenchId) => id === 'memory' || id === 'disk'
 
 function Numbers({ live, entry, before }: { live: BenchStatus | null; entry: BenchEntry | null; before: BenchEntry | null }) {
+  const { t } = useI18n()
   if (live) {
     return inView(live.id!) || !live.live.length ? null : <MetricList metrics={live.live} before={null} />
   }
@@ -316,27 +320,28 @@ function Numbers({ live, entry, before }: { live: BenchStatus | null; entry: Ben
         </span>
       </div>
       {!inView(entry.id) && <MetricList metrics={entry.metrics} before={before} />}
-      {before && <p className="mt-2 text-[12.5px] text-mute">Comparado com {dateTime(before.ts)}</p>}
+      {before && <p className="mt-2 text-[12.5px] text-mute">{t('bench.comparedWith', { when: dateTime(before.ts) })}</p>}
     </div>
   )
 }
 
 function History({ id, list, shown, onPick, onRemove }: { id: BenchId; list: BenchEntry[]; shown: number | null; onPick: (ts: number) => void; onRemove: (e: BenchEntry) => void }) {
+  const { t } = useI18n()
   const cols = BENCHES[id].columns.filter((c) => list.some((e) => metric(e.metrics, c)))
   return (
-    <Card title="Histórico" subtitle="Clique em um resultado para ver os detalhes. A variação compara com o anterior feito nas mesmas opções.">
+    <Card title={t('common.history')} subtitle={t('bench.historyHint')}>
       <Table className="max-h-[420px]">
         <thead>
           <tr>
-            <Th>Quando</Th>
-            <Th>Opções</Th>
+            <Th>{t('common.when')}</Th>
+            <Th>{t('bench.options')}</Th>
             {cols.map((c) => (
               <Th key={c} right>
-                {SHORT[c]}
+                {shortName(c)}
               </Th>
             ))}
-            <Th right>Variação</Th>
-            <Th aria-label="Ações" />
+            <Th right>{t('bench.change')}</Th>
+            <Th aria-label={t('common.actions')} />
           </tr>
         </thead>
         <tbody>
@@ -356,11 +361,11 @@ function History({ id, list, shown, onPick, onRemove }: { id: BenchId; list: Ben
                     </Td>
                   )
                 })}
-                <Td right>{main && was ? <DeltaText value={delta(main.value, was.value, main.lower)} tip={`${main.label}: antes ${metricText(was)}`} /> : <span className="text-faint">—</span>}</Td>
+                <Td right>{main && was ? <DeltaText value={delta(main.value, was.value, main.lower)} tip={t('bench.metricBefore', { name: main.label, v: metricText(was) })} /> : <span className="text-faint">—</span>}</Td>
                 <Td right className="w-10">
                   <IconButton
                     icon={Trash2}
-                    label="Apagar resultado"
+                    label={t('bench.deleteResult')}
                     onClick={(ev) => {
                       ev.stopPropagation()
                       onRemove(e)

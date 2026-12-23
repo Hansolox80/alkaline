@@ -10,23 +10,23 @@ const spin = (radius: (a: number) => number) => {
   return o
 }
 
-it('círculo perfeito tem erro zero', () => {
+it('a perfect circle has zero error', () => {
   expect(circularity(spin(() => 1))).toBeCloseTo(0, 6)
   expect(coverage(spin(() => 1))).toBe(1)
 })
 
-it('curso quadrado passa do círculo', () => {
+it('a square travel goes past the circle', () => {
   const o = spin((a) => 1 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))))
   expect(circularity(o)!).toBeGreaterThan(12)
 })
 
-it('sem a volta completa não há resultado', () => {
+it('there is no result before the circle is complete', () => {
   let o = emptyOutline()
   o = trace(o, 1, 0)
   o = trace(o, 0.1, 0.1)
   expect(circularity(o)).toBeNull()
 })
 
-it('classifica o desvio', () => {
+it('classifies the drift', () => {
   expect([0.02, 0.08, 0.3].map(driftLevel)).toEqual(['none', 'light', 'bad'])
 })

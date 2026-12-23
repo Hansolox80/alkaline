@@ -1,6 +1,7 @@
 import { Copy, Minus, Moon, Search, ShieldCheck, ShieldOff, Square, Sun, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { IconButton, Logo, cn } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import { toggleTheme, useApp } from '@/lib/app'
 import { api } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
@@ -24,12 +25,13 @@ function WindowButton({ label, onClick, danger, children }: { label: string; onC
 }
 
 export function TitleBar() {
+  const { t } = useI18n()
   const app = useApp()
   const theme = useTheme()
   const [maximized, setMaximized] = useState(false)
 
   useEffect(() => {
-    // O redimensionamento cobre maximizar pelo teclado, encaixe do Windows e clique duplo na barra.
+    // The resize event covers maximizing from the keyboard, Windows snapping and double-clicking the bar.
     let timer: ReturnType<typeof setTimeout> | undefined
     const sync = () => {
       clearTimeout(timer)
@@ -59,7 +61,7 @@ export function TitleBar() {
         className="flex h-[30px] w-full items-center gap-2.5 rounded-lg border border-line bg-canvas/60 px-3 text-[13px] text-mute transition-colors hover:border-line-strong"
       >
         <Search size={14} strokeWidth={1.9} aria-hidden />
-        <span className="flex-1 text-left">Buscar ferramentas...</span>
+        <span className="flex-1 text-left">{t('titlebar.search')}</span>
         <kbd className="rounded-md border border-line bg-pill px-1.5 py-px font-sans text-[11px]">Ctrl + K</kbd>
       </button>
 
@@ -69,21 +71,21 @@ export function TitleBar() {
             type="button"
             disabled={app.elevated}
             onClick={() => void elevate()}
-            data-tip={app.elevated ? 'Modo completo: todos os recursos liberados.' : 'Modo padrão. Clique para desbloquear o modo completo (Reiniciar como Admin).'}
+            data-tip={app.elevated ? t('titlebar.fullTip') : t('titlebar.standardTip')}
             className="mr-1 inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12.5px] text-mute hover:bg-pill-hover hover:text-ink disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-mute"
           >
             {app.elevated ? <ShieldCheck size={15} className="text-ok-2" aria-hidden /> : <ShieldOff size={15} aria-hidden />}
-            {app.elevated ? 'Admin' : 'Padrão'}
+            {app.elevated ? t('sensor.admin') : t('titlebar.standard')}
           </button>
         )}
-        <IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Tema claro' : 'Tema escuro'} onClick={() => void toggleTheme()} className="mr-1.5" />
-        <WindowButton label="Minimizar" onClick={act('minimize')}>
+        <IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? t('titlebar.light') : t('titlebar.dark')} onClick={() => void toggleTheme()} className="mr-1.5" />
+        <WindowButton label={t('titlebar.minimize')} onClick={act('minimize')}>
           <Minus size={16} strokeWidth={1.5} />
         </WindowButton>
-        <WindowButton label={maximized ? 'Restaurar' : 'Maximizar'} onClick={act('toggleMaximize')}>
+        <WindowButton label={maximized ? t('titlebar.restore') : t('titlebar.maximize')} onClick={act('toggleMaximize')}>
           {maximized ? <Copy size={13} strokeWidth={1.6} className="-scale-x-100" /> : <Square size={13} strokeWidth={1.6} />}
         </WindowButton>
-        <WindowButton label="Fechar" onClick={act('close')} danger>
+        <WindowButton label={t('titlebar.close')} onClick={act('close')} danger>
           <X size={16} strokeWidth={1.5} />
         </WindowButton>
       </div>

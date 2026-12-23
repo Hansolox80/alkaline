@@ -1,16 +1,17 @@
+import { type PlainKey } from '@/i18n'
 import { delta, type Delta } from '@/lib/compare'
 import type { Fact, FactGroup, Snap } from '@/types/ipc'
 
-export const GROUPS: Record<FactGroup, string> = {
-  hardware: 'Hardware',
-  versions: 'Versões',
-  settings: 'Ajustes',
-  idle: 'Em repouso',
-  load: 'Em carga',
-  scores: 'Benchmarks',
+export const GROUPS: Record<FactGroup, PlainKey> = {
+  hardware: 'snapshots.hardware',
+  versions: 'snapshots.versions',
+  settings: 'snapshots.settings',
+  idle: 'snapshots.idle',
+  load: 'snapshots.load',
+  scores: 'nav.bench.benchmarks.title',
 }
 
-/** Medições primeiro: é o que a pessoa quer comparar. */
+/** Measurements first: they are what people want to compare. */
 const ORDER: FactGroup[] = ['load', 'idle', 'scores', 'settings', 'versions', 'hardware']
 
 export interface Row {
@@ -18,7 +19,7 @@ export interface Row {
   label: string
   a: Fact | undefined
   b: Fact | undefined
-  /** Só quando os dois lados têm número. */
+  /** Only when both sides have a number. */
   delta: Delta | null
   changed: boolean
 }
@@ -29,11 +30,11 @@ export interface Block {
   rows: Row[]
 }
 
-/** Variação normal entre duas medições iguais, na unidade da própria medida. O resto é avaliado em %. */
+/** Normal variation between two equal measurements, in the unit of the measurement itself. The rest is judged in %. */
 const NOISE: Record<string, number> = { '°C': 1.5, '%': 5, GB: 0.5 }
 
 function measure(a: Fact, b: Fact): Delta {
-  // Consumo e uso oscilam mais que uma pontuação.
+  // Power draw and usage swing more than a score.
   const d = delta(b.value!, a.value!, b.better === 'lower', b.better ? 2 : 5)
   const limit = NOISE[b.unit ?? '']
   if (limit === undefined) return d
@@ -48,7 +49,7 @@ function row(a: Fact | undefined, b: Fact | undefined): Row {
   return { id: f.id, label: f.label, a, b, delta: d, changed }
 }
 
-/** Junta dois snapshots linha a linha. Sem `a`, devolve só os dados de `b`. */
+/** Joins two snapshots row by row. Without `a`, returns only the data of `b`. */
 export function compareSnaps(a: Snap | null, b: Snap): Block[] {
   const before = new Map((a?.facts ?? []).map((f) => [f.id, f]))
   const seen = new Set(b.facts.map((f) => f.id))
@@ -65,18 +66,18 @@ export function compareSnaps(a: Snap | null, b: Snap): Block[] {
   return blocks
 }
 
-/** As mudanças que mais importam, das medições com sentido definido. */
+/** The changes that matter most, out of the measurements where one direction is clearly better. */
 export function highlights(blocks: readonly Block[], max = 4): { block: Block; row: Row }[] {
   const weight = (r: Row) => Math.abs(r.delta?.pct ?? 0)
   return blocks
     .flatMap((block) => {
       const rows = block.rows.filter((r) => r.changed && r.delta && r.b?.better)
-      // Uma linha por teste, para um benchmark com muitas medidas não ocupar tudo.
+      // One row per test, so that a benchmark with many measurements doesn't take everything.
       const per = block.group === 'scores' ? 1 : 2
       return rows.sort((x, y) => weight(y) - weight(x)).slice(0, per).map((r) => ({ block, row: r }))
     })
     .slice(0, max)
 }
 
-/** Primeira leitura cujo identificador combina com o padrão. */
+/** First reading whose id matches the pattern. */
 export const find = (s: Snap, id: RegExp): Fact | undefined => s.facts.find((f) => id.test(f.id))

@@ -4,7 +4,7 @@ export type Tone = 'neutral' | 'ok' | 'warn' | 'crit'
 
 const fill: Record<Tone, string> = { neutral: 'bg-fill', ok: 'bg-ok-2', warn: 'bg-warn', crit: 'bg-crit' }
 
-/** Barra de preenchimento. `value` nulo mostra só a trilha. */
+/** Fill bar. A null `value` shows only the track. */
 export function Meter({
   value,
   max = 100,
@@ -36,6 +36,6 @@ export function Meter({
   )
 }
 
-/** Tom de um valor conforme dois limites. */
+/** Tone of a value according to two limits. */
 export const toneFor = (v: number | null, warn: number, crit: number): Tone =>
   v === null ? 'neutral' : v >= crit ? 'crit' : v >= warn ? 'warn' : 'neutral'

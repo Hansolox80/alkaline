@@ -14,7 +14,7 @@ export function applyTheme(t: Theme): void {
 
 const colors = new Map<string, string>()
 
-/** Cor de um token CSS, para desenhar em canvas. */
+/** Color of a CSS token, to draw on a canvas. */
 export function token(name: string): string {
   let c = colors.get(name)
   if (!c) {

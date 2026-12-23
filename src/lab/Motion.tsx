@@ -1,18 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
+import { useI18n } from '@/i18n'
 import { num } from '@/lib/format'
 import { FrameMeter } from './frame-meter'
 
-/** Velocidades em pixels por segundo. */
+/** Speeds in pixels per second. */
 export const SPEEDS = [480, 960, 1440, 1920]
 
 const LANES = [1, 2, 4]
 const WIDTH = 220
 
 /**
- * Blocos em movimento sincronizados com a tela. O deslocamento por quadro é um número inteiro de pixels, para que a
- * imagem fique nítida e qualquer rastro venha do monitor. As faixas de baixo simulam metade e um quarto da taxa.
+ * Moving blocks synchronized with the screen. The displacement per frame is a whole number of pixels, so that the
+ * image stays sharp and any trail comes from the monitor. The lower lanes simulate half and a quarter of the refresh
+ * rate.
  */
 export function Motion({ step }: { step: number }) {
+  const { t } = useI18n()
   const speed = SPEEDS[step]!
   const blocks = useRef<(HTMLDivElement | null)[]>([])
   const [info, setInfo] = useState<{ hz: number; dropped: number; px: number } | null>(null)
@@ -27,7 +30,7 @@ export function Motion({ step }: { step: number }) {
       const advanced = meter.push(ts)
       const hz = meter.hz()
       if (hz === null) return
-      // Quadros perdidos também avançam a posição, para a velocidade não mudar.
+      // Dropped frames also advance the position, so that the speed doesn't change.
       frame += advanced
       const px = Math.max(1, Math.round(speed / hz))
       const dpr = window.devicePixelRatio || 1
@@ -50,7 +53,7 @@ export function Motion({ step }: { step: number }) {
     <div className="flex h-full flex-col bg-[#7a7a7a]">
       {LANES.map((every, i) => (
         <div key={every} className="relative flex flex-1 items-center overflow-hidden border-b border-black/25">
-          <span className="num absolute top-4 left-6 text-[15px] font-medium text-black/70">{info ? `${num(info.hz / every)} quadros por segundo` : 'Medindo a taxa da tela'}</span>
+          <span className="num absolute top-4 left-6 text-[15px] font-medium text-black/70">{info ? t('lab.framesPerSecond', { n: num(info.hz / every) }) : t('lab.measuringRate')}</span>
           <div
             ref={(el) => {
               blocks.current[i] = el
@@ -64,14 +67,14 @@ export function Motion({ step }: { step: number }) {
       ))}
       {info && (
         <span className="num absolute top-4 right-6 text-[13px] text-black/60">
-          {num(info.hz, 2)} Hz medidos · {num(info.px)} px por quadro · {num(info.dropped)} quadros perdidos
+          {t('lab.motionInfo', { hz: num(info.hz, 2), px: num(info.px), dropped: num(info.dropped) })}
         </span>
       )}
     </div>
   )
 }
 
-/** Bordas de alto contraste, linhas finas e cores puras: cada parte revela um tipo de rastro. */
+/** High-contrast edges, thin lines and pure colors: each part reveals one type of trail. */
 function Block() {
   return (
     <svg width={WIDTH} height="112" viewBox="0 0 220 112" shapeRendering="crispEdges">

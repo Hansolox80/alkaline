@@ -9,13 +9,13 @@ const MAX_POINTS = 900
 interface Live {
   snapshot: Snapshot | null
   points: Point[]
-  /** O backend parou de responder. */
+  /** The backend stopped answering. */
   stale: boolean
 }
 
 export const live = createStore<Live>({ snapshot: null, points: [], stale: false })
 
-/** Consulta única do app inteiro: rodapé, Visão Geral e telas ao vivo leem do mesmo lugar. */
+/** The app's only telemetry query: footer, Overview and live screens read from the same place. */
 export function useTelemetryLoop(): void {
   const visible = useVisible()
   useEffect(() => {
@@ -28,7 +28,7 @@ export function useTelemetryLoop(): void {
         const since = cur.points.at(-1)?.ts ?? 0
         const r = await api('app.live', { since })
         if (!alive) return
-        // Só troca a lista quando chega ponto novo, para não redesenhar gráficos à toa.
+        // Only replaces the list when a new point arrives, so that charts aren't redrawn for nothing.
         const points = r.points.length ? [...cur.points, ...r.points].slice(-MAX_POINTS) : cur.points
         if (r.snapshot.ts !== cur.snapshot?.ts || cur.stale) {
           live.set({ snapshot: r.snapshot.ts ? r.snapshot : null, points, stale: false })
@@ -55,7 +55,7 @@ export function primaryGpu(s: Snapshot | null): GpuLive | undefined {
 
 export const val = (v: SensorValue | undefined | null): number | null => (v?.state === 'available' ? v.value : null)
 
-/** Relógio de 1 s para textos relativos ("há 5 s"). Pausa com a janela oculta. */
+/** 1 s clock for relative texts ("5 s ago"). Pauses while the window is hidden. */
 export function useNow(ms = 1000): number {
   const [now, set] = useState(() => Date.now())
   const visible = useVisible()

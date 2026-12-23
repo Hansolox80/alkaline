@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { decimate, monotoneTangents, nearest, niceRange, segments, timeStep } from './chart-math'
 
-describe('curva suave', () => {
-  it('não passa dos valores medidos', () => {
+describe('smooth curve', () => {
+  it("doesn't go past the measured values", () => {
     const x = [0, 1, 2, 3, 4]
     const y = [10, 10, 90, 90, 20]
     const m = monotoneTangents(x, y)
@@ -18,28 +18,28 @@ describe('curva suave', () => {
       }
     }
   })
-  it('aceita séries curtas', () => {
+  it('accepts short series', () => {
     expect(monotoneTangents([], [])).toEqual([])
     expect(monotoneTangents([1], [5])).toEqual([0])
   })
 })
 
-describe('faixa do eixo', () => {
-  it('é redonda e contém os dados', () => {
+describe('axis range', () => {
+  it('is round and contains the data', () => {
     const r = niceRange(41, 78, 4)
     expect(r.min).toBeLessThanOrEqual(41)
     expect(r.max).toBeGreaterThanOrEqual(78)
     expect(r.step).toBe(10)
   })
-  it('sobrevive a dados constantes ou ausentes', () => {
+  it('survives constant or missing data', () => {
     const r = niceRange(50, 50, 4)
     expect(r.max).toBeGreaterThan(r.min)
     expect(niceRange(Infinity, -Infinity, 4)).toEqual({ min: 0, max: 1, step: 1 })
   })
 })
 
-describe('divisões do tempo', () => {
-  it('usa passos redondos', () => {
+describe('time divisions', () => {
+  it('uses round steps', () => {
     expect(timeStep(120_000, 6)).toBe(20_000)
     expect(timeStep(120_000, 5)).toBe(30_000)
     expect(timeStep(900_000, 6)).toBe(180_000)
@@ -49,15 +49,15 @@ describe('divisões do tempo', () => {
   })
 })
 
-describe('trechos', () => {
-  it('quebra em nulos e em saltos de tempo', () => {
+describe('segments', () => {
+  it('breaks on nulls and on jumps in time', () => {
     const s = segments([0, 1, 2, 3, 100, 101], [1, 2, null, 4, 5, 6], 10)
     expect(s.map((x) => x.y)).toEqual([[1, 2], [4], [5, 6]])
   })
 })
 
-describe('redução de pontos', () => {
-  it('preserva picos', () => {
+describe('point reduction', () => {
+  it('keeps peaks', () => {
     const t = Array.from({ length: 10_000 }, (_, i) => i)
     const v = t.map((i) => (i === 5003 ? 99 : 1))
     const d = decimate(t, v, 400)
@@ -67,7 +67,7 @@ describe('redução de pontos', () => {
   })
 })
 
-it('acha o ponto mais próximo', () => {
+it('finds the nearest point', () => {
   expect(nearest([0, 10, 20], 14)).toBe(1)
   expect(nearest([0, 10, 20], 16)).toBe(2)
   expect(nearest([5], 100)).toBe(0)

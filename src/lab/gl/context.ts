@@ -1,4 +1,5 @@
-/** Utilidades mínimas de WebGL2. */
+import { t } from '@/i18n'
+/** Minimal WebGL2 utilities. */
 
 export type GL = WebGL2RenderingContext
 
@@ -13,11 +14,11 @@ export function createContext(canvas: HTMLCanvasElement): GL {
     powerPreference: 'high-performance',
     preserveDrawingBuffer: false,
   })
-  if (!gl) throw new SceneError('Este PC não oferece WebGL 2. Atualize o driver de vídeo.')
+  if (!gl) throw new SceneError(t('lab.noWebgl'))
   return gl
 }
 
-/** Nome da GPU em uso, como o driver informa. */
+/** Name of the GPU in use, as the driver reports it. */
 export function rendererName(gl: GL): string {
   const ext = gl.getExtension('WEBGL_debug_renderer_info')
   return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
@@ -25,17 +26,17 @@ export function rendererName(gl: GL): string {
 
 export interface Program {
   use: () => void
-  /** Localização de um uniform, com cache. */
+  /** Location of a uniform, with a cache. */
   u: (name: string) => WebGLUniformLocation | null
   dispose: () => void
 }
 
 const HEAD = '#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp usampler2D;\nprecision highp sampler2DShadow;\n'
 
-/** Triângulo que cobre a tela inteira, sem buffers. */
+/** Triangle that covers the whole screen, without buffers. */
 export const FULLSCREEN = 'void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0.,1.);}'
 
-/** Compila sem travar a página: o driver pode levar segundos em shaders pesados. */
+/** Compiles without freezing the page: the driver can take seconds on heavy shaders. */
 export async function createProgram(gl: GL, vertex: string, fragment: string): Promise<Program> {
   const ext = gl.getExtension('KHR_parallel_shader_compile')
   const prog = gl.createProgram()
@@ -44,7 +45,7 @@ export async function createProgram(gl: GL, vertex: string, fragment: string): P
     [gl.FRAGMENT_SHADER, fragment],
   ].map(([type, src]) => {
     const s = gl.createShader(type as number)
-    if (!s) throw new SceneError('A GPU parou de responder.')
+    if (!s) throw new SceneError(t('lab.gpuLost'))
     gl.shaderSource(s, HEAD + (src as string))
     gl.compileShader(s)
     gl.attachShader(prog, s)
@@ -56,7 +57,7 @@ export async function createProgram(gl: GL, vertex: string, fragment: string): P
   }
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS) && !gl.isContextLost()) {
     const log = shaders.map((s) => gl.getShaderInfoLog(s)).join('\n') + (gl.getProgramInfoLog(prog) ?? '')
-    throw new SceneError(`O driver de vídeo recusou um shader. ${log.trim().slice(0, 300)}`)
+    throw new SceneError(t('lab.shaderRefused', { log: log.trim().slice(0, 300) }))
   }
   for (const s of shaders) gl.deleteShader(s)
   const cache = new Map<string, WebGLUniformLocation | null>()
@@ -82,7 +83,7 @@ export interface Target {
   dispose: () => void
 }
 
-/** Textura de cor com framebuffer. `depth` acrescenta um buffer de profundidade. */
+/** Color texture with a framebuffer. `depth` adds a depth buffer. */
 export function createTarget(gl: GL, width: number, height: number, format: number = gl.RGBA16F, opts: { depth?: boolean; linear?: boolean } = {}): Target {
   const color = gl.createTexture()
   gl.bindTexture(gl.TEXTURE_2D, color)
@@ -103,7 +104,7 @@ export function createTarget(gl: GL, width: number, height: number, format: numb
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth)
   }
   if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) {
-    throw new SceneError('A GPU não aceitou o formato de imagem da cena.')
+    throw new SceneError(t('lab.formatRefused'))
   }
   return {
     fbo,

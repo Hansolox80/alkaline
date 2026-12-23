@@ -1,13 +1,16 @@
 /**
- * Contrato com o backend. Cada comando aqui existe em `src-tauri/src/routes.rs`;
- * `cargo test contract` falha se as duas listas divergirem.
+ * Contract with the backend. Every command here exists in `src-tauri/src/routes.rs`; `cargo test contract` fails if
+ * the two lists drift apart.
  */
+
+import type { Lang } from '@/i18n'
+import type { Currency, TempUnit } from '@/lib/units'
 
 export type SensorValue =
   | { state: 'available'; value: number }
   | { state: 'requires_admin' }
   | { state: 'unsupported' }
-  /** `value` traz o motivo, pronto para exibir. */
+  /** `value` carries the reason, ready to be shown. */
   | { state: 'unavailable'; value: string }
 
 export interface ApiError {
@@ -15,12 +18,12 @@ export interface ApiError {
   message: string
 }
 
-/* ───────────── Aplicativo ───────────── */
+/* ───────────── App ───────────── */
 
-/** Janela à parte com a GPU ligada. As cenas 3D são abertas pelo próprio teste. */
+/** Separate window with the GPU turned on. The 3D scenes are opened by the test itself. */
 export interface LabBoot {
   view: 'monitor' | 'stress' | 'bench'
-  /** `\\.\DISPLAY1`; `null` = monitor principal. */
+  /** `\\.\DISPLAY1`; `null` = main monitor. */
   device: string | null
   options?: unknown
 }
@@ -38,22 +41,29 @@ export interface OverlayConfig {
   size: 'small' | 'medium' | 'large'
   opacity: number
   metrics: OverlayMetric[]
-  /** Colunas mostradas nas linhas de CPU e GPU. */
+  /** Columns shown in the CPU and GPU rows. */
   fields: OverlayField[]
   hotkey: boolean
 }
 
 export interface Config {
+  /** The language of Windows until the person picks one. */
+  language: Lang
+  /** False until the first-run setup is finished or skipped. */
+  onboarding_completed: boolean
   theme: 'dark' | 'light'
   sidebarCollapsed: boolean
   intervalMs: number
   closeToTray: boolean
   startMinimized: boolean
   blackboxEnabled: boolean
+  temperatureUnit: TempUnit
+  currency: Currency
+  /** In the chosen currency. */
   kwhPrice: number
   psuEfficiency: number
   hoursPerDay: number
-  /** `null` = automático conforme o tipo de PC. */
+  /** `null` = automatic, according to the type of PC. */
   otherWatts: number | null
   wakeDgpu: boolean
   pingTargets: PingTarget[]
@@ -71,19 +81,32 @@ export interface Config {
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends (infer U)[] ? U[] : T[K] extends object ? DeepPartial<T[K]> : T[K] }
 export type ConfigPatch = DeepPartial<Config>
 
-export interface AppInfo {
+/** The names of this version, formatted by `core/branding.rs`. */
+export interface Brand {
+  /** "1.0.0-beta.1" */
   version: string
+  /** "1.0-b1" */
+  short: string
+  /** "alkaline 1.0-b1 — Lithium" */
+  display: string
+  codename: string | null
+  channel: 'Base' | 'Reagent'
+  repository: string
+}
+
+export interface AppInfo {
+  brand: Brand
   elevated: boolean
-  /** O app roda com a conta de outra pessoa (`app`), não com a de quem usa o PC (`person`). */
+  /** The app runs under someone else's account (`app`), not the account of the person using the PC (`person`). */
   otherAccount: { app: string; person: string } | null
   dataDir: string
   startedMs: number
   webview: string | null
   config: Config
   activeChanges: number
-  /** Registro de falhas internas, se houver alguma. */
+  /** Log of internal failures, if there are any. */
   errorLog: string | null
-  /** Cópia de um histórico de alterações que não pôde ser lido. */
+  /** Copy of a change history that could not be read. */
   lostHistory: string | null
 }
 
@@ -190,7 +213,7 @@ export interface ChangeEntry {
   needsReboot: boolean
 }
 
-/* ───────────── Visão geral ───────────── */
+/* ───────────── Overview ───────────── */
 
 export type Severity = 'critical' | 'warn' | 'info' | 'unknown' | 'ok'
 
@@ -217,7 +240,7 @@ export interface Audit {
   findings: Finding[]
 }
 
-/* ───────────── Caixa-Preta ───────────── */
+/* ───────────── Black Box ───────────── */
 
 export interface Anomaly {
   ts: number
@@ -663,7 +686,7 @@ export interface ActivityStatus {
   privacy: PrivacyAccess[]
 }
 
-/* ───────────── Rede ───────────── */
+/* ───────────── Network ───────────── */
 
 export interface NetAdapter {
   name: string
@@ -684,7 +707,7 @@ export interface PingStats {
   avg: number | null
   min: number | null
   max: number | null
-  /** Resposta típica, com os pacotes perdidos valendo como os mais lentos; `null` = a maioria se perdeu. */
+  /** Typical response, with lost packets counting as the slowest ones; `null` = most of them were lost. */
   median: number | null
   p95: number | null
   jitter: number | null
@@ -711,7 +734,7 @@ export interface BloatStatus {
   downBps: number | null
   upBps: number | null
   dataUsed: number
-  /** `down` e `up` são o aumento da resposta em ms; `null` = a maioria dos pacotes se perdeu. */
+  /** `down` and `up` are the increase in response time in ms; `null` = most packets were lost. */
   grade: { grade: 'A+' | 'A' | 'B' | 'C' | 'D' | 'F'; down: number | null; up: number | null } | null
   wifi: boolean
   error: string | null
@@ -737,7 +760,7 @@ export interface ScanStatus {
   error: string | null
 }
 
-/* ───────────── Periféricos ───────────── */
+/* ───────────── Peripherals ───────────── */
 
 export interface MouseStatus {
   hz: number | null
@@ -771,13 +794,13 @@ export interface StressArgs {
   cpu: boolean
   gpu: boolean
   kind?: LoadKind
-  /** 0 = todos os processadores lógicos. */
+  /** 0 = every logical processor. */
   threads?: number
-  /** 0 = até a pessoa parar. */
+  /** 0 = until the person stops it. */
   seconds: number
   cpuLimit: number
   gpuLimit: number
-  /** Aceita um teste curto sem leitura de temperatura. */
+  /** Accepts a short test without a temperature reading. */
   allowBlind?: boolean
 }
 
@@ -839,12 +862,12 @@ export interface StressEntry {
   end: StressEnd
 }
 
-/* ───────────── Teste de RAM ───────────── */
+/* ───────────── RAM test ───────────── */
 
 export interface RamFault {
   ts: number
   test: string
-  /** Posição dentro da área testada, em bytes. */
+  /** Position inside the tested area, in bytes. */
   offset: number
   expected: string
   found: string
@@ -884,7 +907,7 @@ export type BenchJob =
   | { id: 'disk'; drive: string; sizeMb: number }
   | { id: 'ai' }
 
-/** Opções que a janela da cena 3D recebe. */
+/** Options that the 3D scene window receives. */
 export interface BenchSceneOptions {
   width: number
   height: number
@@ -897,7 +920,7 @@ export interface Metric {
   label: string
   value: number
   unit: string
-  /** Quanto menor, melhor. */
+  /** The lower, the better. */
   lower: boolean
 }
 
@@ -905,10 +928,10 @@ export interface AiModel {
   size: string
   quant: string
   bytes: number
-  /** Modelo, contexto e memória de trabalho. */
+  /** Model, context and working memory. */
   need: number
   fit: 'gpu' | 'split' | 'ram' | 'no'
-  /** Parte do modelo na VRAM, de 0 a 1. */
+  /** Part of the model in VRAM, from 0 to 1. */
   onGpu: number
   tokens: [min: number, max: number] | null
 }
@@ -917,13 +940,13 @@ export interface BenchEntry {
   ts: number
   id: BenchId
   config: string
-  /** Só resultados com a mesma chave são comparáveis. */
+  /** Only results with the same key are comparable. */
   key: string
   score: number | null
   metrics: Metric[]
   cpu: string
   gpu: string | null
-  /** Tamanho do bloco em KB e latência em ns. */
+  /** Block size in KB and latency in ns. */
   curve?: [kb: number, ns: number][]
   models?: AiModel[]
 }
@@ -935,7 +958,7 @@ export interface BenchStatus {
   progress: number
   live: Metric[]
   curve: [kb: number, ns: number][]
-  /** Muda quando há imagem nova. */
+  /** Changes when there is a new image. */
   frame: number
   result: BenchEntry | null
   stopped: boolean
@@ -954,7 +977,7 @@ export interface BenchDrive {
 export interface BenchSetup {
   drives: BenchDrive[]
   threads: number
-  /** Placa dedicada usada no teste de IA. */
+  /** Dedicated card used in the AI test. */
   gpu: string | null
 }
 
@@ -963,7 +986,7 @@ export interface BenchSetup {
 export type FactGroup = 'hardware' | 'versions' | 'settings' | 'idle' | 'load' | 'scores'
 
 export interface Fact {
-  /** Igual em todo snapshot que mede a mesma coisa do mesmo jeito. */
+  /** The same in every snapshot that measures the same thing in the same way. */
   id: string
   group: FactGroup
   section?: string
@@ -980,14 +1003,14 @@ export interface Snap {
   name: string
   note: string
   facts: Fact[]
-  /** Ressalvas das medições. */
+  /** Caveats of the measurements. */
   remarks: string[]
 }
 
 export interface SnapArgs {
   name: string
   note: string
-  /** `0` = não medir em repouso. */
+  /** `0` = don't measure at idle. */
   idleSeconds: number
   load: { cpu: boolean; gpu: boolean; seconds: number } | null
   cpuLimit: number
@@ -1006,12 +1029,11 @@ export interface SnapStatus {
   error: string | null
 }
 
-/** Uma seção que falhou traz `error` no lugar dos dados. */
+/** A section that failed carries `error` in place of the data. */
 export type Section<T> = T | { error: string }
 
 export interface Report {
-  app: string
-  version: string
+  brand: Brand
   generatedMs: number
   anonymized: boolean
   elevated: boolean
@@ -1024,14 +1046,14 @@ export interface Report {
   audit: Section<Audit>
 }
 
-/* ───────────── Jogos ───────────── */
+/* ───────────── Games ───────────── */
 
 export type Resolution = '1080p' | '1440p' | '4k'
 export type Quality = 'low' | 'medium' | 'high' | 'ultra'
 export type Genre = 'competitive' | 'aaa' | 'open' | 'sim'
 
 export interface EstimateOptions {
-  /** `known` = modelo equivalente na base local; `null` quando não há. */
+  /** `known` = equivalent model in the local database; `null` when there is none. */
   cpu: { name: string; known: string | null }
   gpu: { name: string; known: string | null }
   cpus: string[]
@@ -1045,9 +1067,9 @@ export interface Estimate {
   fps: number
   low: number
   high: number
-  /** `game` = limite do próprio jogo. */
+  /** `game` = limit of the game itself. */
   limit: 'gpu' | 'cpu' | 'game'
-  /** O preset pede mais memória de vídeo do que a placa tem. */
+  /** The preset asks for more video memory than the card has. */
   vram: boolean
   lock: number | null
 }
@@ -1065,7 +1087,7 @@ export interface BottleneckNow {
   process: string | null
   fps: Fps | null
   fpsError: ApiError | null
-  /** Thread mais ocupada do programa, em % de um núcleo. */
+  /** Busiest thread of the program, in % of one core. */
   thread: number | null
   monitorHz: number | null
   verdict: Verdict
@@ -1080,7 +1102,7 @@ export interface BottleneckSession {
   process: string | null
   elapsed: number
   fpsError: ApiError | null
-  /** Identificador do relatório pronto. */
+  /** Identifier of the finished report. */
   done: number | null
   error: string | null
 }
@@ -1124,16 +1146,16 @@ export interface Game {
   name: string
   store: StoreId
   path: string
-  /** Tamanho informado pela loja. */
+  /** Size reported by the store. */
   declared: number | null
   lastPlayed: number | null
-  /** Endereço da loja que inicia o jogo. Sem ele, o alkaline abre o executável da pasta. */
+  /** Store address that starts the game. Without it, alkaline opens the executable in the folder. */
   launch: string | null
 }
 
 export interface GameSizes {
   running: boolean
-  /** `workshop` é a parte do total que está na Oficina Steam. */
+  /** `workshop` is the part of the total that is in the Steam Workshop. */
   sizes: Record<string, { bytes: number; files: number; workshop: number }>
   current: string | null
 }
@@ -1148,7 +1170,7 @@ export interface GameDetail {
 export interface Freed {
   bytes: number
   files: number
-  /** Arquivos em uso ou protegidos, mantidos no lugar. */
+  /** Files in use or protected, left in place. */
   kept: number
   keptBytes: number
 }
@@ -1159,27 +1181,27 @@ export interface TweakRow {
   id: TweakId
   title: string
   detail: string
-  /** `null` quando não dá para saber; `reason` diz por quê. */
+  /** `null` when there is no way to know; `reason` says why. */
   on: boolean | null
   reason: string | null
   needsAdmin: boolean
   needsReboot: boolean
-  /** Já escolhido, à espera de reiniciar o Windows. */
+  /** Already chosen, waiting for Windows to restart. */
   pending: boolean
-  /** Quando o alkaline alterou este ajuste, se ainda dá para desfazer. */
+  /** When alkaline changed this setting, if it can still be undone. */
   changed: number | null
 }
 
 export interface BackgroundApps {
-  /** `loses` diz o que para de funcionar enquanto o programa estiver fechado. */
+  /** `loses` says what stops working while the program is closed. */
   apps: (RunningApp & { loses: string | null })[]
-  /** Fechados pelo alkaline e ainda não reabertos, com a memória que ocupavam. */
+  /** Closed by alkaline and not reopened yet, with the memory they were using. */
   closed: RunningApp[]
   ram: { used: number; total: number }
 }
 
 export interface RestorePoints {
-  /** Proteção do Sistema ligada; `null` quando o Windows não informa. */
+  /** System Protection turned on; `null` when Windows doesn't say. */
   enabled: boolean | null
   points: RestorePoint[]
 }
@@ -1196,10 +1218,10 @@ export interface StartupItem {
   publisher: string | null
   command: string
   path: string | null
-  /** O programa não existe mais. */
+  /** The program no longer exists. */
   missing: boolean
   source: 'run' | 'folder' | 'task' | 'app'
-  /** Vale para todos os usuários do PC. */
+  /** Applies to every user of the PC. */
   machine: boolean
   enabled: boolean
   needsAdmin: boolean
@@ -1209,7 +1231,7 @@ export interface StartupItem {
 
 export interface StartupList {
   items: StartupItem[]
-  /** `current`: medida da vez em que o PC ligou agora, e não de uma anterior. */
+  /** `current`: measured in this boot of the PC, not in an earlier one. */
   boot: { ts: number; totalMs: number; afterDesktopMs: number; current: boolean } | null
   impactNeedsAdmin: boolean
 }
@@ -1222,7 +1244,7 @@ export interface UsbGroup {
   kind: DeviceKind
   manufacturer: string | null
   present: boolean
-  /** Pareado por Bluetooth: remover pode exigir parear de novo. */
+  /** Paired over Bluetooth: removing it may require pairing again. */
   bluetooth: boolean
   lastSeen: number | null
   ports: number[]
@@ -1231,9 +1253,9 @@ export interface UsbGroup {
 
 export interface UsbList {
   groups: UsbGroup[]
-  /** `used` (aparelho conectado), `absent` (desconectado) ou `stuck` (ninguém usa). */
+  /** `used` (device connected), `absent` (disconnected) or `stuck` (nobody uses it). */
   ports: { number: number; state: 'used' | 'absent' | 'stuck'; device: string | null }[]
-  /** Remoções que ainda podem ser desfeitas. */
+  /** Removals that can still be undone. */
   undo: number
 }
 
@@ -1253,7 +1275,7 @@ export interface CleanItem {
   paths: string[]
   bytes: number
   files: number
-  /** Recentes demais para apagar; ficam no lugar. */
+  /** Too recent to delete; they stay in place. */
   recent: number
   needsAdmin: boolean
 }
@@ -1272,17 +1294,17 @@ export interface DiskMapStatus {
   root: string
   files: number
   bytes: number
-  /** Espaço usado da unidade. `null` ao medir uma pasta. */
+  /** Used space of the drive. `null` when measuring a folder. */
   used: number | null
   seconds: number
   done: boolean
-  /** Pastas que o Windows não deixou ler. */
+  /** Folders that Windows didn't allow reading. */
   denied: number
   error: string | null
 }
 
 export interface DiskBlock {
-  /** Pasta que pode ser aberta. `null` em "Arquivos aqui" e "Outras pastas". */
+  /** Folder that can be opened. `null` in "Files here" and "Other folders". */
   id: number | null
   kind: 'dir' | 'files' | 'rest'
   name: string
@@ -1295,7 +1317,7 @@ export interface DiskInner {
   id: number | null
   name: string
   size: number
-  /** Só nos blocos grandes o bastante para mais um nível. */
+  /** Only in blocks large enough for one more level. */
   inner?: DiskInner[]
 }
 
@@ -1314,16 +1336,16 @@ export interface GameProfile {
   name: string
   exe: string
   enabled: boolean
-  /** GUID do plano de energia; `null` = não mexer. */
+  /** GUID of the power plan; `null` = leave as it is. */
   power: string | null
   close: string[]
   reopen: boolean
   overlay: boolean
-  /** Nível do limite de energia (ou de clock) da GPU; `null` = não mexer. */
+  /** Level of the GPU power (or clock) limit; `null` = leave as it is. */
   gpu: GpuPreset | null
-  /** Curva aplicada a todas as ventoinhas; `null` = não mexer. */
+  /** Curve applied to every fan; `null` = leave as it is. */
   fanCurve: number | null
-  /** Predefinição de luzes; `null` = não mexer. */
+  /** Lighting preset; `null` = leave as it is. */
   rgb: number | null
 }
 
@@ -1333,7 +1355,7 @@ export interface ProfilesStatus {
   log: { ts: number; profile: string; text: string }[]
   plans: { guid: string; name: string; active: boolean }[]
   curves: { id: number; name: string }[]
-  /** Predefinições de luzes salvas na tela RGB. */
+  /** Lighting presets saved in the RGB screen. */
   lights: { id: number; name: string }[]
 }
 
@@ -1346,11 +1368,11 @@ export interface RunningApp {
   window: boolean
 }
 
-/* ───────────── Limite da GPU, Modo Eco e ventoinhas ───────────── */
+/* ───────────── GPU limit, Eco Mode and fans ───────────── */
 
 export type GpuPreset = 'silent' | 'balanced' | 'standard' | 'max'
 
-/** `watts` (consumo máximo), `percent` (variação sobre o padrão, AMD) ou `mhz` (clock máximo). */
+/** `watts` (maximum power draw), `percent` (offset from the default, AMD) or `mhz` (maximum clock). */
 export type GpuLimitUnit = 'watts' | 'percent' | 'mhz'
 
 export interface GpuTuning {
@@ -1362,10 +1384,10 @@ export interface GpuTuning {
   note: string | null
   levels: { id: GpuPreset; value: number }[]
   changed: boolean
-  /** Aplicar de novo depois de reiniciar o PC. */
+  /** Apply again after the PC restarts. */
   keep: boolean
-  /** Quem controla o limite agora, quando não é a tela de ajuste. */
-  heldBy: string | null
+  /** Who controls the limit now, when it isn't the tuning screen. */
+  heldBy: 'eco' | 'profiles' | null
 }
 
 export type EcoLevel = 'light' | 'quiet' | 'minimum'
@@ -1375,24 +1397,24 @@ export interface EcoStatus {
   level: EcoLevel
   since: number | null
   levels: { level: EcoLevel; cpuPercent: number; gpuPercent: number }[]
-  /** Estado máximo do processador em vigor: [tomada, bateria], em %. */
+  /** Maximum processor state in effect: [plugged in, battery], in %. */
   cpu: [number, number] | null
-  /** O plano de energia mudou depois que o modo foi ligado. */
+  /** The power plan changed after the mode was turned on. */
   otherPlan: boolean
   gpus: { name: string; value: string }[]
   gpuNeedsAdmin: boolean
-  /** Por que uma placa ficou de fora. O limite da CPU vale mesmo assim. */
+  /** Why a card was left out. The CPU limit applies anyway. */
   gpuError: string | null
 }
 
 export interface FanCurve {
-  /** `0` = nova; o backend escolhe o código. */
+  /** `0` = new; the backend picks the code. */
   id: number
   name: string
-  /** `cpu`, `gpu` ou o código de um sensor. Mais de um = curva mista. */
+  /** `cpu`, `gpu` or the code of a sensor. More than one = mixed curve. */
   sources: string[]
   mix: 'max' | 'average'
-  /** [temperatura °C, rotação %] */
+  /** [temperature °C, speed %] */
   points: [number, number][]
   hysteresis: number
 }
@@ -1401,7 +1423,7 @@ export interface Fan {
   id: string
   name: string
   hw: string
-  /** `boost` soma ao controle do firmware (Alienware): 0% é o automático. */
+  /** `boost` adds to the firmware control (Alienware): 0% is automatic. */
   control: 'duty' | 'boost'
   min: number
   rpm: number | null
@@ -1418,7 +1440,7 @@ export interface FansStatus {
   fans: Fan[]
   sources: { id: string; name: string; hw: string; temp: SensorValue }[]
   live: Record<string, { temp: number | null; held: number | null; percent: number | null; critical: boolean; note: string | null }>
-  /** Curva pedida pelo perfil do jogo aberto. */
+  /** Curve requested by the profile of the running game. */
   game: number | null
   reason: string | null
   critical: { cpu: number; gpu: number }
@@ -1433,17 +1455,17 @@ export interface OfficialLink {
 
 export interface LatestDriver {
   version: string
-  /** AAAA-MM-DD */
+  /** YYYY-MM-DD */
   date: string | null
   url: string
   size: string | null
 }
 
 interface Checked {
-  /** Da última consulta à internet. */
+  /** From the last online check. */
   latest: LatestDriver | null
   newer: boolean | null
-  /** Por que não há versão para comparar. */
+  /** Why there is no version to compare with. */
   note: string | null
 }
 
@@ -1453,7 +1475,7 @@ export interface GpuDriver extends Checked {
   vendor: GpuVendor
   version: string | null
   dateMs: number | null
-  /** O Windows está usando o driver de vídeo básico. */
+  /** Windows is using the basic display driver. */
   basic: boolean
   link: OfficialLink
 }
@@ -1476,7 +1498,7 @@ export interface DeviceProblem {
   code: number
   what: string
   fix: string
-  /** Criado por um programa, não é uma peça do PC. */
+  /** Created by a program, not a part of the PC. */
   software: boolean
   disabled: boolean
   hardwareId: string | null
@@ -1518,7 +1540,7 @@ export interface DriversCheck {
   percent: number
 }
 
-/* ───────────── BIOS e assistente ───────────── */
+/* ───────────── BIOS and assistant ───────────── */
 
 export interface BiosInfo {
   system: string | null
@@ -1547,7 +1569,7 @@ export interface AssistantStep {
   state: 'done' | 'todo' | 'unknown'
   found: string
   action: FindingAction | null
-  /** Só a pessoa pode dizer se está certo. */
+  /** Only the person can tell whether it is right. */
   manual: boolean
   ts: number | null
 }
@@ -1560,11 +1582,11 @@ export interface AssistantStatus {
 
 export interface Autostart {
   mode: 'off' | 'normal' | 'full'
-  /** A versão portátil mudou de pasta. */
+  /** The portable version changed folders. */
   moved: boolean
 }
 
-/* ───────────── Tabela de comandos ───────────── */
+/* ───────────── Command table ───────────── */
 
 export type RgbEffect = 'fixed' | 'breathing' | 'rainbow' | 'cpu_temp' | 'gpu_temp' | 'cpu_load' | 'audio' | 'off'
 export type RgbSource = 'openrgb' | 'icue' | 'chroma'
@@ -1572,15 +1594,15 @@ export interface RgbLook {
   effect: RgbEffect
   /** "#RRGGBB" */
   color: string
-  /** 0 a 100. */
+  /** 0 to 100. */
   brightness: number
-  /** 1 a 100. */
+  /** 1 to 100. */
   speed: number
 }
 export interface RgbZone {
   name: string
   leds: number
-  /** Iguais = tamanho fixo. */
+  /** Equal = fixed size. */
   min: number
   max: number
 }
@@ -1591,22 +1613,22 @@ export interface RgbComponent {
   vendor: string
   kind: string
   zones: RgbZone[]
-  /** `slow`: cada mudança é gravada na memória do componente. */
+  /** `slow`: every change is written to the memory of the component. */
   ability: 'per_led' | 'single' | 'slow' | 'none'
-  /** Efeitos que o próprio componente sabe fazer. */
+  /** Effects that the component itself can do. */
   native: RgbEffect[]
-  /** Dados técnicos: nome e valor. */
+  /** Technical data: name and value. */
   info: [string, string][]
-  /** `null` = o alkaline não mexe nele. */
+  /** `null` = alkaline leaves it alone. */
   choice: { look: RgbLook; zones: Record<string, RgbLook> } | null
-  /** Cor média enviada por último. */
+  /** Average color last sent. */
   now: string | null
   error: string | null
 }
 export interface RgbSourceInfo {
   id: RgbSource
   program: 'open' | 'installed' | 'missing'
-  /** O servidor do programa está respondendo. */
+  /** The program's server is answering. */
   serving: boolean
   state: 'absent' | 'connected' | 'failed'
   version: string | null
@@ -1617,10 +1639,10 @@ export interface RemoteStatus {
     on: boolean
     port: number
     restoreOnStart: boolean
-    /** O melhor endereço primeiro. Vazio com o painel desligado ou sem rede. */
+    /** The best address first. Empty with the dashboard off or without a network. */
     addresses: { name: string; kind: string; url: string; qr: { size: number; path: string } | null }[]
     clients: { id: number; ip: string; device: string; since: number }[]
-    /** `null` = o Windows não informou. */
+    /** `null` = Windows didn't say. */
     firewall: 'open' | 'blocked' | 'ask' | null
   }
   display: {
@@ -1629,7 +1651,7 @@ export interface RemoteStatus {
     restoreOnStart: boolean
     ports: { name: string; label: string | null }[]
     bauds: number[]
-    /** `null` = desligado. */
+    /** `null` = off. */
     live: { connected: boolean; error: string | null; last: string | null; sent: number } | null
   }
 }
@@ -1648,14 +1670,14 @@ export interface RgbStatus {
   hardware: boolean
   port: number
   sources: RgbSourceInfo[]
-  /** Outros programas abertos que controlam as mesmas luzes. */
+  /** Other open programs that control the same lights. */
   rivals: { name: string; controls: string; exe: string | null }[]
   components: RgbComponent[]
   presets: { id: number; name: string; components: number; current: boolean }[]
   readings: { cpuTemp: boolean; gpuTemp: boolean }
-  /** Um perfil de jogo escolheu estas luzes. */
+  /** A game profile chose these lights. */
   held: boolean
-  /** Quadros enviados por segundo. */
+  /** Frames sent per second. */
   fps: number
 }
 export interface RgbLine {

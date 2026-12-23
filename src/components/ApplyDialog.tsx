@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Button, Checkbox, Modal, Note } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import { useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
 import { api, errorText } from '@/lib/ipc'
@@ -7,7 +8,7 @@ import { persisted, useStore } from '@/lib/store'
 
 const prefs = persisted('apply', { point: true })
 
-/** Confirma uma alteração em lote e oferece criar antes um ponto de restauração do Windows. */
+/** Confirms a batch change and offers to create a Windows restore point first. */
 export function ApplyDialog({
   title,
   items,
@@ -23,6 +24,7 @@ export function ApplyDialog({
   onApply: () => Promise<void>
   onClose: () => void
 }) {
+  const { t } = useI18n()
   const app = useApp()
   const { point } = useStore(prefs)
   const [busy, setBusy] = useState<'point' | 'apply' | null>(null)
@@ -59,10 +61,10 @@ export function ApplyDialog({
       footer={
         <>
           <Button disabled={busy !== null} onClick={onClose}>
-            Cancelar
+            {t('common.cancel')}
           </Button>
           <Button variant="primary" busy={busy !== null} onClick={() => void run()}>
-            {busy === 'point' ? 'Criando o ponto de restauração' : busy === 'apply' ? 'Aplicando' : confirm}
+            {busy === 'point' ? t('apply.creatingPoint') : busy === 'apply' ? t('apply.applying') : confirm}
           </Button>
         </>
       }
@@ -78,16 +80,16 @@ export function ApplyDialog({
       {note && <p className="mt-3">{note}</p>}
       <label className="mt-4 flex items-start gap-2.5">
         <span className="mt-0.5">
-          <Checkbox label="Criar um ponto de restauração antes" checked={safe} disabled={!app?.elevated || busy !== null} onChange={(v) => prefs.set({ point: v })} />
+          <Checkbox label={t('apply.pointLabel')} checked={safe} disabled={!app?.elevated || busy !== null} onChange={(v) => prefs.set({ point: v })} />
         </span>
         <span>
-          <span className="block text-ink">Criar antes um ponto de restauração do Windows</span>
-          {app?.elevated ? 'Leva até um minuto.' : 'Disponível no modo completo (Administrador).'} O alkaline já guarda o valor original de cada item, com ou sem ele.
+          <span className="block text-ink">{t('apply.pointTitle')}</span>
+          {t('apply.pointHint', { when: app?.elevated ? t('apply.pointTakes') : t('apply.pointAdmin') })}
         </span>
       </label>
       {error && (
         <div className="mt-3">
-          <Note tone="warn">{error} Você pode continuar sem o ponto de restauração.</Note>
+          <Note tone="warn">{t('apply.pointFailed', { error })}</Note>
         </div>
       )}
     </Modal>

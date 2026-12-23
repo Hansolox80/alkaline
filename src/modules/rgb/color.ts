@@ -1,15 +1,15 @@
-/** Matiz, saturação e cor. O brilho fica fora: ele tem o próprio controle em cada efeito. */
+/** Hue, saturation and color. Brightness stays out: it has its own control in each effect. */
 
 export interface Tint {
-  /** 0 a 360. */
+  /** 0 to 360. */
   hue: number
-  /** 0 a 100. */
+  /** 0 to 100. */
   sat: number
 }
 
 const HEX = /^#?([0-9a-f]{6})$/i
 
-/** "#RRGGBB" em maiúsculas, ou `null` se o texto não for uma cor. */
+/** "#RRGGBB" in uppercase, or `null` if the text isn't a color. */
 export function cleanHex(text: string): string | null {
   const m = HEX.exec(text.trim())
   return m?.[1] ? `#${m[1].toUpperCase()}` : null
@@ -29,7 +29,7 @@ export function toHex({ hue, sat }: Tint): string {
   return `#${[part(5), part(3), part(1)].map((c) => c.toString(16).padStart(2, '0')).join('')}`.toUpperCase()
 }
 
-/** Um cinza não tem matiz: nesse caso vale o último escolhido. */
+/** A gray has no hue: in that case the last one chosen applies. */
 export function toTint(hex: string, keep = 0): Tint {
   const [r, g, b] = channels(cleanHex(hex) ?? '#FFFFFF')
   const max = Math.max(r, g, b)

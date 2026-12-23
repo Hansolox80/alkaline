@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import { cn } from '@/components/ui'
-import { num } from '@/lib/format'
+import { useI18n } from '@/i18n'
+import { num, temp } from '@/lib/format'
+import { degrees } from '@/lib/units'
 import { addPoint, movePoint, percentAt, removePoint, T_MAX, T_MIN, type Point } from './curve'
 
 const PAD = { left: 40, right: 16, top: 14, bottom: 26 }
@@ -9,13 +11,13 @@ const T_TICKS = [20, 30, 40, 50, 60, 70, 80, 90, 100]
 const P_TICKS = [0, 25, 50, 75, 100]
 
 export interface Live {
-  /** Temperatura lida e a que está valendo depois da histerese. */
+  /** Temperature read and the one in effect after the hysteresis. */
   temp: number | null
   held: number | null
   percent: number | null
 }
 
-/** Editor da curva: arraste os pontos, use as setas do teclado ou dê dois cliques para acrescentar. */
+/** Curve editor: drag the points, use the arrow keys or double-click to add one. */
 export function CurveEditor({
   points,
   selected,
@@ -28,13 +30,14 @@ export function CurveEditor({
   points: Point[]
   selected: number
   onSelect: (i: number) => void
-  /** A cada movimento. */
+  /** On every movement. */
   onChange: (p: Point[]) => void
-  /** Ao soltar o ponto. */
+  /** When the point is released. */
   onEnd: (p: Point[]) => void
   live: Live | null
   hysteresis: number
 }) {
+  const { t } = useI18n()
   const svg = useRef<SVGSVGElement>(null)
   const dots = useRef<(SVGGElement | null)[]>([])
   const [width, setWidth] = useState(0)
@@ -111,14 +114,14 @@ export function CurveEditor({
               </text>
             </g>
           ))}
-          {T_TICKS.map((t) => (
-            <text key={t} x={x(t)} y={HEIGHT - 7} textAnchor="middle" className="num fill-mute text-[11px]">
-              {t}°
+          {T_TICKS.map((c) => (
+            <text key={c} x={x(c)} y={HEIGHT - 7} textAnchor="middle" className="num fill-mute text-[11px]">
+              {num(degrees(c))}°
             </text>
           ))}
           {held !== null && (
             <>
-              {/* Enquanto a temperatura estiver nesta faixa, a rotação não muda. */}
+              {/* While the temperature stays in this range, the speed doesn't change. */}
               <rect x={x(held - hysteresis)} width={Math.max(0, x(held) - x(held - hysteresis))} y={PAD.top} height={h} className="fill-fill/10" />
               <line x1={x(held)} x2={x(held)} y1={PAD.top} y2={PAD.top + h} strokeDasharray="3 4" className="stroke-fill" />
             </>
@@ -126,7 +129,7 @@ export function CurveEditor({
           <path d={`${path}V${y(0)}H${PAD.left}Z`} className="fill-fill/12" />
           <path d={path} fill="none" strokeWidth={2} strokeLinejoin="round" className="stroke-fill-2" />
           {held !== null && <circle cx={x(held)} cy={y(live?.percent ?? percentAt(points, held))} r={4.5} strokeWidth={2} className="fill-canvas stroke-ink" />}
-          {points.map(([t, p], i) => (
+          {points.map(([c, p], i) => (
             <g
               key={i}
               ref={(el) => {
@@ -134,11 +137,11 @@ export function CurveEditor({
               }}
               role="slider"
               tabIndex={0}
-              aria-label={`Ponto ${i + 1} de ${points.length}`}
+              aria-label={t('fans.pointOf', { n: i + 1, total: points.length })}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={p}
-              aria-valuetext={`${t} °C, ${p}%`}
+              aria-valuetext={`${temp(c)}, ${p}%`}
               className="group cursor-grab outline-none active:cursor-grabbing"
               onFocus={() => onSelect(i)}
               onKeyDown={(e) => key(e, i)}
@@ -152,16 +155,16 @@ export function CurveEditor({
               onPointerUp={() => release(i)}
               onPointerCancel={() => release(i)}
             >
-              <circle cx={x(t)} cy={y(p)} r={16} className="fill-transparent" />
-              <circle cx={x(t)} cy={y(p)} r={11} className="fill-transparent stroke-transparent group-focus-visible:stroke-fill" strokeWidth={2} />
-              <circle cx={x(t)} cy={y(p)} r={6} strokeWidth={2} className={cn('stroke-ink', shown === i ? 'fill-ink' : 'fill-canvas group-hover:fill-fill-2')} />
+              <circle cx={x(c)} cy={y(p)} r={16} className="fill-transparent" />
+              <circle cx={x(c)} cy={y(p)} r={11} className="fill-transparent stroke-transparent group-focus-visible:stroke-fill" strokeWidth={2} />
+              <circle cx={x(c)} cy={y(p)} r={6} strokeWidth={2} className={cn('stroke-ink', shown === i ? 'fill-ink' : 'fill-canvas group-hover:fill-fill-2')} />
             </g>
           ))}
           {drag !== null && tip && (
             <g pointerEvents="none" transform={`translate(${Math.min(PAD.left + w - 84, Math.max(PAD.left, x(tip[0]) - 42))} ${y(tip[1]) < 60 ? y(tip[1]) + 18 : y(tip[1]) - 42})`}>
               <rect width={84} height={26} rx={7} className="fill-raised stroke-line-strong" />
               <text x={42} y={17} textAnchor="middle" className="num fill-ink text-[12px] font-medium">
-                {num(tip[0])}° → {num(tip[1])}%
+                {num(degrees(tip[0]))}° → {num(tip[1])}%
               </text>
             </g>
           )}

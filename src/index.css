@@ -102,7 +102,7 @@
   --color-ok-2: var(--ok-2);
   --color-warn: var(--warn);
   --color-crit: var(--crit);
-  /* Blocos do mapa de disco: pasta e subpasta, em repouso e sob o cursor. */
+  /* Blocks of the disk map: folder and subfolder, at rest and under the cursor. */
   --color-tile: var(--tile);
   --color-tile-hover: var(--tile-hover);
   --color-tile-in: var(--tile-in);
@@ -175,7 +175,7 @@
   background: linear-gradient(to bottom, var(--card-top), var(--card-bottom));
   border: 1px solid var(--line);
   border-radius: 12px;
-  /* Filete de luz no topo, como na referência. */
+  /* Thin line of light at the top, as in the reference design. */
   box-shadow:
     inset 0 1px 0 var(--edge),
     var(--shadow);
@@ -223,7 +223,7 @@
   box-shadow: 0 0 0 1px var(--line-strong);
 }
 
-/* Faixa de matiz ou saturação do seletor de cor: aqui a cor é a própria informação. */
+/* Hue or saturation strip of the color picker: here the color is the information itself. */
 .color-strip {
   display: block;
   width: 100%;
@@ -242,13 +242,13 @@
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
 }
 
-/* Área de arrastar da barra de título: os botões dentro dela continuam clicáveis. */
+/* Drag area of the title bar: the buttons inside it stay clickable. */
 [data-tauri-drag-region] button,
 [data-tauri-drag-region] input {
   app-region: no-drag;
 }
 
-/* Fundo neutro com áreas claras e escuras, para julgar a transparência do overlay. */
+/* Neutral background with light and dark areas, to judge the transparency of the overlay. */
 .overlay-scene {
   background: linear-gradient(172deg, #8b96a1 0%, #a9b2bb 38%, #4a525a 38.4%, #2b3035 100%);
 }

@@ -1,5 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { num, time as clockText } from '@/lib/format'
+import { t, useI18n } from '@/i18n'
+import { hourMinute, num, time as clockText } from '@/lib/format'
+import { useStore } from '@/lib/store'
+import { degrees, tempUnit, unitsStore } from '@/lib/units'
 import { token, useTheme } from '@/lib/theme'
 import { decimate, monotoneTangents, nearest, niceRange, segments, timeStep } from './chart-math'
 import { cn } from './cn'
@@ -8,9 +11,9 @@ export interface ChartSeries {
   id: string
   label: string
   values: (number | null)[]
-  /** Token de cor sem os hifens. Por padrão segue a ordem das séries. */
+  /** Color token without the dashes. By default it follows the order of the series. */
   color?: string
-  /** Preenchimento translúcido abaixo da linha. */
+  /** Translucent fill below the line. */
   area?: boolean
   dash?: number[]
 }
@@ -18,32 +21,32 @@ export interface ChartSeries {
 interface Props {
   times: number[]
   series: ChartSeries[]
-  /** Descrição para leitores de tela. */
+  /** Description for screen readers. */
   label: string
-  /** Altura em px, ou "fill" para ocupar o espaço que sobra no cartão. */
+  /** Height in px, or "fill" to take up the space left in the card. */
   height?: number | 'fill'
-  /** Limites fixos do eixo Y. Sem eles, a faixa acompanha os dados. */
+  /** Fixed limits of the Y axis. Without them, the range follows the data. */
   min?: number
   max?: number
   unit?: string
   digits?: number
-  /** Janela de tempo fixa em ms; o gráfico rola da direita para a esquerda. */
+  /** Fixed time window in ms; the chart scrolls from right to left. */
   windowMs?: number
   yAxis?: boolean
   xAxis?: 'ago' | 'clock' | 'elapsed' | false
   refs?: { value: number; label: string }[]
-  /** Momentos marcados. Sem tom é só uma divisão, com o nome escrito no gráfico; com tom, o nome aparece ao passar o mouse. */
+  /** Marked moments. Without a tone it is only a divider, with its name written on the chart; with a tone, the name appears on hover. */
   marks?: { t: number; label: string; tone?: 'warn' | 'crit' }[]
-  /** Intervalo sem dados que interrompe a linha. */
+  /** Gap without data that breaks the line. */
   maxGap?: number
-  /** Texto exibido enquanto não há dados. */
+  /** Text shown while there is no data. */
   empty?: string
   className?: string
 }
 
 const MIN_WINDOW = 60_000
 const DEFAULT_COLORS = ['series-1', 'series-2', 'series-3', 'series-4']
-// Sem matiz para diferenciar, a partir da terceira série o traço também muda.
+// With no hue to tell them apart, from the third series on the stroke changes too.
 const DEFAULT_DASH: (number[] | undefined)[] = [undefined, undefined, [6, 4], [2, 4]]
 
 function alpha(color: string, a: number): string {
@@ -66,24 +69,23 @@ interface Geometry {
   max: number
 }
 
-export function LineChart({
-  times,
-  series,
-  label,
-  height: wanted = 200,
-  min,
-  max,
-  unit = '',
-  digits = 0,
-  windowMs,
-  yAxis = true,
-  xAxis = 'ago',
-  refs,
-  marks,
-  maxGap = 6000,
-  empty = 'Sem dados neste período',
-  className,
-}: Props) {
+/** Every chart receives temperatures in °C. With the app in °F, the values and the limits are converted here. */
+function useChosenUnit(p: Props): Pick<Props, 'series' | 'refs' | 'min' | 'max'> & { unit: string } {
+  const { series, refs, min, max, unit = '' } = p
+  const far = useStore(unitsStore).temp === 'f' && unit === '°C'
+  return {
+    series: useMemo(() => (far ? series.map((s) => ({ ...s, values: s.values.map((v) => (v === null ? null : degrees(v))) })) : series), [series, far]),
+    refs: useMemo(() => (far ? refs?.map((r) => ({ ...r, value: degrees(r.value) })) : refs), [refs, far]),
+    min: far && min !== undefined ? degrees(min) : min,
+    max: far && max !== undefined ? degrees(max) : max,
+    unit: far ? tempUnit() : unit,
+  }
+}
+
+export function LineChart(props: Props) {
+  const { times, label, height: wanted = 200, digits = 0, windowMs, yAxis = true, xAxis = 'ago', marks, maxGap = 6000, empty, className } = props
+  const { series, refs, min, max, unit } = useChosenUnit(props)
+  const { t, lang } = useI18n()
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const geo = useRef<Geometry | null>(null)
@@ -137,19 +139,19 @@ export function LineChart({
     for (let v = y0; v <= y1 + step / 1000; v += step) ticks.push(v)
     while (ticks.length > 6) ticks.splice(1, ticks.length - 2, ...ticks.slice(1, -1).filter((_, i) => i % 2 === 1))
     const tickDigits = step < 1 ? Math.min(2, Math.ceil(-Math.log10(step))) : 0
-    const texts = ticks.map((t) => num(t, tickDigits) + (unit === '%' || unit === '°C' ? unit.replace('°C', '°') : ''))
+    const texts = ticks.map((t) => num(t, tickDigits) + (unit === '%' ? '%' : unit.startsWith('°') ? '°' : ''))
     const labels = yAxis && !range.empty
     const left = labels ? Math.max(...texts.map((t) => g.measureText(t).width)) + 12 : 0
     const bottom = height - (xAxis ? 22 : 3)
     const top = 8
     const right = width - 5
     const t1 = times.at(-1) ?? 0
-    // Enquanto há poucos dados, a janela acompanha: uma curva espremida no canto não diz nada.
+    // While there is little data, the window follows it: a curve squeezed into a corner says nothing.
     const t0 = windowMs ? t1 - Math.min(windowMs, Math.max(MIN_WINDOW, t1 - (times[0] ?? t1))) : (times[0] ?? 0)
     geo.current = { left, right, top, bottom, t0, t1, min: y0, max: y1 }
     const X = (t: number) => left + ((t - t0) / (t1 - t0 || 1)) * (right - left)
     const Y = (v: number) => bottom - ((v - y0) / (y1 - y0 || 1)) * (bottom - top)
-    // Contorno na cor do cartão: o texto continua legível sobre a curva.
+    // Outline in the color of the card: the text stays readable over the curve.
     const outlined = (text: string, x: number, y: number, align: 'left' | 'right') => {
       g.textBaseline = 'alphabetic'
       g.textAlign = align
@@ -180,7 +182,7 @@ export function LineChart({
     if (xAxis && t1 > t0) {
       g.textBaseline = 'alphabetic'
       const step = timeStep(t1 - t0, Math.max(2, Math.min(6, Math.floor((right - left) / 110))))
-      // "Há quanto tempo" conta a partir do fim; os outros eixos, a partir do início ou da hora cheia.
+      // "How long ago" counts from the end; the other axes count from the start or from the full hour.
       const list: number[] = []
       if (xAxis === 'ago') for (let t = t1; t >= t0 - 1; t -= step) list.push(t)
       else for (let t = xAxis === 'elapsed' ? t0 : Math.ceil(t0 / step) * step; t <= t1 + 1; t += step) list.push(t)
@@ -285,7 +287,7 @@ export function LineChart({
         g.stroke()
       })
     }
-  }, [times, series, width, height, range, unit, windowMs, yAxis, xAxis, refs, marks, maxGap, hover, theme])
+  }, [times, series, width, height, range, unit, windowMs, yAxis, xAxis, refs, marks, maxGap, hover, theme, lang])
 
   const pick = (clientX: number) => {
     const r = geo.current
@@ -299,12 +301,12 @@ export function LineChart({
   const g = geo.current
   const at = hover !== null ? times[hover] : undefined
   const tipX = g && at !== undefined ? g.left + ((at - g.t0) / (g.t1 - g.t0 || 1)) * (g.right - g.left) : 0
-  // Perto de um momento marcado, a legenda diz o que ele é.
+  // Near a marked moment, the legend says what it is.
   const near = g && at !== undefined ? (marks ?? []).filter((m) => m.tone && Math.abs(m.t - at) * (g.right - g.left) <= 8 * (g.t1 - g.t0 || 1)) : []
   const last = series
     .map((s) => {
       const v = s.values.findLast((x) => x !== null)
-      return `${s.label}: ${v === undefined || v === null ? 'sem dados' : num(v, digits) + ' ' + unit}`
+      return `${s.label}: ${v === undefined || v === null ? t('chart.noData') : num(v, digits) + ' ' + unit}`
     })
     .join('; ')
 
@@ -334,7 +336,7 @@ export function LineChart({
       />
       {range.empty && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[13px] text-mute">
-          {empty}
+          {empty ?? t('chart.empty')}
         </div>
       )}
       {at !== undefined && hover !== null && (
@@ -372,15 +374,15 @@ const elapsed = (ms: number) => {
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-function xLabel(kind: 'ago' | 'clock' | 'elapsed', t: number, t0: number, t1: number): string {
-  if (kind === 'clock') return clockText(t).slice(0, 5)
-  if (kind === 'elapsed') return elapsed(t - t0)
-  const s = Math.round((t1 - t) / 1000)
-  if (s <= 0) return 'agora'
+function xLabel(kind: 'ago' | 'clock' | 'elapsed', at: number, t0: number, t1: number): string {
+  if (kind === 'clock') return hourMinute(at)
+  if (kind === 'elapsed') return elapsed(at - t0)
+  const s = Math.round((t1 - at) / 1000)
+  if (s <= 0) return t('chart.now')
   return s < 120 && s % 60 ? `−${s} s` : `−${num(s / 60, 1, 0)} min`
 }
 
-/** Legenda no mesmo traço das linhas. */
+/** Legend with the same stroke as the lines. */
 export function Legend({ series, format }: { series: ChartSeries[]; format?: (v: number) => string }) {
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px] text-mute">
