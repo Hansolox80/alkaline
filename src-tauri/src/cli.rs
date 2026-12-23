@@ -1,7 +1,7 @@
 //! Modos sem janela: linha de comando para diagnóstico e testes, e ponte HTTP de desenvolvimento.
 
 use crate::core::paths::Paths;
-use crate::core::{errlog, host, Ctx};
+use crate::core::{errlog, host, ApiError, Ctx};
 use crate::{modules, routes};
 use serde::Deserialize;
 use serde_json::Value;
@@ -13,6 +13,7 @@ Uso:
   alkaline.exe --cli list                        lista os comandos
   alkaline.exe --cli <comando> [json] [--warm s] executa um comando e mostra o JSON
   alkaline.exe --cli @passos.json                executa uma sequência no mesmo processo
+  alkaline.exe --cli -                           lê um passo por linha da entrada e responde um JSON por linha
 
 Passos: [{\"cmd\": \"app.live\", \"args\": {}, \"wait\": 1000}, ...]; `wait` é a pausa em ms antes do comando.
 `--warm s` espera a telemetria coletar por s segundos antes de executar (padrão: 0 em um comando, 2 em passos).";
@@ -58,6 +59,9 @@ pub fn run(mut args: Vec<String>) -> i32 {
         routes::COMMANDS.iter().for_each(|c| println!("{c}"));
         return 0;
     }
+    if cmd == "-" {
+        return piped();
+    }
     let steps = match cmd.strip_prefix('@') {
         Some(file) => match std::fs::read_to_string(file).map_err(|e| e.to_string()).and_then(|t| {
             serde_json::from_str::<Vec<Step>>(t.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())
@@ -98,6 +102,21 @@ pub fn run(mut args: Vec<String>) -> i32 {
     }
     finish(&ctx);
     code
+}
+
+/// Conversa com quem abriu o processo, por entrada e saída padrão. Termina quando a entrada fecha.
+/// É como os roteiros testam o modo completo sem abrir uma porta que outro programa possa usar.
+fn piped() -> i32 {
+    let ctx = context();
+    for line in std::io::stdin().lines().map_while(Result::ok).filter(|l| !l.trim().is_empty()) {
+        let r = serde_json::from_str::<Step>(&line).map_err(|e| ApiError::invalid(e.to_string())).and_then(|s| {
+            std::thread::sleep(Duration::from_millis(s.wait));
+            routes::dispatch(&ctx, &s.cmd, s.args)
+        });
+        println!("{}", r.unwrap_or_else(|e| serde_json::json!({ "error": e }).to_string()));
+    }
+    finish(&ctx);
+    0
 }
 
 /// O executável de versão final não tem console; aproveita o do terminal que o chamou.

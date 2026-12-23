@@ -44,6 +44,7 @@ sidecar/alkaline-sensors/   sensores profundos (C# net472 + LibreHardwareMonitor
 scripts/build-release.ps1   gera portátil e instalador em `release/` (`-Check` roda antes todas as verificações)
 scripts/licenses.mjs        junta as licenças de tudo que é distribuído
 scripts/hw/                 roteiros de validação no PC real, usados por `drive.mjs`
+src-tauri/examples/quadros.rs   programa de teste com FPS conhecido, para conferir o medidor
 ```
 
 ## IPC
@@ -55,6 +56,7 @@ scripts/hw/                 roteiros de validação no PC real, usados por `driv
 - O segundo comando, `frame(source)`, devolve uma imagem em bytes (largura, altura, RGBA): `bench` (benchmarks) ou `overlay` (prévia).
 - Comando novo de leitura entra também em `scripts/contract-steps.json`, usado para conferir o contrato no hardware real.
 - O mesmo `dispatch` atende `alkaline.exe --cli <cmd> [json]`, usado em testes no hardware real.
+  `--cli -` conversa por entrada e saída padrão, um JSON por linha: é como `scripts/hw/admin.mjs` testa o modo completo sem abrir porta.
 
 ## Design tokens (`src/index.css`)
 
