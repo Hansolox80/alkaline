@@ -477,7 +477,7 @@ mod tests {
         assert_eq!((v.len(), v[0].name.as_str(), v[0].note.as_str()), (1, "Before", "new paste"));
         assert_eq!(Some(&v[0].id), s.saved.as_ref());
         let end = v[0].facts.iter().find(|f| f.id == "load.cpu.10.end").unwrap();
-        assert_eq!(end.text.as_deref(), Some("Passed"));
+        assert_eq!(end.text.as_ref().unwrap(), &"Passed");
         let mut ids: Vec<_> = v[0].facts.iter().map(|f| &f.id).collect();
         ids.sort();
         ids.dedup();

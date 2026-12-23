@@ -157,7 +157,7 @@ impl Live {
         let modules = if etw.is_some() { Modules::load() } else { Modules::from_list(vec![]) };
         let stop = Arc::new(AtomicBool::new(false));
         let (a, s) = (acc.clone(), stop.clone());
-        std::thread::Builder::new().name("latencia".into()).spawn(move || probe(&a, &s))?;
+        std::thread::Builder::new().name("latency".into()).spawn(move || probe(&a, &s))?;
         Ok(Self { acc, stop, etw, modules })
     }
 }

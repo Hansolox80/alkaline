@@ -372,7 +372,7 @@ mod tests {
             "Microsoft.Application_1.0_x64__8wekyb3d8bbwe".to_string(),
         ];
         assert_eq!(package(&l, "Microsoft.App_8wekyb3d8bbwe").as_deref(), Some(l[1].as_str()));
-        assert!(package(&l, "Outro_8wekyb3d8bbwe").is_none());
+        assert!(package(&l, "Other_8wekyb3d8bbwe").is_none());
         let p = Place::App { family: "F_x".into(), task: "T".into() };
         assert_eq!(p.value(false, None), RegValue::Dword(1));
         assert!(app_on(2) && !app_on(1) && !app_on(0));

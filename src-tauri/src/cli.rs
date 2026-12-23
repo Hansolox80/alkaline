@@ -1,5 +1,6 @@
 //! Modes without a window: command line for diagnostics and tests, and the development HTTP bridge.
 
+use crate::core::branding::brand;
 use crate::core::paths::Paths;
 use crate::core::{errlog, host, ApiError, Ctx, Res};
 use crate::{modules, routes};
@@ -11,6 +12,7 @@ use std::time::Duration;
 
 const HELP: &str = "\
 Usage:
+  alkaline.exe --version                         shows the version
   alkaline.exe --cli list                        lists the commands
   alkaline.exe --cli <command> [json] [--warm s] runs one command and shows its JSON
   alkaline.exe --cli @steps.json                 runs a sequence in the same process
@@ -44,6 +46,14 @@ fn finish(ctx: &Arc<Ctx>) {
     modules::shutdown(ctx);
     ctx.hub.shutdown();
     ctx.hub.sidecar.lock().stop();
+}
+
+/// "alkaline 1.0 — Lithium (1.0.0, Base)"
+pub fn version() -> i32 {
+    attach_console();
+    let b = brand();
+    println!("{} ({}, {})", b.display, b.version, b.channel.name());
+    0
 }
 
 pub fn run(mut args: Vec<String>) -> i32 {

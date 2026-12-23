@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn says_what_is_lost() {
-        assert!(loses("OneDrive.exe").unwrap().contains("sincronizar"));
+        assert_eq!(loses("OneDrive.exe"), Some(Key::loses_sync));
         assert!(loses("Discord.exe").is_some());
         assert!(loses("program.exe").is_none());
     }

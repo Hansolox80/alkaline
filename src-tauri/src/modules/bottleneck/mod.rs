@@ -433,8 +433,8 @@ mod tests {
         let r = report("game.exe", 60.0, &s, &[11.1; 500], Some(165));
         assert_eq!((r.verdict, r.mixed), (Verdict::Gpu, false));
         assert_eq!(r.shares, [(Verdict::Gpu, 80.0), (Verdict::Cpu, 20.0)]);
-        assert!(r.text.starts_with("GPU at its limit during 80% of 1 min. The graphics card"), "{}", r.text);
-        assert!(r.tips[0].contains("temperature 100%") && r.tips[1].contains("RAM"));
+        assert!(r.text.has("GPU at its limit during 80% of 1 min. The graphics card"), "{}", r.text);
+        assert!(r.tips[0].has("temperature 100%") && r.tips[1].has("RAM"));
         assert!((r.fps.unwrap().avg - 90.09).abs() < 0.1);
         assert_eq!(r.gpu, Some(Stat { avg: 90.4, max: 98.0 }));
         assert_eq!(r.gpu_temp, None);
@@ -445,12 +445,12 @@ mod tests {
         let s: Vec<Sample> =
             (0..100).map(|i| if i % 2 == 0 { sample(98.0, 50.0) } else { sample(60.0, 97.0) }).collect();
         let r = report("game.exe", 60.0, &s, &[], None);
-        assert!(r.mixed && r.text.contains("50% of the time") && r.fps.is_none());
+        assert!(r.mixed && r.text.has("50% of the time") && r.fps.is_none());
     }
 
     #[test]
     fn the_history_keeps_the_latest() {
-        let ctx = Ctx::new(Paths::at(temp_dir("gargalo")));
+        let ctx = Ctx::new(Paths::at(temp_dir("bottleneck")));
         for i in 0..KEEP + 3 {
             let mut r = report("game.exe", 30.0, &[sample(98.0, 1.0)], &[], None);
             r.id = i as u64;

@@ -570,8 +570,8 @@ mod tests {
             gpu_over(&Snapshot { gpus: vec![g], ..Default::default() }, 88.0)
         };
         assert_eq!(at(86.0, Some(94.8)), None);
-        assert_eq!(at(88.0, None), Some(("GPU", 88.0, 88.0)));
-        assert_eq!(at(80.0, Some(106.0)), Some(("GPU hot spot", 106.0, 105.0)));
+        assert_eq!(at(88.0, None), Some(("GPU".into(), 88.0, 88.0)));
+        assert_eq!(at(80.0, Some(106.0)), Some((msg::stress_hotspot(), 106.0, 105.0)));
     }
 
     #[test]

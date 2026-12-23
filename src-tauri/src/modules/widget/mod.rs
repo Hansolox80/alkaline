@@ -217,8 +217,8 @@ mod tests {
         // Without a reading a dash appears, never a zero.
         assert_eq!(cpu[1].as_ref().unwrap().value, "—");
         assert_eq!((gpu[1].as_ref().unwrap().tone, *part), (Tone::Crit, Some(0.97)));
-        assert_eq!((ram[0].as_ref().unwrap().value.as_str(), ram[1].as_ref().unwrap().value.as_str()), ("62", "9,9"));
-        assert_eq!((net[0].value.as_str(), net[1].unit), ("↓ 1,3", "KB/s"));
+        assert_eq!((ram[0].as_ref().unwrap().value.as_str(), ram[1].as_ref().unwrap().value.as_str()), ("62", "9.9"));
+        assert_eq!((net[0].value.as_str(), net[1].unit), ("↓ 1.3", "KB/s"));
     }
 
     #[test]
@@ -227,7 +227,7 @@ mod tests {
         let a = |j: &str| serde_json::from_str::<ConfigArgs>(j).unwrap();
         let s = config(&ctx, a(r#"{"size":"large","opacity":0.01,"alwaysOnTop":false}"#)).unwrap();
         assert_eq!((s.size.as_str(), s.opacity, s.always_on_top, s.on), ("large", 0.3, false, false));
-        assert_eq!(config(&ctx, a(r#"{"size":"enorme"}"#)).unwrap().size, "large");
+        assert_eq!(config(&ctx, a(r#"{"size":"huge"}"#)).unwrap().size, "large");
         act(&ctx, Act::Moved(10, -20));
         assert_eq!(ctx.config().widget.x.zip(ctx.config().widget.y), Some((10, -20)));
         config(&ctx, a(r#"{"recenter":true}"#)).unwrap();

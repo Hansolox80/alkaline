@@ -45,7 +45,7 @@ pub struct Instance(#[allow(dead_code)] Option<Handle>);
 /// `None` = another instance already exists, and it was told to show up.
 pub fn claim() -> Option<Instance> {
     unsafe {
-        match CreateMutexW(None, false, w!("Local\\alkaline-instancia")) {
+        match CreateMutexW(None, false, w!("Local\\alkaline-instance")) {
             Ok(h) => {
                 let exists = GetLastError() == ERROR_ALREADY_EXISTS;
                 let h = Handle(h);
@@ -163,7 +163,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
 pub fn start() {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
-        .name("janelas-nativas".into())
+        .name("native-windows".into())
         .spawn(move || unsafe {
             SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             let inst = GetModuleHandleW(None).unwrap_or_default();
@@ -223,6 +223,6 @@ mod tests {
             let _ = tx.send(std::thread::current().name().map(String::from));
         });
         let name = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert_eq!(name.as_deref(), Some("janelas-nativas"));
+        assert_eq!(name.as_deref(), Some("native-windows"));
     }
 }

@@ -3,6 +3,7 @@
 //! What depends on alkaline is always undone: starting with Windows, the firewall rule, game profiles, Eco Mode and the
 //! GPU limit. The settings that the person changed in Windows go back to the original only if they ask for it.
 
+use crate::core::config::Config;
 use crate::core::elevation::{is_elevated, run_as_admin};
 use crate::core::paths::Paths;
 use crate::core::rollback::{Entry, Rollback};
@@ -50,6 +51,7 @@ pub fn run(args: &[String]) -> i32 {
     let data = args.iter().position(|a| a == "--data").and_then(|i| args.get(i + 1));
     let paths = data.map_or_else(Paths::discover, |d| Paths::at(PathBuf::from(d)));
     errlog::install(&paths.root);
+    Config::load(&paths).speak();
 
     let mut left = pass(&paths, restore);
     if !left.is_empty() && !quiet && !is_elevated() {

@@ -169,7 +169,7 @@ pub fn start(ctx: &Arc<Ctx>) {
         return;
     }
     let ctx = ctx.clone();
-    let _ = std::thread::Builder::new().name("limite-gpu".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("gpu-limit".into()).spawn(move || {
         std::thread::sleep(SETTLE);
         let _g = LOCK.lock();
         for (gpu, k) in keep {

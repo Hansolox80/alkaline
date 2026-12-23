@@ -32,6 +32,9 @@ super::translation! {
     amd_refused = "O driver AMD recusou o ajuste (ADLX {code}).";
     amd_power_fixed = "O fabricante fixou o limite de energia desta placa.";
 
+    anonymous_user = "usuário";
+    anonymous_hidden = "[oculto]";
+
     app_bad_config = "Configuração inválida: {e}";
     app_no_window = "Sem janela neste modo";
     app_bad_target = "Este endereço não pode ser aberto pelo alkaline";
@@ -129,6 +132,7 @@ super::translation! {
     autostart_on = "Abrir o alkaline com o Windows";
     autostart_off = "Não abrir o alkaline com o Windows";
     autostart_title = "Abrir o alkaline com o Windows";
+    autostart_task = "Abre o alkaline em modo completo, na bandeja, quando você entra no Windows.";
 
     battery_silent = "a bateria não informa";
     battery_no_cycles = "a bateria não informa os ciclos";
@@ -1405,6 +1409,9 @@ super::translation! {
     webview_status = "O servidor da Microsoft respondeu com o erro {status}.";
     webview_too_big = "O arquivo baixado é maior que o esperado.";
     webview_unsigned = "O arquivo baixado não tem a assinatura da Microsoft e não foi executado.";
+
+    widget_on_top = "Sempre por cima";
+    widget_close = "Fechar mini-widget";
 
     win_no_answer = "{program} não respondeu em {s} s";
     win_open_failed = "Não foi possível abrir {target}";

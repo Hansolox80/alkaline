@@ -672,12 +672,12 @@ mod tests {
 
     #[test]
     fn the_refusal_of_one_component_does_not_drop_the_connection() {
-        let mut l = Spy { parts: vec![part("recusa", Ability::PerLed, &[1])], refuse: true, ..Default::default() };
+        let mut l = Spy { parts: vec![part("refuses", Ability::PerLed, &[1])], refuse: true, ..Default::default() };
         let mut held = HashMap::new();
-        let p = plan("recusa", Look::default());
+        let p = plan("refuses", Look::default());
         go(&mut l, &p, &mut held);
-        assert_eq!(shared().errors.get("recusa").map(String::as_str), Some("Not accepted."));
-        assert!(held["recusa"].failed.is_some());
-        publish(|s| drop(s.errors.remove("recusa")));
+        assert_eq!(shared().errors.get("refuses"), Some(&"Not accepted.".into()));
+        assert!(held["refuses"].failed.is_some());
+        publish(|s| drop(s.errors.remove("refuses")));
     }
 }

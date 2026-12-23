@@ -63,7 +63,7 @@ pub fn start(_: &Arc<Ctx>, a: StartArgs) -> Res<Status<Job>> {
         .find(|v| drive && root.to_string_lossy().starts_with(v.letter.as_str()))
         .map(|v| v.total - v.free);
     let first = Job { root: root.to_string_lossy().into_owned(), used, ..Job::default() };
-    JOB.start("mapa-de-disco", first, move |w| {
+    JOB.start("disk-map", first, move |w| {
         *TREE.lock() = None;
         let began = Instant::now();
         let progress = Progress::default();
@@ -328,7 +328,7 @@ mod tests {
         std::fs::create_dir_all(r.join("docs")).unwrap();
         std::fs::write(r.join(r"games\a\data\x.pak"), vec![1u8; 200_000]).unwrap();
         std::fs::write(r.join(r"docs\y.txt"), vec![1u8; 9_000]).unwrap();
-        std::fs::write(r.join("solto.bin"), vec![1u8; 30_000]).unwrap();
+        std::fs::write(r.join("loose.bin"), vec![1u8; 30_000]).unwrap();
         for i in 0..BLOCKS + 5 {
             std::fs::create_dir_all(r.join(format!("p{i}"))).unwrap();
             std::fs::write(r.join(format!(r"p{i}\f")), b"1").unwrap();
@@ -341,7 +341,7 @@ mod tests {
         assert_eq!(v.blocks[0].name, r"games\a\data");
         assert!(v.blocks[0].inner.is_empty());
         assert!(v.blocks.iter().any(|b| b.kind == "files"));
-        assert!(v.blocks.iter().any(|b| b.kind == "rest" && b.name.starts_with("other folders")));
+        assert!(v.blocks.iter().any(|b| b.kind == "rest" && b.name.has("other folders")));
         let inner = look(&t, v.blocks[0].id.unwrap()).unwrap();
         assert!(inner.path.ends_with(r"\games\a\data") && inner.crumbs.len() == 4);
         assert!(look(&t, 9999).is_err());
@@ -370,8 +370,8 @@ mod tests {
         };
         let b = &blocks(&t, 0)[0];
         // "a" has two large folders; the largest one shows one more level.
-        assert_eq!((b.name.as_str(), b.inner.len()), ("a", 2));
-        assert_eq!(b.inner[0].inner.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["f", "g"]);
+        assert_eq!((b.name.clone(), b.inner.len()), ("a".into(), 2));
+        assert_eq!(b.inner[0].inner.iter().map(|x| x.name.to_string()).collect::<Vec<_>>(), ["f", "g"]);
         std::fs::remove_dir_all(r).unwrap();
     }
 }

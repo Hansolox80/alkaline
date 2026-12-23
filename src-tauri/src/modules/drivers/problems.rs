@@ -50,9 +50,9 @@ mod tests {
     fn every_code_has_guidance() {
         for c in 0..70 {
             let (what, fix) = explain(c);
-            assert!(!what.is_empty() && fix.ends_with('.'), "{c}");
+            assert!(what != fix && fix.to_string().ends_with('.'), "{c}");
         }
-        assert!(explain(28).0.contains("No driver"));
+        assert!(explain(28).0.has("No driver"));
         assert!(harmless(45) && !harmless(43) && !harmless(22));
     }
 }

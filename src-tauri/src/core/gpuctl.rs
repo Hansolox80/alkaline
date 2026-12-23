@@ -413,10 +413,7 @@ mod tests {
         assert_eq!(v, [Some(119.0), Some(145.0), None, Some(200.0)]);
         // Without headroom above the default, the maximum is the default itself.
         assert_eq!(Preset::Max.value(&limit(Unit::Mhz, 300.0, 2100.0, 2100.0, 15.0)), None);
-        assert_eq!(
-            (w.show(145.0), limit(Unit::Percent, -10.0, 15.0, 0.0, 1.0).show(5.0)),
-            ("145 W".into(), "+5%".into())
-        );
+        assert_eq!((Unit::Watts.show(145.0), Unit::Percent.show(5.0)), ("145 W".into(), "+5%".into()));
     }
 
     #[test]

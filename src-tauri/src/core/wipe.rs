@@ -107,16 +107,16 @@ mod tests {
         std::fs::write(d.join("a/b/x.bin"), vec![0u8; 9000]).unwrap();
         std::fs::write(d.join("new.log"), b"1").unwrap();
         std::fs::write(d.join("in-use.bin"), vec![0u8; 5000]).unwrap();
-        std::fs::write(r.join("fora.txt"), b"fica").unwrap();
+        std::fs::write(r.join("outside.txt"), b"stays").unwrap();
         // Without delete sharing, the way a program that is using the file does it.
         use std::os::windows::fs::OpenOptionsExt;
         let lock = std::fs::OpenOptions::new().read(true).share_mode(1).open(d.join("in-use.bin")).unwrap();
         let f = empty_dir(&d, &|e| e.name == "new.log");
         assert_eq!((f.files, f.kept), (1, 1), "{f:?}");
         assert!(f.bytes >= 9000 && f.kept_bytes >= 5000);
-        assert!(d.exists() && !d.join("a").exists() && d.join("new.log").exists() && r.join("fora.txt").exists());
+        assert!(d.exists() && !d.join("a").exists() && d.join("new.log").exists() && r.join("outside.txt").exists());
         drop(lock);
-        let f = remove_files(&[d.join("in-use.bin"), d.join("nada"), r.clone()]);
+        let f = remove_files(&[d.join("in-use.bin"), d.join("nothing"), r.clone()]);
         assert_eq!((f.files, f.bytes, f.kept), (1, 5000, 0));
         std::fs::remove_dir_all(r).unwrap();
     }

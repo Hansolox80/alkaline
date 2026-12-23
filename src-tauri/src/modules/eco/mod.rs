@@ -236,7 +236,7 @@ pub fn start(ctx: &Arc<Ctx>) {
         return;
     }
     let ctx = ctx.clone();
-    let _ = std::thread::Builder::new().name("modo-eco".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("eco-mode".into()).spawn(move || {
         std::thread::sleep(SETTLE);
         let _g = LOCK.lock();
         let mut s = read(&ctx);

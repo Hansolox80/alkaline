@@ -5,6 +5,7 @@ pub mod apps;
 pub mod audio;
 pub mod autostart;
 pub mod b64;
+pub mod branding;
 pub mod cmdline;
 pub mod config;
 pub mod cpuinfo;

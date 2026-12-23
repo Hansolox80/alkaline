@@ -525,8 +525,8 @@ mod tests {
             board_product: Some(bp.into()),
             ..Default::default()
         };
-        let montado = s("System manufacturer", "System Product Name", "ASUSTeK COMPUTER INC.", "TUF GAMING B550-PLUS");
-        assert_eq!(identity(&montado, false).1.as_deref(), Some("TUF GAMING B550-PLUS"));
+        let custom = s("System manufacturer", "System Product Name", "ASUSTeK COMPUTER INC.", "TUF GAMING B550-PLUS");
+        assert_eq!(identity(&custom, false).1.as_deref(), Some("TUF GAMING B550-PLUS"));
         let note = s("Alienware", "Alienware m15 R6", "Alienware", "0F7T5F");
         assert_eq!(identity(&note, true).1.as_deref(), Some("Alienware m15 R6"));
         let clevo = s("Avell High Performance", "Avell A52", "Avell High Performance", "A52");

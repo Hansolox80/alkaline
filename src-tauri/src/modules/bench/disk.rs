@@ -338,6 +338,6 @@ mod tests {
     fn invalid_drive() {
         assert!(Scratch::new("?:", 1).is_err());
         let e = Scratch::new(&std::env::var("SystemDrive").unwrap(), 1 << 60).err().unwrap();
-        assert!(e.message.contains("GB free"), "{}", e.message);
+        assert!(e.message.has("GB free"), "{}", e.message);
     }
 }

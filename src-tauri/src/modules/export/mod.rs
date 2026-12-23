@@ -1,6 +1,7 @@
 //! Complete report. The backend gathers (and anonymizes) the data; the interface builds the HTML and the PNG card.
 
 use crate::core::anonymize::{self, Identity};
+use crate::core::branding::brand;
 use crate::core::dialogs::{pick, Pick};
 use crate::core::win::now_ms;
 use crate::core::{b64, ApiError, Ctx, Res};
@@ -18,8 +19,7 @@ pub struct ReportArgs {
 
 pub fn report(ctx: &Arc<Ctx>, a: ReportArgs) -> Res<Value> {
     let mut v = json!({
-        "app": "alkaline",
-        "version": env!("CARGO_PKG_VERSION"),
+        "brand": brand(),
         "generatedMs": now_ms(),
         "anonymized": a.anonymize,
         "elevated": ctx.elevated,

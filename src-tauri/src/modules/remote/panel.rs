@@ -67,7 +67,7 @@ pub fn start(ctx: &Arc<Ctx>, port: u16) -> Res<()> {
     let l = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).map_err(|e| busy(port, e))?;
     let stop = Arc::new(AtomicBool::new(false));
     let (ctx, s) = (ctx.clone(), stop.clone());
-    let thread = std::thread::Builder::new().name("painel-remoto".into()).spawn(move || {
+    let thread = std::thread::Builder::new().name("remote-dashboard".into()).spawn(move || {
         let end = s.clone();
         // No route receives data: the body of the requests is refused.
         httpd::serve(l, s, 0, move |r, s| answer(&ctx, &r, s, &end));

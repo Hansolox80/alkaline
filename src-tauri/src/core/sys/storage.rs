@@ -720,7 +720,7 @@ mod tests {
     #[test]
     fn an_unknown_unit_does_not_become_a_number() {
         let s = parse_ata(&ata(&[(241, 100, 77)]), &[], "XPTO GENERICO", "ssd");
-        assert!(matches!(s.written, SensorValue::Unavailable(ref m) if m.contains("77")));
+        assert!(matches!(s.written, SensorValue::Unavailable(ref m) if m.has("77")));
     }
 
     #[test]

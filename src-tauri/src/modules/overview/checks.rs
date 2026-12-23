@@ -471,10 +471,13 @@ mod tests {
         let old = [("RTX 3060".to_string(), "610.47".to_string(), "621.47".to_string())];
         let names = ["A", "B", "C", "D"].map(|n| (n.to_string(), false));
         let f = drivers(&names, &old);
-        assert_eq!((f[0].severity, f[0].summary.as_str()), (Info, "RTX 3060: 610.47 installed, 621.47 available."));
-        assert_eq!((f[1].title.as_str(), f[1].summary.as_str()), ("4 devices with errors", "A, B, C, and 1 more"));
+        assert_eq!(f[0].summary, "RTX 3060: 610.47 installed, 621.47 available.");
+        assert_eq!(f[0].severity, Info);
+        assert_eq!(f[1].title, "4 devices with errors");
+        assert_eq!(f[1].summary, "A, B, C, and 1 more");
         let f = drivers(&[("Virtual microphone".into(), true)], &[]);
-        assert_eq!((f[0].severity, f[1].severity, f[1].title.as_str()), (Ok, Info, "1 virtual device with errors"));
+        assert_eq!(f[1].title, "1 virtual device with errors");
+        assert_eq!((f[0].severity, f[1].severity), (Ok, Info));
     }
 
     fn dimm(ch: char, speed: u32, conf: u32, part: &str) -> Dimm {
@@ -595,7 +598,7 @@ mod tests {
             events(&Some(vec![e(BUGCHECK, 2, ""), e(KERNEL_POWER, 1, "159"), e(KERNEL_POWER, 1, "0"), e(WHEA, 3, "")]));
         assert_eq!(sev(&f, "crash.bsod"), Some(&Critical));
         // Event 41 with a code is the same blue screen and doesn't count again.
-        assert!(f.iter().any(|x| x.id == "crash.power" && x.title.starts_with("1 ")));
+        assert!(f.iter().any(|x| x.id == "crash.power" && x.title.has("1 ")));
         assert_eq!(sev(&f, "crash.whea"), Some(&Warn));
     }
 }

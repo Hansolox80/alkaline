@@ -3,11 +3,13 @@
 //! GDI draws the text and the rest is painted right here: no Direct2D is loaded and the GPU stays asleep.
 
 use super::host;
+use super::win::wide;
+use crate::i18n::{self, msg};
 use std::cell::{self, RefCell};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
-use windows::core::w;
+use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -608,10 +610,15 @@ unsafe extern "system" fn free_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
 unsafe fn menu(h: HWND) {
     let Ok(m) = CreatePopupMenu() else { return };
     let top = if ON_TOP.get() { MF_CHECKED } else { MF_UNCHECKED };
-    let _ = AppendMenuW(m, MF_STRING, 1, w!("Abrir alkaline"));
-    let _ = AppendMenuW(m, MF_STRING | top, 2, w!("Sempre por cima"));
+    // Windows copies the text while adding the item.
+    let add = |flags, id, text: i18n::Text| {
+        let text = wide(&text.to_string());
+        let _ = AppendMenuW(m, MF_STRING | flags, id, PCWSTR(text.as_ptr()));
+    };
+    add(MF_UNCHECKED, 1, msg::tray_open());
+    add(top, 2, msg::widget_on_top());
     let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
-    let _ = AppendMenuW(m, MF_STRING, 3, w!("Fechar mini-widget"));
+    add(MF_UNCHECKED, 3, msg::widget_close());
     let p = cursor();
     // Without the foreground, the menu doesn't close when the person clicks outside it.
     let _ = SetForegroundWindow(h);
@@ -730,7 +737,7 @@ impl Panel {
                 (w!("alkaline-widget"), w!("alkaline mini-widget"), base)
             } else {
                 // Transparent to clicks: the game gets the mouse as if the panel weren't there.
-                (w!("alkaline-painel"), w!("alkaline overlay"), base | WS_EX_TRANSPARENT | WS_EX_TOPMOST)
+                (w!("alkaline-panel"), w!("alkaline overlay"), base | WS_EX_TRANSPARENT | WS_EX_TOPMOST)
             };
             // Registering again fails without consequences.
             RegisterClassW(&WNDCLASSW {

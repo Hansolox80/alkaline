@@ -8,7 +8,7 @@ use super::rollback::Rollback;
 use super::telemetry::Hub;
 use super::win::now_ms;
 use super::wmi::Wmi;
-use crate::i18n::{self, Key, Text};
+use crate::i18n::{Key, Text};
 use parking_lot::RwLock;
 use std::sync::{Arc, OnceLock};
 
@@ -26,7 +26,7 @@ pub struct Ctx {
 impl Ctx {
     pub fn new(paths: Paths) -> Arc<Self> {
         let config = Config::load(&paths);
-        i18n::set(config.language, config.temperature_unit);
+        config.speak();
         let elevated = elevation::is_elevated();
         let wmi = Arc::new(Wmi::default());
         Arc::new(Self {
@@ -58,7 +58,7 @@ impl Ctx {
         let c = c.sanitized();
         if c != *g {
             c.save(&self.paths).map_err(|e| ApiError::from(e).context(Key::config_save_failed))?;
-            i18n::set(c.language, c.temperature_unit);
+            c.speak();
             *g = c.clone();
         }
         Ok(c)

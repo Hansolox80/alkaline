@@ -159,12 +159,12 @@ fn understands_every_version_of_the_protocol() {
         let (l, _rx, _) = open(v, &format!("rgb-v{v}"));
         assert_eq!(l.version(), v.min(5));
         let p = l.parts();
-        assert_eq!((p.len(), p[0].name.as_str(), p[0].kind), (2, "Board", "motherboard"));
+        assert_eq!((p.len(), p[0].name.clone(), p[0].kind), (2, "Board".into(), "motherboard"));
         assert_eq!(p[0].vendor, if v == 0 { "" } else { "ASUS" });
         assert_eq!((p[0].ability, p[1].ability), (Ability::PerLed, Ability::Slow));
         assert_eq!(p[0].native, vec![Effect::Breathing]);
         assert_eq!(p[0].zones.iter().map(|z| (z.leds, z.max)).collect::<Vec<_>>(), [(2, 2), (0, 120)]);
-        assert_eq!((p[0].key.as_str(), p[1].key.as_str()), ("openrgb:Placa:SN1", "openrgb:Stick:I2C 0x58"));
+        assert_eq!((p[0].key.as_str(), p[1].key.as_str()), ("openrgb:Board:SN1", "openrgb:Stick:I2C 0x58"));
     }
 }
 
@@ -209,7 +209,7 @@ fn an_adjusted_header_comes_back_with_the_right_colors() {
 
 #[test]
 fn a_single_color_component_uses_its_own_mode() {
-    let (mut l, rx, _) = open(4, "rgb-uma-cor");
+    let (mut l, rx, _) = open(4, "rgb-one-color");
     l.paint(1, &[Rgb::new(255, 0, 0); 5]).unwrap();
     let p = next(&rx);
     assert_eq!((p.0, p.1), (1, 1101));
@@ -227,21 +227,21 @@ fn whoever_does_not_speak_the_protocol_is_refused() {
         }
     });
     let e = OpenRgb::open(port, temp_dir("rgb-http").join("x.json")).err().unwrap();
-    assert!(e.message.contains("the OpenRGB protocol"), "{}", e.message);
+    assert!(e.message.has("the OpenRGB protocol"), "{}", e.message);
 }
 
 #[test]
 fn presets_and_temporary_change() {
-    let ctx = Ctx::new(crate::core::paths::Paths::at(temp_dir("rgb-predef")));
+    let ctx = Ctx::new(crate::core::paths::Paths::at(temp_dir("rgb-presets")));
     assert!(save_preset(&ctx, NameArgs { name: "Night".into() }).is_err(), "nothing chosen yet");
     let red = Choice { look: Look { color: Rgb::new(255, 0, 0), ..Default::default() }, zones: BTreeMap::new() };
     with(&ctx, |s| drop(s.looks.insert("openrgb:x:1".into(), red.clone()))).unwrap();
-    let s = save_preset(&ctx, NameArgs { name: " Noite ".into() }).unwrap();
+    let s = save_preset(&ctx, NameArgs { name: " Night ".into() }).unwrap();
     assert_eq!((s.presets.len(), s.presets[0].name.as_str(), s.presets[0].current), (1, "Night", false));
     with(&ctx, |s| s.looks.clear()).unwrap();
     // Saving with the same name replaces it.
     with(&ctx, |s| drop(s.looks.insert("openrgb:y:1".into(), red))).unwrap();
-    assert_eq!(save_preset(&ctx, NameArgs { name: "noite".into() }).unwrap().presets.len(), 1);
+    assert_eq!(save_preset(&ctx, NameArgs { name: "night".into() }).unwrap().presets.len(), 1);
     // What a game changed comes back later, including the control being off.
     with(&ctx, |s| s.looks.clear()).unwrap();
     assert_eq!(hold(&ctx, 1).unwrap(), ("Night".to_string(), 0));

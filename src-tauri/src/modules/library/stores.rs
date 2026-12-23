@@ -436,7 +436,7 @@ mod tests {
         assert_eq!((g.id.as_str(), g.declared), ("epic:Sugar", Some(25000)));
         assert_eq!(g.path, PathBuf::from(r"D:\Epic\rocketleague"));
         assert_eq!(g.launch.unwrap(), "com.epicgames.launcher://apps/ns%3Ait%3ASugar?action=launch&silent=true");
-        assert!(epic_game(&format!(r#"{{{base},"MainGameAppName":"Outro"}}"#)).is_none());
+        assert!(epic_game(&format!(r#"{{{base},"MainGameAppName":"Other"}}"#)).is_none());
         assert!(epic_game(&format!(r#"{{{base},"bIsIncompleteInstall":true}}"#)).is_none());
         assert!(epic_game("not json").is_none());
     }

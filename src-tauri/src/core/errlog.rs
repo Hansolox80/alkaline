@@ -1,6 +1,7 @@
 //! Local log of internal failures. The executable has no console: without this file, a failure in the background would
 //! go unnoticed. It never leaves this PC.
 
+use super::branding::{APP_NAME, APP_VERSION};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -35,7 +36,7 @@ fn add(file: &Path, line: &str) {
         o.create(true).append(true);
     }
     if let Ok(mut f) = o.open(file) {
-        let _ = writeln!(f, "{} alkaline {} {line}", now(), env!("CARGO_PKG_VERSION"));
+        let _ = writeln!(f, "{} {APP_NAME} {APP_VERSION} {line}", now());
     }
 }
 

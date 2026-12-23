@@ -151,7 +151,7 @@ mod tests {
         let ctx = Ctx::new(Paths::at(temp_dir("startup")));
         let name = "alkaline-test";
         reg::write(Hive::Hkcu, RUN, name, &RegValue::Sz(r#""C:\windows\notepad.exe" /background"#.into())).unwrap();
-        let find = |l: List| l.items.into_iter().find(|i| i.command.contains("/background")).unwrap();
+        let find = |l: List| l.items.into_iter().find(|i| i.command.has("/background")).unwrap();
         let i = find(list(&ctx, ()).unwrap());
         assert!(i.enabled && !i.changed && !i.missing && i.source == "run", "{i:?}");
         let i = find(set(&ctx, SetArgs { id: i.id, on: false }).unwrap());

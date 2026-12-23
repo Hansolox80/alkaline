@@ -212,7 +212,7 @@ pub fn arp(ip: Ipv4Addr, src: Ipv4Addr) -> Option<[u8; 6]> {
     (r == 0 && len == 6 && mac[..6] != [0; 6]).then(|| mac[..6].try_into().unwrap())
 }
 
-/* ───────────── Nomes na rede local ───────────── */
+/* ───────────── Names on the local network ───────────── */
 
 fn dns_name(name: &str) -> Vec<u8> {
     let mut v = vec![];
@@ -457,7 +457,7 @@ mod tests {
         r.extend([0, 0x21, 0, 1, 0, 0, 0, 0, 0, 40, 2]);
         r.extend(b"HOME           \x00\x80\x00");
         r.extend(b"LAPTOP         \x00\x04\x00");
-        assert_eq!(parse_netbios(&r).as_deref(), Some("NOTEBOOK"));
+        assert_eq!(parse_netbios(&r).as_deref(), Some("LAPTOP"));
         assert_eq!(parse_netbios(&r[..30]), None);
     }
 

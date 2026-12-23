@@ -277,13 +277,13 @@ mod tests {
     #[test]
     fn the_tests_never_touch_the_persons_settings() {
         const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-        write(Hive::Hkcu, RUN, "alkaline-isolado", &RegValue::Dword(1)).unwrap();
-        assert_eq!(read_u32(Hive::Hkcu, RUN, "alkaline-isolado"), Some(1));
-        let (p, n) = (wide(RUN), wide("alkaline-isolado"));
+        write(Hive::Hkcu, RUN, "alkaline-isolated", &RegValue::Dword(1)).unwrap();
+        assert_eq!(read_u32(Hive::Hkcu, RUN, "alkaline-isolated"), Some(1));
+        let (p, n) = (wide(RUN), wide("alkaline-isolated"));
         let (path, name) = (PCWSTR(p.as_ptr()), PCWSTR(n.as_ptr()));
         let real = unsafe { RegGetValueW(HKEY_CURRENT_USER, path, name, RRF_RT_ANY, None, None, None) };
         assert_eq!(real, ERROR_FILE_NOT_FOUND);
-        delete_value(Hive::Hkcu, RUN, "alkaline-isolado").unwrap();
+        delete_value(Hive::Hkcu, RUN, "alkaline-isolated").unwrap();
     }
 
     #[test]

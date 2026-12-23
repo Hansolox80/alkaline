@@ -3,24 +3,25 @@
 //! WebView2 runs in processes of its own and accounts for most of the memory. That's why, on going to the tray, the
 //! window is destroyed; only the backend stays active.
 
-use crate::core::config::WindowBounds;
+use crate::core::config::{Config, WindowBounds};
 use crate::core::host::{self, Event};
 use crate::core::paths::Paths;
 use crate::core::reg::{self, Hive};
 use crate::core::win::wait_pid_exit;
-use crate::core::{errlog, ApiError, Ctx, Res};
+use crate::core::{elevation, errlog, ApiError, Ctx, Res};
 use crate::i18n::{msg, Text};
 use crate::{modules, routes, webview2};
 use serde_json::{json, Value};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tauri::image::Image;
-use tauri::menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder};
+use tauri::menu::{CheckMenuItem, CheckMenuItemBuilder, MenuBuilder, MenuItem, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::PageLoadEvent;
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry,
 };
 
 const MAIN: &str = "main";
@@ -50,11 +51,17 @@ pub struct Launch {
     pub tab: Option<String>,
     pub wait_pid: Option<u32>,
     pub minimized: bool,
+    /// Step of the first setup to go on from, after a restart as Administrator.
+    pub setup: Option<u8>,
+    /// Data folder of the account that started the setup.
+    pub setup_from: Option<PathBuf>,
     /// Replaces the WebView2 arguments. Used to measure the memory use of each option.
     pub browser_args: Option<String>,
 }
 
-static EXTRA_ARGS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+static EXTRA_ARGS: OnceLock<String> = OnceLock::new();
+/// Step of the setup for the next window; 0 = none. Only the first window after the restart goes on with it.
+static SETUP: AtomicU8 = AtomicU8::new(0);
 
 struct State(Arc<Ctx>);
 
@@ -85,18 +92,22 @@ pub fn run(launch: Launch) {
     let Some(_instance) = host::claim() else {
         return;
     };
+    let paths = Paths::discover();
+    errlog::install(&paths.root);
+    Config::load(&paths).speak();
     if !webview2::ensure() {
         return;
     }
     if let Some(a) = launch.browser_args {
         let _ = EXTRA_ARGS.set(a);
     }
-    let paths = Paths::discover();
-    errlog::install(&paths.root);
     host::start();
     let ctx = Ctx::new(paths);
     if let Some(t) = &launch.tab {
         let _ = ctx.update_config(|c| c.last_tab = t.clone());
+    }
+    if let Some(step) = launch.setup {
+        resume_setup(&ctx, step, launch.setup_from);
     }
     ctx.start_telemetry();
     modules::start_background(&ctx);
@@ -156,6 +167,21 @@ pub fn run(launch: Launch) {
         RunEvent::Exit => shutdown(&ctx),
         _ => {}
     });
+}
+
+/// Goes on with the first setup after a restart as Administrator. On a standard account, the administrator is somebody
+/// else, with settings of their own: the choices made so far come along, unless that account already made its choices.
+fn resume_setup(ctx: &Ctx, step: u8, from: Option<PathBuf>) {
+    if elevation::other_account().is_some() {
+        if ctx.config().onboarding_completed {
+            return;
+        }
+        if let Some(dir) = from.filter(|d| d.is_dir()) {
+            let theirs = Config::load(&Paths::at(dir));
+            let _ = ctx.update_config(|c| c.adopt(theirs));
+        }
+    }
+    SETUP.store(step, Ordering::SeqCst);
 }
 
 /// With the window behind another program for half a minute, a game for example, the app drops caches until it comes
@@ -244,10 +270,32 @@ pub fn show_window(app: &AppHandle, ctx: &Arc<Ctx>) {
     });
 }
 
+/// What a page needs before the first answer of the backend: `__ALKALINE__`, declared in `src/lib/ipc.ts`.
+fn boot(ctx: &Ctx, setup: Option<u8>, lab: Option<&Lab>) -> String {
+    let c = ctx.config();
+    let boot = json!({
+        "theme": c.theme,
+        "tab": c.last_tab,
+        "elevated": ctx.elevated,
+        "lang": c.language,
+        "units": units(&c),
+        "setup": setup,
+        "lab": lab,
+    });
+    format!("window.__ALKALINE__ = {boot};")
+}
+
+fn units(c: &Config) -> Value {
+    json!({ "temp": c.temperature_unit, "currency": c.currency })
+}
+
 fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
     let cfg = ctx.config();
     let light = cfg.theme == "light";
-    let boot = json!({ "theme": cfg.theme, "tab": cfg.last_tab, "elevated": ctx.elevated });
+    let setup = match SETUP.swap(0, Ordering::SeqCst) {
+        0 => (!cfg.onboarding_completed).then_some(1),
+        step => Some(step),
+    };
     let bg = if light { (0xF4, 0xF5, 0xF7) } else { (0x1A, 0x1D, 0x20) };
     let w = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .title("alkaline")
@@ -261,7 +309,7 @@ fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
         .zoom_hotkeys_enabled(false)
         .disable_drag_drop_handler()
         .additional_browser_args(&format!("{BROWSER_ARGS} {LEAN_ARGS} {}", EXTRA_ARGS.get().map_or("", String::as_str)))
-        .initialization_script(format!("window.__ALKALINE__ = {boot};"))
+        .initialization_script(boot(ctx, setup, None))
         .on_page_load(|w, p| {
             // Only appears after loading, so as not to flash an empty window.
             if p.event() == PageLoadEvent::Finished {
@@ -301,7 +349,6 @@ pub struct Lab {
 fn lab_window(app: &AppHandle, ctx: &Arc<Ctx>, label: &str, lab: &Lab, args: &str) -> Res<tauri::WebviewWindow> {
     let err = |e: tauri::Error| ApiError::new(e.to_string());
     let monitor = label == LAB;
-    let boot = json!({ "theme": ctx.config().theme, "tab": "", "elevated": ctx.elevated, "lab": lab });
     WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title("alkaline")
         .inner_size(1280.0, 760.0)
@@ -316,7 +363,7 @@ fn lab_window(app: &AppHandle, ctx: &Arc<Ctx>, label: &str, lab: &Lab, args: &st
         .disable_drag_drop_handler()
         .data_directory(app.path().app_local_data_dir().map_err(err)?.join(label))
         .additional_browser_args(args)
-        .initialization_script(format!("window.__ALKALINE__ = {boot};"))
+        .initialization_script(boot(ctx, None, Some(lab)))
         .on_page_load(|w, p| {
             if p.event() == PageLoadEvent::Finished {
                 let _ = w.show();
@@ -447,10 +494,56 @@ pub fn window_action(app: &AppHandle, ctx: &Arc<Ctx>, action: &str) -> Res<bool>
     Ok(w.is_maximized().unwrap_or(false))
 }
 
-/// State of Eco Mode drawn in the tray menu; 2 = needs redrawing.
-static ECO_SHOWN: AtomicU8 = AtomicU8::new(2);
-/// The same for the mini-widget.
-static WIDGET_SHOWN: AtomicU8 = AtomicU8::new(2);
+/// An item of the tray menu that turns something on or off.
+struct Switch {
+    item: CheckMenuItem<Wry>,
+    /// State drawn in the menu; 2 = needs redrawing.
+    shown: AtomicU8,
+    label: fn() -> Text,
+}
+
+impl Switch {
+    fn new(app: &AppHandle, id: &str, label: fn() -> Text) -> tauri::Result<Self> {
+        let item = CheckMenuItemBuilder::with_id(id, label().to_string()).build(app)?;
+        Ok(Self { item, shown: AtomicU8::new(2), label })
+    }
+
+    fn draw(&self, on: bool) {
+        if self.shown.swap(on as u8, Ordering::Relaxed) != on as u8 {
+            let _ = self.item.set_checked(on);
+        }
+    }
+
+    /// Windows ticks the item by itself on click, even when the change fails.
+    fn redraw(&self) {
+        self.shown.store(2, Ordering::Relaxed);
+    }
+}
+
+struct Tray {
+    open: MenuItem<Wry>,
+    overlay: Switch,
+    widget: Switch,
+    eco: Switch,
+    exit: MenuItem<Wry>,
+}
+
+static TRAY: OnceLock<Tray> = OnceLock::new();
+
+/// The language or the unit changed. The screens that asked already know; the tray and the test windows find out here.
+pub fn words_changed(app: &AppHandle, c: &Config) {
+    if let Some(t) = TRAY.get() {
+        let _ = t.open.set_text(msg::tray_open().to_string());
+        let _ = t.exit.set_text(msg::tray_exit().to_string());
+        for s in [&t.overlay, &t.widget, &t.eco] {
+            let _ = s.item.set_text((s.label)().to_string());
+        }
+    }
+    let detail = json!({ "lang": c.language, "units": units(c) });
+    for w in [LAB, SCENE].iter().filter_map(|l| app.get_webview_window(l)) {
+        let _ = w.eval(format!("dispatchEvent(new CustomEvent('alkaline-words', {{ detail: {detail} }}))"));
+    }
+}
 
 /// Called by the tray menu. If it doesn't work, opens the screen of the mode, which explains why.
 fn toggle_eco(app: AppHandle) {
@@ -460,41 +553,53 @@ fn toggle_eco(app: AppHandle) {
             let _ = ctx.update_config(|c| c.last_tab = "bench.eco".into());
             show_window(&app, &ctx);
         }
-        // Windows ticks the item by itself on click, even when the change fails.
-        ECO_SHOWN.store(2, Ordering::Relaxed);
+        if let Some(t) = TRAY.get() {
+            t.eco.redraw();
+        }
     });
 }
 
 fn build_tray(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
-    let open = MenuItemBuilder::with_id("open", msg::tray_open().to_string()).build(app)?;
-    let eco = CheckMenuItemBuilder::with_id("eco", msg::tray_eco().to_string())
-        .checked(modules::eco::is_on(ctx))
-        .build(app)?;
-    let widget = CheckMenuItemBuilder::with_id("widget", msg::tray_widget().to_string())
-        .checked(modules::widget::is_on())
-        .build(app)?;
-    let quit = MenuItemBuilder::with_id("quit", msg::tray_exit().to_string()).build(app)?;
-    let menu = MenuBuilder::new(app).item(&open).item(&widget).item(&eco).separator().item(&quit).build()?;
-    // Both also change in other ways: screens, history of changes and the menu of the widget itself.
+    let items = Tray {
+        open: MenuItemBuilder::with_id("open", msg::tray_open().to_string()).build(app)?,
+        overlay: Switch::new(app, "overlay", msg::tray_overlay)?,
+        widget: Switch::new(app, "widget", msg::tray_widget)?,
+        eco: Switch::new(app, "eco", msg::tray_eco)?,
+        exit: MenuItemBuilder::with_id("quit", msg::tray_exit().to_string()).build(app)?,
+    };
+    let tray = TRAY.get_or_init(|| items);
+    let menu = MenuBuilder::new(app)
+        .item(&tray.open)
+        .separator()
+        .items(&[&tray.overlay.item, &tray.widget.item, &tray.eco.item])
+        .separator()
+        .item(&tray.exit)
+        .build()?;
+    // They also change in other ways: screens, shortcut, history of changes and the menu of the widget itself.
     let weak = Arc::downgrade(ctx);
     ctx.hub.subscribe(move |_| {
-        let on = weak.upgrade().is_some_and(|c| modules::eco::is_on(&c));
-        for (item, shown, on) in [(&eco, &ECO_SHOWN, on), (&widget, &WIDGET_SHOWN, modules::widget::is_on())] {
-            if shown.swap(on as u8, Ordering::Relaxed) != on as u8 {
-                let _ = item.set_checked(on);
-            }
-        }
+        tray.overlay.draw(modules::overlay::is_on());
+        tray.widget.draw(modules::widget::is_on());
+        tray.eco.draw(weak.upgrade().is_some_and(|c| modules::eco::is_on(&c)));
     });
     let mut t = TrayIconBuilder::with_id("tray")
         .tooltip("alkaline")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, e| match e.id().as_ref() {
+        .on_menu_event(move |app, e| match e.id().as_ref() {
             "open" => show_window(app, &app.state::<State>().0.clone()),
             "eco" => toggle_eco(app.clone()),
+            "overlay" => {
+                if modules::overlay::is_on() {
+                    modules::overlay::turn_off();
+                } else {
+                    modules::overlay::turn_on(&app.state::<State>().0);
+                }
+                tray.overlay.redraw();
+            }
             "widget" => {
                 modules::widget::turn(&app.state::<State>().0, !modules::widget::is_on());
-                WIDGET_SHOWN.store(2, Ordering::Relaxed);
+                tray.widget.redraw();
             }
             "quit" => app.exit(0),
             _ => {}

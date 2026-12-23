@@ -38,7 +38,7 @@ fn closing(ws: &mut WebSocket<TcpStream>) -> u16 {
 #[test]
 fn phone_from_start_to_finish() {
     let _one = ONE.lock();
-    let ctx = Ctx::new(Paths::at(temp_dir("remoto")));
+    let ctx = Ctx::new(Paths::at(temp_dir("remote")));
     ctx.start_telemetry();
     let port = free_port();
     config(&ctx, ConfigArgs { port: Some(port), restore_on_start: None }).unwrap();
@@ -84,14 +84,14 @@ fn phone_from_start_to_finish() {
 #[test]
 fn a_busy_port_does_not_bring_the_dashboard_down() {
     let _one = ONE.lock();
-    let ctx = Ctx::new(Paths::at(temp_dir("remoto-porta")));
+    let ctx = Ctx::new(Paths::at(temp_dir("remote-port")));
     let port = free_port();
     config(&ctx, ConfigArgs { port: Some(port), restore_on_start: Some(true) }).unwrap();
     enable(&ctx, OnArgs { on: true }).unwrap();
     let taken = TcpListener::bind("0.0.0.0:0").unwrap();
     let other = taken.local_addr().unwrap().port();
     let e = config(&ctx, ConfigArgs { port: Some(other), restore_on_start: None }).err().unwrap();
-    assert!(e.message.contains(&other.to_string()), "{}", e.message);
+    assert!(e.message.has(&other.to_string()), "{}", e.message);
     assert_eq!((ctx.config().remote.port, panel::port()), (port, Some(port)));
     assert!(get(port, "/").starts_with("HTTP/1.1 200"));
     assert!(config(&ctx, ConfigArgs { port: Some(80), restore_on_start: None }).is_err());
@@ -129,9 +129,9 @@ fn the_network_with_internet_comes_first() {
 
 #[test]
 fn the_display_asks_for_a_valid_port() {
-    let ctx = Ctx::new(Paths::at(temp_dir("remoto-serial")));
+    let ctx = Ctx::new(Paths::at(temp_dir("remote-serial")));
     let a = |j: &str| serde_json::from_str::<DisplayArgs>(j).unwrap();
-    assert!(display(&ctx, a(r#"{"on":true}"#)).err().unwrap().message.contains("porta"));
+    assert!(display(&ctx, a(r#"{"on":true}"#)).err().unwrap().message.has("port"));
     assert!(display(&ctx, a(r#"{"port":"C:\\x"}"#)).is_err());
     assert!(display(&ctx, a(r#"{"baud":123}"#)).is_err());
     let s = display(&ctx, a(r#"{"port":"COM213","baud":9600}"#)).unwrap();

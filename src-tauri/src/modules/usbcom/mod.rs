@@ -460,7 +460,7 @@ mod tests {
             ],
         )
         .unwrap();
-        assert_eq!((g.name.as_str(), g.kind, g.present), ("Kingston DataTraveler 3.0", "storage", false));
+        assert_eq!((g.name, g.kind, g.present), ("Kingston DataTraveler 3.0".into(), "storage", false));
         // The children leave before the device.
         assert!(g.parts[0].instance_id.starts_with("STORAGE") && g.parts[2].instance_id.starts_with(r"USB\VID"));
         assert_eq!(g.manufacturer.as_deref(), Some("Kingston"));
@@ -470,14 +470,14 @@ mod tests {
             dev(r"HID\VID_1&PID_2\7&1", "Mouse", "HID-compliant mouse", true, None),
         ];
         let g = group("c2".into(), mouse).unwrap();
-        assert_eq!((g.name.as_str(), g.kind, g.present), ("Gaming Mouse G502", "input", true));
+        assert_eq!((g.name, g.kind, g.present), ("Gaming Mouse G502".into(), "input", true));
         let inside = vec![
             dev(r"USB\VID_0D62&PID_3740\5&2A83CFE&0&8", "USB", "USB Composite Device", true, None),
             dev(r"USB\VID_0D62&PID_3740&MI_01\6&1", "HIDClass", "USB Input Device", true, None),
             dev(r"HID\VID_0D62&PID_3740&MI_01&COL01\7&1", "Keyboard", "HID Keyboard Device", true, None),
         ];
         let g = group(r"USB\VID_0D62&PID_3740\5&2A83CFE&0&8".into(), inside).unwrap();
-        assert_eq!((g.name.as_str(), g.manufacturer.as_deref()), ("Built-in keyboard", Some("Darfon")));
+        assert_eq!((g.name, g.manufacturer.as_deref()), (msg::usb_keyboard_built_in(), Some("Darfon")));
         let plain = vec![dev(r"USB\VID_1D57&PID_FA60\5&1", "USB", "USB Composite Device", false, None)];
         assert_eq!(group("c6".into(), plain).unwrap().name, "USB device 1D57:FA60");
         let phone = vec![
@@ -485,7 +485,7 @@ mod tests {
             dev(r"BTHENUM\DEV_001122334455\7&1", "Bluetooth", "Galaxy Buds2", true, None),
         ];
         let g = group("c5".into(), phone).unwrap();
-        assert_eq!((g.name.as_str(), g.kind, g.bluetooth), ("Galaxy Buds2", "serial", true));
+        assert_eq!((g.name, g.kind, g.bluetooth), ("Galaxy Buds2".into(), "serial", true));
         assert!(
             group("c3".into(), vec![dev(r"USB\ROOT_HUB30\4&1", "USB", "USB Root Hub (USB 3.0)", true, None)]).is_none()
         );
@@ -512,8 +512,8 @@ mod tests {
             ports: vec![3],
             parts: vec![],
         };
-        let l = ports(&[g(false, "velho"), g(true, "novo")]);
+        let l = ports(&[g(false, "old"), g(true, "new")]);
         let p = l.iter().find(|p| p.number == 3).unwrap();
-        assert_eq!((p.state, p.device.as_deref()), ("used", Some("novo")));
+        assert_eq!((p.state, p.device.clone()), ("used", Some("new".into())));
     }
 }

@@ -1,5 +1,6 @@
 //! Commands of the app itself: live telemetry, settings, window, elevation and change history.
 
+use crate::core::branding::{brand, Brand};
 use crate::core::config::Config;
 use crate::core::rollback::Entry;
 use crate::core::telemetry::{Point, Snapshot};
@@ -13,7 +14,7 @@ use std::sync::Arc;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Info {
-    version: &'static str,
+    brand: &'static Brand,
     elevated: bool,
     /// The app runs under someone else's account.
     other_account: Option<elevation::Accounts>,
@@ -31,7 +32,7 @@ pub struct Info {
 
 pub fn info(ctx: &Arc<Ctx>, _: ()) -> Res<Info> {
     Ok(Info {
-        version: env!("CARGO_PKG_VERSION"),
+        brand: brand(),
         elevated: ctx.elevated,
         other_account: elevation::other_account(),
         data_dir: ctx.paths.root.to_string_lossy().into_owned(),
@@ -65,13 +66,29 @@ pub fn live(ctx: &Arc<Ctx>, a: LiveArgs) -> Res<Live> {
 
 /// Merges only the fields that were sent, so that two screens don't overwrite each other.
 pub fn set_config(ctx: &Arc<Ctx>, patch: Value) -> Res<Config> {
-    let mut merged = serde_json::to_value(ctx.config()).map_err(|e| ApiError::new(e.to_string()))?;
-    merge(&mut merged, patch);
-    let new: Config =
-        serde_json::from_value(merged).map_err(|e| ApiError::invalid(msg::app_bad_config(e.to_string())))?;
-    let c = ctx.update_config(|c| *c = new)?;
+    let mut bad = None;
+    let mut words = false;
+    let c = ctx.update_config(|c| match patched(c, patch) {
+        Ok(new) => {
+            words = (new.language, new.temperature_unit) != (c.language, c.temperature_unit);
+            *c = new;
+        }
+        Err(e) => bad = Some(e),
+    })?;
+    if let Some(e) = bad {
+        return Err(ApiError::invalid(msg::app_bad_config(e.to_string())));
+    }
     ctx.hub.set_interval(c.interval_ms);
+    if let Some(app) = ctx.app().filter(|_| words) {
+        crate::app::words_changed(app, &c);
+    }
     Ok(c)
+}
+
+fn patched(c: &Config, patch: Value) -> serde_json::Result<Config> {
+    let mut merged = serde_json::to_value(c)?;
+    merge(&mut merged, patch);
+    Ok(serde_json::from_value::<Config>(merged)?.following(c))
 }
 
 fn merge(dst: &mut Value, src: Value) {
@@ -86,15 +103,18 @@ fn merge(dst: &mut Value, src: Value) {
 }
 
 #[derive(Deserialize)]
-pub struct TabArgs {
+pub struct ElevateArgs {
     tab: String,
+    /// Step of the first setup to go on from.
+    #[serde(default)]
+    setup: Option<u8>,
 }
 
-pub fn elevate(ctx: &Arc<Ctx>, a: TabArgs) -> Res<()> {
+pub fn elevate(ctx: &Arc<Ctx>, a: ElevateArgs) -> Res<()> {
     if ctx.elevated {
         return Ok(());
     }
-    elevation::relaunch_as_admin(&a.tab)?;
+    elevation::relaunch_as_admin(&a.tab, a.setup.map(|step| (step, ctx.paths.root.as_path())))?;
     // The new instance waits for this process to end before taking over.
     if let Some(app) = ctx.app() {
         app.exit(0);

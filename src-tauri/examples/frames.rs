@@ -99,11 +99,11 @@ unsafe fn load(seconds: f64) -> Result<()> {
 
 fn main() -> Result<()> {
     let arg = |i: usize, or: f64| std::env::args().nth(i).and_then(|a| a.parse().ok()).unwrap_or(or);
-    if std::env::args().nth(1).as_deref() == Some("carga") {
+    if std::env::args().nth(1).as_deref() == Some("load") {
         return unsafe { load(arg(2, 6.0)) };
     }
     let (fps, seconds) = (arg(1, 144.0), arg(2, 12.0));
-    let class: PCWSTR = w!("alkaline-quadros");
+    let class: PCWSTR = w!("alkaline-frames");
     unsafe {
         let module = GetModuleHandleW(None)?;
         let c = WNDCLASSW {

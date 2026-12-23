@@ -109,9 +109,9 @@ mod tests {
     fn wmi_dates() {
         assert_eq!(datetime("19700101000000.000000-000"), Some(0));
         assert_eq!(datetime("20200101000000.000000-000"), Some(1_577_836_800_000));
-        // 09:00 in Brasília (−180 min) is 12:00 UTC.
+        // 09:00 in São Paulo (−180 min) is 12:00 UTC.
         assert_eq!(datetime("20240229090000.000000-180"), Some(1_709_208_000_000));
-        assert_eq!(datetime("lixo"), None);
+        assert_eq!(datetime("junk"), None);
     }
 
     #[test]
@@ -120,10 +120,10 @@ mod tests {
         if elevation::is_elevated() && read(&Wmi::default()).is_ok() {
             return;
         }
-        let ctx = Ctx::new(Paths::at(temp_dir("restauracao")));
+        let ctx = Ctx::new(Paths::at(temp_dir("restore")));
         let frequency = || reg::read_u32(Hive::Hklm, KEY, FREQUENCY);
         let before = frequency();
-        assert!(create(&ctx, "teste").is_err());
+        assert!(create(&ctx, "test").is_err());
         assert_eq!(ctx.rollback.active_count(), 0);
         assert_eq!(frequency(), before);
     }

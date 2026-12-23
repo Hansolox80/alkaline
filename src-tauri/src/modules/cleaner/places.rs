@@ -205,6 +205,6 @@ mod tests {
     #[test]
     fn steam_libraries_from_the_file() {
         let t = "\"libraryfolders\"\n{\n \"0\"\n {\n  \"path\"\t\t\"C:\\\\Steam\"\n  \"label\"\t\"\"\n }\n \"1\" { \n \"path\" \"D:\\\\Games\" \n }\n}";
-        assert_eq!(libraries(t), [PathBuf::from(r"C:\Steam"), PathBuf::from(r"D:\Jogos")]);
+        assert_eq!(libraries(t), [PathBuf::from(r"C:\Steam"), PathBuf::from(r"D:\Games")]);
     }
 }

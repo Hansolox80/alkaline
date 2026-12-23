@@ -9,7 +9,7 @@ use super::reg::{self, Hive, RegValue};
 use super::rollback::Change;
 use super::sys::tasks;
 use super::Ctx;
-use crate::i18n::Key;
+use crate::i18n::{msg, Key};
 use serde::{Deserialize, Serialize};
 
 const MODULE: &str = "autostart";
@@ -104,13 +104,13 @@ fn user() -> String {
 
 fn task_xml(exe: &str, user: &str) -> String {
     let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    let (exe, user) = (esc(exe), esc(user));
+    let (exe, user, about) = (esc(exe), esc(user), esc(&msg::autostart_task().to_string()));
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
     <Author>alkaline</Author>
-    <Description>Abre o alkaline em modo completo, na bandeja, quando você entra no Windows.</Description>
+    <Description>{about}</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger><Enabled>true</Enabled><UserId>{user}</UserId><Delay>PT5S</Delay></LogonTrigger>

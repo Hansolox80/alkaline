@@ -246,6 +246,25 @@ impl Config {
         self
     }
 
+    /// From now on, every text comes in this language and unit.
+    pub fn speak(&self) {
+        i18n::set(self.language, self.temperature_unit);
+    }
+
+    /// Brings along what was chosen in the first setup under another account.
+    pub fn adopt(&mut self, o: Self) {
+        self.language = o.language;
+        self.theme = o.theme;
+        self.close_to_tray = o.close_to_tray;
+        self.temperature_unit = o.temperature_unit;
+        self.currency = o.currency;
+        self.kwh_price = o.kwh_price;
+        self.psu_efficiency = o.psu_efficiency;
+        self.blackbox_enabled = o.blackbox_enabled;
+        self.interval_ms = o.interval_ms;
+        self.ping_targets = o.ping_targets;
+    }
+
     pub fn save(&self, paths: &Paths) -> std::io::Result<()> {
         write_json(&paths.file("config.json"), self)
     }

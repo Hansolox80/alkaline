@@ -148,16 +148,16 @@ mod tests {
     fn iso_dates() {
         assert_eq!(iso_to_ms("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(iso_to_ms("2020-02-29T12:00:00.5000000Z"), Some(1_582_977_600_500));
-        assert_eq!(iso_to_ms("lixo"), None);
+        assert_eq!(iso_to_ms("junk"), None);
     }
 
     #[test]
     fn reads_an_event() {
-        let x = r#"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Kernel-Power' Guid='{x}'/><EventID>41</EventID><Level>1</Level><TimeCreated SystemTime='2024-05-01T12:34:56.1234567Z'/><EventRecordID>99</EventRecordID></System><EventData><Data Name='BugcheckCode'>159</Data><Data>solto</Data></EventData></Event>"#;
+        let x = r#"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Kernel-Power' Guid='{x}'/><EventID>41</EventID><Level>1</Level><TimeCreated SystemTime='2024-05-01T12:34:56.1234567Z'/><EventRecordID>99</EventRecordID></System><EventData><Data Name='BugcheckCode'>159</Data><Data>loose</Data></EventData></Event>"#;
         let e = parse(x).unwrap();
         assert_eq!((e.id, e.level, e.record), (41, 1, 99));
         assert_eq!(e.data["BugcheckCode"], "159");
-        assert_eq!(e.data["0"], "solto");
+        assert_eq!(e.data["0"], "loose");
         assert_eq!(e.ts % 1000, 123);
     }
 

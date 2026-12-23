@@ -53,7 +53,7 @@ pub struct Dimm {
 #[serde(rename_all = "camelCase")]
 pub struct Slot {
     pub name: String,
-    pub kind: String,
+    pub kind: Text,
     pub in_use: Option<bool>,
     pub bus: Option<u32>,
     pub device: Option<u32>,
@@ -319,20 +319,20 @@ fn slot(t: &Table) -> Slot {
     }
 }
 
-fn slot_kind(k: u8) -> String {
+fn slot_kind(k: u8) -> Text {
     let lanes = |base: u8, gen: &str| {
         let w = ["", " x1", " x2", " x4", " x8", " x16"];
-        format!("PCIe{gen}{}", w.get((k - base) as usize).unwrap_or(&""))
+        Text::plain(format!("PCIe{gen}{}", w.get((k - base) as usize).unwrap_or(&"")))
     };
     match k {
-        0x06 => "PCI".into(),
-        0x14..=0x17 => "M.2".into(),
+        0x06 => Text::plain("PCI"),
+        0x14..=0x17 => Text::plain("M.2"),
         0xA5..=0xAA => lanes(0xA5, ""),
         0xAB..=0xB0 => lanes(0xAB, " 2.0"),
         0xB1..=0xB6 => lanes(0xB1, " 3.0"),
         0xB8..=0xBD => lanes(0xB8, " 4.0"),
         0xBE..=0xC3 => lanes(0xBE, " 5.0"),
-        _ => "Outro".into(),
+        _ => Key::other.into(),
     }
 }
 

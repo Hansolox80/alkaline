@@ -262,7 +262,7 @@ mod tests {
     /// Every read command has to answer without a panic on a PC without any sensor (Wine).
     #[test]
     fn reads_answer_without_hardware() {
-        let ctx = Ctx::new(Paths::at(temp_dir("rotas")));
+        let ctx = Ctx::new(Paths::at(temp_dir("routes")));
         for cmd in COMMANDS.iter().filter(|c| {
             [".info", ".list", ".status", ".audit", ".buses", ".providers", ".changes"].iter().any(|s| c.ends_with(s))
         }) {

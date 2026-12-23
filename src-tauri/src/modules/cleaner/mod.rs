@@ -198,17 +198,17 @@ mod tests {
             let f = std::fs::File::options().write(true).custom_flags(0x0200_0000).open(d.join(p)).unwrap();
             f.set_modified(std::time::SystemTime::now() - Duration::from_secs(48 * 3600)).unwrap();
         };
-        std::fs::create_dir_all(d.join("instalador")).unwrap();
-        std::fs::create_dir_all(d.join("recem-criada")).unwrap();
+        std::fs::create_dir_all(d.join("installer")).unwrap();
+        std::fs::create_dir_all(d.join("just-created")).unwrap();
         std::fs::write(d.join(r"installer\old.tmp"), vec![1u8; 8192]).unwrap();
         std::fs::write(d.join("new.tmp"), vec![1u8; 8192]).unwrap();
         age(r"installer\old.tmp");
-        age("instalador");
+        age("installer");
         let p = Place {
             id: "t",
             group: "temp",
-            title: "",
-            detail: "",
+            title: Key::other,
+            detail: Key::other,
             admin: false,
             rule: Rule::OlderThan(24),
             found: vec![d.clone()],
@@ -217,8 +217,8 @@ mod tests {
         assert_eq!(f.files, 0);
         let f = empty(&p, &AtomicBool::new(false));
         assert_eq!((f.files, f.kept), (1, 0), "{f:?}");
-        assert!(d.join("new.tmp").exists() && !d.join("instalador").exists());
-        assert!(d.join("recem-criada").exists(), "an open program may be about to use it");
+        assert!(d.join("new.tmp").exists() && !d.join("installer").exists());
+        assert!(d.join("just-created").exists(), "an open program may be about to use it");
         std::fs::remove_dir_all(r).unwrap();
     }
 }

@@ -4,6 +4,7 @@ use super::error::{ApiError, Res};
 use super::win::{from_wide, pwstr, wide, Handle};
 use crate::i18n::msg;
 use serde::Serialize;
+use std::path::Path;
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{ERROR_CANCELLED, HANDLE, LUID};
 use windows::Win32::Security::{
@@ -90,10 +91,15 @@ pub fn enable_privilege(name: &str) -> bool {
     }
 }
 
-/// Opens a new elevated instance on the same tab. The caller must close the current process right after.
-pub fn relaunch_as_admin(tab: &str) -> Res<()> {
+/// Opens a new elevated instance on the same tab. The caller must close the current process right after. `setup` is the
+/// step of the first setup to go on from, and the data folder with the choices made so far.
+pub fn relaunch_as_admin(tab: &str, setup: Option<(u8, &Path)>) -> Res<()> {
     let tab: String = tab.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/')).collect();
-    run_as_admin(&format!("--tab \"{tab}\" --wait-pid {}", std::process::id()), false)
+    let mut args = format!("--tab \"{tab}\" --wait-pid {}", std::process::id());
+    if let Some((step, data)) = setup {
+        args += &format!(" --setup-step {step} --setup-from \"{}\"", data.display());
+    }
+    run_as_admin(&args, false)
 }
 
 /// Runs this same program as Administrator, with the Windows prompt. With `wait`, it only returns when that one ends.

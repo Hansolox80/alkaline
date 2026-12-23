@@ -28,7 +28,7 @@ impl NetMon {
         let totals = Arc::new(Mutex::new(Totals::new()));
         let sink = totals.clone();
         let p = Provider { guid: KERNEL_NETWORK, keywords: 0x30, level: 4, ids: IDS };
-        let session = Session::start("rede", &[p], move |e| {
+        let session = Session::start("net", &[p], move |e| {
             if let Some((pid, sent, bytes)) = decode(e) {
                 sink.lock().entry(pid).or_default()[sent as usize] += bytes;
             }

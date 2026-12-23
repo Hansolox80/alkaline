@@ -13,6 +13,7 @@ use windows::Win32::System::Variant::VARIANT;
 
 /// Name of the rule that alkaline creates. Always in English: the name is how the rule is found again.
 const NAME: &str = "alkaline: remote dashboard";
+const PREFIX: &str = "alkaline: ";
 const ANY: i32 = NET_FW_IP_PROTOCOL_ANY.0;
 const TCP: i32 = NET_FW_IP_PROTOCOL_TCP.0;
 
@@ -184,7 +185,19 @@ pub fn disallow(exe: &str, blocked: bool) -> Res<()> {
     let exe = exe.to_string();
     super::with_com(move || unsafe {
         let p = policy()?;
-        p.Rules()?.Remove(&BSTR::from(NAME))?;
+        // An older version may have written the name in another language.
+        let mut mine = vec![];
+        each(&p, &exe, |r, app| {
+            let name = r.Name()?;
+            if !app.is_empty() && name.to_string().starts_with(PREFIX) {
+                mine.push(name);
+            }
+            Ok(())
+        })?;
+        let rules = p.Rules()?;
+        for name in &mine {
+            rules.Remove(name)?;
+        }
         if blocked {
             set_blocks(&p, &exe, true)?;
         }

@@ -92,7 +92,7 @@ mod tests {
 
     #[test]
     fn network_errors_are_explained() {
-        assert!(explain(HRESULT(0x8024_402Cu32 as i32)).message.contains("internet"));
-        assert!(explain(HRESULT(0x8007_0422u32 as i32)).message.contains("desativado"));
+        assert!(explain(HRESULT(0x8024_402Cu32 as i32)).message.has("internet"));
+        assert!(explain(HRESULT(0x8007_0422u32 as i32)).message.has("disabled"));
     }
 }

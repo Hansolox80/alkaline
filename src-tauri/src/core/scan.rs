@@ -303,10 +303,10 @@ mod tests {
     fn sample(name: &str) -> PathBuf {
         let r = temp_dir(name);
         std::fs::create_dir_all(r.join("a/b/c")).unwrap();
-        std::fs::create_dir_all(r.join("vazia")).unwrap();
-        std::fs::write(r.join("raiz.bin"), vec![1u8; 10_000]).unwrap();
+        std::fs::create_dir_all(r.join("empty")).unwrap();
+        std::fs::write(r.join("root.bin"), vec![1u8; 10_000]).unwrap();
         std::fs::write(r.join("a/one.bin"), vec![1u8; 20_000]).unwrap();
-        std::fs::write(r.join("a/b/c/dois.bin"), vec![1u8; 50_000]).unwrap();
+        std::fs::write(r.join("a/b/c/two.bin"), vec![1u8; 50_000]).unwrap();
         r
     }
 
@@ -344,9 +344,9 @@ mod tests {
 
     #[test]
     fn cancels_and_reports_a_missing_folder() {
-        let r = sample("scan-cancela");
+        let r = sample("scan-cancel");
         assert!(scan(&r, 2, &Progress::default(), &AtomicBool::new(true)).unwrap().is_none());
-        assert!(scan(&r.join("nada"), 2, &Progress::default(), &AtomicBool::new(false)).is_err());
+        assert!(scan(&r.join("nothing"), 2, &Progress::default(), &AtomicBool::new(false)).is_err());
         let mut found = vec![];
         walk(&r, 1, &mut |p, e| {
             if !e.dir {
@@ -354,7 +354,7 @@ mod tests {
             }
         });
         found.sort();
-        assert_eq!(found, [(r"a\one.bin".to_string(), 20_000), ("raiz.bin".to_string(), 10_000)]);
+        assert_eq!(found, [(r"a\one.bin".to_string(), 20_000), ("root.bin".to_string(), 10_000)]);
         std::fs::remove_dir_all(r).unwrap();
     }
 }

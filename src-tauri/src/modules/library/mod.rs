@@ -67,7 +67,7 @@ pub fn measure(_: &Arc<Ctx>, a: Option<MeasureArgs>) -> Res<Status<Sizes>> {
     old.sizes.retain(|id, _| !a.as_ref().is_some_and(|a| a.force) && games.iter().any(|g| g.id == *id));
     let todo: Vec<Game> = games.into_iter().filter(|g| !old.sizes.contains_key(&g.id)).collect();
     if !todo.is_empty() && !SIZES.is_running() {
-        SIZES.start("jogos-tamanho", old, move |w| {
+        SIZES.start("game-sizes", old, move |w| {
             let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(6);
             for g in todo {
                 w.update(|s| s.current = Some(g.name.clone()));

@@ -251,7 +251,7 @@ fn run(w: &'static Worker<State>, bytes: u64, passes: u32) -> Res<End> {
     // The steps run in a thread of their own, so that the monitoring never stalls waiting.
     let worker = {
         let s = shared.clone();
-        std::thread::Builder::new().name("ramtest-passadas".into()).spawn(move || {
+        std::thread::Builder::new().name("ramtest-passes".into()).spawn(move || {
             for pass in 1.. {
                 for (i, p) in PATTERNS.iter().enumerate() {
                     w.update(|x| (x.pass, x.test) = (pass, i));

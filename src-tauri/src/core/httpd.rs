@@ -226,9 +226,9 @@ mod tests {
 
     #[test]
     fn decodes_the_query() {
-        let q = parse_query("a=1&b=ol%C3%A1+mundo&c&d=%zz&e=%4");
+        let q = parse_query("a=1&b=caf%C3%A9+latte&c&d=%zz&e=%4");
         assert_eq!(q["a"], "1");
-        assert_eq!(q["b"], "olá mundo");
+        assert_eq!(q["b"], "café latte");
         assert_eq!(q["c"], "");
         assert_eq!(q["d"], "%zz");
         assert_eq!(q["e"], "%4");

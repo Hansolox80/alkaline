@@ -506,8 +506,8 @@ mod tests {
         assert_eq!(i.iter().filter(|x| x.kind == Kind::Bugcheck).count(), 2);
         assert_eq!(i[0].name.as_deref(), Some("DRIVER_POWER_STATE_FAILURE"));
         assert_eq!(i[0].stack, vec!["rt640x64.sys"]);
-        assert!(i[0].steps[0].contains("rt640x64.sys"));
-        assert_eq!(i[1].code.as_deref(), Some("0x00000116"));
+        assert!(i[0].steps[0].has("rt640x64.sys"));
+        assert_eq!(i[1].code, Some("0x00000116".into()));
         assert_eq!(i[2].kind, Kind::Power);
         assert_eq!(i[2].title, "The PC turned off without warning");
     }
@@ -518,8 +518,9 @@ mod tests {
         let i = whea(&[mk(T), mk(T + 1000), mk(T + 2000), ev(WHEA, 18, T, 2, &[("MciStat", "0xbe00000000800400")])]);
         assert_eq!(i.len(), 2);
         let c = i.iter().find(|x| x.count == 3).unwrap();
-        assert_eq!((c.title.as_str(), c.severity), ("CPU: error in the CPU cache", "warn"));
-        assert!(i.iter().any(|x| x.severity == "critical" && x.title.contains("timed out")));
+        assert_eq!(c.title, "CPU: error in the CPU cache");
+        assert_eq!(c.severity, "warn");
+        assert!(i.iter().any(|x| x.severity == "critical" && x.title.has("timed out")));
     }
 
     #[test]
@@ -544,7 +545,7 @@ mod tests {
             ev("Application Hang", 1002, T, 2, &[("0", "x.exe")]),
         ]);
         assert_eq!((a[0].count, a[0].last, a[0].what), (2, T + 5, Key::exception_access));
-        assert!(a[0].hint.unwrap().contains("NVIDIA"));
+        assert!(a[0].hint.unwrap().has("NVIDIA"));
         assert!(a[1].hang && a[1].module.is_none());
     }
 

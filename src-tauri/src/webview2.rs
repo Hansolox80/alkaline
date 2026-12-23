@@ -155,7 +155,7 @@ mod tests {
     #[test]
     fn an_unsigned_file_does_not_run() {
         assert_eq!(signer(&std::env::current_exe().unwrap()), None);
-        assert!(signed_by_microsoft(Path::new(r"C:\nao-existe.exe")).is_err());
+        assert!(signed_by_microsoft(Path::new(r"C:\does-not-exist.exe")).is_err());
     }
 
     #[test]

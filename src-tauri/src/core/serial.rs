@@ -132,7 +132,7 @@ mod tests {
     fn a_missing_port_has_a_clear_message() {
         let _ = ports();
         let e = Serial::open("COM213", 115_200).err().unwrap();
-        assert!(e.message.contains("COM213"), "{}", e.message);
+        assert!(e.message.has("COM213"), "{}", e.message);
         assert!(Serial::open(r"C:\x", 9600).is_err());
     }
 }

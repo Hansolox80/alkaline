@@ -94,7 +94,7 @@ pub fn ensure(ctx: &Arc<Ctx>) {
         return;
     }
     let ctx = ctx.clone();
-    let spawned = std::thread::Builder::new().name("ventoinhas".into()).spawn(move || run(&ctx));
+    let spawned = std::thread::Builder::new().name("fans".into()).spawn(move || run(&ctx));
     if spawned.is_err() {
         with(|r| r.alive = false);
     }

@@ -504,6 +504,21 @@ impl PartialEq<&str> for Text {
     }
 }
 
+/// What the person would read has this part. Code that isn't a test compares keys, never words.
+#[cfg(test)]
+impl Text {
+    pub fn has(&self, part: &str) -> bool {
+        self.to_string().contains(part)
+    }
+}
+
+#[cfg(test)]
+impl Key {
+    pub fn has(self, part: &str) -> bool {
+        self.to_string().contains(part)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

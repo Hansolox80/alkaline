@@ -1,12 +1,13 @@
 //! Minimal HTTPS client on top of WinHTTP, which uses the certificates and the proxy of Windows itself. It only goes
 //! online by an explicit action of the person.
 
+use super::branding::{APP_NAME, APP_VERSION};
 use super::error::{ApiError, Res};
 use super::win::wide;
 use crate::i18n::msg;
 use std::ffi::c_void;
 use std::sync::Arc;
-use windows::core::{w, PCWSTR};
+use windows::core::PCWSTR;
 use windows::Win32::Networking::WinHttp::*;
 
 struct H(*mut c_void);
@@ -112,7 +113,8 @@ impl Client {
     fn open_with(base: &str, timeout_ms: i32, access: WINHTTP_ACCESS_TYPE) -> Res<Self> {
         let url = parse_url(base)?;
         unsafe {
-            let s = WinHttpOpen(w!("alkaline/1.0"), access, PCWSTR::null(), PCWSTR::null(), 0);
+            let agent = wide(&format!("{APP_NAME}/{APP_VERSION}"));
+            let s = WinHttpOpen(PCWSTR(agent.as_ptr()), access, PCWSTR::null(), PCWSTR::null(), 0);
             let session = H::check(s)?;
             WinHttpSetTimeouts(session.0, timeout_ms, timeout_ms, timeout_ms, timeout_ms).map_err(explain)?;
             let host = wide(&url.host);

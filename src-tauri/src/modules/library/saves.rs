@@ -467,7 +467,7 @@ mod tests {
         put(g.path.join(r"hollow_knight_Data\app.info"), 0);
         std::fs::write(g.path.join(r"hollow_knight_Data\app.info"), "Team Cherry\nHollow Knight").unwrap();
         put(pc.root.join(r"LocalLow\Team Cherry\Hollow Knight\user1.dat"), 100);
-        put(pc.root.join(r"Steam\userdata\99\367520\remote\nuvem.dat"), 50);
+        put(pc.root.join(r"Steam\userdata\99\367520\remote\cloud.dat"), 50);
         put(pc.root.join(r"Documents\My Games\Hollow Knight\config.ini"), 10);
         let l = find(&g, &pc.homes);
         let show: Vec<(String, u64, bool)> = l
@@ -487,7 +487,7 @@ mod tests {
 
     #[test]
     fn looks_inside_the_publisher_folder() {
-        let pc = pc("produtora");
+        let pc = pc("publisher");
         let g = Game { name: "The Witcher 3: Wild Hunt".into(), ..game(&pc, "W3 GOTY", "gog", "1") };
         put(pc.root.join(r"Documents\The Witcher 3\gamesaves\a.sav"), 30);
         put(pc.root.join(r"Saved Games\CD Projekt Red\The Witcher 3\b.sav"), 40);
@@ -500,10 +500,10 @@ mod tests {
 
     #[test]
     fn follows_the_steam_cloud_map() {
-        let pc = pc("nuvem");
+        let pc = pc("cloud");
         let g = game(&pc, "Some Game", "steam", "42");
-        put(pc.root.join(r"Roaming\Estudio\Slot1\save.sav"), 70);
-        put(pc.root.join(r"Roaming\solto.sav"), 70);
+        put(pc.root.join(r"Roaming\Studio\Slot1\save.sav"), 70);
+        put(pc.root.join(r"Roaming\loose.sav"), 70);
         put(pc.root.join(r"Steam\userdata\1\42\x"), 1);
         std::fs::write(
             pc.root.join(r"Steam\userdata\1\42\remotecache.vdf"),
@@ -512,7 +512,7 @@ mod tests {
         .unwrap();
         let l = find(&g, &pc.homes);
         assert_eq!(l.len(), 1, "{l:?}");
-        assert!(l[0].path.ends_with(r"Roaming\Estudio\Slot1") && l[0].source == CLOUD);
+        assert!(l[0].path.ends_with(r"Roaming\Studio\Slot1") && l[0].source == CLOUD);
         std::fs::remove_dir_all(pc.root).unwrap();
     }
 

@@ -472,7 +472,7 @@ mod tests {
         assert_eq!(c[0].level, "crit");
         let load: Vec<_> =
             (0..60).map(|i| rec(1000 * i + 1, &[(Field::CpuTemp, 70.0), (Field::GpuLoad, 99.0)])).collect();
-        assert!(clues(&load, false)[0].text.contains("power supply"));
+        assert!(clues(&load, false)[0].text.has("power supply"));
         assert!(clues(&load, true).is_empty());
         let idle = [rec(1, &[(Field::CpuLoad, 3.0)])];
         assert_eq!(clues(&idle, false)[0].level, "info");

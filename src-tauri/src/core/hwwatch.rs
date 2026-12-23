@@ -66,8 +66,8 @@ mod tests {
     #[test]
     fn describes_events() {
         let e = |p: &str, id| Event { record: 1, ts: 0, provider: p.into(), id, level: 2, data: Default::default() };
-        assert!(describe(&e(WHEA, 47)).contains("RAM"));
-        assert!(describe(&e(WHEA, 18)).contains("hardware"));
-        assert!(describe(&e("Display", 4101)).contains("display"));
+        assert!(describe(&e(WHEA, 47)).has("RAM"));
+        assert!(describe(&e(WHEA, 18)).has("Hardware"));
+        assert!(describe(&e("Display", 4101)).has("display"));
     }
 }

@@ -122,8 +122,8 @@ mod tests {
 			"730"		"35000000000"
 		}
 	}
-	// comentário
-	"1" { "path" "D:\\Jogos \"X\"" }
+	// comment
+	"1" { "path" "D:\\Games \"X\"" }
 }"#,
         );
         let f = v.get("LibraryFolders").unwrap();

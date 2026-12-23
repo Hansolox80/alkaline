@@ -380,7 +380,7 @@ mod tests {
         let f = i.facts();
         assert_eq!(f.len(), 1, "{f:?}");
         assert_eq!((f[0].id.as_str(), f[0].value, f[0].better), ("idle.cpu.temp", Some(42.0), Some(Better::Lower)));
-        assert_eq!(f[0].section, Some("Average of 30 s".into()));
+        assert_eq!(f[0].section.as_ref().unwrap(), &"Average of 30 s");
     }
 
     #[test]

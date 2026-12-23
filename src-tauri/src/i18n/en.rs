@@ -32,6 +32,9 @@ super::messages! {
     amd_refused(code) = "The AMD driver refused the change (ADLX {code}).";
     amd_power_fixed() = "The manufacturer fixed the power limit of this card.";
 
+    anonymous_user() = "user";
+    anonymous_hidden() = "[hidden]";
+
     app_bad_config(e) = "Invalid settings: {e}";
     app_no_window() = "No window in this mode";
     app_bad_target() = "alkaline can't open this address";
@@ -129,6 +132,7 @@ super::messages! {
     autostart_on() = "Open alkaline with Windows";
     autostart_off() = "Don't open alkaline with Windows";
     autostart_title() = "Start alkaline with Windows";
+    autostart_task() = "Opens alkaline in Full Mode, in the tray, when you sign in to Windows.";
 
     battery_silent() = "the battery doesn't say";
     battery_no_cycles() = "the battery doesn't report the cycles";
@@ -1405,6 +1409,9 @@ super::messages! {
     webview_status(status) = "Microsoft's server answered with the error {status}.";
     webview_too_big() = "The downloaded file is larger than expected.";
     webview_unsigned() = "The downloaded file doesn't have Microsoft's signature and wasn't run.";
+
+    widget_on_top() = "Always on top";
+    widget_close() = "Close mini-widget";
 
     win_no_answer(program, s) = "{program} didn't answer within {s} s";
     win_open_failed(target) = "Couldn't open {target}";

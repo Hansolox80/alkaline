@@ -108,9 +108,9 @@ mod tests {
     fn completes_the_address_of_the_resource() {
         let u = |v: &str| resource_uris(FULL, v);
         assert_eq!(u("ms-resource:app_name")[0], "ms-resource://Microsoft.Todos/Resources/app_name");
-        assert_eq!(u("ms-resource:Resources/Nome")[0], "ms-resource://Microsoft.Todos/Resources/Nome");
-        assert_eq!(u("ms-resource:///Resources/Nome")[0], "ms-resource://Microsoft.Todos/Resources/Nome");
-        assert_eq!(u("ms-resource://Outro/Mapa/Nome"), ["ms-resource://Outro/Mapa/Nome"]);
+        assert_eq!(u("ms-resource:Resources/Name")[0], "ms-resource://Microsoft.Todos/Resources/Name");
+        assert_eq!(u("ms-resource:///Resources/Name")[0], "ms-resource://Microsoft.Todos/Resources/Name");
+        assert_eq!(u("ms-resource://Other/Map/Name"), ["ms-resource://Other/Map/Name"]);
         assert_eq!(text(FULL, "Telegram Desktop").as_deref(), Some("Telegram Desktop"));
     }
 
@@ -127,12 +127,12 @@ mod tests {
 <Applications>
 <Application Id="Cal" Executable="cal/Calendar.exe"><uap:VisualElements DisplayName="Calendar"/>
 <Extensions><desktop:Extension Category="windows.startupTask"><desktop:StartupTask TaskId="CalendarStartupId" DisplayName="x"/></desktop:Extension></Extensions></Application>
-<Application Id="Files" Executable="Files.exe"><uap:VisualElements DisplayName="ms-resource:Nome"/></Application>
+<Application Id="Files" Executable="Files.exe"><uap:VisualElements DisplayName="ms-resource:Name"/></Application>
 </Applications></Package>"#;
         let l = entries(xml);
         assert_eq!((l.len(), l[0].exe.as_deref()), (2, Some(r"cal\Calendar.exe")));
         assert_eq!(l[0].tasks, ["CalendarStartupId"]);
-        assert!(entries("lixo").is_empty());
+        assert!(entries("junk").is_empty());
         let (full, root, inside) = split(r"C:\Program Files\WindowsApps\A.B_1_x64__h\app\B.exe").unwrap();
         assert_eq!((full, inside), ("A.B_1_x64__h", r"app\B.exe"));
         assert!(root.ends_with("A.B_1_x64__h"));

@@ -165,6 +165,14 @@ mod tests {
     use crate::i18n::with;
 
     #[test]
+    fn calendar_days() {
+        assert_eq!(civil(0), (1970, 1, 1));
+        assert_eq!(civil(19_782), (2024, 2, 29));
+        assert_eq!(civil(20_810), (2026, 12, 23));
+        assert_eq!(civil(-1), (1969, 12, 31));
+    }
+
+    #[test]
     fn numbers_in_each_language() {
         let show = |v: f64, d| [Lang::En, Lang::PtBr].map(|l| with(l, TempUnit::C, || num(v, d).to_string()));
         assert_eq!(show(1234.56, 1), ["1,234.6", "1.234,6"]);

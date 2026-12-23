@@ -1,9 +1,8 @@
 //! Anonymized Mode for support: removes data that identifies the person or the PC.
 
+use crate::i18n::msg;
 use serde_json::Value;
 use std::net::Ipv6Addr;
-
-const MASK: &str = "[oculto]";
 
 /// Fields that are always hidden, whatever they contain.
 const SECRET_KEYS: &[&str] = &[
@@ -31,15 +30,18 @@ const VERSION_KEYS: &[&str] = &["version", "build", "firmware", "driver", "bios"
 
 pub struct Identity {
     /// Exact texts to replace (PC name, user, profile folder) and what goes in their place.
-    pub literals: Vec<(String, &'static str)>,
+    pub literals: Vec<(String, String)>,
+    /// What goes in the place of everything else.
+    pub mask: String,
 }
 
 impl Identity {
     pub fn current() -> Self {
         let env = |n: &str| std::env::var(n).unwrap_or_default();
-        let mut l = vec![(env("COMPUTERNAME"), "PC"), (env("USERNAME"), "usuário")];
+        let user = msg::anonymous_user().to_string();
+        let mut l = vec![(env("COMPUTERNAME"), "PC".to_string()), (env("USERNAME"), user.clone())];
         if let Some(p) = env("USERPROFILE").rsplit(['\\', '/']).next() {
-            l.push((p.to_string(), "usuário"));
+            l.push((p.to_string(), user));
         }
         // Very short or generic names would cause replacements inside common words.
         l.retain(|(s, _)| {
@@ -47,7 +49,7 @@ impl Identity {
         });
         l.sort_by_key(|(s, _)| std::cmp::Reverse(s.len()));
         l.dedup_by(|a, b| a.0 == b.0);
-        Self { literals: l }
+        Self { literals: l, mask: msg::anonymous_hidden().to_string() }
     }
 }
 
@@ -62,7 +64,7 @@ fn walk(v: &mut Value, key: &str, id: &Identity) {
             if m.contains_key("letter") && m.contains_key("fs") {
                 if let Some(Value::String(l)) = m.get_mut("label") {
                     if !l.is_empty() && !FACTORY_LABELS.contains(&l.to_lowercase().as_str()) {
-                        *l = MASK.into();
+                        l.clone_from(&id.mask);
                     }
                 }
             }
@@ -75,7 +77,7 @@ fn walk(v: &mut Value, key: &str, id: &Identity) {
             let k = key.to_lowercase();
             if SECRET_KEYS.contains(&k.as_str()) {
                 if !s.is_empty() {
-                    *s = MASK.into();
+                    s.clone_from(&id.mask);
                 }
             } else {
                 *s = text(s, id, VERSION_KEYS.contains(&k.as_str()));
@@ -90,7 +92,7 @@ pub fn text(s: &str, id: &Identity, version: bool) -> String {
     for (lit, sub) in &id.literals {
         out = replace_word(&out, lit, sub);
     }
-    mask_tokens(&out, version)
+    mask_tokens(&out, &id.mask, version)
 }
 
 /// Replaces whole occurrences, ignoring case.
@@ -113,7 +115,7 @@ fn replace_word(s: &str, what: &str, with: &str) -> String {
     out
 }
 
-fn mask_tokens(s: &str, version: bool) -> String {
+fn mask_tokens(s: &str, mask: &str, version: bool) -> String {
     let is_tok = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '@' | '_' | '+' | '%');
     let mut out = String::with_capacity(s.len());
     let mut tok = String::new();
@@ -122,7 +124,7 @@ fn mask_tokens(s: &str, version: bool) -> String {
             Some(c) if is_tok(c) => tok.push(c),
             _ => {
                 let t = tok.trim_end_matches(['.', ':', '-']);
-                out.push_str(if sensitive(t, version) { MASK } else { t });
+                out.push_str(if sensitive(t, version) { mask } else { t });
                 out.push_str(&tok[t.len()..]);
                 tok.clear();
                 out.extend(c);
@@ -163,7 +165,10 @@ mod tests {
     use serde_json::json;
 
     fn id() -> Identity {
-        Identity { literals: vec![("DESKTOP-ABC".into(), "PC"), ("Mariana".into(), "usuário")] }
+        Identity {
+            literals: vec![("DESKTOP-ABC".into(), "PC".into()), ("Mariana".into(), "user".into())],
+            mask: "[hidden]".into(),
+        }
     }
 
     #[test]
@@ -172,7 +177,7 @@ mod tests {
             "os": {"hostname": "DESKTOP-ABC", "username": "mariana", "build": "10.0.0.1"},
             "disks": [{"serial": "S4EV1234", "model": "Samsung 980"}],
             "nics": [{"mac": "AA:BB:CC:DD:EE:FF", "description": "Intel I225-V"}],
-            "nota": "C:\\Users\\Mariana\\jogo.exe via 192.168.0.15:443, fe80::1ff:fe23:4567:890a e mari@exemplo.com.",
+            "note": "C:\\Users\\Mariana\\game.exe via 192.168.0.15:443, fe80::1ff:fe23:4567:890a and mari@example.com.",
             "marianas": "Marianas",
             "driver": "32.0.15.81",
             "volumes": [{"letter": "C:", "fs": "NTFS", "label": "OS"}, {"letter": "D:", "fs": "NTFS", "label": "Family photos"}],
@@ -187,9 +192,12 @@ mod tests {
         assert_eq!(v["os"]["build"], "10.0.0.1");
         assert_eq!(v["driver"], "32.0.15.81");
         assert_eq!(v["marianas"], "Marianas");
-        assert_eq!((v["volumes"][0]["label"].as_str(), v["volumes"][1]["label"].as_str()), (Some("OS"), Some(MASK)));
+        assert_eq!(
+            (v["volumes"][0]["label"].as_str(), v["volumes"][1]["label"].as_str()),
+            (Some("OS"), Some("[hidden]"))
+        );
         assert_eq!(v["action"]["label"], "View battery");
-        assert!(v["nota"].as_str().unwrap().contains(r"C:\Users\usuário\jogo.exe"));
+        assert!(v["note"].as_str().unwrap().contains(r"C:\Users\user\game.exe"));
     }
 
     #[test]

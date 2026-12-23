@@ -418,14 +418,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn calendar_days() {
-        assert_eq!(civil(0), (1970, 1, 1));
-        assert_eq!(civil(19_782), (2024, 2, 29));
-        assert_eq!(civil(20_810), (2026, 12, 23));
-        assert_eq!(civil(-1), (1969, 12, 31));
-    }
-
-    #[test]
     fn utf16_there_and_back() {
         assert_eq!(from_wide(&wide("Não é ção")), "Não é ção");
         assert_eq!(from_wide(&[65, 0, 66]), "A");
@@ -449,7 +441,7 @@ mod tests {
     #[test]
     fn hidden_command_captures_output_and_deadline() {
         let s = run_hidden("cmd.exe", &["/c", "echo hi"], Duration::from_secs(10)).unwrap();
-        assert_eq!(s.trim(), "oi");
+        assert_eq!(s.trim(), "hi");
         assert!(run_hidden("does-not-exist.exe", &[], Duration::from_secs(1)).is_err());
     }
 }

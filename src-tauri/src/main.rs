@@ -15,6 +15,7 @@ fn main() {
         Some("--quit") => std::process::exit(!host::quit_running(Duration::from_secs(20)) as i32),
         Some("--webview2") => std::process::exit(!webview2::prepare(args.iter().any(|a| a == "--quiet")) as i32),
         Some("--uninstall") => std::process::exit(uninstall::run(&args[1..])),
+        Some("--version") => std::process::exit(cli::version()),
         #[cfg(debug_assertions)]
         Some("--devbridge") => {
             let port = value("--devbridge").and_then(|p| p.parse().ok()).unwrap_or(7099);
@@ -24,6 +25,8 @@ fn main() {
             tab: value("--tab"),
             wait_pid: value("--wait-pid").and_then(|p| p.parse().ok()),
             minimized: args.iter().any(|a| a == "--minimized"),
+            setup: value("--setup-step").and_then(|s| s.parse().ok()),
+            setup_from: value("--setup-from").map(Into::into),
             browser_args: value("--webview-args"),
         }),
     }

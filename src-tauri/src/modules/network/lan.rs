@@ -43,7 +43,7 @@ pub struct State {
 static W: LazyLock<Worker<State>> = LazyLock::new(Default::default);
 
 pub fn scan_start(_: &Arc<Ctx>, _: ()) -> Res<()> {
-    W.start("varredura", State::default(), |w| {
+    W.start("lan-scan", State::default(), |w| {
         if let Err(e) = run(w) {
             w.update(|s| s.error = Some(e.message));
         }
