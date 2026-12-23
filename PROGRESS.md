@@ -126,4 +126,16 @@ Limitações conhecidas do ambiente: sem hardware AMD, sem driver PawnIO e sem c
 
 **Validado no Wine**: instalação, atualização com o app aberto, remoção com janela e em silêncio. Registro, atalhos, arquivos e ajustes voltaram ao que eram antes.
 
+**Validado no Alienware (os arquivos de entrega)**
+- O Defender não acusou nada no instalador nem no portátil, e as respostas de 73 comandos bateram com o contrato.
+- Janela aberta: 77 MB e 0,2% de CPU ao abrir; 110 MB depois de três voltas pelas 48 telas, sem crescimento de handles nem de objetos gráficos. Bandeja: 6 MB e 0,05% de CPU.
+- Instalação e remoção em silêncio: arquivos, Registro, atalhos e inicialização ficaram iguais aos de antes.
+- 36 pacotes de driver lidos, 4 dispositivos com problema encontrados, mini-widget nos três tamanhos.
+
+**Ainda sem validação em hardware**
+- Modo completo (Administrador): sensores profundos com o driver PawnIO, reforço das ventoinhas da Alienware, limite da RTX 3060, FPS e latência por evento. `scripts/hw/admin.mjs` confere tudo isso em cerca de 2 minutos e devolve o PC ao original.
+- Placas AMD (ADLX), iCUE e Chroma com hardware, display externo em porta serial e a instalação do WebView2 em um Windows 10 sem ele.
+- Sem assinatura digital: o SmartScreen avisa na primeira abertura.
+
 **Corrigido**: a versão final procurava `sensors\` e `icue\` também na pasta do código-fonte de quem compilou; outro programa poderia colocar ali um executável que rodaria como Admin.
+Também: título da auditoria cortado no cartão estreito, um serviço do Xbox listado como programa em segundo plano e a tela de RGB sem avisar quem já controla as luzes.
