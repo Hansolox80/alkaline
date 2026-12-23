@@ -1,0 +1,11 @@
+node_modules/
+dist/
+release/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/resources/sensors/*
+!src-tauri/resources/sensors/README.md
+sidecar/**/bin/
+sidecar/**/obj/
+*.log
+.DS_Store

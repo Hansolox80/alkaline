@@ -1,0 +1,89 @@
+# alkaline — guia de arquitetura e convenções
+
+Suíte de diagnóstico, desempenho, controle e otimização para Windows 10/11.
+O nome é sempre `alkaline`, em minúsculo, inclusive em títulos de janela, instalador e textos.
+
+## Princípios que não se negociam
+
+1. **Dados honestos.** Nenhum valor inventado, simulado ou "aproximado em silêncio". Toda leitura usa `SensorValue`
+   (`Available | RequiresAdmin | Unsupported | Unavailable(motivo)`) e a UI mostra o estado. Estimativas são rotuladas como estimativa.
+2. **Tudo que altera o Windows passa por `core::rollback`.** O registro é gravado em disco *antes* da alteração.
+3. **Offline por padrão.** Só acessa a internet por ação explícita do usuário (bufferbloat, drivers, HowManyFPS).
+4. **Sem Admin o app abre e funciona.** Recursos elevados mostram o banner "Desbloquear modo completo".
+5. **PT-BR correto**, frases curtas, siglas explicadas em tooltip (`src/lib/glossary.ts`).
+
+## Estrutura
+
+```
+src-tauri/src/
+  main.rs            entrada: --cli, --devbridge (debug) ou app
+  app.rs             janela, bandeja, ciclo de vida do Tauri
+  routes.rs          tabela única de comandos IPC ("modulo.acao" -> handler tipado)
+  core/              infraestrutura: value, error, ctx, config, paths, rollback, elevation, telemetry,
+                     wmi (thread COM própria), etw, reg, http, providers/* (fontes de sensores)
+  modules/<modulo>/  um diretório por funcionalidade; não importam uns aos outros, só `core`
+                     (exceção documentada: módulos agregadores `overview`, `export`, `snapshots`, `profiles`, `assistant`)
+src/
+  components/ui/     design system (Card, Button, Toggle, Tabs, SensorText, LineChart...)
+  layout/            TitleBar, Sidebar, CommandPalette, AdminBanner
+  modules/<modulo>/  telas; espelham os módulos do backend
+  lib/               ipc (transporte), telemetry (store), format, glossary
+  types/ipc.ts       contrato espelhado do Rust; `cargo test contract` confere se os comandos batem
+sidecar/alkaline-sensors/   sensores profundos (C# net472 + LibreHardwareMonitorLib), JSON por stdin/stdout
+scripts/build-release.ps1   gera portátil e instalador
+```
+
+## IPC
+
+- Existe **um** comando Tauri, `api(cmd, args)`. Ele roda `routes::dispatch` em `spawn_blocking`; nenhum handler ocupa a thread principal.
+- Para adicionar um comando: escreva o handler `fn(&Ctx, Args) -> Res<T>` no módulo, registre em `routes.rs` e declare em `src/types/ipc.ts`.
+- Trabalhos longos seguem o padrão `start` / `status` / `stop`; a UI consulta `status` enquanto a tela está visível (`usePoll`).
+- Estado de execução de cada módulo fica em um `static` do próprio módulo. Estado compartilhado fica em `Ctx`.
+- O mesmo `dispatch` atende `alkaline.exe --cli <cmd> [json]`, usado em testes no hardware real.
+
+## Design tokens (`src/index.css`)
+
+| Token | Escuro | Claro |
+|---|---|---|
+| canvas | `#1A1D20` | `#F4F5F7` |
+| chrome (titlebar/sidebar) | `#1F2327` | `#ECEEF1` |
+| card | `#24282D` → `#21252A` | `#FFFFFF` |
+| borda | `rgba(255,255,255,.08)` | `#E2E5E9` |
+| pílula ativa | `#30353B` | `#DDE1E6` |
+| texto / secundário | `#F3F5F7` / `#949CA5` | `#181B1F` / `#5B636D` |
+| trilha / preenchimento | `#16191C` / `#8E97A2` | `#E6E9ED` / `#6B7480` |
+| saudável / atenção / crítico | `#6EE7B7` `#5CA984` / `#E5B567` / `#E06C75` | tons mais escuros dos mesmos matizes |
+
+- Cor só com significado. Sem neon, sem gradientes chamativos, sem sombras coloridas.
+- `tabular-nums` em todo número dinâmico (classe `num`).
+- Cartões: `rounded-xl`, borda de 1px, `p-5`/`p-6`.
+- Gráficos: Canvas 2D próprio (`LineChart`). Nada de bibliotecas de gráficos.
+
+## Convenções
+
+- Rust: `cargo fmt`, `clippy` sem avisos. `unsafe` só em torno de FFI, com handles em tipos RAII (`core::win::Handle`, `RegKey`...).
+- Erros de API: `ApiError { code, message }`; `code = "requires_admin"` faz a UI mostrar o banner de elevação.
+- TypeScript strict; nada de `any`. Timers e listeners sempre com limpeza no `useEffect`.
+- Unidades: temperatura °C, potência W, clock MHz, memória em bytes no IPC (formatação só na UI).
+
+## Armadilhas do Windows já mapeadas
+
+- **DLLs de GPU** (`nvml.dll`, `nvapi64.dll`, `atiadlxx.dll`, `amdadlx64.dll`): só via `libloading` em runtime. Nunca `#[link]`.
+- **Optimus**: consultar NVML acorda a GPU dedicada em notebooks. Antes, `core::providers::gpu` verifica o estado de energia do dispositivo.
+- **PDH** tem nomes traduzidos: use sempre `PdhAddEnglishCounterW`.
+- **WMI/COM**: só pela thread de `core::wmi`, com timeout. Nunca `CoInitialize` em thread do Tokio.
+- **WebView2 é processo separado**: para gastar pouco na bandeja a janela é *destruída*, não escondida.
+- **IDs de evento ETW** exigem Admin (sessão em tempo real). Encerrar a sessão ao sair e limpar sessões órfãs pelo nome ao iniciar.
+- **Console**: processos filhos (`powercfg`, `schtasks`) com `CREATE_NO_WINDOW`; a saída vem na página de código OEM.
+- **SMBIOS** usa 0 e 0xFFFF para "desconhecido"; tamanho 0x7FFF indica campo estendido.
+- **Sidecar**: vive dentro de um Job Object com `KILL_ON_JOB_CLOSE`; ao perder o stdin ele devolve as ventoinhas ao automático.
+- **PawnIO**: sem esse driver assinado, nenhum programa de usuário lê MSR (temperatura por núcleo Intel/AMD). O app informa isso.
+- **Runtime C estático** (`+crt-static`): o usuário não precisa do VC++ Redistributable.
+
+## Verificações
+
+```
+cd src-tauri && cargo fmt --check && cargo clippy --all-targets && cargo test
+npx tsc --noEmit && npm run build && npm test
+```
+No contêiner Linux de build acrescente `--target x86_64-pc-windows-msvc` (testes rodam no Wine).
