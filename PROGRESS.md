@@ -16,7 +16,37 @@ Known limits of the environment: no AMD hardware, no PawnIO driver and no RGB co
 
 ## International release — English, i18n, Setup Wizard and versioning
 
-@@INTL@@
+**Built**
+- `VERSIONING.md` and `core::branding`: display version, codename and channel come from `CARGO_PKG_VERSION`. The title area, Settings,
+  the wizard, the reports, `--version` and the internet requests use the same source. Tests compare the three manifests and the
+  tables of the document with the code.
+- The whole repository in English: documents, comments, scripts, test names and the messages of the sensors component.
+- Two languages in everything a person sees, chosen from the language of Windows and changed live: 2,437 interface texts and 1,329
+  backend texts in `en` and `pt-BR`, with parity of keys and placeholders checked on both sides. It covers the 48 screens, the command
+  palette, tray, overlay, mini-widget, remote dashboard, reports, installer and removal. Old records change language too.
+- Setup Wizard in five steps: language, appearance, readings and energy, permissions, summary. It resumes on step 5 after the restart as
+  Administrator, and opens again from Settings.
+- Temperature in °C or °F and prices in USD, BRL or EUR in the whole app.
+- Release script: refuses manifests out of sync and versions outside `VERSIONING.md`, uses the new file names and writes and verifies
+  `SHA256SUMS.txt`.
+- One-click installer in English and Portuguese, English for every other language.
+
+**Validated in the build container**
+- The full gate through `scripts/build-release.ps1 -Check`: formatting, clippy with `-D warnings`, types, 77 interface tests and
+  412 backend tests, without failures.
+- The 48 screens visited in each language, looking for texts of the other language, raw keys, overflow and console errors.
+- The 5 steps of the wizard in both languages and both themes, and a scripted run of the whole flow against the real backend: live
+  language change, keyboard, saved values, startup entry created and removed through the restore history, skip and run again.
+- 72 of 73 commands match the types of the interface. The other one needs the Event Viewer, which Wine doesn't have.
+- Installer and removal with windows on English, Portuguese and German systems in Wine: files, Registry and shortcuts gone at the end.
+- Budget against the previous build, side by side: interface with 2.9 MB of JavaScript memory (it was 2.6), the same CPU at rest, and an
+  executable 0.8 MB larger. Only the chosen language is loaded, and the wizard only when it opens.
+
+**Bugs fixed on the way**
+- The notices about WebView2 and about what the removal couldn't undo showed `\n` instead of a new line.
+- Stress test and fan curve showed a temperature difference in °F without the unit and with loose decimals.
+
+**Not validated yet**: this build on a real Windows (see the end of this file).
 
 ## Stage 1 — Foundation, design system and base telemetry
 
