@@ -1,0 +1,498 @@
+//! Tabela SMBIOS: placa-mãe, BIOS, módulos de RAM e slots. Leitura sem Admin e sem WMI.
+
+use super::win::read_pod;
+use serde::Serialize;
+use windows::Win32::System::SystemInformation::{GetSystemFirmwareTable, RSMB};
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Smbios {
+    pub version: String,
+    pub bios_vendor: Option<String>,
+    pub bios_version: Option<String>,
+    pub bios_date: Option<String>,
+    pub system_maker: Option<String>,
+    pub system_product: Option<String>,
+    pub system_serial: Option<String>,
+    pub board_maker: Option<String>,
+    pub board_product: Option<String>,
+    pub board_version: Option<String>,
+    pub board_serial: Option<String>,
+    pub chassis: Option<String>,
+    pub is_portable: bool,
+    pub cpu_socket: Option<String>,
+    pub cpu_max_mhz: Option<u32>,
+    pub memory: Vec<Dimm>,
+    /// Capacidade máxima suportada, em bytes.
+    pub memory_max: Option<u64>,
+    pub slots: Vec<Slot>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Dimm {
+    pub slot: String,
+    pub bank: String,
+    /// `None` = slot vazio.
+    pub size: Option<u64>,
+    pub kind: Option<&'static str>,
+    pub form: Option<&'static str>,
+    /// Velocidade nominal informada pela BIOS, em MT/s.
+    pub speed: Option<u32>,
+    pub configured: Option<u32>,
+    pub voltage: Option<f64>,
+    pub manufacturer: Option<String>,
+    pub part: Option<String>,
+    pub serial: Option<String>,
+    pub rank: Option<u8>,
+    pub channel: Option<char>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Slot {
+    pub name: String,
+    pub kind: String,
+    pub in_use: Option<bool>,
+    pub bus: Option<u32>,
+    pub device: Option<u32>,
+}
+
+pub fn read() -> Smbios {
+    unsafe {
+        let n = GetSystemFirmwareTable(RSMB, 0, None);
+        if n == 0 {
+            return Smbios::default();
+        }
+        let mut buf = vec![0u8; n as usize];
+        let n = GetSystemFirmwareTable(RSMB, 0, Some(&mut buf));
+        buf.truncate(n as usize);
+        parse(&buf)
+    }
+}
+
+struct Table<'a> {
+    kind: u8,
+    data: &'a [u8],
+    strings: Vec<String>,
+}
+
+impl Table<'_> {
+    fn u8(&self, o: usize) -> Option<u8> {
+        self.data.get(o).copied()
+    }
+    fn u16(&self, o: usize) -> Option<u16> {
+        read_pod::<u16>(self.data, o)
+    }
+    fn u32(&self, o: usize) -> Option<u32> {
+        read_pod::<u32>(self.data, o)
+    }
+    fn text(&self, o: usize) -> Option<String> {
+        let i = self.u8(o)? as usize;
+        let s = self.strings.get(i.checked_sub(1)?)?.trim();
+        // Textos de fábrica que significam "vazio".
+        let l = s.to_lowercase();
+        let junk = [
+            "to be filled by o.e.m.",
+            "default string",
+            "not specified",
+            "none",
+            "unknown",
+            "system product name",
+            "system manufacturer",
+            "system version",
+            "system serial number",
+            "o.e.m.",
+            "n/a",
+            "not provided",
+            "[empty]",
+        ];
+        (!s.is_empty() && !junk.contains(&l.as_str())).then(|| s.to_string())
+    }
+}
+
+/// `raw` começa com o cabeçalho RawSMBIOSData de 8 bytes.
+pub fn parse(raw: &[u8]) -> Smbios {
+    let mut out = Smbios::default();
+    if raw.len() < 8 {
+        return out;
+    }
+    out.version = format!("{}.{}", raw[1], raw[2]);
+    let len = read_pod::<u32>(raw, 4).unwrap_or(0) as usize;
+    let data = &raw[8..raw.len().min(8 + len)];
+    for t in tables(data) {
+        match t.kind {
+            0 => {
+                out.bios_vendor = t.text(4);
+                out.bios_version = t.text(5);
+                out.bios_date = t.text(8).map(|d| iso_date(&d));
+            }
+            1 => {
+                out.system_maker = t.text(4);
+                out.system_product = t.text(5);
+                out.system_serial = t.text(7);
+            }
+            // Notebooks e servidores podem ter várias; vale a primeira com nome.
+            2 if out.board_product.is_none() => {
+                out.board_maker = t.text(4);
+                out.board_product = t.text(5);
+                out.board_version = t.text(6);
+                out.board_serial = t.text(7);
+            }
+            3 => {
+                let c = t.u8(5).unwrap_or(0) & 0x7F;
+                out.is_portable = matches!(c, 8..=11 | 14 | 30..=32);
+                out.chassis = chassis(c).map(String::from);
+            }
+            4 if out.cpu_socket.is_none() => {
+                out.cpu_socket = t.text(4);
+                out.cpu_max_mhz = t.u16(0x14).filter(|v| *v > 0).map(u32::from);
+            }
+            9 => out.slots.push(slot(&t)),
+            16 if t.u8(5) == Some(3) => {
+                out.memory_max = match t.u32(7) {
+                    Some(0x8000_0000) => read_pod::<u64>(t.data, 0x0F),
+                    Some(kb) if kb > 0 => Some(kb as u64 * 1024),
+                    _ => None,
+                };
+            }
+            17 => out.memory.push(dimm(&t)),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn tables(mut d: &[u8]) -> Vec<Table<'_>> {
+    let mut out = vec![];
+    while d.len() >= 4 {
+        let (kind, len) = (d[0], d[1] as usize);
+        if len < 4 || len > d.len() {
+            break;
+        }
+        let body = &d[..len];
+        let tail = &d[len..];
+        // A área de strings termina em dois zeros.
+        let Some(end) = tail.windows(2).position(|w| w == [0, 0]) else {
+            break;
+        };
+        let strings = tail[..end].split(|b| *b == 0).map(|s| s.iter().map(|b| *b as char).collect()).collect();
+        out.push(Table { kind, data: body, strings });
+        if kind == 127 {
+            break;
+        }
+        d = &tail[end + 2..];
+    }
+    out
+}
+
+/// "04/27/2023" → "2023-04-27"
+fn iso_date(d: &str) -> String {
+    let p: Vec<&str> = d.split('/').collect();
+    match p[..] {
+        [m, day, y] if y.len() == 4 => format!("{y}-{m:0>2}-{day:0>2}"),
+        _ => d.to_string(),
+    }
+}
+
+fn chassis(c: u8) -> Option<&'static str> {
+    Some(match c {
+        3..=5 => "Desktop",
+        6 | 7 => "Torre",
+        8..=10 | 14 => "Notebook",
+        11 => "Portátil de mão",
+        13 => "All-in-one",
+        17 | 23 => "Servidor",
+        30 => "Tablet",
+        31 => "Conversível",
+        32 => "Destacável",
+        35 => "Mini PC",
+        _ => return None,
+    })
+}
+
+fn dimm(t: &Table) -> Dimm {
+    let size = match t.u16(0x0C) {
+        None | Some(0) | Some(0xFFFF) => None,
+        Some(0x7FFF) => t.u32(0x1C).map(|mb| (mb as u64 & 0x7FFF_FFFF) << 20),
+        Some(v) if v & 0x8000 != 0 => Some(((v & 0x7FFF) as u64) << 10),
+        Some(v) => Some((v as u64) << 20),
+    };
+    // 0xFFFF aponta para o campo estendido de 32 bits (SMBIOS 3.3+).
+    let speed = |o: usize, ext: usize| match t.u16(o)? {
+        0 => None,
+        0xFFFF => t.u32(ext).map(|v| v & 0x7FFF_FFFF).filter(|v| *v > 0),
+        v => Some(v as u32),
+    };
+    let slot = t.text(0x10).unwrap_or_else(|| "Slot".into());
+    let bank = t.text(0x11).unwrap_or_default();
+    Dimm {
+        channel: channel_of(&slot, &bank),
+        kind: match t.u8(0x12) {
+            Some(0x14) => Some("DDR2"),
+            Some(0x18) => Some("DDR3"),
+            Some(0x1A) => Some("DDR4"),
+            Some(0x1D) => Some("LPDDR3"),
+            Some(0x1E) => Some("LPDDR4"),
+            Some(0x22) => Some("DDR5"),
+            Some(0x23) => Some("LPDDR5"),
+            _ => None,
+        },
+        form: match t.u8(0x0E) {
+            Some(0x09) => Some("DIMM"),
+            Some(0x0B) => Some("Soldada"),
+            Some(0x0D) => Some("SODIMM"),
+            _ => None,
+        },
+        speed: speed(0x15, 0x54),
+        configured: speed(0x20, 0x58),
+        voltage: t.u16(0x26).filter(|v| *v > 0).map(|v| v as f64 / 1000.0),
+        manufacturer: t.text(0x17).map(|m| maker(&m)),
+        part: t.text(0x1A),
+        serial: t.text(0x18).filter(|s| s.chars().any(|c| c != '0')),
+        rank: t.u8(0x1B).map(|v| v & 0xF).filter(|v| *v > 0),
+        size,
+        slot,
+        bank,
+    }
+}
+
+/// Alguns fabricantes de placa gravam o código JEDEC em vez do nome.
+fn maker(m: &str) -> String {
+    let code = m.trim_start_matches("0x").to_uppercase();
+    let known = match code.get(..4).unwrap_or(&code) {
+        "80CE" | "CE00" => "Samsung",
+        "80AD" | "AD00" => "SK hynix",
+        "802C" | "2C00" => "Micron",
+        "0198" | "9801" => "Kingston",
+        "029E" | "9E02" => "Corsair",
+        "04CD" | "CD04" => "G.Skill",
+        "859B" | "9B85" => "Crucial",
+        "04CB" | "CB04" => "ADATA",
+        "830B" | "0B83" => "Nanya",
+        "04EF" | "EF04" => "Team Group",
+        "0502" | "0205" => "Patriot",
+        _ => return m.to_string(),
+    };
+    if code.chars().all(|c| c.is_ascii_hexdigit()) {
+        known.into()
+    } else {
+        m.to_string()
+    }
+}
+
+/// Descobre o canal por nomes como "ChannelA-DIMM0", "DIMM_B2" ou "P0 CHANNEL B".
+fn channel_of(slot: &str, bank: &str) -> Option<char> {
+    for s in [slot, bank] {
+        let u = s.to_uppercase();
+        for key in ["CHANNEL", "CHAN", "DIMM"] {
+            let mut from = 0;
+            while let Some(i) = u[from..].find(key) {
+                let rest = u[from + i + key.len()..].trim_start_matches([' ', '_', '-']);
+                let mut c = rest.chars();
+                if let (Some(ch @ 'A'..='H'), next) = (c.next(), c.next()) {
+                    if next.is_none_or(|n| !n.is_ascii_alphabetic()) {
+                        return Some(ch);
+                    }
+                }
+                from += i + key.len();
+            }
+        }
+    }
+    None
+}
+
+fn slot(t: &Table) -> Slot {
+    let kind = t.u8(5).unwrap_or(0);
+    let bus = t.u8(0x0F).filter(|v| *v != 0xFF);
+    Slot {
+        name: t.text(4).unwrap_or_else(|| "Slot".into()),
+        kind: slot_kind(kind),
+        in_use: match t.u8(7) {
+            Some(3) => Some(false),
+            Some(4) => Some(true),
+            _ => None,
+        },
+        bus: bus.map(u32::from),
+        device: bus.and(t.u8(0x10)).map(|v| v as u32 >> 3),
+    }
+}
+
+fn slot_kind(k: u8) -> String {
+    let lanes = |base: u8, gen: &str| {
+        let w = ["", " x1", " x2", " x4", " x8", " x16"];
+        format!("PCIe {gen}{}", w.get((k - base) as usize).unwrap_or(&""))
+    };
+    match k {
+        0x06 => "PCI".into(),
+        0x14..=0x17 => "M.2".into(),
+        0xA5..=0xAA => lanes(0xA5, "1.0"),
+        0xAB..=0xB0 => lanes(0xAB, "2.0"),
+        0xB1..=0xB6 => lanes(0xB1, "3.0"),
+        0xB8..=0xBD => lanes(0xB8, "4.0"),
+        0xBE..=0xC3 => lanes(0xBE, "5.0"),
+        _ => "Outro".into(),
+    }
+}
+
+/// Velocidade anunciada no código do kit ("CMK32GX4M2B3200C16" → 3200). Kits XMP/EXPO trazem a
+/// velocidade do perfil no nome, enquanto a BIOS costuma informar só a base JEDEC.
+pub fn rated_from_part(part: &str) -> Option<u32> {
+    let p = part.to_uppercase();
+    let b = p.as_bytes();
+    let ok = |v: u32| {
+        const S: &[u32] = &[
+            2133, 2400, 2666, 2800, 2933, 3000, 3200, 3333, 3400, 3466, 3600, 3733, 3800, 3866, 4000, 4133, 4266, 4400,
+            4600, 4800, 5000, 5200, 5333, 5600, 5800, 6000, 6200, 6400, 6600, 6800, 7000, 7200, 7400, 7600, 7800, 8000,
+            8200, 8400, 8533, 8800, 9000, 9200, 9600,
+        ];
+        S.contains(&v).then_some(v)
+    };
+    // Kingston Fury: KF432C16, KF560C36 → geração + centenas
+    if let Some(r) = p.strip_prefix("KF4").or_else(|| p.strip_prefix("KF5")) {
+        if let Some(v) = r.get(..2).and_then(|x| x.parse::<u32>().ok()) {
+            return ok(v * 100).or_else(|| ok(v * 100 + 66)).or_else(|| ok(v * 100 + 33));
+        }
+    }
+    // Crucial: CT16G48C40U5, BL8G32C16U4B, CP32G60C36U5B
+    if ["CT", "BL", "CP"].iter().any(|x| p.starts_with(x)) {
+        if let Some(i) = p.find('G') {
+            if let Some(v) = p.get(i + 1..i + 3).and_then(|x| x.parse::<u32>().ok()) {
+                return ok(v * 100).or_else(|| ok(v * 100 + 66)).or_else(|| ok(v * 100 + 33));
+            }
+        }
+    }
+    // Demais marcas: primeiro bloco de dígitos que começa com uma velocidade conhecida.
+    let mut i = 0;
+    while i < b.len() {
+        if b[i].is_ascii_digit() {
+            let end = (i..b.len()).find(|j| !b[*j].is_ascii_digit()).unwrap_or(b.len());
+            if end - i >= 4 {
+                if let Some(v) = p[i..i + 4].parse().ok().and_then(ok) {
+                    return Some(v);
+                }
+            }
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    fn table(kind: u8, body: &[(usize, &[u8])], len: usize, strings: &[&str]) -> Vec<u8> {
+        let mut t = vec![0u8; len];
+        t[0] = kind;
+        t[1] = len as u8;
+        for (o, b) in body {
+            t[*o..*o + b.len()].copy_from_slice(b);
+        }
+        for s in strings {
+            t.extend(s.bytes());
+            t.push(0);
+        }
+        if strings.is_empty() {
+            t.push(0);
+        }
+        t.push(0);
+        t
+    }
+
+    pub fn raw(tables: &[Vec<u8>]) -> Vec<u8> {
+        let d: Vec<u8> = tables.concat();
+        let mut r = vec![0, 3, 4, 0];
+        r.extend((d.len() as u32).to_le_bytes());
+        r.extend(d);
+        r
+    }
+
+    #[test]
+    fn le_bios_placa_e_memoria() {
+        let r = raw(&[
+            table(0, &[(4, &[1]), (5, &[2]), (8, &[3])], 0x18, &["ACME", "1.24.0", "04/07/2023"]),
+            table(3, &[(5, &[0x8A])], 0x15, &[]),
+            table(
+                17,
+                &[
+                    (0x0C, &8192u16.to_le_bytes()),
+                    (0x0E, &[0x0D]),
+                    (0x10, &[1]),
+                    (0x11, &[2]),
+                    (0x12, &[0x1A]),
+                    (0x15, &3200u16.to_le_bytes()),
+                    (0x17, &[3]),
+                    (0x1A, &[4]),
+                    (0x20, &2933u16.to_le_bytes()),
+                    (0x26, &1200u16.to_le_bytes()),
+                ],
+                0x28,
+                &["DIMM A", "BANK 0", "80CE000080CE", "AL1P32NC8T2-B91S"],
+            ),
+            table(17, &[(0x10, &[1])], 0x28, &["ChannelB-DIMM0"]),
+            table(127, &[], 4, &[]),
+        ]);
+        let s = parse(&r);
+        assert_eq!(s.version, "3.4");
+        assert_eq!(s.bios_date.as_deref(), Some("2023-04-07"));
+        assert!(s.is_portable);
+        assert_eq!(s.memory.len(), 2);
+        let m = &s.memory[0];
+        assert_eq!(m.size, Some(8 << 30));
+        assert_eq!((m.kind, m.speed, m.configured), (Some("DDR4"), Some(3200), Some(2933)));
+        assert_eq!(m.voltage, Some(1.2));
+        assert_eq!(m.manufacturer.as_deref(), Some("Samsung"));
+        assert_eq!(m.channel, Some('A'));
+        assert_eq!(s.memory[1].size, None);
+        assert_eq!(s.memory[1].channel, Some('B'));
+    }
+
+    #[test]
+    fn tamanho_e_velocidade_estendidos() {
+        let mut t = vec![
+            (0x0C, 0x7FFFu16.to_le_bytes().to_vec()),
+            (0x1C, 49152u32.to_le_bytes().to_vec()),
+            (0x15, 0xFFFFu16.to_le_bytes().to_vec()),
+            (0x54, 70000u32.to_le_bytes().to_vec()),
+        ];
+        t.push((0x12, vec![0x22]));
+        let b: Vec<(usize, &[u8])> = t.iter().map(|(o, v)| (*o, v.as_slice())).collect();
+        let s = parse(&raw(&[table(17, &b, 0x5C, &[])]));
+        assert_eq!(s.memory[0].size, Some(48 << 30));
+        assert_eq!(s.memory[0].speed, Some(70000));
+        assert_eq!(s.memory[0].configured, None);
+    }
+
+    #[test]
+    fn dados_truncados_nao_causam_panico() {
+        let r = raw(&[table(17, &[(0x10, &[1])], 0x28, &["X"])]);
+        for n in 0..r.len() {
+            let _ = parse(&r[..n]);
+        }
+        let _ = parse(&[0xFF; 64]);
+    }
+
+    #[test]
+    fn velocidade_pelo_codigo_do_kit() {
+        for (p, v) in [
+            ("CMK32GX4M2B3200C16", Some(3200)),
+            ("F4-3600C16-8GTZNC", Some(3600)),
+            ("F5-6000J3038F16G", Some(6000)),
+            ("KF432C16BB/8", Some(3200)),
+            ("KF560C36BBE2-16", Some(6000)),
+            ("KHX2666C16/8G", Some(2666)),
+            ("CT16G48C40U5.M8A1", Some(4800)),
+            ("BL8G26C16U4B.8FD", Some(2666)),
+            ("AX4U320016G16A-SB10", Some(3200)),
+            ("TEAMGROUP-UD4-3200", Some(3200)),
+            ("AL1P32NC8T2-B91S", None),
+            ("99U5734-014.A00G", None),
+            ("", None),
+        ] {
+            assert_eq!(rated_from_part(p), v, "{p}");
+        }
+    }
+}

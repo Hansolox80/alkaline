@@ -1,0 +1,186 @@
+//! Ajustes do Windows relacionados a jogos: leitura do estado real e a alteração reversível de cada um.
+
+use super::{mouse, power};
+use crate::core::error::{ApiError, Res};
+use crate::core::reg::{self, Hive, RegValue};
+use crate::core::rollback::Change;
+use serde::{Deserialize, Serialize};
+
+const GAMEBAR: &str = r"Software\Microsoft\GameBar";
+const GAME_STORE: &str = r"System\GameConfigStore";
+const GAME_DVR: &str = r"Software\Microsoft\Windows\CurrentVersion\GameDVR";
+const GFX: &str = r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
+const DX_USER: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
+const DX_GLOBAL: &str = "DirectXUserGlobalSettings";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tweak {
+    HighPerformance,
+    GameMode,
+    DisableGameDvr,
+    Hags,
+    WindowedOptimizations,
+    DisableMouseAccel,
+}
+
+pub const ALL: [Tweak; 6] = [
+    Tweak::HighPerformance,
+    Tweak::GameMode,
+    Tweak::DisableGameDvr,
+    Tweak::Hags,
+    Tweak::WindowedOptimizations,
+    Tweak::DisableMouseAccel,
+];
+
+impl Tweak {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::HighPerformance => "Plano Alto Desempenho",
+            Self::GameMode => "Modo de Jogo",
+            Self::DisableGameDvr => "Gravação em segundo plano desativada (Game DVR)",
+            Self::Hags => "Agendamento de GPU acelerado por hardware (HAGS)",
+            Self::WindowedOptimizations => "Otimizações para jogos em janela",
+            Self::DisableMouseAccel => "Aceleração do mouse desativada",
+        }
+    }
+    pub fn detail(self) -> &'static str {
+        match self {
+            Self::HighPerformance => {
+                "Mantém a CPU pronta para subir o clock sem atraso. Aumenta o consumo em repouso; em notebooks, use na tomada."
+            }
+            Self::GameMode => "Prioriza o jogo em primeiro plano e adia tarefas do Windows Update durante a partida.",
+            Self::DisableGameDvr => "Impede a captura contínua de vídeo em segundo plano, que ocupa GPU e disco.",
+            Self::Hags => {
+                "Passa o agendamento da fila de quadros para a própria GPU. É requisito do DLSS Frame Generation."
+            }
+            Self::WindowedOptimizations => {
+                "Usa o modelo de apresentação moderno em jogos DirectX 10/11 em janela, com menos latência."
+            }
+            Self::DisableMouseAccel => {
+                "O cursor passa a seguir a distância real do movimento, sem variar com a velocidade."
+            }
+        }
+    }
+    pub fn needs_admin(self) -> bool {
+        matches!(self, Self::Hags)
+    }
+    pub fn needs_reboot(self) -> bool {
+        matches!(self, Self::Hags)
+    }
+
+    /// `Ok(true)` = ajuste recomendado já está ativo.
+    pub fn is_on(self) -> Res<bool> {
+        let u = |h, k, n| reg::read_u32(h, k, n);
+        Ok(match self {
+            Self::HighPerformance => {
+                let a = power::active()?;
+                a == power::HIGH_PERFORMANCE || a == power::ULTIMATE || is_performance_copy(&a)
+            }
+            // Ausente significa ligado: é o padrão desde o Windows 10 1809.
+            Self::GameMode => u(Hive::Hkcu, GAMEBAR, "AutoGameModeEnabled").unwrap_or(1) != 0,
+            Self::DisableGameDvr => {
+                u(Hive::Hkcu, GAME_STORE, "GameDVR_Enabled").unwrap_or(1) == 0
+                    && u(Hive::Hkcu, GAME_DVR, "AppCaptureEnabled").unwrap_or(1) == 0
+            }
+            Self::Hags => u(Hive::Hklm, GFX, "HwSchMode")
+                .map(|v| v == 2)
+                .ok_or_else(|| ApiError::unsupported("O driver ou a GPU não oferece HAGS neste PC."))?,
+            Self::WindowedOptimizations => {
+                let s = reg::read_str(Hive::Hkcu, DX_USER, DX_GLOBAL).unwrap_or_default();
+                get_pair(&s, "SwapEffectUpgradeEnable").as_deref() == Some("1")
+            }
+            Self::DisableMouseAccel => mouse::get()? == [0, 0, 0],
+        })
+    }
+
+    /// Alterações necessárias para ligar (`on`) ou desligar o ajuste recomendado.
+    pub fn changes(self, on: bool) -> Res<Vec<Change>> {
+        let dw = |v: u32| Some(RegValue::Dword(v));
+        Ok(match self {
+            Self::HighPerformance => {
+                let g = if on { power::ensure_scheme(power::HIGH_PERFORMANCE)? } else { power::BALANCED.to_string() };
+                vec![Change::power_scheme(&g)?]
+            }
+            Self::GameMode => vec![
+                Change::registry(Hive::Hkcu, GAMEBAR, "AutoGameModeEnabled", dw(on as u32))?,
+                Change::registry(Hive::Hkcu, GAMEBAR, "AllowAutoGameMode", dw(on as u32))?,
+            ],
+            Self::DisableGameDvr => vec![
+                Change::registry(Hive::Hkcu, GAME_STORE, "GameDVR_Enabled", dw(!on as u32))?,
+                Change::registry(Hive::Hkcu, GAME_DVR, "AppCaptureEnabled", dw(!on as u32))?,
+            ],
+            Self::Hags => vec![Change::registry(Hive::Hklm, GFX, "HwSchMode", dw(if on { 2 } else { 1 }))?],
+            Self::WindowedOptimizations => {
+                let s = reg::read_str(Hive::Hkcu, DX_USER, DX_GLOBAL).unwrap_or_default();
+                let new = set_pair(&s, "SwapEffectUpgradeEnable", if on { "1" } else { "0" });
+                vec![Change::registry(Hive::Hkcu, DX_USER, DX_GLOBAL, Some(RegValue::Sz(new)))?]
+            }
+            Self::DisableMouseAccel => {
+                vec![Change::mouse(if on { [0, 0, 0] } else { [6, 10, 1] })?]
+            }
+        })
+    }
+}
+
+/// Cópias do Alto Desempenho criadas por `powercfg -duplicatescheme` têm outro GUID e o mesmo nome.
+fn is_performance_copy(guid: &str) -> bool {
+    power::list().iter().any(|s| {
+        s.guid == guid && {
+            let n = s.name.to_lowercase();
+            n.contains("alto desempenho")
+                || n.contains("high performance")
+                || n.contains("desempenho máximo")
+                || n.contains("ultimate")
+        }
+    })
+}
+
+/// O valor é uma lista "Chave=Valor;" compartilhada com outros ajustes gráficos.
+fn get_pair(s: &str, key: &str) -> Option<String> {
+    s.split(';')
+        .filter_map(|p| p.split_once('='))
+        .find(|(k, _)| k.trim().eq_ignore_ascii_case(key))
+        .map(|(_, v)| v.trim().to_string())
+}
+
+fn set_pair(s: &str, key: &str, value: &str) -> String {
+    let mut out: String = s
+        .split(';')
+        .filter(|p| !p.trim().is_empty())
+        .filter(|p| !p.split('=').next().unwrap_or("").trim().eq_ignore_ascii_case(key))
+        .map(|p| format!("{};", p.trim()))
+        .collect();
+    out.push_str(&format!("{key}={value};"));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::paths::{temp_dir, Paths};
+    use crate::core::rollback::Rollback;
+
+    #[test]
+    fn lista_de_preferencias_preserva_as_outras() {
+        let s = "VRROptimizeEnable=1;SwapEffectUpgradeEnable=0;";
+        assert_eq!(get_pair(s, "swapeffectupgradeenable").as_deref(), Some("0"));
+        assert_eq!(set_pair(s, "SwapEffectUpgradeEnable", "1"), "VRROptimizeEnable=1;SwapEffectUpgradeEnable=1;");
+        assert_eq!(set_pair("", "A", "1"), "A=1;");
+    }
+
+    #[test]
+    fn liga_e_desfaz_ajustes_do_usuario() {
+        let rb = Rollback::load(&Paths::at(temp_dir("tweaks")));
+        for t in [Tweak::GameMode, Tweak::DisableGameDvr, Tweak::WindowedOptimizations] {
+            let before = t.is_on().unwrap();
+            for c in t.changes(!before).unwrap() {
+                rb.apply("optimizer", t.title(), c).unwrap();
+            }
+            assert_eq!(t.is_on().unwrap(), !before, "{t:?}");
+            let (_, errs) = rb.revert_all(None);
+            assert!(errs.is_empty(), "{errs:?}");
+            assert_eq!(t.is_on().unwrap(), before, "{t:?}");
+        }
+    }
+}

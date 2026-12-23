@@ -1,0 +1,283 @@
+//! Utilitários Win32 com posse segura de handles.
+
+use super::error::{ApiError, Res};
+use std::os::windows::process::CommandExt;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use windows::core::{PCWSTR, PWSTR};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Globalization::{MultiByteToWideChar, CP_OEMCP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+};
+use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use windows::Win32::System::SystemInformation::GetTickCount64;
+use windows::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+};
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Handle do kernel fechado automaticamente.
+#[derive(Debug)]
+pub struct Handle(pub HANDLE);
+
+// SAFETY: handles do kernel podem ser usados de qualquer thread.
+unsafe impl Send for Handle {}
+unsafe impl Sync for Handle {}
+
+impl Handle {
+    pub fn raw(&self) -> HANDLE {
+        self.0
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+pub fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+pub fn from_wide(buf: &[u16]) -> String {
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..end])
+}
+
+/// # Safety
+/// `p` precisa ser nulo ou apontar para uma string UTF-16 terminada em zero.
+pub unsafe fn pwstr(p: PWSTR) -> String {
+    if p.is_null() {
+        String::new()
+    } else {
+        String::from_utf16_lossy(p.as_wide())
+    }
+}
+
+/// Converte uma struct POD em bytes para APIs que recebem buffers.
+pub fn bytes_of<T: Copy>(v: &T) -> &[u8] {
+    unsafe { std::slice::from_raw_parts(v as *const T as *const u8, std::mem::size_of::<T>()) }
+}
+
+/// Lê uma struct POD de um buffer sem exigir alinhamento.
+pub fn read_pod<T: Copy>(buf: &[u8], offset: usize) -> Option<T> {
+    let end = offset.checked_add(std::mem::size_of::<T>())?;
+    if end > buf.len() {
+        return None;
+    }
+    Some(unsafe { std::ptr::read_unaligned(buf.as_ptr().add(offset) as *const T) })
+}
+
+pub fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+pub fn uptime_ms() -> u64 {
+    unsafe { GetTickCount64() }
+}
+
+pub fn boot_time_ms() -> u64 {
+    now_ms().saturating_sub(uptime_ms())
+}
+
+pub fn qpc() -> i64 {
+    let mut v = 0;
+    unsafe {
+        let _ = QueryPerformanceCounter(&mut v);
+    }
+    v
+}
+
+pub fn qpc_freq() -> i64 {
+    static F: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    *F.get_or_init(|| {
+        let mut v = 0;
+        unsafe {
+            let _ = QueryPerformanceFrequency(&mut v);
+        }
+        v.max(1)
+    })
+}
+
+pub fn decode_oem(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return String::new();
+    }
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return s.to_string();
+    }
+    unsafe {
+        let n = MultiByteToWideChar(CP_OEMCP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, None);
+        let mut buf = vec![0u16; n.max(0) as usize];
+        MultiByteToWideChar(CP_OEMCP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, Some(&mut buf));
+        String::from_utf16_lossy(&buf)
+    }
+}
+
+/// Executa um utilitário do Windows sem abrir janela de console, com prazo máximo.
+pub fn run_hidden(program: &str, args: &[&str], timeout: Duration) -> Res<String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| ApiError::from(e).context(program))?;
+    fn drain(mut r: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut v = Vec::new();
+            let _ = r.read_to_end(&mut v);
+            v
+        })
+    }
+    let to = drain(child.stdout.take().expect("stdout redirecionado"));
+    let te = drain(child.stderr.take().expect("stderr redirecionado"));
+    let start = Instant::now();
+    let status = loop {
+        if let Some(s) = child.try_wait()? {
+            break s;
+        }
+        if start.elapsed() > timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(ApiError::new(format!("{program} não respondeu em {} s", timeout.as_secs())));
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    };
+    let stdout = decode_oem(&to.join().unwrap_or_default());
+    if status.success() {
+        Ok(stdout)
+    } else {
+        let stderr = decode_oem(&te.join().unwrap_or_default());
+        let msg = if stderr.trim().is_empty() { stdout } else { stderr };
+        let msg = msg.trim();
+        let denied = status.code() == Some(5) || msg.contains("cesso negado") || msg.contains("Access is denied");
+        Err(ApiError { code: if denied { "requires_admin" } else { "error" }, message: format!("{program}: {msg}") })
+    }
+}
+
+/// Abre arquivo, pasta ou URL no programa padrão.
+pub fn shell_open(target: &str) -> Res<()> {
+    let t = wide(target);
+    let op = wide("open");
+    let r = unsafe {
+        ShellExecuteW(None, PCWSTR(op.as_ptr()), PCWSTR(t.as_ptr()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL)
+    };
+    if r.0 as isize > 32 {
+        Ok(())
+    } else {
+        Err(ApiError::new(format!("Não foi possível abrir {target}")))
+    }
+}
+
+/// Mostra um arquivo selecionado no Explorer (ou abre a pasta).
+pub fn reveal(path: &std::path::Path) -> Res<()> {
+    if path.is_dir() {
+        return shell_open(&path.to_string_lossy());
+    }
+    if !path.exists() {
+        return Err(ApiError::new("O arquivo não existe mais."));
+    }
+    Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", path.display())).spawn()?;
+    Ok(())
+}
+
+#[derive(Clone, Debug)]
+pub struct ProcEntry {
+    pub pid: u32,
+    pub parent: u32,
+    pub name: String,
+}
+
+pub fn processes() -> Vec<ProcEntry> {
+    let mut out = Vec::with_capacity(256);
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return out;
+        };
+        let snap = Handle(snap);
+        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(snap.raw(), &mut e).is_ok();
+        while more {
+            out.push(ProcEntry { pid: e.th32ProcessID, parent: e.th32ParentProcessID, name: from_wide(&e.szExeFile) });
+            more = Process32NextW(snap.raw(), &mut e).is_ok();
+        }
+    }
+    out
+}
+
+pub fn process_path(pid: u32) -> Option<String> {
+    unsafe {
+        let h = Handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?);
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        QueryFullProcessImageNameW(h.raw(), PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).ok()?;
+        Some(String::from_utf16_lossy(&buf[..len as usize]))
+    }
+}
+
+pub fn kill_process(pid: u32) -> Res<()> {
+    unsafe {
+        let h = Handle(OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid)?);
+        TerminateProcess(h.raw(), 1)?;
+        WaitForSingleObject(h.raw(), 2000);
+    }
+    Ok(())
+}
+
+/// Espera outro processo terminar. Usado ao reiniciar elevado, para liberar a instância única.
+pub fn wait_pid_exit(pid: u32, timeout: Duration) -> bool {
+    unsafe {
+        match OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            Ok(h) => {
+                let h = Handle(h);
+                WaitForSingleObject(h.raw(), timeout.as_millis() as u32) == WAIT_OBJECT_0
+            }
+            Err(_) => true,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utf16_ida_e_volta() {
+        assert_eq!(from_wide(&wide("Não é ção")), "Não é ção");
+        assert_eq!(from_wide(&[65, 0, 66]), "A");
+    }
+
+    #[test]
+    fn read_pod_respeita_limites() {
+        let b = [1u8, 0, 0, 0, 2];
+        assert_eq!(read_pod::<u32>(&b, 0), Some(1));
+        assert_eq!(read_pod::<u32>(&b, 2), None);
+        assert_eq!(read_pod::<u32>(&b, usize::MAX), None);
+    }
+
+    #[test]
+    fn lista_o_proprio_processo() {
+        let me = std::process::id();
+        assert!(processes().iter().any(|p| p.pid == me));
+        assert!(process_path(me).is_some());
+    }
+
+    #[test]
+    fn comando_oculto_captura_saida_e_prazo() {
+        let s = run_hidden("cmd.exe", &["/c", "echo oi"], Duration::from_secs(10)).unwrap();
+        assert_eq!(s.trim(), "oi");
+        assert!(run_hidden("nao-existe.exe", &[], Duration::from_secs(1)).is_err());
+    }
+}

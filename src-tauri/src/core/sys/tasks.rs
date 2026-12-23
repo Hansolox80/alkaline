@@ -1,0 +1,130 @@
+//! Agendador de Tarefas via COM.
+
+use super::with_com;
+use crate::core::error::Res;
+use serde::Serialize;
+use windows::core::BSTR;
+use windows::Win32::Foundation::VARIANT_BOOL;
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+use windows::Win32::System::TaskScheduler::*;
+use windows::Win32::System::Variant::VARIANT;
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Task {
+    pub path: String,
+    pub name: String,
+    pub enabled: bool,
+    pub author: Option<String>,
+    pub command: Option<String>,
+    /// Dispara no logon ou na inicialização.
+    pub at_startup: bool,
+}
+
+unsafe fn service() -> Res<ITaskService> {
+    let s: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?;
+    s.Connect(&VARIANT::default(), &VARIANT::default(), &VARIANT::default(), &VARIANT::default())?;
+    Ok(s)
+}
+
+/// Tarefas fora de `\Microsoft\`: são as instaladas por programas e pelo usuário.
+pub fn list_user_tasks() -> Res<Vec<Task>> {
+    with_com(|| unsafe {
+        let svc = service()?;
+        let mut out = vec![];
+        let mut stack = vec![svc.GetFolder(&BSTR::from("\\"))?];
+        while let Some(folder) = stack.pop() {
+            if let Ok(subs) = folder.GetFolders(0) {
+                for i in 1..=subs.Count().unwrap_or(0) {
+                    if let Ok(f) = subs.get_Item(&VARIANT::from(i)) {
+                        let p = f.Path().map(|b| b.to_string()).unwrap_or_default();
+                        if !p.to_lowercase().starts_with("\\microsoft") {
+                            stack.push(f);
+                        }
+                    }
+                }
+            }
+            let Ok(tasks) = folder.GetTasks(0) else {
+                continue;
+            };
+            for i in 1..=tasks.Count().unwrap_or(0) {
+                if let Ok(t) = tasks.get_Item(&VARIANT::from(i)) {
+                    if let Ok(t) = describe(&t) {
+                        out.push(t);
+                    }
+                }
+            }
+        }
+        out.sort_by_key(|t| t.name.to_lowercase());
+        Ok(out)
+    })
+}
+
+unsafe fn describe(t: &IRegisteredTask) -> Res<Task> {
+    let xml = t.Xml().map(|b| b.to_string()).unwrap_or_default();
+    let (author, command, at_startup) = parse_xml(&xml);
+    Ok(Task {
+        path: t.Path()?.to_string(),
+        name: t.Name()?.to_string(),
+        enabled: t.Enabled()?.as_bool(),
+        author,
+        command,
+        at_startup,
+    })
+}
+
+/// (autor, comando, dispara no início)
+pub fn parse_xml(xml: &str) -> (Option<String>, Option<String>, bool) {
+    // O XML declara UTF-16, mas já chega decodificado; a declaração atrapalha o parser.
+    let body = xml.find("<Task").map(|i| &xml[i..]).unwrap_or(xml);
+    let Ok(doc) = roxmltree::Document::parse(body) else {
+        return (None, None, false);
+    };
+    let text = |tag: &str| {
+        doc.descendants()
+            .find(|n| n.has_tag_name(("http://schemas.microsoft.com/windows/2004/02/mit/task", tag)))
+            .and_then(|n| n.text())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let startup = doc.descendants().any(|n| matches!(n.tag_name().name(), "LogonTrigger" | "BootTrigger"));
+    let cmd = text("Command").map(|c| match text("Arguments") {
+        Some(a) => format!("{c} {a}"),
+        None => c,
+    });
+    (text("Author"), cmd, startup)
+}
+
+pub fn is_enabled(path: &str) -> Res<bool> {
+    let p = path.to_string();
+    with_com(move || unsafe {
+        let t = service()?.GetFolder(&BSTR::from("\\"))?.GetTask(&BSTR::from(p))?;
+        Ok(t.Enabled()?.as_bool())
+    })
+}
+
+pub fn set_enabled(path: &str, on: bool) -> Res<()> {
+    let p = path.to_string();
+    with_com(move || unsafe {
+        let t = service()?.GetFolder(&BSTR::from("\\"))?.GetTask(&BSTR::from(p))?;
+        t.SetEnabled(VARIANT_BOOL::from(on))?;
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interpreta_xml_de_tarefa() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Author>ACME</Author></RegistrationInfo>
+  <Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>
+  <Actions><Exec><Command>C:\a.exe</Command><Arguments>/bg</Arguments></Exec></Actions>
+</Task>"#;
+        assert_eq!(parse_xml(xml), (Some("ACME".into()), Some(r"C:\a.exe /bg".into()), true));
+        assert_eq!(parse_xml("lixo"), (None, None, false));
+    }
+}

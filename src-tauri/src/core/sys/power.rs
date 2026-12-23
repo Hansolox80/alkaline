@@ -1,0 +1,164 @@
+use crate::core::error::{ApiError, Res};
+use crate::core::win::from_wide;
+use serde::Serialize;
+use windows::core::GUID;
+use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
+use windows::Win32::System::Power::*;
+
+pub const HIGH_PERFORMANCE: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+pub const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
+pub const POWER_SAVER: &str = "a1841308-3541-4fab-bc81-f71556f20b4a";
+pub const ULTIMATE: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
+
+pub const SUB_PROCESSOR: &str = "54533251-82be-4824-96c1-47b60b740d00";
+pub const PROC_MAX_STATE: &str = "bc5038f7-23e0-4960-96da-33abaf5935ec";
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Scheme {
+    pub guid: String,
+    pub name: String,
+    pub active: bool,
+}
+
+pub fn parse_guid(s: &str) -> Res<GUID> {
+    let s = s.trim().trim_matches(|c| c == '{' || c == '}');
+    if s.len() != 36 {
+        return Err(ApiError::invalid(format!("GUID inválido: {s}")));
+    }
+    u128::from_str_radix(&s.replace('-', ""), 16)
+        .map(GUID::from_u128)
+        .map_err(|_| ApiError::invalid(format!("GUID inválido: {s}")))
+}
+
+pub fn fmt_guid(g: &GUID) -> String {
+    format!("{g:?}").to_lowercase()
+}
+
+pub fn active() -> Res<String> {
+    unsafe {
+        let mut p: *mut GUID = std::ptr::null_mut();
+        PowerGetActiveScheme(None, &mut p).ok()?;
+        let s = fmt_guid(&*p);
+        LocalFree(Some(HLOCAL(p as *mut _)));
+        Ok(s)
+    }
+}
+
+pub fn set_active(guid: &str) -> Res<()> {
+    let g = parse_guid(guid)?;
+    unsafe { PowerSetActiveScheme(None, Some(&g)).ok()? };
+    Ok(())
+}
+
+fn friendly_name(g: &GUID) -> String {
+    unsafe {
+        let mut size = 0u32;
+        let _ = PowerReadFriendlyName(None, Some(g), None, None, None, &mut size);
+        let mut buf = vec![0u16; (size as usize / 2).max(1)];
+        if size == 0
+            || PowerReadFriendlyName(None, Some(g), None, None, Some(buf.as_mut_ptr() as *mut _), &mut size).is_err()
+        {
+            return fmt_guid(g);
+        }
+        from_wide(&buf)
+    }
+}
+
+pub fn list() -> Vec<Scheme> {
+    let cur = active().unwrap_or_default();
+    let mut out = vec![];
+    for i in 0..64 {
+        let mut g = GUID::zeroed();
+        let mut size = 16u32;
+        let r =
+            unsafe { PowerEnumerate(None, None, None, ACCESS_SCHEME, i, Some(&mut g as *mut _ as *mut u8), &mut size) };
+        if r != ERROR_SUCCESS {
+            break;
+        }
+        let guid = fmt_guid(&g);
+        out.push(Scheme { name: friendly_name(&g), active: guid == cur, guid });
+    }
+    out
+}
+
+/// Garante que o plano existe; em alguns PCs o Alto Desempenho vem oculto e precisa ser duplicado do modelo.
+pub fn ensure_scheme(template: &str) -> Res<String> {
+    if list().iter().any(|s| s.guid == template) {
+        return Ok(template.to_string());
+    }
+    let src = parse_guid(template)?;
+    unsafe {
+        let mut dest: *mut GUID = std::ptr::null_mut();
+        PowerDuplicateScheme(None, &src, &mut dest).ok()?;
+        let s = fmt_guid(&*dest);
+        LocalFree(Some(HLOCAL(dest as *mut _)));
+        Ok(s)
+    }
+}
+
+/// (tomada, bateria)
+pub fn read_setting(scheme: &str, sub: &str, setting: &str) -> Res<(u32, u32)> {
+    let (s, g, k) = (parse_guid(scheme)?, parse_guid(sub)?, parse_guid(setting)?);
+    let (mut ac, mut dc) = (0, 0);
+    unsafe {
+        PowerReadACValueIndex(None, Some(&s), Some(&g), Some(&k), &mut ac).ok()?;
+        windows::Win32::Foundation::WIN32_ERROR(PowerReadDCValueIndex(None, Some(&s), Some(&g), Some(&k), &mut dc))
+            .ok()?;
+    }
+    Ok((ac, dc))
+}
+
+pub fn write_setting(scheme: &str, sub: &str, setting: &str, ac: u32, dc: u32) -> Res<()> {
+    let (s, g, k) = (parse_guid(scheme)?, parse_guid(sub)?, parse_guid(setting)?);
+    unsafe {
+        PowerWriteACValueIndex(None, &s, Some(&g), Some(&k), ac).ok()?;
+        windows::Win32::Foundation::WIN32_ERROR(PowerWriteDCValueIndex(None, &s, Some(&g), Some(&k), dc)).ok()?;
+        // Reaplica o plano para que a mudança valha imediatamente.
+        if active()? == fmt_guid(&s) {
+            PowerSetActiveScheme(None, Some(&s)).ok()?;
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PowerStatus {
+    pub on_ac: Option<bool>,
+    pub has_battery: bool,
+    pub battery_percent: Option<u8>,
+    pub seconds_left: Option<u32>,
+}
+
+pub fn status() -> PowerStatus {
+    let mut s = SYSTEM_POWER_STATUS::default();
+    if unsafe { GetSystemPowerStatus(&mut s) }.is_err() {
+        return PowerStatus::default();
+    }
+    // BatteryFlag: 128 = sem bateria, 255 = desconhecido
+    let has = s.BatteryFlag != 255 && s.BatteryFlag & 128 == 0;
+    PowerStatus {
+        on_ac: match s.ACLineStatus {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        },
+        has_battery: has,
+        battery_percent: (has && s.BatteryLifePercent <= 100).then_some(s.BatteryLifePercent),
+        seconds_left: (has && s.BatteryLifeTime != u32::MAX).then_some(s.BatteryLifeTime),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guid_ida_e_volta() {
+        for g in [HIGH_PERFORMANCE, BALANCED, POWER_SAVER, ULTIMATE] {
+            assert_eq!(fmt_guid(&parse_guid(g).unwrap()), g);
+        }
+        assert!(parse_guid("xyz").is_err());
+        assert!(parse_guid("{381b4222-f694-41f0-9685-ff5bb260df2e}").is_ok());
+    }
+}
