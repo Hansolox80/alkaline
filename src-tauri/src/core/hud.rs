@@ -625,6 +625,11 @@ unsafe fn menu(h: HWND) {
 }
 
 fn cursor() -> POINT {
+    // Os testes não mexem no cursor de quem está usando o PC.
+    #[cfg(test)]
+    if let Some((x, y)) = *tests::CURSOR.lock() {
+        return POINT { x, y };
+    }
     let mut p = POINT::default();
     let _ = unsafe { GetCursorPos(&mut p) };
     p
@@ -890,6 +895,10 @@ pub fn hide(id: &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::until;
+
+    /// Onde o cursor "está" enquanto um teste arrasta o painel.
+    pub static CURSOR: parking_lot::Mutex<Option<(i32, i32)>> = parking_lot::Mutex::new(None);
 
     fn row(label: &str, cells: &[(&str, &'static str)]) -> Item {
         Item::Row {
@@ -968,8 +977,6 @@ mod tests {
             opacity: 0.85,
             place: Place::Free { at: Some((300, 200)), on_top: true },
         };
-        let wait =
-            |f: &dyn Fn() -> bool| (0..100).any(|_| f() || (std::thread::sleep(Duration::from_millis(20)), false).1);
         show("teste", spec("1"));
         // Só a janela deste processo: um alkaline aberto ao lado também pode ter a sua.
         let find = || unsafe {
@@ -983,16 +990,11 @@ mod tests {
                 }
             }
         };
-        assert!(wait(&|| find().is_some_and(|h| bounds(h).left == 300)), "a janela aparece onde foi salva");
+        assert!(until(20, || find().is_some_and(|h| bounds(h).left == 300)), "a janela aparece onde foi salva");
         let h = find().unwrap();
-        // O cursor volta para onde a pessoa o deixou.
-        let mut cursor = POINT::default();
-        let _ = unsafe { GetCursorPos(&mut cursor) };
-        let send = |m: u32, x: i32, y: i32| unsafe {
-            let _ = SetCursorPos(x, y);
-            // O Wine leva alguns instantes para contar a posição nova às outras threads.
-            std::thread::sleep(Duration::from_millis(150));
-            SendMessageW(h, m, None, None);
+        let send = |m: u32, x: i32, y: i32| {
+            *CURSOR.lock() = Some((x, y));
+            unsafe { SendMessageW(h, m, None, None) };
         };
         send(WM_LBUTTONDOWN, 310, 215);
         send(WM_MOUSEMOVE, 710, 515);
@@ -1000,14 +1002,17 @@ mod tests {
         show("teste", spec("2"));
         send(WM_MOUSEMOVE, 730, 535);
         send(WM_LBUTTONUP, 730, 535);
-        let _ = unsafe { SetCursorPos(cursor.x, cursor.y) };
-        assert!(wait(&|| MOVED.lock().is_some()));
+        assert!(until(20, || MOVED.lock().is_some()));
         assert_eq!(*MOVED.lock(), Some(Act::Moved(720, 520)));
         // A posição antiga ainda pode chegar antes de a nova ser salva.
         show("teste", spec("3"));
-        std::thread::sleep(Duration::from_millis(100));
+        let (seen, wait) = std::sync::mpsc::channel();
+        host::post(move || {
+            let _ = seen.send(());
+        });
+        wait.recv_timeout(Duration::from_secs(20)).expect("a leitura acima já foi desenhada");
         assert_eq!((bounds(h).left, bounds(h).top), (720, 520));
         hide("teste");
-        assert!(wait(&|| find().is_none()));
+        assert!(until(20, || find().is_none()));
     }
 }

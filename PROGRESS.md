@@ -161,6 +161,8 @@ Limitações conhecidas do ambiente: sem hardware AMD, sem driver PawnIO e sem c
 - Em uma conta comum, o modo completo abre com a conta do administrador que digitou a senha, e os ajustes pessoais iam para
   ela sem aviso. A interface agora mostra de quem é a conta.
 - Uma DLL largada ao lado do app portátil podia entrar nele. As do sistema agora só vêm da pasta do Windows.
+- Com o PC muito ocupado, o OpenRGB demorava a responder e era tratado como uma versão antiga, o que derrubava a conexão. Agora
+  a versão vem da ordem das respostas, não de um prazo.
 
 **Ainda sem validação em hardware**
 - O driver PawnIO (temperatura por núcleo e tempos da RAM).

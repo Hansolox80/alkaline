@@ -417,12 +417,10 @@ impl Client {
         s.set_write_timeout(Some(WAIT)).map_err(broken)?;
         let mut c = Self { s, version: 0, list_changed: false };
         c.send(0, id::PROTOCOL, &VERSION.to_le_bytes())?;
-        // A versão 0 não conhece esta pergunta e fica em silêncio.
-        c.version = match c.receive(id::PROTOCOL, Duration::from_millis(1500)) {
-            Ok(b) => b.get(..4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).min(VERSION),
-            Err(e) if e.message.contains("a tempo") => 0,
-            Err(e) => return Err(e),
-        };
+        // A versão 0 não conhece a pergunta acima e fica em silêncio. O OpenRGB atende em ordem, então a resposta da
+        // contagem encerra a dúvida: um prazo confundiria um PC ocupado com um OpenRGB antigo.
+        c.send(0, id::COUNT, &[])?;
+        c.receive(id::COUNT, WAIT)?;
         c.send(0, id::CLIENT_NAME, b"alkaline\0")?;
         Ok(c)
     }
@@ -447,8 +445,10 @@ impl Client {
         }
         let mut data = vec![0; size];
         self.s.read_exact(&mut data).map_err(broken)?;
-        if n(8) == id::LIST_UPDATED {
-            self.list_changed = true;
+        match n(8) {
+            id::LIST_UPDATED => self.list_changed = true,
+            id::PROTOCOL => self.version = Reader { b: &data, at: 0 }.u32().unwrap_or(0).min(VERSION),
+            _ => {}
         }
         Ok((n(8), data))
     }

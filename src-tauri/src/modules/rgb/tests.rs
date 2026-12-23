@@ -123,10 +123,18 @@ fn serve(l: TcpListener, version: u32, got: Sender<Packet>) {
 }
 
 fn open(version: u32, tag: &str) -> (OpenRgb, Receiver<Packet>, PathBuf) {
+    open_after(Duration::ZERO, version, tag)
+}
+
+/// O servidor só começa a responder depois de `delay`, como em um PC ocupado.
+fn open_after(delay: Duration, version: u32, tag: &str) -> (OpenRgb, Receiver<Packet>, PathBuf) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     let (tx, rx) = channel();
-    std::thread::spawn(move || serve(l, version, tx));
+    std::thread::spawn(move || {
+        std::thread::sleep(delay);
+        serve(l, version, tx)
+    });
     let file = temp_dir(tag).join("rgb_original.json");
     (OpenRgb::open(port, file.clone()).unwrap(), rx, file)
 }
@@ -158,6 +166,12 @@ fn entende_todas_as_versoes_do_protocolo() {
         assert_eq!(p[0].zones.iter().map(|z| (z.leds, z.max)).collect::<Vec<_>>(), [(2, 2), (0, 120)]);
         assert_eq!((p[0].key.as_str(), p[1].key.as_str()), ("openrgb:Placa:SN1", "openrgb:Pente:I2C 0x58"));
     }
+}
+
+#[test]
+fn pc_ocupado_nao_parece_um_openrgb_antigo() {
+    let (l, _rx, _) = open_after(Duration::from_millis(1700), 5, "rgb-ocupado");
+    assert_eq!(l.version(), 5);
 }
 
 #[test]
