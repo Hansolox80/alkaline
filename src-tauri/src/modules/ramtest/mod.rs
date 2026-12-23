@@ -7,7 +7,7 @@ use crate::core::heavy::Heavy;
 use crate::core::hwwatch::{HwEvent, HwWatch};
 use crate::core::load::full_speed;
 use crate::core::outcome::{span, End, Outcome};
-use crate::core::win::now_ms;
+use crate::core::win::{memory, now_ms};
 use crate::core::worker::{Status, Worker};
 use crate::core::{ApiError, Ctx, Res};
 use parking_lot::Mutex;
@@ -17,7 +17,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Memory::*;
-use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentThread, SetProcessWorkingSetSize, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
 };
@@ -75,14 +74,6 @@ pub struct State {
 }
 
 static W: LazyLock<Worker<State>> = LazyLock::new(Default::default);
-
-fn memory() -> (u64, u64) {
-    let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-    unsafe {
-        let _ = GlobalMemoryStatusEx(&mut m);
-    }
-    (m.ullTotalPhys, m.ullAvailPhys)
-}
 
 #[derive(Serialize)]
 pub struct Room {

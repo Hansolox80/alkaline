@@ -26,6 +26,8 @@ export const GLOSSARY = {
   Overlay: 'Painel desenhado por cima do jogo, sem capturar mouse nem teclado.',
   NKRO: 'Reconhecimento simultâneo de todas as teclas, sem perder toques em combinações.',
   'Polling rate': 'Quantas vezes por segundo o mouse informa a posição ao PC. 1000 Hz equivalem a uma vez por milissegundo.',
+  'Quantização': 'Reduz a precisão dos números do modelo para ele ocupar menos memória. Q4 usa cerca de 4 bits por número e Q8 usa 8: mais fiel, porém maior e mais lento.',
+  'Tokens por segundo': 'Um token é um pedaço de palavra. Dez tokens por segundo já acompanham uma leitura confortável.',
   Chatter: 'Defeito em que um toque é registrado duas vezes por desgaste do contato.',
 } as const
 

@@ -73,7 +73,7 @@ export function Tr({ className, onClick, selected, ...rest }: { selected?: boole
 export function Td({ className, right, ...rest }: { right?: boolean } & TdHTMLAttributes<HTMLTableCellElement>) {
   return (
     <td
-      className={cn('border-b border-line-soft px-3 py-2 align-middle first:pl-1 last:pr-1', right && 'num text-right', className)}
+      className={cn('border-b border-line-soft px-3 py-2 align-middle first:pl-1 last:pr-1', right && 'num text-right whitespace-nowrap', className)}
       {...rest}
     />
   )

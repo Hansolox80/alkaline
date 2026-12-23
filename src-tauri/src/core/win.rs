@@ -228,6 +228,16 @@ pub struct ProcEntry {
     pub name: String,
 }
 
+/// Memória física total e livre, em bytes.
+pub fn memory() -> (u64, u64) {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    unsafe {
+        let _ = GlobalMemoryStatusEx(&mut m);
+    }
+    (m.ullTotalPhys, m.ullAvailPhys)
+}
+
 /// Processadores lógicos ativos como `(grupo, posição)`. PCs com mais de 64 threads têm vários grupos.
 pub fn processors() -> Vec<(u16, u8)> {
     use windows::Win32::System::Threading::{GetActiveProcessorCount, GetActiveProcessorGroupCount};

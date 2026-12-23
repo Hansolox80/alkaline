@@ -14,6 +14,7 @@ export {
   Toggle,
   type Option,
 } from './Controls'
+export { DeltaText } from './Delta'
 export { Donut } from './Donut'
 export { KV, type Row } from './KV'
 export { Legend, LineChart, type ChartSeries } from './LineChart'

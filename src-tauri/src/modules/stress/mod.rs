@@ -4,7 +4,7 @@
 
 mod log;
 
-use crate::app::Scene;
+use crate::app::{clean_renderer, Scene};
 use crate::core::heavy::Heavy;
 use crate::core::hwwatch::{HwEvent, HwWatch};
 use crate::core::load::{Kind, Load};
@@ -227,13 +227,6 @@ pub fn beat(ctx: &Arc<Ctx>, a: BeatArgs) -> Res<Option<Hud>> {
         gpu_temp: g.map_or_else(none, |g| g.temp.clone()),
         gpu_w: g.map_or_else(none, |g| g.power_w.clone()),
     }))
-}
-
-/// "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Laptop GPU (0x0000249D) Direct3D11 vs_5_0 ps_5_0, D3D11)" → só o nome.
-fn clean_renderer(r: &str) -> String {
-    let inner = r.strip_prefix("ANGLE (").and_then(|s| s.split(", ").nth(1)).unwrap_or(r);
-    let end = [" (0x", " Direct3D", " OpenGL", " Vulkan"].iter().filter_map(|m| inner.find(m)).min();
-    inner[..end.unwrap_or(inner.len())].trim().to_string()
 }
 
 fn hottest_gpu(s: &Snapshot) -> Option<f64> {

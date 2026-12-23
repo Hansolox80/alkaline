@@ -27,6 +27,7 @@ import {
   ShieldCheck,
   Thermometer,
   Timer,
+  Trophy,
   Turtle,
   Users,
   Wifi,
@@ -194,6 +195,14 @@ export const PILLARS: Pillar[] = [
         icon: MemoryStick,
         words: 'memoria ram memtest pente modulo defeito xmp expo whea erro',
         view: lazy(() => import('./ramtest/RamTest')),
+      },
+      {
+        id: 'bench.benchmarks',
+        title: 'Benchmarks',
+        about: 'CPU, GPU, física, memória, disco e IA com histórico e comparação',
+        icon: Trophy,
+        words: 'pontuacao score cinebench 3dmark render ssd velocidade tokens llm comparar fps cena',
+        view: lazy(() => import('./bench/Benchmarks')),
       },
       {
         id: 'bench.stability',

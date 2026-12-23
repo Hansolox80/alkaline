@@ -3,6 +3,7 @@
 
 pub mod activity;
 pub mod app;
+pub mod bench;
 pub mod blackbox;
 pub mod crashes;
 pub mod disks;
@@ -32,11 +33,13 @@ pub fn start_background(ctx: &Arc<Ctx>) {
 pub fn stop_tests() {
     stress::shutdown();
     ramtest::shutdown();
+    bench::shutdown();
 }
 
 /// A janela 3D foi fechada pela pessoa.
 pub fn scene_closed() {
     stress::scene_closed();
+    bench::scene_closed();
 }
 
 /// Encerramento ordenado: devolve hardware e sessões ao estado normal.

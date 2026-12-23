@@ -70,6 +70,12 @@ async fn api(
         .map(tauri::ipc::Response::new)
 }
 
+/// Imagem mais recente de um benchmark, em bytes puros.
+#[tauri::command(async)]
+fn frame() -> tauri::ipc::Response {
+    tauri::ipc::Response::new(crate::core::frames::bytes())
+}
+
 pub fn run(launch: Launch) {
     if let Some(pid) = launch.wait_pid {
         wait_pid_exit(pid, Duration::from_secs(15));
@@ -96,7 +102,7 @@ pub fn run(launch: Launch) {
     let setup_ctx = ctx.clone();
     let app = tauri::Builder::default()
         .manage(State(ctx.clone()))
-        .invoke_handler(tauri::generate_handler![api])
+        .invoke_handler(tauri::generate_handler![api, frame])
         .setup(move |app| {
             let h = app.handle().clone();
             setup_ctx.set_app(h.clone());
@@ -325,6 +331,13 @@ impl Drop for Scene {
             let _ = w.destroy();
         }
     }
+}
+
+/// "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Laptop GPU (0x0000249D) Direct3D11 vs_5_0 ps_5_0, D3D11)" → só o nome.
+pub fn clean_renderer(r: &str) -> String {
+    let inner = r.strip_prefix("ANGLE (").and_then(|s| s.split(", ").nth(1)).unwrap_or(r);
+    let end = [" (0x", " Direct3D", " OpenGL", " Vulkan"].iter().filter_map(|m| inner.find(m)).min();
+    inner[..end.unwrap_or(inner.len())].trim().to_string()
 }
 
 /// Ignora uma posição salva em um monitor que não está mais conectado.

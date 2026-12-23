@@ -28,6 +28,7 @@ libloading = "0.9"
 roxmltree = "0.21"
 qrcode = { version = "0.14", default-features = false }
 tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+lz4_flex = { version = "0.14", default-features = false, features = ["safe-decode", "safe-encode", "std"] }
 
 [dependencies.windows]
 version = "0.62"

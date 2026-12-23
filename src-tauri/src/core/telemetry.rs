@@ -11,7 +11,7 @@ use super::providers::vendor::Vendor;
 use super::providers::{HardwareSensorProvider, Kind, ProviderState, ProviderStatus, Reading};
 use super::sys::power;
 use super::value::{SensorValue, WARMING_UP};
-use super::win::now_ms;
+use super::win::{self, now_ms};
 use super::wmi::Wmi;
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
@@ -19,7 +19,6 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
 const HISTORY: usize = 900;
 const SENSOR_HISTORY: usize = 300;
@@ -459,12 +458,11 @@ fn merge_cpu(c: &mut CpuLive, side: &Sidecar, vendor: &Vendor, _cfg: &Config) {
 }
 
 fn ram() -> Ram {
-    let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-    if unsafe { GlobalMemoryStatusEx(&mut m) }.is_err() || m.ullTotalPhys == 0 {
+    let (total, free) = win::memory();
+    if total == 0 {
         return Ram::default();
     }
-    let total = m.ullTotalPhys as f64;
-    let used = total - m.ullAvailPhys as f64;
+    let (total, used) = (total as f64, (total - free) as f64);
     Ram { used, total, load: used / total * 100.0 }
 }
 

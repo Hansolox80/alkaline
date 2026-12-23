@@ -10,6 +10,8 @@ pub mod elevation;
 pub mod error;
 pub mod etw;
 pub mod eventlog;
+pub mod frames;
+pub mod frametimes;
 pub mod heavy;
 pub mod host;
 pub mod http;

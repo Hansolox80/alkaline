@@ -42,19 +42,56 @@ pub struct CpuInfo {
     pub hypervisor: bool,
 }
 
-pub fn topology() -> Topology {
+/// Lista SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX de todos os tipos.
+fn relations() -> Vec<u8> {
     unsafe {
         let mut len = 0;
         let _ = GetLogicalProcessorInformationEx(RelationAll, None, &mut len);
-        if len == 0 {
-            return Topology::default();
-        }
         let mut buf = vec![0u64; (len as usize).div_ceil(8)];
-        if GetLogicalProcessorInformationEx(RelationAll, Some(buf.as_mut_ptr() as *mut _), &mut len).is_err() {
-            return Topology::default();
+        if len == 0
+            || GetLogicalProcessorInformationEx(RelationAll, Some(buf.as_mut_ptr() as *mut _), &mut len).is_err()
+        {
+            return vec![];
         }
-        parse_topology(std::slice::from_raw_parts(buf.as_ptr() as *const u8, len as usize))
+        std::slice::from_raw_parts(buf.as_ptr() as *const u8, len as usize).to_vec()
     }
+}
+
+pub fn topology() -> Topology {
+    parse_topology(&relations())
+}
+
+/// Tamanho dos caches L1 de dados, L2 e L3 que atendem um processador lógico.
+pub fn caches_of(group: u16, bit: u8) -> [u64; 3] {
+    let b = relations();
+    let mut out = [0; 3];
+    let mut o = 0;
+    while let (Some(kind), Some(size)) = (read_pod::<u32>(&b, o), read_pod::<u32>(&b, o + 4)) {
+        if size < 8 || o + size as usize > b.len() {
+            break;
+        }
+        let r = &b[o..o + size as usize];
+        // RelationCache; o tipo 1 é cache de instruções.
+        if kind == 2 && (1..=3).contains(&r[8]) && read_pod::<u32>(r, 16) != Some(1) {
+            let (mask, g) = (read_pod::<u64>(r, 40).unwrap_or(0), read_pod::<u16>(r, 48).unwrap_or(0));
+            if g == group && mask & (1 << bit) != 0 {
+                out[r[8] as usize - 1] = read_pod::<u32>(r, 12).unwrap_or(0) as u64;
+            }
+        }
+        o += size as usize;
+    }
+    out
+}
+
+/// Processador lógico em que os testes de uma só thread rodam: do tipo mais rápido e longe do primeiro, que
+/// atende a maioria das interrupções.
+pub fn best_cpu() -> (u16, u8) {
+    let class = topology().class_of;
+    let top = class.iter().copied().max().unwrap_or(0);
+    let all = super::win::processors();
+    let fast = |i: &usize| class.get(*i).is_none_or(|c| *c == top);
+    let i = (0..all.len()).filter(fast).step_by(2).nth(1).or_else(|| (0..all.len()).find(fast)).unwrap_or(0);
+    all.get(i).copied().unwrap_or((0, 0))
 }
 
 /// Percorre SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX.

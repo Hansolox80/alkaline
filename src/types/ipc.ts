@@ -849,6 +849,93 @@ export interface RamStatus {
   end: StressEnd | null
 }
 
+/* ───────────── Benchmarks ───────────── */
+
+export type BenchId = 'render' | 'scene' | 'physics' | 'memory' | 'disk' | 'ai'
+export type BenchQuality = 'low' | 'medium' | 'high' | 'ultra'
+
+export type BenchJob =
+  | { id: 'render'; mode: 'multi' | 'single' | 'both'; seconds: number }
+  | { id: 'scene'; width: number; height: number; quality: BenchQuality; seconds: number }
+  | { id: 'physics'; grains: number }
+  | { id: 'memory'; drive: string }
+  | { id: 'disk'; drive: string; sizeMb: number }
+  | { id: 'ai' }
+
+/** Opções que a janela da cena 3D recebe. */
+export interface BenchSceneOptions {
+  width: number
+  height: number
+  quality: BenchQuality
+  seconds: number
+}
+
+export interface Metric {
+  id: string
+  label: string
+  value: number
+  unit: string
+  /** Quanto menor, melhor. */
+  lower: boolean
+}
+
+export interface AiModel {
+  size: string
+  quant: string
+  bytes: number
+  /** Modelo, contexto e memória de trabalho. */
+  need: number
+  fit: 'gpu' | 'split' | 'ram' | 'no'
+  /** Parte do modelo na VRAM, de 0 a 1. */
+  onGpu: number
+  tokens: [min: number, max: number] | null
+}
+
+export interface BenchEntry {
+  ts: number
+  id: BenchId
+  config: string
+  /** Só resultados com a mesma chave são comparáveis. */
+  key: string
+  score: number | null
+  metrics: Metric[]
+  cpu: string
+  gpu: string | null
+  /** Tamanho do bloco em KB e latência em ns. */
+  curve?: [kb: number, ns: number][]
+  models?: AiModel[]
+}
+
+export interface BenchStatus {
+  running: boolean
+  id: BenchId | null
+  phase: string
+  progress: number
+  live: Metric[]
+  curve: [kb: number, ns: number][]
+  /** Muda quando há imagem nova. */
+  frame: number
+  result: BenchEntry | null
+  stopped: boolean
+  error: string | null
+}
+
+export interface BenchDrive {
+  letter: string
+  label: string
+  model: string | null
+  media: string | null
+  free: number
+  system: boolean
+}
+
+export interface BenchSetup {
+  drives: BenchDrive[]
+  threads: number
+  /** Placa dedicada usada no teste de IA. */
+  gpu: string | null
+}
+
 /** Uma seção que falhou traz `error` no lugar dos dados. */
 export type Section<T> = T | { error: string }
 
@@ -920,6 +1007,13 @@ export interface Commands {
   'ramtest.start': { args: { percent: number; passes: number }; res: null }
   'ramtest.status': { args: void; res: RamStatus }
   'ramtest.stop': { args: void; res: null }
+  'bench.setup': { args: void; res: BenchSetup }
+  'bench.start': { args: BenchJob; res: null }
+  'bench.status': { args: void; res: BenchStatus }
+  'bench.stop': { args: void; res: null }
+  'bench.beat': { args: { renderer: string; fps: number; progress: number; frames: number[]; error: string | null }; res: boolean }
+  'bench.results': { args: void; res: BenchEntry[] }
+  'bench.deleteResult': { args: { ts: number }; res: null }
 
   'network.info': { args: void; res: { adapter: NetAdapter | null } }
   'network.lagStart': { args: void; res: null }

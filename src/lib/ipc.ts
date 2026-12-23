@@ -33,9 +33,10 @@ async function tauriTransport(cmd: string, args: unknown): Promise<unknown> {
 }
 
 /** Só em desenvolvimento: fala com `alkaline.exe --devbridge` a partir de um navegador comum. */
+const bridgeUrl = () => `http://127.0.0.1:${new URLSearchParams(location.search).get('bridge') ?? '7099'}`
+
 async function bridgeTransport(cmd: string, args: unknown): Promise<unknown> {
-  const port = new URLSearchParams(location.search).get('bridge') ?? '7099'
-  const r = await fetch(`http://127.0.0.1:${port}/api`, {
+  const r = await fetch(`${bridgeUrl()}/api`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ cmd, args: args ?? null }),
@@ -57,6 +58,16 @@ export async function api<K extends Command>(cmd: K, ...rest: OptionalArgs<K>): 
   } catch (e) {
     throw toError(e)
   }
+}
+
+/** Imagem mais recente de um benchmark. Vem como bytes puros: largura, altura e pixels RGBA. */
+export async function benchFrame(): Promise<ImageData | null> {
+  let raw: ArrayBuffer
+  if (useBridge) raw = await (await fetch(`${bridgeUrl()}/frame`)).arrayBuffer()
+  else raw = await (await import('@tauri-apps/api/core')).invoke<ArrayBuffer>('frame')
+  if (raw.byteLength < 8) return null
+  const [w, h] = new Uint32Array(raw, 0, 2)
+  return new ImageData(new Uint8ClampedArray(raw, 8), w!, h!)
 }
 
 /** Verdadeiro enquanto a janela está visível. Minimizada, tudo que consulta o backend pausa. */
