@@ -120,10 +120,25 @@ fn piped() -> i32 {
 }
 
 /// O executável de versão final não tem console; aproveita o do terminal que o chamou.
+/// Ao anexar, o Windows troca a entrada e a saída pelas do console, então o que já ia para um arquivo ou para outro
+/// programa é devolvido ao lugar.
 fn attach_console() {
-    use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+    use windows::Win32::Storage::FileSystem::{GetFileType, FILE_TYPE_DISK, FILE_TYPE_PIPE};
+    use windows::Win32::System::Console::{
+        AttachConsole, GetStdHandle, SetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE, STD_INPUT_HANDLE,
+        STD_OUTPUT_HANDLE,
+    };
     unsafe {
+        let redirected = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|id| {
+            let h = GetStdHandle(id).ok().filter(|h| [FILE_TYPE_DISK, FILE_TYPE_PIPE].contains(&GetFileType(*h)));
+            (id, h)
+        });
         let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+        for (id, h) in redirected {
+            if let Some(h) = h {
+                let _ = SetStdHandle(id, h);
+            }
+        }
     }
 }
 

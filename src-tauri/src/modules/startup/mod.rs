@@ -5,6 +5,7 @@ mod sources;
 
 use crate::core::rollback::Change;
 use crate::core::sys::tasks;
+use crate::core::win::boot_time_ms;
 use crate::core::{eventlog, ApiError, Ctx, Res};
 use impact::Impact;
 use serde::{Deserialize, Serialize};
@@ -51,6 +52,8 @@ pub struct Boot {
     total_ms: u64,
     /// Depois de a área de trabalho aparecer, até o PC ficar ocioso.
     after_desktop_ms: u64,
+    /// É da vez em que o PC ligou agora. O Windows não mede todas e pode passar meses sem medir.
+    current: bool,
 }
 
 pub fn list(ctx: &Arc<Ctx>, _: ()) -> Res<List> {
@@ -81,7 +84,9 @@ fn boot() -> Option<Boot> {
     let l = eventlog::query("Microsoft-Windows-Diagnostics-Performance/Operational", "*[System[EventID=100]]", 1);
     let e = l.ok()?.into_iter().next()?;
     let n = |k: &str| e.data.get(k)?.parse::<u64>().ok();
-    Some(Boot { ts: e.ts, total_ms: n("BootTime")?, after_desktop_ms: n("BootPostBootTime")? })
+    // A medição é gravada alguns minutos depois de ligar. A folga cobre acertos do relógio.
+    let current = e.ts + 60_000 >= boot_time_ms();
+    Some(Boot { ts: e.ts, total_ms: n("BootTime")?, after_desktop_ms: n("BootPostBootTime")?, current })
 }
 
 #[derive(Deserialize)]

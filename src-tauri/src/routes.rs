@@ -316,12 +316,22 @@ mod tests {
     /// Repete `f` depois de um aquecimento e acusa o que cresceu a cada volta.
     fn measure(name: &str, warm: usize, times: usize, leaks: &mut Vec<String>, f: impl Fn()) {
         (0..warm).for_each(|_| f());
-        let (t, a) = (std::time::Instant::now(), resources());
-        (0..times).for_each(|_| f());
-        let ms = t.elapsed().as_millis() as usize / times;
-        let d: Vec<i64> = resources().iter().zip(a).map(|(b, a)| b - a).collect();
-        println!("{name:<22} {ms:>5} ms  handles {:+} threads {:+} gdi {:+} user {:+}", d[0], d[1], d[2], d[3]);
-        if d.iter().any(|d| *d >= times as i64) {
+        let round = || {
+            let (t, a) = (std::time::Instant::now(), resources());
+            (0..times).for_each(|_| f());
+            let ms = t.elapsed().as_millis() as usize / times;
+            let d: Vec<i64> = resources().iter().zip(a).map(|(b, a)| b - a).collect();
+            println!("{name:<22} {ms:>5} ms  handles {:+} threads {:+} gdi {:+} user {:+}", d[0], d[1], d[2], d[3]);
+            d
+        };
+        let grew = |d: &[i64]| d.iter().any(|d| *d >= times as i64);
+        let mut d = round();
+        if grew(&d) {
+            // Algo que começou a trabalhar em segundo plano cresce uma vez; um vazamento cresce de novo.
+            std::thread::sleep(std::time::Duration::from_secs(4));
+            d = round();
+        }
+        if grew(&d) {
             leaks.push(format!("{name}: {d:?}"));
         }
     }

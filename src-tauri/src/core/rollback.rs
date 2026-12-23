@@ -67,6 +67,8 @@ pub enum Change {
         name: String,
         before: Option<f64>,
         after: Option<f64>,
+        #[serde(default)]
+        unit: gpuctl::Unit,
     },
     /// Entrada da rede local liberada no Firewall do Windows para um programa.
     Firewall {
@@ -113,7 +115,8 @@ impl Change {
 
     pub fn gpu_limit(gpu: &str, after: Option<f64>) -> Res<Self> {
         let g = gpuctl::find(gpu)?;
-        Ok(Self::GpuLimit { gpu: gpu.into(), before: g.applied(), name: g.name, after })
+        let unit = g.limit.as_ref().map(|l| l.unit).unwrap_or_default();
+        Ok(Self::GpuLimit { gpu: gpu.into(), before: g.applied(), name: g.name, after, unit })
     }
 
     /// Uma alteração para cada placa com limite ajustável. `f` devolve o novo valor; `None` = padrão da placa.
@@ -121,8 +124,9 @@ impl Change {
         Ok(gpuctl::list()?
             .into_iter()
             .filter_map(|g| {
-                let after = f(g.limit.as_ref()?);
-                Some(Self::GpuLimit { before: g.applied(), gpu: g.key, name: g.name, after })
+                let l = g.limit.as_ref()?;
+                let (after, unit) = (f(l), l.unit);
+                Some(Self::GpuLimit { before: g.applied(), gpu: g.key, name: g.name, after, unit })
             })
             .collect())
     }
@@ -166,7 +170,7 @@ impl Change {
                 devices::backup(instance_id, backup)?;
                 devices::remove(instance_id)
             }
-            Self::GpuLimit { gpu, after, .. } => gpuctl::set_limit(gpu, *after),
+            Self::GpuLimit { gpu, after, unit, .. } => gpuctl::set_limit(gpu, *after, *unit),
             Self::Firewall { app, .. } => firewall::allow(app),
         }
     }
@@ -187,7 +191,7 @@ impl Change {
             Self::ScheduledTask { path, before, .. } => tasks::set_enabled(path, *before),
             Self::TaskDefinition { path, before, .. } => tasks::define(path, before.as_deref()),
             Self::Device { instance_id, backup, .. } => devices::restore(instance_id, backup),
-            Self::GpuLimit { gpu, before, .. } => gpuctl::set_limit(gpu, *before),
+            Self::GpuLimit { gpu, before, unit, .. } => gpuctl::set_limit(gpu, *before, *unit),
             Self::Firewall { app, blocked } => firewall::disallow(app, *blocked),
         }
     }
@@ -614,7 +618,8 @@ mod tests {
 
     #[test]
     fn limite_de_gpu_expira_ao_reiniciar() {
-        let c = Change::GpuLimit { gpu: "g".into(), name: "GPU".into(), before: None, after: Some(90.0) };
+        let unit = gpuctl::Unit::Watts;
+        let c = Change::GpuLimit { gpu: "g".into(), name: "GPU".into(), before: None, after: Some(90.0), unit };
         let e = |id, boot| Entry {
             id,
             ts: 0,

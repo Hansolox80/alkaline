@@ -215,11 +215,15 @@ fn apply(ctx: &Ctx, level: Level) -> Res<Store> {
 /// Uma placa que recusa o limite não impede o modo: a CPU e as outras placas continuam limitadas, e a tela avisa.
 fn limit_gpus(ctx: &Ctx, level: Level, s: &mut Store) {
     s.gpu_error = None;
-    for g in gpuctl::list().unwrap_or_default() {
-        let Some(l) = g.limit else { continue };
-        let v = l.at(level.gpu()).min(l.current);
-        let title = format!("Modo Eco: {} até {}", g.name, l.show(v));
-        match Change::gpu_limit(&g.key, Some(v)).and_then(|c| ctx.rollback.apply(MODULE, &title, c)) {
+    for g in gpuctl::list().unwrap_or_default().into_iter().filter(|g| g.limit.is_some()) {
+        let limited = gpuctl::or_by_clock(|| {
+            let g = gpuctl::find(&g.key)?;
+            let l = g.limit.ok_or_else(|| ApiError::unsupported(g.note.unwrap_or_default()))?;
+            let v = l.at(level.gpu()).min(l.current);
+            let title = format!("Modo Eco: {} até {}", g.name, l.show(v));
+            ctx.rollback.apply(MODULE, &title, Change::gpu_limit(&g.key, Some(v))?)
+        });
+        match limited {
             Ok(id) => s.entries.extend(id),
             Err(e) => s.gpu_error = Some(format!("A {} não aceitou o limite. {}", g.name, e.message)),
         }

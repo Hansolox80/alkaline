@@ -132,8 +132,22 @@ Limitações conhecidas do ambiente: sem hardware AMD, sem driver PawnIO e sem c
 - Instalação e remoção em silêncio: arquivos, Registro, atalhos e inicialização ficaram iguais aos de antes.
 - 36 pacotes de driver lidos, 4 dispositivos com problema encontrados, mini-widget nos três tamanhos.
 
+**Validado no Alienware (modo completo, com `scripts/hw/admin.mjs`)**
+- Temperaturas e ventoinhas do firmware da Alienware: a rotação sobe no teste (CPU de 2310 para 3316 rpm, GPU de 2583 para 3512) e volta ao automático.
+- FPS: 134,9 medidos contra 135,9 entregues pelo programa de teste; 1% low de 36,0 contra 34,3.
+- Latência por driver, disco por programa (31,9 MB/s vistos em uma gravação de 32), saúde dos SSDs, lista de falhas e limpeza.
+- Agendamento de GPU e Modo Eco ligados e desfeitos, com o Windows idêntico no fim. Nenhum processo, sessão ou arquivo sobrou.
+
+**Corrigido depois disso**
+- Todo acesso à internet falhava no Windows de verdade: a sessão era fechada antes de ler a resposta, e o Windows cancela a leitura. No Wine funcionava. Afetava a Central de Drivers, o bufferbloat, o HowManyFPS e o instalador do WebView2.
+- A RTX 3060 do notebook informa uma faixa em watts, mas recusa a mudança. O app agora percebe e limita o clock, também no Modo Eco e nos perfis.
+- O gráfico de latência alternava com zeros, porque o Windows entrega os eventos em lotes. Agora cada evento entra na hora em que aconteceu.
+- Uma medição antiga do tempo de inicialização parecia ser da última; o consumo da RAM aparecia como 0 W em processadores que não o medem.
+- Pela linha de comando, entrada e saída redirecionadas se perdiam.
+- O nome do programa sumia na tela de Inicialização com a janela estreita.
+
 **Ainda sem validação em hardware**
-- Modo completo (Administrador): sensores profundos com o driver PawnIO, reforço das ventoinhas da Alienware, limite da RTX 3060, FPS e latência por evento. `scripts/hw/admin.mjs` confere tudo isso em cerca de 2 minutos e devolve o PC ao original.
+- O limite de clock da GPU aplicado de verdade e o driver PawnIO (temperatura por núcleo e tempos da RAM).
 - Placas AMD (ADLX), iCUE e Chroma com hardware, display externo em porta serial e a instalação do WebView2 em um Windows 10 sem ele.
 - Sem assinatura digital: o SmartScreen avisa na primeira abertura.
 

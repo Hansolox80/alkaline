@@ -1,23 +1,25 @@
 //! Controles das placas de vídeo: limite de energia (ou de clock) e ventoinhas.
 //!
 //! NVIDIA usa a NVML e AMD a ADLX, ambas carregadas só quando alguém abre uma tela de ajuste.
-//! Em muitos notebooks o fabricante bloqueia o limite em watts; ali o controle possível é o de clock.
+//! Em muitos notebooks o fabricante bloqueia o limite em watts; ali o controle possível é o de clock. Alguns drivers só
+//! contam isso na hora de mudar, e por isso cada valor guardado leva junto a sua unidade.
 
 use super::error::{ApiError, Res};
 use super::lease::Leased;
 use super::providers::adlx::{Adlx, FanState};
 use super::providers::gpu::{enumerate, Adapter, Vendor};
-use super::providers::nvml::{clock, Nvml};
+use super::providers::nvml::{clock, Nvml, PowerLimits};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Unit {
     /// Consumo máximo da placa.
+    #[default]
     Watts,
     /// Variação sobre o limite de fábrica (AMD).
     Percent,
@@ -128,8 +130,90 @@ struct Libs {
 }
 
 static LIBS: Leased<Libs> = Leased::new(Duration::from_secs(30));
-/// A NVML não informa o limite de clock em vigor; vale o último que o alkaline aplicou.
-static CLOCKS: Mutex<Option<HashMap<String, f64>>> = Mutex::new(None);
+/// Menor clock que o alkaline aceita como limite.
+const MIN_MHZ: f64 = 300.0;
+
+/// O que a NVML só conta na hora de mudar.
+#[derive(Clone, Copy, PartialEq)]
+enum Known {
+    /// Recusa watts e aceita o clock, com este limite em vigor.
+    ByClock(Option<f64>),
+    /// Recusa os dois.
+    Locked,
+}
+
+static KNOWN: Mutex<BTreeMap<String, Known>> = Mutex::new(BTreeMap::new());
+
+/// Uma placa NVIDIA. Separada da NVML para que as recusas possam ser testadas sem a placa.
+trait Board {
+    fn power_limits(&self) -> Option<PowerLimits>;
+    /// Maior clock do núcleo; `None` quando o driver não tem o controle de clock.
+    fn top_clock(&self) -> Option<f64>;
+    fn set_watts(&self, watts: f64) -> Res<()>;
+    /// `None` libera o clock.
+    fn set_clock(&self, mhz: Option<f64>) -> Res<()>;
+}
+
+struct Card<'a>(&'a Nvml, usize);
+
+impl Board for Card<'_> {
+    fn power_limits(&self) -> Option<PowerLimits> {
+        self.0.power_limits(self.1)
+    }
+    fn top_clock(&self) -> Option<f64> {
+        self.0.max_clock(self.1, clock::GRAPHICS).filter(|m| *m > 600.0 && self.0.can_limit_clock())
+    }
+    fn set_watts(&self, watts: f64) -> Res<()> {
+        self.0.set_power_limit(self.1, watts)
+    }
+    fn set_clock(&self, mhz: Option<f64>) -> Res<()> {
+        mhz.map_or_else(|| self.0.unlock_clocks(self.1), |v| self.0.limit_clock(self.1, v))
+    }
+}
+
+fn nvidia_limit(b: &dyn Board, key: &str) -> Option<Limit> {
+    let known = KNOWN.lock().get(key).copied();
+    let watts = b.power_limits().filter(|_| known.is_none());
+    if let Some((p, (min, max))) = watts.and_then(|p| Some((p, p.range_w?))) {
+        let default = p.default_w.unwrap_or(max);
+        let min = watts_floor(min, default);
+        return Some(Limit { unit: Unit::Watts, min, max, default, current: p.current_w, step: 1.0 });
+    }
+    let applied = match known {
+        Some(Known::Locked) => return None,
+        Some(Known::ByClock(v)) => v,
+        None => None,
+    };
+    let max = b.top_clock()?;
+    let current = applied.filter(|v| (MIN_MHZ..=max).contains(v)).unwrap_or(max);
+    Some(Limit { unit: Unit::Mhz, min: MIN_MHZ, max, default: max, current, step: 15.0 })
+}
+
+/// `limit` é o que [`nvidia_limit`] acabou de responder.
+fn set_nvidia(b: &dyn Board, key: &str, limit: &Limit, v: f64) -> Res<()> {
+    let learn = |k| KNOWN.lock().insert(key.into(), k);
+    if limit.unit == Unit::Watts {
+        // Sem o piso de segurança: um limite menor, posto por outro programa, volta exatamente como estava.
+        let (min, max) = b.power_limits().and_then(|p| p.range_w).unwrap_or((limit.min, limit.max));
+        let r = b.set_watts(v.clamp(min, max));
+        if b.top_clock().is_some() && r.as_ref().is_err_and(is_refusal) {
+            learn(Known::ByClock(None));
+            return Err(ApiError::unsupported(
+                "O fabricante bloqueou o limite em watts desta placa. O controle agora é pelo clock máximo: escolha o \
+                 valor de novo.",
+            ));
+        }
+        return r;
+    }
+    let v = Some(limit.fit(v)).filter(|v| *v < limit.default);
+    let r = b.set_clock(v);
+    match &r {
+        Ok(()) => learn(Known::ByClock(v)),
+        Err(e) if is_refusal(e) => learn(Known::Locked),
+        Err(_) => None,
+    };
+    r
+}
 
 fn libs() -> Res<Arc<Libs>> {
     LIBS.get(|| {
@@ -173,24 +257,17 @@ fn describe(l: &Libs, a: &Adapter) -> GpuCtl {
     let mut g =
         GpuCtl { key: key(a), name: a.name.clone(), vendor: a.vendor, limit: None, enforced_w: None, note: None };
     if let (Some(n), Some(i)) = (&l.nvml, a.nvml) {
-        let p = n.power_limits(i);
         g.enforced_w = n.enforced_limit_w(i);
-        let ranged = p.and_then(|p| Some((p, p.range_w.filter(|r| r.1 > r.0)?)));
-        if let Some((p, (min, max))) = ranged {
-            let default = p.default_w.unwrap_or(max);
-            let min = watts_floor(min, default);
-            g.limit = Some(Limit { unit: Unit::Watts, min, max, default, current: p.current_w, step: 1.0 });
-        } else if let Some(max) = n.max_clock(i, clock::GRAPHICS).filter(|m| *m > 600.0 && n.can_limit_clock()) {
-            let current = CLOCKS.lock().as_ref().and_then(|c| c.get(&g.key).copied()).unwrap_or(max);
-            g.limit = Some(Limit { unit: Unit::Mhz, min: 300.0, max, default: max, current, step: 15.0 });
-            g.note = Some(
+        g.limit = nvidia_limit(&Card(n, i), &g.key);
+        g.note = match g.limit.as_ref().map(|l| l.unit) {
+            Some(Unit::Mhz) => Some(
                 "O fabricante controla o limite em watts desta placa. O alkaline limita o clock, que também reduz \
                  consumo, calor e ruído."
                     .into(),
-            );
-        } else {
-            g.note = Some("O driver não permite ajustar o limite desta placa.".into());
-        }
+            ),
+            Some(_) => None,
+            None => Some("O driver não permite ajustar o limite desta placa.".into()),
+        };
     } else if let (Some(n), Some(i)) = (&l.adlx, a.adl) {
         match n.power_limit(i) {
             Ok((min, max, current, default)) => {
@@ -204,40 +281,40 @@ fn describe(l: &Libs, a: &Adapter) -> GpuCtl {
     g
 }
 
+/// Valor que a placa pode receber. O que foi guardado em outra unidade não serve: 120 W não podem virar 120 MHz.
+fn usable(l: &Limit, value: Option<f64>, unit: Unit) -> f64 {
+    value.filter(|_| l.unit == unit).unwrap_or(l.default)
+}
+
 /// Aplica um limite; `None` devolve o padrão da placa.
-pub fn set_limit(k: &str, value: Option<f64>) -> Res<()> {
+pub fn set_limit(k: &str, value: Option<f64>, unit: Unit) -> Res<()> {
+    if unit == Unit::Mhz {
+        KNOWN.lock().entry(k.into()).or_insert(Known::ByClock(None));
+    }
     let l = libs()?;
     let a = l.adapters.iter().find(|a| key(a) == k).ok_or_else(missing)?;
     let g = describe(&l, a);
     let limit = g.limit.ok_or_else(|| ApiError::unsupported(g.note.unwrap_or_default()))?;
-    let v = value.map_or(limit.default, |v| limit.fit(v));
-    match (limit.unit, &l.nvml, &l.adlx) {
-        (Unit::Watts, Some(n), _) => n.set_power_limit(a.nvml.ok_or_else(missing)?, v),
-        (Unit::Percent, _, Some(n)) => n.set_power_limit(a.adl.ok_or_else(missing)?, v),
-        (Unit::Mhz, Some(n), _) => {
-            let i = a.nvml.ok_or_else(missing)?;
-            let full = v >= limit.default;
-            if full {
-                n.unlock_clocks(i)?;
-            } else {
-                n.limit_clock(i, v)?;
-            }
-            let mut c = CLOCKS.lock();
-            let c = c.get_or_insert_default();
-            if full {
-                c.remove(k);
-            } else {
-                c.insert(k.into(), v);
-            }
-            Ok(())
-        }
+    let v = usable(&limit, value, unit);
+    match (&l.nvml, a.nvml, &l.adlx, a.adl) {
+        (Some(n), Some(i), _, _) => set_nvidia(&Card(n, i), k, &limit, v),
+        (_, _, Some(n), Some(i)) => n.set_power_limit(i, limit.fit(v)),
         _ => Err(missing()),
     }
 }
 
-/// Informa o clock que já estava limitado quando o app abriu (o driver não conta).
-pub fn remember_clock(k: &str, mhz: f64) {
-    CLOCKS.lock().get_or_insert_default().insert(k.into(), mhz);
+fn is_refusal(e: &ApiError) -> bool {
+    e.code == "unsupported"
+}
+
+/// Tenta de novo quando a placa recusa watts: a partir da recusa, o mesmo pedido passa a ser feito pelo clock.
+pub fn or_by_clock<T>(f: impl Fn() -> Res<T>) -> Res<T> {
+    f().or_else(|e| if is_refusal(&e) { f() } else { Err(e) })
+}
+
+/// O histórico e os ajustes salvos sabem o que o driver não conta: que a placa é controlada pelo clock e com que limite.
+pub fn remember_clock(k: &str, mhz: Option<f64>) {
+    KNOWN.lock().insert(k.into(), Known::ByClock(mhz));
 }
 
 pub fn fans() -> Res<Vec<GpuFan>> {
@@ -303,6 +380,7 @@ pub fn release_fan(k: &str, fan: u32, original: Option<&FanState>) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
 
     #[test]
     fn piso_seguro_em_watts() {
@@ -356,9 +434,105 @@ mod tests {
     }
 
     #[test]
+    fn valor_de_outra_unidade_vira_o_padrao() {
+        let mhz = limit(Unit::Mhz, 300.0, 2100.0, 2100.0, 15.0);
+        assert_eq!(usable(&mhz, Some(450.0), Unit::Watts), 2100.0);
+        assert_eq!(usable(&mhz, Some(1470.0), Unit::Mhz), 1470.0);
+        assert_eq!(usable(&mhz, None, Unit::Mhz), 2100.0);
+        let w = limit(Unit::Watts, 46.0, 130.0, 115.0, 1.0);
+        assert_eq!(usable(&w, Some(1470.0), Unit::Mhz), 115.0);
+    }
+
+    /// Placa de mentira: o que ela recusa e o que está valendo nela.
+    #[derive(Default)]
+    struct Fake {
+        range: Option<(f64, f64)>,
+        refuses_watts: bool,
+        refuses_clock: bool,
+        watts: Cell<f64>,
+        clock: Cell<Option<f64>>,
+    }
+
+    impl Board for Fake {
+        fn power_limits(&self) -> Option<PowerLimits> {
+            Some(PowerLimits { current_w: self.watts.get(), default_w: Some(115.0), range_w: self.range })
+        }
+        fn top_clock(&self) -> Option<f64> {
+            Some(2100.0)
+        }
+        fn set_watts(&self, watts: f64) -> Res<()> {
+            if self.refuses_watts {
+                return Err(ApiError::unsupported("não"));
+            }
+            self.watts.set(watts);
+            Ok(())
+        }
+        fn set_clock(&self, mhz: Option<f64>) -> Res<()> {
+            if self.refuses_clock {
+                return Err(ApiError::unsupported("não"));
+            }
+            self.clock.set(mhz);
+            Ok(())
+        }
+    }
+
+    /// O mesmo pedido que o Modo Eco e os perfis fazem.
+    fn ask(b: &Fake, key: &str, fraction: Option<f64>) -> Res<Limit> {
+        or_by_clock(|| {
+            let l = nvidia_limit(b, key).ok_or_else(|| ApiError::unsupported("sem controle"))?;
+            set_nvidia(b, key, &l, fraction.map_or(l.default, |f| l.at(f)))
+        })?;
+        Ok(nvidia_limit(b, key).unwrap())
+    }
+
+    #[test]
+    fn placa_de_mesa_usa_watts_e_volta_ao_valor_exato() {
+        let b = Fake { range: Some((10.0, 130.0)), watts: Cell::new(30.0), ..Default::default() };
+        let l = nvidia_limit(&b, "mesa").unwrap();
+        assert_eq!((l.unit, l.min, l.max, l.current), (Unit::Watts, 46.0, 130.0, 30.0));
+        assert_eq!(ask(&b, "mesa", Some(0.7)).unwrap().current, 81.0);
+        // 30 W, posto por outro programa, está abaixo do piso do alkaline.
+        set_nvidia(&b, "mesa", &l, 30.0).unwrap();
+        assert_eq!(b.watts.get(), 30.0);
+    }
+
+    #[test]
+    fn notebook_que_nao_aceita_watts_usa_o_clock() {
+        // Informa a recusa logo: a faixa nem aparece.
+        let b = Fake { refuses_watts: true, ..Default::default() };
+        assert_eq!(nvidia_limit(&b, "a").unwrap().unit, Unit::Mhz);
+        assert_eq!(ask(&b, "a", Some(0.7)).unwrap().current, 1470.0);
+        assert_eq!(b.clock.get(), Some(1470.0));
+        assert_eq!(ask(&b, "a", None).unwrap().current, 2100.0);
+        assert_eq!(b.clock.get(), None);
+        // Só recusa na hora de mudar: a segunda tentativa já vai pelo clock.
+        let b = Fake { range: Some((1.0, 130.0)), refuses_watts: true, watts: Cell::new(115.0), ..Default::default() };
+        assert_eq!(nvidia_limit(&b, "b").unwrap().unit, Unit::Watts);
+        assert_eq!(ask(&b, "b", Some(0.7)).unwrap().unit, Unit::Mhz);
+        assert_eq!(b.clock.get(), Some(1470.0));
+    }
+
+    #[test]
+    fn placa_que_recusa_tudo_fica_sem_controle() {
+        let b = Fake { refuses_watts: true, refuses_clock: true, ..Default::default() };
+        assert!(ask(&b, "c", Some(0.7)).is_err());
+        assert!(nvidia_limit(&b, "c").is_none());
+    }
+
+    #[test]
+    fn so_a_recusa_ganha_uma_segunda_tentativa() {
+        let calls = Cell::new(0);
+        let r: Res<()> = or_by_clock(|| {
+            calls.set(calls.get() + 1);
+            Err(ApiError::new("driver ocupado"))
+        });
+        assert!(r.is_err() && calls.get() == 1);
+    }
+
+    #[test]
     fn placa_ausente_gera_erro_claro() {
         assert!(find("10de:0000@9").is_err());
-        assert!(set_limit("10de:0000@9", None).is_err());
+        assert!(set_limit("10de:0000@9", None, Unit::Watts).is_err());
         assert!(fans().unwrap().is_empty());
     }
 }

@@ -81,7 +81,7 @@ function Limiter({ r, l, refresh }: { r: GpuTuning; l: Limit; refresh: () => Pro
   const send = async (value: number | null) => {
     setBusy(true)
     try {
-      await api('tuning.set', { gpu: r.key, value, keep: value !== null && keep })
+      await api('tuning.set', { gpu: r.key, value, unit: l.unit, keep: value !== null && keep })
       toast.ok(value === null ? 'A placa voltou ao limite de fábrica.' : `Limite aplicado: ${show(l, value)}.`)
     } catch (e) {
       fail(e)

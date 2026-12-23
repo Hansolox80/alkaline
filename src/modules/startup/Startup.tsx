@@ -2,7 +2,7 @@ import { CalendarClock, FolderOpen, Rocket, Store, Undo2, type LucideIcon } from
 import { useMemo, useState } from 'react'
 import { Badge, Card, cn, Empty, IconButton, Note, Page, Resolve, SearchInput, Segmented, Stat, Table, Td, Th, Toggle, Tr } from '@/components/ui'
 import { fail } from '@/lib/fail'
-import { dateTime, duration, fold, num, plural, size } from '@/lib/format'
+import { date, dateTime, duration, fold, num, plural, size } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import type { StartupItem, StartupList } from '@/types/ipc'
 
@@ -13,6 +13,13 @@ const SOURCES: Record<StartupItem['source'], { label: string; icon: LucideIcon; 
   app: { label: 'Microsoft Store', icon: Store, tip: 'Aplicativo da Microsoft Store com início automático' },
 }
 const IMPACT = { low: 'Baixo', medium: 'Médio', high: 'Alto' } as const
+
+/** O Windows não mede todas as vezes, então uma medição antiga precisa dizer que é antiga. */
+function bootHint({ boot, impactNeedsAdmin }: StartupList): string {
+  if (!boot) return impactNeedsAdmin ? 'Medido pelo Windows, lido só como Administrador' : 'O Windows ainda não mediu'
+  if (!boot.current) return `Medição de ${date(boot.ts)}. O Windows não mediu as seguintes.`
+  return `${duration(boot.afterDesktopMs)} depois da área de trabalho, em ${dateTime(boot.ts)}`
+}
 
 export default function StartupPage() {
   const q = useApi('startup.list')
@@ -56,7 +63,7 @@ function Content({ first, onChange }: { first: StartupList; onChange: () => Prom
         <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">
           <Stat label="Abrem com o Windows" value={num(on.length)} hint={plural(d.items.length - on.length, 'desativado', 'desativados')} />
           <Stat label="Impacto alto" value={d.impactNeedsAdmin ? '—' : num(heavy)} hint={d.impactNeedsAdmin ? 'Medição do Windows, lida só como Administrador' : 'Mais de 1 s de CPU ou 3 MB de disco'} />
-          <Stat label="Última inicialização" value={d.boot ? duration(d.boot.totalMs) : '—'} hint={d.boot ? `${duration(d.boot.afterDesktopMs)} depois da área de trabalho, em ${dateTime(d.boot.ts)}` : d.impactNeedsAdmin ? 'Medida pelo Windows, lida só como Administrador' : 'O Windows ainda não mediu'} />
+          <Stat label="Tempo de inicialização" value={d.boot ? duration(d.boot.totalMs) : '—'} hint={bootHint(d)} />
           <Stat label="Programa removido" value={num(missing)} hint="Entradas que sobraram de desinstalações" />
         </div>
       </Card>
@@ -106,8 +113,8 @@ function Row({ i, busy, onSet }: { i: StartupItem; busy: boolean; onSet: (on: bo
   return (
     <Tr className={cn(!i.enabled && 'text-mute')}>
       <Td className="w-full max-w-0">
-        <div className="flex items-center gap-2">
-          <span className="truncate font-medium">{i.name}</span>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="max-w-full truncate font-medium">{i.name}</span>
           {i.missing && (
             <Badge tone="warn" tip="O programa não está mais no disco. Pode desativar sem perder nada.">
               Programa removido

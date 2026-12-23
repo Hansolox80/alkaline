@@ -123,6 +123,12 @@ src-tauri/examples/quadros.rs   programa de teste com FPS conhecido, para confer
 - **Antivírus e backup seguram arquivos** por instantes: leia e grave dados só por `core::paths` (`read_json`, `write_atomic`),
   que tentam de novo e gravam um de cada vez. Histórico de restauração que não abre bloqueia qualquer mudança no Windows.
 - **Acesso negado** só vira `requires_admin` se o app ainda não estiver elevado (`error::denied_code`).
+- **O Wine perdoa o que o Windows não perdoa**: rode `cargo test` também em um Windows de verdade. Exemplo: o WinHTTP cancela
+  a leitura quando a sessão ou a conexão fecha, por isso `core::http::Response` segura as duas até o fim.
+- **`AttachConsole`** troca a entrada e a saída redirecionadas pelas do console; `cli.rs` devolve as originais.
+- **ETW em tempo real entrega em lotes**, cerca de uma vez por segundo: use a hora do evento (`Event::qpc`), não a da chegada.
+- **Limite em watts nos notebooks**: a NVML informa a faixa, mas desde o driver 530 a NVIDIA recusa a mudança. `core::gpuctl`
+  passa para o limite de clock, e todo limite guardado leva a sua unidade.
 
 - **Arquivos ao lado do exe** (`sensors\`, `icue\`): só por `core::paths::beside_exe`. Procurar também na pasta do código ou na
   pasta atual, em release, deixaria qualquer programa trocar um executável que roda como Admin.

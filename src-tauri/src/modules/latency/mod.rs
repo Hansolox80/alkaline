@@ -15,14 +15,17 @@ use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use windows::core::GUID;
 use windows::Win32::System::Diagnostics::Etw::{EVENT_TRACE_FLAG, EVENT_TRACE_FLAG_DPC, EVENT_TRACE_FLAG_INTERRUPT};
 use windows::Win32::System::Threading::*;
 
 const PERF_INFO: GUID = GUID::from_u128(0xce1dbfb4_137e_4da6_87b0_3f59aa102cbc);
-const BUCKET: Duration = Duration::from_millis(500);
+/// Cada ponto do gráfico, e quantos ficam guardados.
+const SLOT_MS: i64 = 500;
 const KEEP: usize = 240;
+/// O Windows entrega os eventos em lotes, cerca de uma vez por segundo. Um ponto só aparece depois de receber os seus.
+const BATCH_MS: i64 = 2000;
 
 #[derive(Clone, Copy, Default)]
 struct Stat {
@@ -46,29 +49,87 @@ struct Peak {
     wake: f64,
 }
 
-#[derive(Default)]
 struct Acc {
     started_ms: u64,
+    /// Contador do Windows no início, em ms. O que aconteceu antes de zerar não conta, mesmo que seja entregue depois.
+    since: i64,
     /// Por endereço da rotina; o nome do driver é resolvido só na consulta.
     dpc: HashMap<u64, Stat>,
     isr: HashMap<u64, Stat>,
-    now: Peak,
     max: Peak,
     over_1ms: u64,
-    series: VecDeque<(u64, Peak)>,
+    /// Número do primeiro intervalo de `series`; os outros são consecutivos.
+    first: i64,
+    series: VecDeque<Peak>,
+}
+
+/// Leitura do contador do Windows em milissegundos.
+fn ms(at: i64) -> i64 {
+    (at as i128 * 1000 / qpc_freq() as i128) as i64
+}
+
+/// Número do intervalo do gráfico que contém um instante, em ms do contador.
+fn slot(ms: i64) -> i64 {
+    ms / SLOT_MS
 }
 
 impl Acc {
-    fn event(&mut self, isr: bool, routine: u64, us: f64) {
-        let (map, now, max) = if isr {
-            (&mut self.isr, &mut self.now.isr, &mut self.max.isr)
-        } else {
-            (&mut self.dpc, &mut self.now.dpc, &mut self.max.dpc)
-        };
+    fn new() -> Self {
+        let since = ms(qpc());
+        Self {
+            started_ms: now_ms(),
+            since,
+            dpc: HashMap::new(),
+            isr: HashMap::new(),
+            max: Peak::default(),
+            over_1ms: 0,
+            first: slot(since),
+            series: VecDeque::new(),
+        }
+    }
+
+    fn peak(&mut self, slot: i64) -> Option<&mut Peak> {
+        // Depois de uma suspensão longa, tudo que havia já saiu do gráfico.
+        if slot - self.first > 2 * KEEP as i64 {
+            self.series.clear();
+            self.first = slot;
+        }
+        while self.first + (self.series.len() as i64) <= slot {
+            self.series.push_back(Peak::default());
+            if self.series.len() > KEEP {
+                self.series.pop_front();
+                self.first += 1;
+            }
+        }
+        self.series.get_mut(usize::try_from(slot - self.first).ok()?)
+    }
+
+    fn event(&mut self, at: i64, isr: bool, routine: u64, us: f64) {
+        if at < self.since {
+            return;
+        }
+        if let Some(p) = self.peak(slot(at)) {
+            let v = if isr { &mut p.isr } else { &mut p.dpc };
+            *v = v.max(us);
+        }
+        let (map, max) = if isr { (&mut self.isr, &mut self.max.isr) } else { (&mut self.dpc, &mut self.max.dpc) };
         map.entry(routine).or_default().add(us);
-        *now = now.max(us);
         *max = max.max(us);
         self.over_1ms += (us >= 1000.0) as u64;
+    }
+
+    fn wake(&mut self, slot: i64, us: f64) {
+        if let Some(p) = self.peak(slot) {
+            p.wake = p.wake.max(us);
+            self.max.wake = self.max.wake.max(us);
+        }
+    }
+
+    /// Intervalos já completos no instante `now`, com o fim de cada um em ms Unix.
+    fn done(&self, now: i64) -> Vec<(u64, Peak)> {
+        let ready = usize::try_from(slot(now) - self.first).unwrap_or(0);
+        let end = |i: usize| (self.first + i as i64 + 1) * SLOT_MS - self.since;
+        self.series.iter().take(ready).enumerate().map(|(i, p)| (self.started_ms + end(i) as u64, *p)).collect()
     }
 }
 
@@ -81,13 +142,13 @@ struct Live {
 
 impl Live {
     fn start() -> Res<Self> {
-        let acc = Arc::new(Mutex::new(Acc { started_ms: now_ms(), ..Default::default() }));
+        let acc = Arc::new(Mutex::new(Acc::new()));
         let sink = acc.clone();
         let us = 1e6 / qpc_freq() as f64;
         let flags = EVENT_TRACE_FLAG(EVENT_TRACE_FLAG_DPC.0 | EVENT_TRACE_FLAG_INTERRUPT.0);
         let etw = Session::kernel("dpc", flags, move |e| {
             if let Some((isr, routine, t)) = decode(e, us) {
-                sink.lock().event(isr, routine, t);
+                sink.lock().event(ms(e.qpc), isr, routine, t);
             }
         });
         // Sem os eventos do Windows ainda há a medição própria; a tela explica o que falta.
@@ -132,8 +193,7 @@ fn probe(acc: &Mutex<Acc>, stop: &AtomicBool) {
         let timer = CreateWaitableTimerExW(None, None, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0)
             .or_else(|_| CreateWaitableTimerExW(None, None, 0, TIMER_ALL_ACCESS.0));
         let Ok(timer) = timer.map(Handle) else { return };
-        let mut bucket = Instant::now();
-        let mut peak = 0f64;
+        let (mut open, mut peak) = (slot(ms(qpc())), 0f64);
         while !stop.load(Ordering::Relaxed) {
             let due = -10_000i64;
             let t0 = qpc();
@@ -141,18 +201,11 @@ fn probe(acc: &Mutex<Acc>, stop: &AtomicBool) {
                 return;
             }
             WaitForSingleObject(timer.raw(), 100);
-            peak = peak.max((qpc() - t0) as f64 * us - 1000.0);
-            if bucket.elapsed() >= BUCKET {
-                bucket = Instant::now();
-                let mut a = acc.lock();
-                a.now.wake = peak;
-                a.max.wake = a.max.wake.max(peak);
-                let p = std::mem::take(&mut a.now);
-                a.series.push_back((now_ms(), p));
-                if a.series.len() > KEEP {
-                    a.series.pop_front();
-                }
-                peak = 0.0;
+            let now = qpc();
+            peak = peak.max((now - t0) as f64 * us - 1000.0);
+            if slot(ms(now)) != open {
+                acc.lock().wake(open, peak);
+                (open, peak) = (slot(ms(now)), 0.0);
             }
         }
     }
@@ -235,9 +288,9 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     let detailed = live.etw.is_some();
     let (elapsed_ms, max, over, series, stats) = {
         let a = live.acc.lock();
-        let series: Vec<_> = a.series.iter().copied().collect();
+        let late = if detailed { BATCH_MS } else { 0 };
         let stats: Vec<(u64, Stat)> = a.dpc.iter().chain(&a.isr).map(|(k, v)| (*k, *v)).collect();
-        (now_ms().saturating_sub(a.started_ms), a.max, a.over_1ms, series, stats)
+        (now_ms().saturating_sub(a.started_ms), a.max, a.over_1ms, a.done(ms(qpc()) - late), stats)
     };
     let col = |f: fn(&Peak) -> f64| series.iter().map(|(_, p)| f(p)).collect::<Vec<_>>();
     let worst = max.dpc.max(max.isr);
@@ -304,7 +357,7 @@ fn describe(path: &str) -> crate::core::win::FileInfo {
 /// Zera os acumulados sem interromper a sessão.
 pub fn reset(_: &Arc<Ctx>, _: ()) -> Res<()> {
     if let Some(l) = LIVE.peek() {
-        *l.acc.lock() = Acc { started_ms: now_ms(), ..Default::default() };
+        *l.acc.lock() = Acc::new();
     }
     Ok(())
 }
@@ -359,10 +412,39 @@ mod tests {
     }
 
     #[test]
+    fn cada_evento_entra_no_intervalo_em_que_aconteceu() {
+        let mut a = Acc::new();
+        let start = (slot(a.since) + 1) * SLOT_MS;
+        // Um lote com dois segundos de eventos, entregue de uma vez, depois da medição própria.
+        a.wake(slot(start + 3 * SLOT_MS), 50.0);
+        for (i, us) in [10.0, 20.0, 1500.0, 40.0].into_iter().enumerate() {
+            a.event(start + i as i64 * SLOT_MS, false, 7, us);
+        }
+        a.event(start, true, 9, 5.0);
+        // Aconteceu antes de zerar e chegou depois.
+        a.event(a.since - 1, false, 7, 9000.0);
+        let done = a.done(start + 4 * SLOT_MS);
+        let n = done.len();
+        assert_eq!(done[n - 4..].iter().map(|x| x.1.dpc).collect::<Vec<_>>(), [10.0, 20.0, 1500.0, 40.0]);
+        assert_eq!((done[n - 4].1.isr, done[n - 1].1.wake), (5.0, 50.0));
+        assert!(done.windows(2).all(|w| w[1].0 - w[0].0 == 500), "{:?}", done.iter().map(|d| d.0).collect::<Vec<_>>());
+        assert_eq!((a.max.dpc, a.over_1ms, a.dpc[&7].count), (1500.0, 1, 4));
+        // O intervalo aberto ainda não aparece.
+        assert_eq!(a.done(start + 3 * SLOT_MS).len(), n - 1);
+        // Uma noite suspenso: recomeça, sem criar um intervalo para cada meio segundo.
+        a.wake(slot(start) + 100_000, 1.0);
+        assert_eq!(a.series.len(), 1);
+        for i in 0..KEEP as i64 + 50 {
+            a.wake(slot(start) + 100_000 + i, 1.0);
+        }
+        assert_eq!(a.series.len(), KEEP);
+    }
+
+    #[test]
     fn mede_sem_admin_e_para_ao_soltar() {
         let l = Live::start().unwrap();
         std::thread::sleep(Duration::from_millis(1300));
-        assert!(!l.acc.lock().series.is_empty());
+        assert!(!l.acc.lock().done(ms(qpc())).is_empty());
         let stop = l.stop.clone();
         drop(l);
         assert!(stop.load(Ordering::Relaxed));

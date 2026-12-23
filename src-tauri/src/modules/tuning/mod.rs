@@ -2,7 +2,7 @@
 //!
 //! O driver esquece o limite quando o PC reinicia. Com "manter", o alkaline aplica de novo ao abrir em modo completo.
 
-use crate::core::gpuctl::{self, GpuCtl, Preset};
+use crate::core::gpuctl::{self, GpuCtl, Preset, Unit};
 use crate::core::paths::{read_json, write_json};
 use crate::core::rollback::{Change, Entry};
 use crate::core::{ApiError, Ctx, Res};
@@ -21,7 +21,14 @@ const SETTLE: Duration = Duration::from_secs(8);
 #[serde(default)]
 struct Store {
     /// Limites que devem voltar a valer depois de reiniciar, por placa.
-    keep: BTreeMap<String, f64>,
+    keep: BTreeMap<String, Kept>,
+}
+
+/// A unidade acompanha o valor: um driver novo pode passar a recusar watts, e 120 W não podem virar 120 MHz.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+struct Kept {
+    value: f64,
+    unit: Unit,
 }
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -99,6 +106,8 @@ pub struct SetArgs {
     gpu: String,
     /// `None` devolve o padrão da placa.
     value: Option<f64>,
+    /// Unidade do limite mostrado na tela.
+    unit: Unit,
     /// Aplicar de novo depois de reiniciar o PC.
     #[serde(default)]
     keep: bool,
@@ -110,9 +119,9 @@ pub fn set(ctx: &Arc<Ctx>, a: SetArgs) -> Res<Vec<Row>> {
     if let Some(why) = latest(ctx, &a.gpu).and_then(|e| holder(&e.module)) {
         return Err(ApiError::invalid(why));
     }
-    let v = apply(ctx, &a.gpu, a.value)?;
+    let applied = apply(ctx, &a.gpu, a.value.map(|value| Kept { value, unit: a.unit }))?;
     let mut s = store(ctx);
-    match v.filter(|_| a.keep) {
+    match applied.filter(|_| a.keep) {
         Some(v) => s.keep.insert(a.gpu, v),
         None => s.keep.remove(&a.gpu),
     };
@@ -121,10 +130,13 @@ pub fn set(ctx: &Arc<Ctx>, a: SetArgs) -> Res<Vec<Row>> {
 }
 
 /// Troca o limite partindo sempre do original, para o histórico ter uma só linha por placa.
-fn apply(ctx: &Ctx, key: &str, value: Option<f64>) -> Res<Option<f64>> {
+fn apply(ctx: &Ctx, key: &str, want: Option<Kept>) -> Res<Option<Kept>> {
     let g = gpuctl::find(key)?;
     let l = g.limit.ok_or_else(|| ApiError::unsupported(g.note.unwrap_or_default()))?;
-    let v = value.map(|v| l.fit(v)).filter(|v| (v - l.default).abs() >= l.step / 2.0);
+    if want.is_some_and(|w| w.unit != l.unit) {
+        return Err(ApiError::invalid("O controle desta placa mudou de unidade. Escolha o limite de novo."));
+    }
+    let v = want.map(|w| l.fit(w.value)).filter(|v| (v - l.default).abs() >= l.step / 2.0);
     let ours = |e: &Entry| e.module == MODULE && matches!(&e.change, Change::GpuLimit { gpu, .. } if gpu == key);
     if let (_, Some(e)) = {
         let (n, errors) = ctx.rollback.revert_where(ours);
@@ -137,19 +149,15 @@ fn apply(ctx: &Ctx, key: &str, value: Option<f64>) -> Res<Option<f64>> {
         None => format!("{} no limite de fábrica", g.name),
     };
     ctx.rollback.apply(MODULE, &title, Change::gpu_limit(key, v)?)?;
-    Ok(v)
+    Ok(v.map(|value| Kept { value, unit: l.unit }))
 }
 
 /// Reaplica os limites que a pessoa pediu para manter.
 pub fn start(ctx: &Arc<Ctx>) {
-    // O driver não conta qual é o limite de clock em vigor; o histórico conta.
-    let mut seen = vec![];
-    for e in ctx.rollback.list().into_iter().filter(Entry::is_active) {
-        if let Change::GpuLimit { gpu, after: Some(v), .. } = e.change {
-            if !seen.contains(&gpu) {
-                gpuctl::remember_clock(&gpu, v);
-                seen.push(gpu);
-            }
+    // Do mais antigo para o mais novo: vale o último limite aplicado em cada placa.
+    for e in ctx.rollback.list().into_iter().rev().filter(Entry::is_active) {
+        if let Change::GpuLimit { gpu, after, unit: Unit::Mhz, .. } = e.change {
+            gpuctl::remember_clock(&gpu, after);
         }
     }
     let keep = store(ctx).keep;
@@ -160,9 +168,12 @@ pub fn start(ctx: &Arc<Ctx>) {
     let _ = std::thread::Builder::new().name("limite-gpu".into()).spawn(move || {
         std::thread::sleep(SETTLE);
         let _g = LOCK.lock();
-        for (gpu, v) in keep {
+        for (gpu, k) in keep {
             if latest(&ctx, &gpu).is_none() {
-                if let Err(e) = apply(&ctx, &gpu, Some(v)) {
+                if k.unit == Unit::Mhz {
+                    gpuctl::remember_clock(&gpu, None);
+                }
+                if let Err(e) = apply(&ctx, &gpu, Some(k)) {
                     eprintln!("alkaline: o limite de {gpu} não voltou: {e}");
                 }
             }
@@ -182,7 +193,8 @@ mod tests {
             .unwrap()
             .iter()
             .all(|r| r.ctl.limit.is_some() || (r.levels.is_empty() && r.ctl.note.is_some())));
-        let e = set(&ctx, SetArgs { gpu: "10de:0000@9".into(), value: Some(100.0), keep: true });
+        let args = SetArgs { gpu: "10de:0000@9".into(), value: Some(100.0), unit: Unit::Watts, keep: true };
+        let e = set(&ctx, args);
         assert!(e.is_err());
         assert!(store(&ctx).keep.is_empty(), "uma falha não pode ficar gravada para a próxima abertura");
     }

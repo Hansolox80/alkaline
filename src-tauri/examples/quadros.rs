@@ -1,19 +1,22 @@
-//! Programa de teste com ritmo de quadros conhecido, para conferir o medidor de FPS no PC real.
+//! Programa de teste para conferir medições no PC real.
 //!   cargo run --release --example quadros -- [FPS] [segundos]
-//! Um quadro a cada 50 demora quatro vezes mais, para o 1% low também ter um valor conhecido.
-//! No fim, escreve em JSON o que entregou, calculado como o medidor calcula.
+//! Uma janela com ritmo de quadros conhecido, para o medidor de FPS. Um quadro a cada 50 demora quatro vezes mais, para
+//! o 1% low também ter um valor conhecido. No fim, escreve em JSON o que entregou, calculado como o medidor calcula.
+//!   cargo run --release --example quadros -- carga [segundos]
+//! Ocupa por inteiro a placa com mais memória própria, sem janela, para conferir o limite de clock.
 
 use alkaline_lib::core::frametimes::smoothness;
 use std::time::{Duration, Instant};
-use windows::core::{w, Result, PCWSTR};
+use windows::core::{w, Interface, Result, BOOL, PCWSTR};
 use windows::Win32::Foundation::{HMODULE, HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
-use windows::Win32::Graphics::Direct3D11::{
-    D3D11CreateDeviceAndSwapChain, ID3D11Device, ID3D11Texture2D, D3D11_CREATE_DEVICE_FLAG, D3D11_SDK_VERSION,
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN};
+use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{
-    DXGI_PRESENT, DXGI_SWAP_CHAIN_DESC, DXGI_SWAP_EFFECT_FLIP_DISCARD, DXGI_USAGE_RENDER_TARGET_OUTPUT,
+    CreateDXGIFactory1, IDXGIAdapter, IDXGIAdapter1, IDXGIFactory1, DXGI_PRESENT, DXGI_SWAP_CHAIN_DESC,
+    DXGI_SWAP_EFFECT_FLIP_DISCARD, DXGI_USAGE_RENDER_TARGET_OUTPUT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -37,8 +40,62 @@ fn wait_until(t: Instant) {
     }
 }
 
+/// Reduz uma textura grande várias vezes seguidas: trabalho gráfico comum, do início ao fim do tempo pedido.
+unsafe fn load(seconds: f64) -> Result<()> {
+    let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
+    let adapters = (0..).map_while(|i| factory.EnumAdapters1(i).ok());
+    let memory = |a: &IDXGIAdapter1| a.GetDesc1().map_or(0, |d| d.DedicatedVideoMemory);
+    let adapter = adapters.max_by_key(memory).map(|a| a.cast::<IDXGIAdapter>()).transpose()?;
+    let (mut device, mut gpu) = (None, None);
+    D3D11CreateDevice(
+        adapter.as_ref(),
+        D3D_DRIVER_TYPE_UNKNOWN,
+        HMODULE::default(),
+        D3D11_CREATE_DEVICE_FLAG(0),
+        None,
+        D3D11_SDK_VERSION,
+        Some(&mut device),
+        None,
+        Some(&mut gpu),
+    )?;
+    let (device, gpu) = (device.unwrap(), gpu.unwrap());
+    let desc = D3D11_TEXTURE2D_DESC {
+        Width: 4096,
+        Height: 4096,
+        ArraySize: 1,
+        Format: DXGI_FORMAT_R16G16B16A16_FLOAT,
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+        MiscFlags: D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32,
+        ..Default::default()
+    };
+    let (mut texture, mut view, mut done) = (None, None, None);
+    device.CreateTexture2D(&desc, None, Some(&mut texture))?;
+    device.CreateShaderResourceView(texture.as_ref().unwrap(), None, Some(&mut view))?;
+    let event = D3D11_QUERY_DESC { Query: D3D11_QUERY_EVENT, MiscFlags: 0 };
+    device.CreateQuery(&event, Some(&mut done))?;
+    let (view, done, start) = (view.unwrap(), done.unwrap(), Instant::now());
+    let mut rounds = 0u32;
+    while start.elapsed().as_secs_f64() < seconds {
+        (0..16).for_each(|_| gpu.GenerateMips(&view));
+        gpu.End(&done);
+        // Espera a placa terminar, para a fila não crescer sem limite.
+        let mut ready = BOOL(0);
+        while !ready.as_bool() {
+            gpu.GetData(&done, Some((&raw mut ready).cast()), size_of::<BOOL>() as u32, 0)?;
+            std::thread::yield_now();
+        }
+        rounds += 16;
+    }
+    println!("{{\"rounds\":{rounds}}}");
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let arg = |i: usize, or: f64| std::env::args().nth(i).and_then(|a| a.parse().ok()).unwrap_or(or);
+    if std::env::args().nth(1).as_deref() == Some("carga") {
+        return unsafe { load(arg(2, 6.0)) };
+    }
     let (fps, seconds) = (arg(1, 144.0), arg(2, 12.0));
     let class: PCWSTR = w!("alkaline-quadros");
     unsafe {

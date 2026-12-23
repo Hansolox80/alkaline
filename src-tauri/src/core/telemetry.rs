@@ -599,7 +599,7 @@ fn native_rows(s: &Snapshot, cpu: &CpuSampler, bats: &[Battery]) -> Vec<Reading>
         ));
     }
     for (n, w) in cpu.energy_rails() {
-        v.push(Reading::new(format!("cpu/rail/{n}"), hw, rail_name(&n), Kind::Power, SensorValue::of(w), W));
+        v.push(Reading::new(format!("cpu/rail/{n}"), hw, rail_name(&n), Kind::Power, rail_power(&n, w), W));
     }
     for (n, t) in cpu.thermal_zones() {
         let short = n.trim_start_matches(r"\_TZ.").to_string();
@@ -637,6 +637,15 @@ fn native_rows(s: &Snapshot, cpu: &CpuSampler, bats: &[Battery]) -> Vec<Reading>
     v
 }
 
+/// Memória ligada sempre gasta energia: zero quer dizer que o processador não mede esse canal.
+fn rail_power(n: &str, w: f64) -> SensorValue {
+    if w == 0.0 && n.to_uppercase().ends_with("_DRAM") {
+        SensorValue::Unsupported
+    } else {
+        SensorValue::of(w)
+    }
+}
+
 fn rail_name(n: &str) -> String {
     let u = n.to_uppercase();
     let s = u.rsplit('_').next().unwrap_or(&u);
@@ -658,6 +667,14 @@ mod tests {
         let mut s = Snapshot::default();
         s.cpu.power_w = SensorValue::from_opt(cpu, SensorValue::Unsupported);
         s
+    }
+
+    #[test]
+    fn canal_de_memoria_sem_medicao_nao_vira_zero_watt() {
+        assert!(matches!(rail_power("RAPL_Package0_DRAM", 0.0), SensorValue::Unsupported));
+        assert_eq!(rail_power("RAPL_Package0_DRAM", 2.5).get(), Some(2.5));
+        // Vídeo integrado desligado gasta zero de verdade.
+        assert_eq!(rail_power("RAPL_Package0_PP1", 0.0).get(), Some(0.0));
     }
 
     #[test]

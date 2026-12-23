@@ -72,7 +72,7 @@ async function sensors() {
   }
   const live = await read('app.live', { since: 0 })
   save('agora.json', live?.snapshot)
-  log('CPU:', shown(live?.snapshot.cpu.temp), '°C,', shown(live?.snapshot.cpu.power), 'W')
+  log('CPU:', shown(live?.snapshot.cpu.temp), '°C,', shown(live?.snapshot.cpu.powerW), 'W')
   const memory = (await read('system.info'))?.memory
   log('tempos da RAM:', memory?.timings.map((t) => `${t.slot} ${t.text}`).join('; ') || 'nenhum')
 }
@@ -85,7 +85,8 @@ async function disks() {
     const w = windows.find((w) => w.id === disk.index)
     log('  no Windows:', w)
     if (num(smart.lifePct) === null) fail(`${disk.model}: sem vida útil mesmo como Administrador`)
-    if (w?.wear != null && num(smart.lifePct) !== null && !near(100 - w.wear, num(smart.lifePct), 1)) fail(`${disk.model}: a vida útil difere do Windows`)
+    // Em alguns SSDs o Windows responde desgaste zero sem ter lido nada, e então também não informa as horas.
+    if (w?.hours && w.wear != null && num(smart.lifePct) !== null && !near(100 - w.wear, num(smart.lifePct), 1)) fail(`${disk.model}: a vida útil difere do Windows`)
     if (w?.temp && num(smart.temp) !== null && !near(w.temp, num(smart.temp), 5)) fail(`${disk.model}: a temperatura difere do Windows`)
     if (w?.hours && num(smart.hours) !== null && !near(w.hours, num(smart.hours), 2)) fail(`${disk.model}: as horas diferem do Windows`)
   }
@@ -175,20 +176,43 @@ async function fps() {
 
 const smi = () => run('nvidia-smi', ['--query-gpu=name,power.limit,enforced.power.limit,power.default_limit,clocks.max.graphics', '--format=csv,noheader'])
 
+/** Maior clock da placa NVIDIA, em MHz, com a GPU ocupada por inteiro durante alguns segundos. */
+async function topClock() {
+  const p = spawn(resolve(frames), ['carga', '6'], { stdio: 'ignore' })
+  const over = new Promise((r) => p.on('exit', r))
+  let top = 0
+  while (p.exitCode === null && p.signalCode === null) {
+    top = Math.max(top, ...run('nvidia-smi', ['--query-gpu=clocks.gr', '--format=csv,noheader,nounits']).split(/\s+/).map(Number))
+    await Promise.race([sleep(200), over])
+  }
+  return top
+}
+
 async function gpu() {
   log('\n== Limite da GPU')
   for (const g of (await read('tuning.status')) ?? []) {
     log(g.name, '|', g.limit ?? g.note, '|', g.levels.map((l) => `${l.id} ${l.value}`).join(', '))
     const level = g.levels.find((l) => l.id === 'silent' && l.value !== g.limit?.default)
     if (!g.limit || !level) continue
+    // O driver não informa o limite de clock em vigor. A prova é o clock que a placa alcança com carga total.
+    const clock = g.limit.unit === 'mhz'
     const before = smi()
-    const now = (await read('tuning.set', { gpu: g.key, value: level.value, keep: false }))?.find((x) => x.key === g.key)
+    const free = clock && (await topClock())
+    const set = (value) => read('tuning.set', { gpu: g.key, value, unit: g.limit.unit, keep: false }).then((r) => r?.find((x) => x.key === g.key))
+    const now = await set(level.value)
     log('  com', level.value, g.limit.unit, '| no app', now?.limit.current, '|', smi())
     if (now && !near(now.limit.current, level.value, g.limit.step)) fail(`${g.name}: o limite não foi aplicado`)
-    await sleep(1500)
-    const back = (await read('tuning.set', { gpu: g.key, value: null, keep: false }))?.find((x) => x.key === g.key)
+    const held = clock && (await topClock())
+    if (!clock) await sleep(1500)
+    const back = await set(null)
     log('  devolvido:', back?.limit.current, '|', smi())
     if (smi() !== before || (back && !near(back.limit.current, g.limit.current, g.limit.step))) fail(`${g.name}: o limite não voltou ao original`)
+    if (!clock) continue
+    const after = await topClock()
+    log('  clock com carga total:', free, 'MHz antes,', held, 'com o limite,', after, 'depois')
+    if (now && held > level.value + g.limit.step) fail(`${g.name}: a placa passou do limite de clock`)
+    if (free <= level.value) log('  a placa não passa do limite nem sem ele: a conferência não prova nada')
+    if (near(held, after, g.limit.step) && free > level.value) fail(`${g.name}: o clock não voltou a subir`)
   }
 }
 

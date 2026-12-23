@@ -1205,7 +1205,8 @@ export interface StartupItem {
 
 export interface StartupList {
   items: StartupItem[]
-  boot: { ts: number; totalMs: number; afterDesktopMs: number } | null
+  /** `current`: medida da vez em que o PC ligou agora, e não de uma anterior. */
+  boot: { ts: number; totalMs: number; afterDesktopMs: number; current: boolean } | null
   impactNeedsAdmin: boolean
 }
 
@@ -1345,12 +1346,14 @@ export interface RunningApp {
 
 export type GpuPreset = 'silent' | 'balanced' | 'standard' | 'max'
 
+/** `watts` (consumo máximo), `percent` (variação sobre o padrão, AMD) ou `mhz` (clock máximo). */
+export type GpuLimitUnit = 'watts' | 'percent' | 'mhz'
+
 export interface GpuTuning {
   key: string
   name: string
   vendor: GpuVendor
-  /** `watts` (consumo máximo), `percent` (variação sobre o padrão, AMD) ou `mhz` (clock máximo). */
-  limit: { unit: 'watts' | 'percent' | 'mhz'; min: number; max: number; default: number; current: number; step: number } | null
+  limit: { unit: GpuLimitUnit; min: number; max: number; default: number; current: number; step: number } | null
   enforcedW: number | null
   note: string | null
   levels: { id: GpuPreset; value: number }[]
@@ -1776,7 +1779,7 @@ export interface Commands {
   'peripherals.keysReset': { args: void; res: null }
 
   'tuning.status': { args: void; res: GpuTuning[] }
-  'tuning.set': { args: { gpu: string; value: number | null; keep: boolean }; res: GpuTuning[] }
+  'tuning.set': { args: { gpu: string; value: number | null; unit: GpuLimitUnit; keep: boolean }; res: GpuTuning[] }
   'remote.status': { args: void; res: RemoteStatus }
   'remote.enable': { args: { on: boolean }; res: RemoteStatus }
   'remote.config': { args: { port?: number; restoreOnStart?: boolean }; res: RemoteStatus }

@@ -4,10 +4,16 @@
 use super::error::{ApiError, Res};
 use super::win::wide;
 use std::ffi::c_void;
+use std::sync::Arc;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Networking::WinHttp::*;
 
 struct H(*mut c_void);
+
+// SAFETY: os handles síncronos do WinHTTP não pertencem à thread que os criou, e a biblioteca aceita chamadas de
+// várias threads. Cada pedido é lido por uma só, porque `Response` exige acesso exclusivo.
+unsafe impl Send for H {}
+unsafe impl Sync for H {}
 
 impl H {
     fn check(p: *mut c_void) -> Res<Self> {
@@ -69,19 +75,24 @@ fn parse_url(url: &str) -> Res<Url> {
     Ok(Url { host: host.into(), port, path: path.into(), secure })
 }
 
-/// Conexão reutilizável com um servidor.
-pub struct Client {
+/// Sessão e conexão. Fechar qualquer uma das duas cancela os pedidos em andamento, então cada resposta também as
+/// segura até terminar de ser lida.
+struct Link {
     // A ordem importa: a conexão fecha antes da sessão.
     conn: H,
     _session: H,
+}
+
+/// Conexão reutilizável com um servidor.
+pub struct Client {
+    link: Arc<Link>,
     url: Url,
 }
 
-// SAFETY: handles síncronos do WinHTTP podem ser movidos entre threads; cada cliente é usado por uma.
-unsafe impl Send for Client {}
-
 pub struct Response {
+    // A ordem importa: o pedido fecha antes da conexão.
     req: H,
+    _link: Arc<Link>,
     pub status: u32,
 }
 
@@ -107,7 +118,7 @@ impl Client {
             WinHttpSetTimeouts(session.0, timeout_ms, timeout_ms, timeout_ms, timeout_ms).map_err(explain)?;
             let host = wide(&url.host);
             let conn = H::check(WinHttpConnect(session.0, PCWSTR(host.as_ptr()), url.port, 0))?;
-            Ok(Self { conn, _session: session, url })
+            Ok(Self { link: Arc::new(Link { conn, _session: session }), url })
         }
     }
 
@@ -116,7 +127,7 @@ impl Client {
         let flags = if self.url.secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
         unsafe {
             H::check(WinHttpOpenRequest(
-                self.conn.0,
+                self.link.conn.0,
                 PCWSTR(m.as_ptr()),
                 PCWSTR(p.as_ptr()),
                 PCWSTR::null(),
@@ -143,7 +154,7 @@ impl Client {
         Ok(req)
     }
 
-    fn receive(req: H) -> Res<Response> {
+    fn receive(&self, req: H) -> Res<Response> {
         unsafe {
             WinHttpReceiveResponse(req.0, std::ptr::null_mut()).map_err(explain)?;
             let mut status = 0u32;
@@ -157,7 +168,7 @@ impl Client {
                 std::ptr::null_mut(),
             )
             .map_err(explain)?;
-            Ok(Response { req, status })
+            Ok(Response { req, _link: self.link.clone(), status })
         }
     }
 
@@ -165,7 +176,7 @@ impl Client {
     pub fn request(&self, method: &str, path: &str, headers: &str, body: &[u8]) -> Res<Response> {
         let path = if path.is_empty() { &self.url.path } else { path };
         let req = self.send(self.open(method, path)?, headers, body, body.len() as u32)?;
-        Self::receive(req)
+        self.receive(req)
     }
 
     /// Envia `total` bytes em blocos. `on_sent` devolve `false` para interromper.
@@ -182,7 +193,7 @@ impl Client {
                 return Ok(false);
             }
         }
-        Ok(Self::receive(req)?.status < 300)
+        Ok(self.receive(req)?.status < 300)
     }
 }
 

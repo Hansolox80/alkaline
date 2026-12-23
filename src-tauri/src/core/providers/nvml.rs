@@ -8,6 +8,7 @@ type Dev = *mut c_void;
 type Ret = c_int;
 
 const OK: Ret = 0;
+const INVALID_ARGUMENT: Ret = 2;
 const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
 
 #[repr(C)]
@@ -105,7 +106,7 @@ unsafe impl Sync for Nvml {}
 pub struct PowerLimits {
     pub current_w: f64,
     pub default_w: Option<f64>,
-    /// Faixa aceita para alteração. Notebooks costumam não informar.
+    /// Faixa aceita para alteração. `None` quando o fabricante bloqueia o ajuste, comum em notebooks.
     pub range_w: Option<(f64, f64)>,
 }
 
@@ -256,13 +257,14 @@ impl Nvml {
         let d = self.devices.get(i)?.0;
         let w = |mw: c_uint| mw as f64 / 1000.0;
         let (mut lo, mut hi) = (0, 0);
-        let ranged = self.f.limit_range.as_ref().is_some_and(|f| unsafe { f(d, &mut lo, &mut hi) } == OK) && hi > 0;
+        let ranged = self.f.limit_range.as_ref().is_some_and(|f| unsafe { f(d, &mut lo, &mut hi) } == OK) && hi > lo;
         let read = |f| self.uint(i, f).filter(|v| *v > 0).map(w);
+        // Placas travadas pelo fabricante ainda informam a faixa, mas não o limite configurável: só o efetivo.
+        let configured = read(&self.f.limit);
         Some(PowerLimits {
-            // Em notebooks só o limite efetivo é legível; o configurável responde "não suportado".
-            current_w: read(&self.f.limit).or_else(|| read(&self.f.enforced_limit))?,
+            current_w: configured.or_else(|| read(&self.f.enforced_limit))?,
             default_w: read(&self.f.limit_default),
-            range_w: ranged.then(|| (w(lo), w(hi))),
+            range_w: configured.filter(|_| ranged).map(|_| (w(lo), w(hi))),
         })
     }
 
@@ -274,8 +276,14 @@ impl Nvml {
     /// Impede que o núcleo passe de `mhz`. Volta ao normal com [`Nvml::unlock_clocks`] ou ao reiniciar o PC.
     pub fn limit_clock(&self, i: usize, mhz: f64) -> Res<()> {
         let (d, f) = self.target(i, &self.f.lock_clocks)?;
-        // O mínimo zero deixa a placa economizar energia quando está ociosa.
-        check(unsafe { f(d, 0, mhz.round() as c_uint) }, "Limitar o clock da GPU")
+        let max = mhz.round() as c_uint;
+        // O mínimo zero deixa a placa economizar energia quando está ociosa. A documentação não garante que ele seja
+        // aceito; nesse caso vale o clock ocioso mais comum.
+        let r = match unsafe { f(d, 0, max) } {
+            INVALID_ARGUMENT => unsafe { f(d, 210.min(max), max) },
+            r => r,
+        };
+        check(r, "Limitar o clock da GPU")
     }
     pub fn unlock_clocks(&self, i: usize) -> Res<()> {
         let (d, f) = self.target(i, &self.f.unlock_clocks)?;
@@ -384,7 +392,7 @@ fn check(r: Ret, what: &str) -> Res<()> {
         OK => Ok(()),
         3 => Err(ApiError::unsupported(format!("{what}: o fabricante bloqueou este controle nesta placa."))),
         4 => Err(ApiError::denied(what)),
-        2 => Err(ApiError::invalid(format!("{what}: valor fora da faixa permitida."))),
+        INVALID_ARGUMENT => Err(ApiError::invalid(format!("{what}: valor fora da faixa permitida."))),
         15 => Err(ApiError::new(format!("{what}: a GPU foi desconectada."))),
         c => Err(ApiError::new(format!("{what}: a NVML retornou o erro {c}."))),
     }

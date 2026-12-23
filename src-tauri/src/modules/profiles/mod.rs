@@ -4,7 +4,7 @@
 //! O que foi alterado fica gravado antes de valer. Se o app fechar no meio, a devolução acontece na próxima abertura.
 
 use crate::core::dialogs::{pick, Pick};
-use crate::core::gpuctl::Preset;
+use crate::core::gpuctl::{self, Preset};
 use crate::core::paths::{read_json, write_json};
 use crate::core::rollback::Change;
 use crate::core::sys::power;
@@ -233,12 +233,15 @@ fn begin(ctx: &Arc<Ctx>, p: &Profile) {
 /// Devolve se algo mudou.
 fn limit_gpus(ctx: &Ctx, name: &str, level: Preset) -> Res<bool> {
     ctx.require_admin("O limite da placa de vídeo")?;
-    let mut changed = false;
-    for c in Change::gpu_limits(|l| level.value(l))? {
-        let title = format!("Limite da placa de vídeo durante {name}");
-        changed |= ctx.rollback.apply(MODULE, &title, c)?.is_some();
-    }
-    Ok(changed)
+    let title = format!("Limite da placa de vídeo durante {name}");
+    let changed = std::cell::Cell::new(false);
+    gpuctl::or_by_clock(|| {
+        for c in Change::gpu_limits(|l| level.value(l))? {
+            changed.set(ctx.rollback.apply(MODULE, &title, c)?.is_some() || changed.get());
+        }
+        Ok(())
+    })?;
+    Ok(changed.get())
 }
 
 /// "Discord.exe, chrome.exe"
