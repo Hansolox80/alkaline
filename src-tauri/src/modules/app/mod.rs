@@ -1,10 +1,11 @@
-//! Comandos do próprio aplicativo: telemetria viva, configurações, janela, elevação e histórico de alterações.
+//! Commands of the app itself: live telemetry, settings, window, elevation and change history.
 
 use crate::core::config::Config;
 use crate::core::rollback::Entry;
 use crate::core::telemetry::{Point, Snapshot};
 use crate::core::win::{reveal, shell_open};
 use crate::core::{autostart, dialogs, elevation, errlog, restore, ApiError, Ctx, Res};
+use crate::i18n::{msg, Text};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
@@ -14,17 +15,17 @@ use std::sync::Arc;
 pub struct Info {
     version: &'static str,
     elevated: bool,
-    /// O app roda com a conta de outra pessoa.
+    /// The app runs under someone else's account.
     other_account: Option<elevation::Accounts>,
     data_dir: String,
     started_ms: u64,
     webview: Option<String>,
     config: Config,
-    /// Alterações no Windows que ainda podem ser desfeitas.
+    /// Changes to Windows that can still be undone.
     active_changes: usize,
-    /// Registro de falhas internas, se houver alguma.
+    /// Log of internal failures, if there was any.
     error_log: Option<String>,
-    /// Cópia de um histórico de alterações que não pôde ser lido.
+    /// Copy of a change history that couldn't be read.
     lost_history: Option<String>,
 }
 
@@ -45,7 +46,7 @@ pub fn info(ctx: &Arc<Ctx>, _: ()) -> Res<Info> {
 
 #[derive(Deserialize)]
 pub struct LiveArgs {
-    /// Devolve só os pontos posteriores a este instante.
+    /// Returns only the points after this moment.
     #[serde(default)]
     since: u64,
 }
@@ -62,12 +63,12 @@ pub fn live(ctx: &Arc<Ctx>, a: LiveArgs) -> Res<Live> {
     Ok(Live { snapshot: ctx.hub.latest(), points })
 }
 
-/// Mescla só os campos enviados, para que duas telas não sobrescrevam uma à outra.
+/// Merges only the fields that were sent, so that two screens don't overwrite each other.
 pub fn set_config(ctx: &Arc<Ctx>, patch: Value) -> Res<Config> {
     let mut merged = serde_json::to_value(ctx.config()).map_err(|e| ApiError::new(e.to_string()))?;
     merge(&mut merged, patch);
     let new: Config =
-        serde_json::from_value(merged).map_err(|e| ApiError::invalid(format!("Configuração inválida: {e}")))?;
+        serde_json::from_value(merged).map_err(|e| ApiError::invalid(msg::app_bad_config(e.to_string())))?;
     let c = ctx.update_config(|c| *c = new)?;
     ctx.hub.set_interval(c.interval_ms);
     Ok(c)
@@ -94,7 +95,7 @@ pub fn elevate(ctx: &Arc<Ctx>, a: TabArgs) -> Res<()> {
         return Ok(());
     }
     elevation::relaunch_as_admin(&a.tab)?;
-    // A nova instância espera este processo terminar antes de assumir.
+    // The new instance waits for this process to end before taking over.
     if let Some(app) = ctx.app() {
         app.exit(0);
     }
@@ -107,12 +108,12 @@ pub struct WindowArgs {
 }
 
 pub fn window(ctx: &Arc<Ctx>, a: WindowArgs) -> Res<bool> {
-    let app = ctx.app().ok_or_else(|| ApiError::unsupported("Sem janela neste modo"))?;
+    let app = ctx.app().ok_or_else(|| ApiError::unsupported(msg::app_no_window()))?;
     crate::app::window_action(app, ctx, &a.action)
 }
 
 pub fn lab(ctx: &Arc<Ctx>, a: crate::app::Lab) -> Res<()> {
-    let app = ctx.app().ok_or_else(|| ApiError::unsupported("Sem janela neste modo"))?;
+    let app = ctx.app().ok_or_else(|| ApiError::unsupported(msg::app_no_window()))?;
     crate::app::open_lab(app, ctx, a)
 }
 
@@ -128,12 +129,12 @@ pub struct OpenArgs {
     target: String,
 }
 
-/// Só abre endereços HTTPS e telas do próprio Windows; nunca executa caminhos vindos da interface.
+/// Only opens HTTPS addresses and Windows' own screens; never runs paths that come from the interface.
 pub fn open(_: &Arc<Ctx>, a: OpenArgs) -> Res<()> {
     if is_safe_target(&a.target) {
         shell_open(&a.target)
     } else {
-        Err(ApiError::invalid("Este endereço não pode ser aberto pelo alkaline"))
+        Err(ApiError::invalid(msg::app_bad_target()))
     }
 }
 
@@ -163,7 +164,7 @@ pub fn reveal_path(_: &Arc<Ctx>, a: OpenArgs) -> Res<()> {
     reveal(std::path::Path::new(&a.target))
 }
 
-/// Pasta escolhida no seletor do Windows; `None` quando a pessoa cancela.
+/// Folder chosen in the Windows picker; `None` when the person cancels.
 pub fn pick_folder(_: &Arc<Ctx>, _: ()) -> Res<Option<std::path::PathBuf>> {
     dialogs::pick(dialogs::Pick::Folder)
 }
@@ -210,7 +211,7 @@ pub fn revert(ctx: &Arc<Ctx>, a: RevertArgs) -> Res<()> {
 #[derive(Serialize)]
 pub struct Reverted {
     count: usize,
-    errors: Vec<String>,
+    errors: Vec<Text>,
 }
 
 pub fn revert_all(ctx: &Arc<Ctx>, _: ()) -> Res<Reverted> {
@@ -224,14 +225,14 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn mescla_preserva_o_resto() {
+    fn merging_keeps_the_rest() {
         let mut a = json!({"x": 1, "o": {"a": 1, "b": 2}, "l": [1, 2]});
         merge(&mut a, json!({"o": {"b": 3}, "l": [9]}));
         assert_eq!(a, json!({"x": 1, "o": {"a": 1, "b": 3}, "l": [9]}));
     }
 
     #[test]
-    fn abre_apenas_alvos_seguros() {
+    fn opens_only_safe_targets() {
         for ok in ["https://www.nvidia.com/pt-br/drivers/", "ms-settings:display", "devmgmt.msc"] {
             assert!(is_safe_target(ok), "{ok}");
         }

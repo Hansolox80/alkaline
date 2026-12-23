@@ -1,7 +1,8 @@
-//! Física CPU: centenas de milhares de grãos que colidem entre si, com anteparos e rodas girando.
+//! CPU physics: hundreds of thousands of grains that collide with each other, with ledges and spinning wheels.
 //!
-//! Dinâmica por posições: a cada passo os grãos avançam, são ordenados em uma grade do tamanho de um grão e se
-//! empurram até não se sobrepor. A quantidade de passos é fixa: todo PC faz a mesma conta, só muda o tempo.
+//! Position-based dynamics: at each step the grains move forward, are sorted into a grid with cells the size of a grain
+//! and push each other until they no longer overlap. The number of steps is fixed: every PC does the same math, only
+//! the time changes.
 
 use super::pool::{Pool, Slots};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -12,11 +13,11 @@ const DT: f32 = 1.0 / 240.0;
 const GRAVITY: f32 = 2.0;
 const VMAX: f32 = 1.6;
 const ITERATIONS: usize = 2;
-/// Atrito entre grãos encostados.
+/// Friction between touching grains.
 const RUB: f32 = 0.35;
-/// Área ocupada pelos grãos, igual para qualquer quantidade.
+/// Area taken up by the grains, the same for any quantity.
 const FILL: f32 = 52.0;
-/// Tamanho da imagem.
+/// Size of the image.
 pub const VIEW: (usize, usize) = (960, 540);
 
 type P = [f32; 2];
@@ -34,7 +35,7 @@ struct Wheel {
     arms: usize,
 }
 
-/// Raio das pás.
+/// Radius of the blades.
 const ARM: f32 = 0.05;
 
 const BARS: [Bar; 10] = [
@@ -58,7 +59,7 @@ const WHEELS: [Wheel; 3] = [
 
 pub struct World {
     n: usize,
-    /// Diâmetro do grão, que também é o lado da célula.
+    /// Diameter of the grain, which is also the side of the cell.
     d: f32,
     cols: usize,
     rows: usize,
@@ -67,12 +68,12 @@ pub struct World {
     pos2: Vec<P>,
     prev2: Vec<P>,
     key: Vec<u32>,
-    /// Início de cada célula na lista ordenada.
+    /// Start of each cell in the sorted list.
     start: Vec<AtomicU32>,
     steps: u32,
 }
 
-/// Número pseudoaleatório de 0 a 1 a partir de um índice.
+/// Pseudorandom number from 0 to 1 from an index.
 fn noise(i: u32) -> f32 {
     let mut x = i.wrapping_mul(0x9E37_79B1) ^ 0x5BD1_E995;
     x = (x ^ (x >> 15)).wrapping_mul(0x85EB_CA77);
@@ -114,7 +115,7 @@ impl World {
         y * self.cols + x
     }
 
-    /// Direção de cada pá no instante atual.
+    /// Direction of each blade at the current instant.
     fn arms(&self) -> Vec<(usize, P)> {
         let t = self.steps as f32 * DT;
         let arm = |(w, wheel): (usize, &Wheel)| {
@@ -133,7 +134,7 @@ impl World {
         let cells = self.cols * self.rows;
         self.steps += 1;
 
-        // Avanço: a velocidade é a diferença entre a posição atual e a anterior.
+        // Moving forward: the speed is the difference between the current position and the previous one.
         {
             let far = (VMAX * DT).min(d * 0.95);
             let (pos, prev) = (Slots::new(&mut self.pos), Slots::new(&mut self.prev));
@@ -141,7 +142,7 @@ impl World {
             let seed = self.steps.wrapping_mul(7919);
             pool.each(n, 16384, |r| {
                 for i in r {
-                    // SAFETY: cada thread lê e escreve só os próprios índices.
+                    // SAFETY: each thread reads and writes only its own indexes.
                     unsafe {
                         let (p, q) = (now.get(i), old.get(i));
                         let (mut vx, mut vy) = (p[0] - q[0], p[1] - q[1] + GRAVITY * DT * DT);
@@ -153,7 +154,7 @@ impl World {
                         let mut to = [p[0] + vx, p[1] + vy];
                         let mut from = p;
                         if to[1] > H + d {
-                            // Saiu por baixo: volta como chuva no alto.
+                            // Left through the bottom: comes back as rain at the top.
                             let x = 0.3 + (W - 0.6) * noise(seed.wrapping_add(i as u32));
                             to = [x, -d * (1.0 + noise(i as u32))];
                             from = [x, to[1] - far * 0.5];
@@ -165,7 +166,7 @@ impl World {
             });
         }
 
-        // Ordenação por célula: contar, somar e distribuir.
+        // Sorting by cell: count, add up and distribute.
         let this = &*self;
         pool.each(cells + 1, 65536, |r| this.start[r].iter().for_each(|c| c.store(0, Relaxed)));
         let mut key = std::mem::take(&mut self.key);
@@ -174,7 +175,7 @@ impl World {
             pool.each(n, 16384, |r| {
                 for i in r {
                     let c = this.cell(this.pos[i]);
-                    // SAFETY: índice exclusivo desta thread.
+                    // SAFETY: index exclusive to this thread.
                     unsafe { key.set(i, c as u32) };
                     this.start[c].fetch_add(1, Relaxed);
                 }
@@ -188,7 +189,7 @@ impl World {
             pool.each(blocks, 1, |r| {
                 for b in r {
                     let part = &this.start[(b * size).min(cells + 1)..((b + 1) * size).min(cells + 1)];
-                    // SAFETY: um bloco por thread.
+                    // SAFETY: one block per thread.
                     unsafe { sums.set(b, part.iter().map(|c| c.load(Relaxed)).sum()) };
                 }
             });
@@ -216,7 +217,7 @@ impl World {
             pool.each(n, 16384, |r| {
                 for i in r {
                     let to = this.start[key[i] as usize].fetch_sub(1, Relaxed) as usize - 1;
-                    // SAFETY: o contador atômico entrega cada posição uma única vez.
+                    // SAFETY: the atomic counter hands out each position only once.
                     unsafe {
                         pos2.set(to, this.pos[i]);
                         prev2.set(to, this.prev[i]);
@@ -228,7 +229,7 @@ impl World {
         self.pos2 = std::mem::replace(&mut self.pos, pos2);
         self.prev2 = std::mem::replace(&mut self.prev, prev2);
 
-        // Colisões entre grãos e com o cenário.
+        // Collisions between grains and with the scenery.
         let arms = self.arms();
         for it in 0..ITERATIONS {
             let last = it + 1 == ITERATIONS;
@@ -246,7 +247,7 @@ impl World {
         }
     }
 
-    /// Resolve os contatos dos grãos de uma linha da grade. `prev` só é gravado na última iteração.
+    /// Solves the contacts of the grains of one row of the grid. `prev` is only written in the last iteration.
     fn solve_row(&self, y: usize, arms: &[(usize, P)], last: bool, out: &Slots<P>, prev: &Slots<P>) {
         let at = |c: usize| self.start[c].load(Relaxed) as usize;
         let (first, end) = (y * self.cols, (y + 1) * self.cols);
@@ -286,18 +287,19 @@ impl World {
                 }
                 let mut p = p;
                 if k > 0.0 {
-                    // Média das correções com sobre-relaxação: estável mesmo em pilhas altas.
+                    // Average of the corrections with over-relaxation: stable even in tall piles.
                     let w = 1.5 / k.max(2.0);
                     p = [p[0] + sx * w, p[1] + sy * w];
                 }
                 let hit = scenery(&mut p, d * 0.5, arms);
-                // SAFETY: cada linha da grade pertence a uma thread, e com ela os seus grãos.
+                // SAFETY: each row of the grid belongs to one thread, and its grains with it.
                 unsafe {
                     if last {
                         let q = self.prev[i];
                         let mut v = [p[0] - q[0], p[1] - q[1]];
                         if k > 0.0 {
-                            // Atrito entre grãos: a velocidade de cada um se aproxima da média dos vizinhos.
+                            // Friction between grains: the speed of each one moves towards the average of its
+                            // neighbors.
                             let m = [flow[0] / k, flow[1] / k];
                             v = [v[0] + (m[0] - v[0]) * RUB, v[1] + (m[1] - v[1]) * RUB];
                         }
@@ -311,14 +313,14 @@ impl World {
         }
     }
 
-    /// Grãos dentro da tela e com posição válida.
+    /// Grains inside the screen and with a valid position.
     #[cfg(test)]
     fn valid(&self) -> usize {
         let ok = |p: &&P| p[0] >= 0.0 && p[0] <= W && p[1] > -5.0 && p[1] < H + 1.0;
         self.pos.iter().filter(ok).count()
     }
 
-    /// Imagem RGBA: grãos mais claros são os mais rápidos.
+    /// RGBA image: the lighter grains are the faster ones.
     pub fn view(&self, pool: &Pool) -> Vec<u8> {
         const BAND: usize = 20;
         let (w, h) = VIEW;
@@ -326,7 +328,7 @@ impl World {
         let mut rgba = vec![0u32; w * h];
         let out = Slots::new(&mut rgba);
         let arms = self.arms();
-        // Quanto um grão cobre de um pixel.
+        // How much of a pixel a grain covers.
         let cover = (self.d * scale).powi(2) * 1.15;
         let fast = VMAX * DT;
         pool.each(h / BAND, 1, |r| {
@@ -366,7 +368,7 @@ impl World {
                             }
                         }
                         let px = u32::from_le_bytes([c[0] as u8, c[1] as u8, c[2] as u8, 255]);
-                        // SAFETY: cada faixa de linhas pertence a uma thread.
+                        // SAFETY: each strip of rows belongs to one thread.
                         unsafe { out.set((y0 + y) * w + x, px) };
                     }
                 }
@@ -376,7 +378,7 @@ impl World {
     }
 }
 
-/// Ponto mais próximo de um segmento: devolve o vetor até ele e a distância ao quadrado.
+/// Closest point of a segment: returns the vector to it and the squared distance.
 #[inline(always)]
 fn segment(p: P, a: P, b: P) -> (P, f32) {
     let (ab, ap) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
@@ -385,7 +387,7 @@ fn segment(p: P, a: P, b: P) -> (P, f32) {
     (v, v[0] * v[0] + v[1] * v[1])
 }
 
-/// Empurra o grão para fora das paredes, anteparos e pás. Devolve se houve contato.
+/// Pushes the grain out of the walls, ledges and blades. Returns whether there was contact.
 #[inline(always)]
 fn scenery(p: &mut P, r: f32, arms: &[(usize, P)]) -> bool {
     let mut hit = false;
@@ -420,7 +422,7 @@ fn scenery(p: &mut P, r: f32, arms: &[(usize, P)]) -> bool {
     hit
 }
 
-/// Distância até o cenário, negativa por dentro.
+/// Distance to the scenery, negative inside it.
 fn distance(p: P, arms: &[(usize, P)]) -> f32 {
     let bars = BARS.iter().map(|b| segment(p, b.a, b.b).1.sqrt() - b.r);
     let arms = arms.iter().map(|(i, dir)| {
@@ -436,7 +438,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nenhum_grao_se_perde() {
+    fn no_grain_is_lost() {
         let pool = Pool::new(3);
         let mut w = World::new(20_000);
         for _ in 0..240 {
@@ -448,9 +450,9 @@ mod tests {
         assert_eq!(v.len(), VIEW.0 * VIEW.1 * 4);
     }
 
-    /// Dois grãos sobrepostos se afastam até só encostar.
+    /// Two overlapping grains move apart until they only touch.
     #[test]
-    fn graos_nao_se_sobrepoem() {
+    fn grains_do_not_overlap() {
         let pool = Pool::new(2);
         let mut w = World::new(20_000);
         for _ in 0..400 {
@@ -468,6 +470,6 @@ mod tests {
                 }
             }
         }
-        assert!(deep < 400, "{deep} pares muito sobrepostos");
+        assert!(deep < 400, "{deep} pairs overlapping too much");
     }
 }

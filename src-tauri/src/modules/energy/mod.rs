@@ -1,9 +1,10 @@
-//! Consumo, custo estimado e saúde da bateria.
+//! Power draw, estimated cost and battery health.
 
 use crate::core::providers::battery::Battery;
 use crate::core::providers::Kind;
 use crate::core::telemetry::Power;
 use crate::core::{Ctx, Res, SensorValue};
+use crate::i18n::Text;
 use serde::Serialize;
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ pub struct Component {
 
 #[derive(Serialize)]
 pub struct Rail {
-    pub name: String,
+    pub name: Text,
     pub volts: SensorValue,
 }
 
@@ -26,10 +27,10 @@ pub struct Energy {
     pub on_ac: Option<bool>,
     pub power: Power,
     pub components: Vec<Component>,
-    /// Tensões da fonte (12 V, 5 V, 3,3 V), quando a placa-mãe expõe.
+    /// Power supply voltages (12 V, 5 V, 3.3 V), when the motherboard exposes them.
     pub rails: Vec<Rail>,
     pub batteries: Vec<Battery>,
-    /// Consumo assumido para as peças sem medidor, em W.
+    /// Power assumed for the parts without a meter, in W.
     pub base_watts: f64,
     pub base_auto: bool,
 }
@@ -46,7 +47,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Energy> {
         .lock()
         .list()
         .into_iter()
-        .filter(|r| r.reading.kind == Kind::Voltage && is_rail(&r.reading.name))
+        .filter(|r| r.reading.kind == Kind::Voltage && is_rail(&r.reading.name.to_string()))
         .map(|r| Rail { name: r.reading.name, volts: r.reading.value })
         .collect();
     Ok(Energy {
@@ -61,7 +62,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Energy> {
     })
 }
 
-/// Reconhece as linhas principais nos nomes dados pelo sensor ("+12V", "+5V", "3VCC").
+/// Recognizes the main rails in the names given by the sensor ("+12V", "+5V", "3VCC").
 fn is_rail(n: &str) -> bool {
     let n = n.to_uppercase().replace([' ', '+'], "").replace(',', ".");
     ["12V", "5V", "3.3V", "3VCC", "AVCC3", "5VSB", "3VSB"].iter().any(|k| n == *k || n.starts_with(&format!("{k}(")))
@@ -72,8 +73,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn linhas_da_fonte() {
+    fn power_supply_rails() {
         assert!(is_rail("+12V") && is_rail("+3.3V") && is_rail("3,3 V") && is_rail("5V"));
-        assert!(!is_rail("Vcore") && !is_rail("VID 12") && !is_rail("Tensão"));
+        assert!(!is_rail("Vcore") && !is_rail("VID 12") && !is_rail("Voltage"));
     }
 }

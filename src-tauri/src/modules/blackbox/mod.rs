@@ -1,13 +1,15 @@
-//! Caixa-Preta: guarda em disco os últimos 15 minutos de telemetria e explica o que acontecia antes
-//! de um reinício inesperado.
+//! Black Box: keeps the last 15 minutes of telemetry on disk and explains what was going on before an unexpected
+//! restart.
 
 mod ring;
 
 use crate::core::eventlog;
+use crate::core::fmt::{num, temp};
 use crate::core::reg::{self, Hive};
 use crate::core::telemetry::Snapshot;
 use crate::core::win::{boot_time_ms, now_ms};
 use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::{msg, Text};
 use parking_lot::Mutex;
 use ring::{Field, Record, Ring, FIELDS};
 use serde::{Deserialize, Serialize};
@@ -33,7 +35,7 @@ pub enum AnomalyKind {
 impl AnomalyKind {
     const ALL: [Self; 5] = [Self::CpuHot, Self::GpuHot, Self::HotspotHot, Self::RamFull, Self::VramFull];
 
-    /// (campo, limite de entrada, limite de saída). A folga evita contar oscilação como evento novo.
+    /// (field, limit to enter, limit to leave). The gap keeps oscillation from counting as a new event.
     fn rule(self) -> (Field, f32, f32) {
         match self {
             Self::CpuHot => (Field::CpuTemp, 97.0, 92.0),
@@ -49,7 +51,7 @@ impl AnomalyKind {
 pub struct Anomaly {
     pub ts: u64,
     pub kind: AnomalyKind,
-    /// Maior valor atingido durante o evento.
+    /// Highest value reached during the event.
     pub peak: f32,
 }
 
@@ -61,7 +63,7 @@ struct Recorder {
     flushed_ms: u64,
     anomalies: Vec<Anomaly>,
     active: [bool; 5],
-    error: Option<String>,
+    error: Option<Text>,
 }
 
 static REC: Mutex<Option<Recorder>> = Mutex::new(None);
@@ -130,7 +132,7 @@ impl Recorder {
     fn flush(&mut self) {
         if let Some(ring) = self.ring.as_mut() {
             if let Err(e) = ring.append(&self.pending) {
-                self.error = Some(format!("Gravação interrompida: {e}"));
+                self.error = Some(msg::blackbox_stopped(e.to_string()));
                 self.ring = None;
             }
         }
@@ -143,12 +145,12 @@ fn boot_id() -> u32 {
     reg::read_u32(Hive::Hklm, k, "BootId").unwrap_or(0)
 }
 
-/// O Windows reiniciou entre as duas sessões?
+/// Did Windows restart between the two sessions?
 fn rebooted(h: &ring::Header, id: u32, boot_ms: u64) -> bool {
     if h.boot_id != 0 && id != 0 {
         h.boot_id != id
     } else {
-        // Sem BootId, compara o horário de inicialização com folga para ajustes de relógio.
+        // Without BootId, compares the startup time with some slack for clock adjustments.
         h.boot_ms.abs_diff(boot_ms) > 60_000
     }
 }
@@ -164,7 +166,7 @@ pub fn start(ctx: &Arc<Ctx>) {
     });
 }
 
-/// Antes de sobrescrever o arquivo, guarda uma cópia se a sessão anterior terminou em queda do Windows.
+/// Before overwriting the file, keeps a copy if the previous session ended in a Windows crash.
 fn preserve_crash(ctx: &Ctx) {
     let path = ctx.paths.file(FILE);
     let Some((h, recs)) = ring::load(&path) else {
@@ -180,7 +182,7 @@ fn preserve_crash(ctx: &Ctx) {
     }
 }
 
-/// Arquivos de incidente, do mais antigo ao mais novo.
+/// Incident files, from oldest to newest.
 fn incident_files(dir: &Path) -> Vec<(u64, PathBuf)> {
     let mut v: Vec<(u64, PathBuf)> = std::fs::read_dir(dir)
         .into_iter()
@@ -204,10 +206,10 @@ fn set_recording(ctx: &Ctx, on: bool) {
             Ok(x) => {
                 r.ring = Some(x);
                 r.error = None;
-                // Aproveita o que já está em memória.
+                // Uses what is already in memory.
                 r.pending = r.recent.iter().copied().collect();
             }
-            Err(e) => r.error = Some(format!("Não foi possível criar o arquivo: {e}")),
+            Err(e) => r.error = Some(msg::blackbox_not_created(e.to_string())),
         }
     } else if !on {
         if let Some(mut x) = r.ring.take() {
@@ -217,7 +219,7 @@ fn set_recording(ctx: &Ctx, on: bool) {
     }
 }
 
-/// Marca o encerramento em ordem. Chamado ao sair e quando o Windows desliga.
+/// Marks an orderly end. Called on exit and when Windows shuts down.
 pub fn stop() {
     if let Some(r) = REC.lock().as_mut() {
         r.flush();
@@ -231,19 +233,19 @@ pub fn stop() {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     recording: bool,
-    error: Option<String>,
-    /// Quanto tempo já está coberto, até 15 min.
+    error: Option<Text>,
+    /// How much time is already covered, up to 15 min.
     covered_ms: u64,
     anomalies: Vec<Anomaly>,
     incidents: usize,
-    /// Incidente mais recente, se ocorreu nas últimas 24 h.
+    /// Most recent incident, if it happened in the last 24 h.
     recent_incident: Option<u64>,
 }
 
 pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     let files = incident_files(&ctx.paths.dir("blackbox"));
     let g = REC.lock();
-    let r = g.as_ref().ok_or_else(|| ApiError::new("A Caixa-Preta não foi iniciada"))?;
+    let r = g.as_ref().ok_or_else(|| ApiError::new(msg::blackbox_not_started()))?;
     Ok(Status {
         recording: r.ring.is_some(),
         error: r.error.clone(),
@@ -257,7 +259,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     })
 }
 
-/// Séries por campo, alinhadas a `ts`.
+/// Series by field, aligned to `ts`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Series {
@@ -319,7 +321,7 @@ pub fn enable(ctx: &Arc<Ctx>, a: EnableArgs) -> Res<()> {
 #[derive(Serialize)]
 pub struct IncidentBrief {
     id: u64,
-    /// Instante do último registro antes da queda.
+    /// Moment of the last record before the crash.
     ts: u64,
 }
 
@@ -337,18 +339,18 @@ pub struct IncidentArgs {
 
 #[derive(Serialize, PartialEq, Debug)]
 pub struct Clue {
-    /// `crit`, `warn` ou `info`
+    /// `crit`, `warn` or `info`
     level: &'static str,
-    text: String,
+    text: Text,
 }
 
 #[derive(Serialize)]
 pub struct Incident {
     id: u64,
     ts: u64,
-    /// O Windows também registrou o desligamento inesperado.
+    /// Windows also logged the unexpected shutdown.
     confirmed: bool,
-    /// Código da tela azul, quando houve uma.
+    /// Code of the blue screen, when there was one.
     bugcheck: Option<String>,
     clues: Vec<Clue>,
     series: Series,
@@ -356,7 +358,7 @@ pub struct Incident {
 
 pub fn incident(ctx: &Arc<Ctx>, a: IncidentArgs) -> Res<Incident> {
     let p = ctx.paths.dir("blackbox").join(format!("{}.bin", a.id));
-    let (h, mut recs) = ring::load(&p).ok_or_else(|| ApiError::invalid("Registro não encontrado"))?;
+    let (h, mut recs) = ring::load(&p).ok_or_else(|| ApiError::invalid(msg::blackbox_not_found()))?;
     let end = recs.last().map(|r| r.ts).unwrap_or(h.updated_ms);
     recs.retain(|r| r.ts + WINDOW_MS >= end);
     let (confirmed, bugcheck) = windows_view(end);
@@ -375,7 +377,7 @@ pub fn delete_incident(ctx: &Arc<Ctx>, a: IncidentArgs) -> Res<()> {
     Ok(())
 }
 
-/// Procura o evento 41 gravado na inicialização seguinte à queda.
+/// Looks for event 41, logged on the startup right after the crash.
 fn windows_view(end: u64) -> (bool, Option<String>) {
     let x = eventlog::xpath(&[("Microsoft-Windows-Kernel-Power", &[41])], 90);
     let ev = eventlog::query("System", &x, 100).unwrap_or_default();
@@ -384,7 +386,7 @@ fn windows_view(end: u64) -> (bool, Option<String>) {
     (hit.is_some(), code.map(|c| format!("0x{c:08X}")))
 }
 
-/// Observações sobre os 2 minutos finais. Descreve o que foi medido, sem afirmar a causa.
+/// Notes about the final 2 minutes. They describe what was measured, without claiming the cause.
 fn clues(recs: &[Record], bsod: bool) -> Vec<Clue> {
     let Some(end) = recs.last().map(|r| r.ts) else {
         return vec![];
@@ -393,39 +395,30 @@ fn clues(recs: &[Record], bsod: bool) -> Vec<Clue> {
     let max = |f| tail.iter().filter_map(|r| r.get(f)).fold(None, |m: Option<f32>, x| Some(m.map_or(x, |m| m.max(x))));
     let last = |f| tail.iter().rev().find_map(|r| r.get(f));
     let mut c = vec![];
-    let mut add = |level, text: String| c.push(Clue { level, text });
+    let mut add = |level, text: Text| c.push(Clue { level, text });
     for (f, name, warn, crit) in [
-        (Field::CpuTemp, "CPU", 90.0, 97.0),
-        (Field::GpuTemp, "GPU", 83.0, 88.0),
-        (Field::GpuHotspot, "Hotspot da GPU", 100.0, 107.0),
+        (Field::CpuTemp, Text::plain("CPU"), 90.0, 97.0),
+        (Field::GpuTemp, Text::plain("GPU"), 83.0, 88.0),
+        (Field::GpuHotspot, msg::blackbox_hotspot(), 100.0, 107.0),
     ] {
         if let Some(t) = max(f).filter(|t| *t >= warn) {
             let level = if t >= crit { "crit" } else { "warn" };
-            add(level, format!("{name} chegou a {t:.0} °C nos 2 minutos finais."));
+            add(level, msg::blackbox_hot(name, temp(f64::from(t))));
         }
     }
     if let Some(r) = max(Field::RamLoad).filter(|r| *r >= 95.0) {
-        add("warn", format!("RAM com {r:.0}% em uso."));
+        add("warn", msg::blackbox_ram(num(f64::from(r), 0)));
     }
     if let Some(v) = max(Field::VramLoad).filter(|v| *v >= 98.0) {
-        add("warn", format!("VRAM com {v:.0}% em uso."));
+        add("warn", msg::blackbox_vram(num(f64::from(v), 0)));
     }
     let heavy = last(Field::GpuLoad).is_some_and(|l| l > 80.0) || last(Field::CpuLoad).is_some_and(|l| l > 80.0);
     let hot = c.iter().any(|x| x.level == "crit");
     if heavy && !hot && !bsod {
-        c.push(Clue {
-            level: "warn",
-            text:
-                "O PC caiu sob carga alta e sem temperatura crítica. Fonte de alimentação ou overclock instável são as \
-                   primeiras hipóteses a testar."
-                    .into(),
-        });
+        c.push(Clue { level: "warn", text: msg::blackbox_heavy() });
     }
     if !heavy && c.is_empty() {
-        c.push(Clue {
-            level: "info",
-            text: "Carga e temperatura estavam normais. Verifique queda de energia, cabos e drivers recentes.".into(),
-        });
+        c.push(Clue { level: "info", text: msg::blackbox_quiet() });
     }
     c
 }
@@ -443,7 +436,7 @@ mod tests {
     }
 
     #[test]
-    fn anomalia_conta_uma_vez_por_evento() {
+    fn an_anomaly_counts_once_per_event() {
         let mut r = Recorder::default();
         for (i, t) in [80.0, 98.0, 99.5, 96.0, 97.5, 90.0, 98.0].into_iter().enumerate() {
             r.push(rec(1000 + i as u64 * 1000, &[(Field::CpuTemp, t)]));
@@ -453,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn mantem_so_quinze_minutos() {
+    fn keeps_only_fifteen_minutes() {
         let mut r = Recorder::default();
         for i in 0..2000u64 {
             r.push(rec(1 + i * 1000, &[(Field::RamLoad, 50.0)]));
@@ -462,7 +455,7 @@ mod tests {
     }
 
     #[test]
-    fn reinicio_por_id_e_por_horario() {
+    fn restart_by_id_and_by_time() {
         let h = |id, boot_ms| ring::Header { boot_id: id, boot_ms, ..Default::default() };
         assert!(rebooted(&h(5, 1000), 6, 1000));
         assert!(!rebooted(&h(5, 0), 5, 9_000_000));
@@ -471,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn pistas_descrevem_o_que_foi_medido() {
+    fn clues_describe_what_was_measured() {
         let hot: Vec<_> =
             (0..60).map(|i| rec(1000 * i + 1, &[(Field::CpuTemp, 99.0), (Field::CpuLoad, 100.0)])).collect();
         let c = clues(&hot, false);
@@ -479,7 +472,7 @@ mod tests {
         assert_eq!(c[0].level, "crit");
         let load: Vec<_> =
             (0..60).map(|i| rec(1000 * i + 1, &[(Field::CpuTemp, 70.0), (Field::GpuLoad, 99.0)])).collect();
-        assert!(clues(&load, false)[0].text.contains("Fonte"));
+        assert!(clues(&load, false)[0].text.contains("power supply"));
         assert!(clues(&load, true).is_empty());
         let idle = [rec(1, &[(Field::CpuLoad, 3.0)])];
         assert_eq!(clues(&idle, false)[0].level, "info");
@@ -487,7 +480,7 @@ mod tests {
     }
 
     #[test]
-    fn queda_preserva_registro_e_saida_limpa_nao() {
+    fn a_crash_keeps_the_record_and_a_clean_exit_does_not() {
         use crate::core::paths::{temp_dir, Paths};
         let ctx = Ctx::new(Paths::at(temp_dir("bbox")));
         let write = |clean: bool, id: u32| {
@@ -497,7 +490,7 @@ mod tests {
                 r.mark_clean().unwrap();
             }
         };
-        // Sem BootId no registro (Wine), a comparação cai para o horário de inicialização.
+        // Without BootId in the registry (Wine), the comparison falls back to the startup time.
         write(true, 0);
         preserve_crash(&ctx);
         assert_eq!(incidents(&ctx, ()).unwrap().len(), 0);

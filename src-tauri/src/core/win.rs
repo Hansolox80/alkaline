@@ -1,6 +1,7 @@
-//! Utilitários Win32 com posse segura de handles.
+//! Win32 utilities with safe ownership of handles.
 
 use super::error::{denied_code, ApiError, Res};
+use crate::i18n::{msg, Text};
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -23,11 +24,11 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Handle do kernel fechado automaticamente.
+/// Kernel handle that closes by itself.
 #[derive(Debug)]
 pub struct Handle(pub HANDLE);
 
-// SAFETY: handles do kernel podem ser usados de qualquer thread.
+// SAFETY: kernel handles can be used from any thread.
 unsafe impl Send for Handle {}
 unsafe impl Sync for Handle {}
 
@@ -47,7 +48,7 @@ impl Drop for Handle {
     }
 }
 
-/// Preenche com bytes do gerador criptográfico do Windows.
+/// Fills the buffer with bytes from the cryptographic generator of Windows.
 pub fn random(buf: &mut [u8]) -> Res<()> {
     unsafe { BCryptGenRandom(None, buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok()?;
     Ok(())
@@ -63,7 +64,8 @@ pub fn from_wide(buf: &[u16]) -> String {
 }
 
 /// # Safety
-/// `p` precisa ser nulo ou apontar para uma string UTF-16 terminada em zero.
+///
+/// `p` must be null or point to a zero-terminated UTF-16 string.
 pub unsafe fn pwstr(p: PWSTR) -> String {
     if p.is_null() {
         String::new()
@@ -72,12 +74,12 @@ pub unsafe fn pwstr(p: PWSTR) -> String {
     }
 }
 
-/// Converte uma struct POD em bytes para APIs que recebem buffers.
+/// Turns a POD struct into bytes for APIs that take buffers.
 pub fn bytes_of<T: Copy>(v: &T) -> &[u8] {
     unsafe { std::slice::from_raw_parts(v as *const T as *const u8, std::mem::size_of::<T>()) }
 }
 
-/// Lê uma struct POD de um buffer sem exigir alinhamento.
+/// Reads a POD struct from a buffer without requiring alignment.
 pub fn read_pod<T: Copy>(buf: &[u8], offset: usize) -> Option<T> {
     let end = offset.checked_add(std::mem::size_of::<T>())?;
     if end > buf.len() {
@@ -86,7 +88,7 @@ pub fn read_pod<T: Copy>(buf: &[u8], offset: usize) -> Option<T> {
     Some(unsafe { std::ptr::read_unaligned(buf.as_ptr().add(offset) as *const T) })
 }
 
-/// DeviceIoControl síncrono; devolve quantos bytes foram escritos em `out`.
+/// Synchronous DeviceIoControl; returns how many bytes were written to `out`.
 pub fn ioctl(h: &Handle, code: u32, input: &[u8], out: &mut [u8]) -> windows::core::Result<usize> {
     let mut n = 0;
     unsafe {
@@ -104,40 +106,14 @@ pub fn ioctl(h: &Handle, code: u32, input: &[u8], out: &mut [u8]) -> windows::co
     Ok(n as usize)
 }
 
-/// Número do dia no fuso local. A diferença entre dois deles conta dias do calendário, não blocos de 24 h.
+/// Number of the day in the local time zone. The difference between two of them counts calendar days, not blocks of 24
+/// h.
 pub fn local_day(ms: u64) -> i64 {
     use windows::Win32::System::Time::{GetDynamicTimeZoneInformation, DYNAMIC_TIME_ZONE_INFORMATION};
     let mut z = DYNAMIC_TIME_ZONE_INFORMATION::default();
     let summer = unsafe { GetDynamicTimeZoneInformation(&mut z) } == 2;
     let bias = z.Bias + if summer { z.DaylightBias } else { z.StandardBias };
     (ms as i64 / 60_000 - bias as i64).div_euclid(1440)
-}
-
-/// "09/03/2025", no fuso do PC.
-pub fn local_date(ms: u64) -> String {
-    day(local_day(ms))
-}
-
-/// Datas de driver são guardadas à meia-noite em UTC: no fuso do Brasil cairiam no dia anterior.
-pub fn utc_date(ms: u64) -> String {
-    day((ms / 86_400_000) as i64)
-}
-
-fn day(days: i64) -> String {
-    let (y, m, d) = civil(days);
-    format!("{d:02}/{m:02}/{y}")
-}
-
-/// Dias desde 1970 → ano, mês e dia (calendário gregoriano).
-fn civil(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + (m <= 2) as i64, m, doy - (153 * mp + 2) / 5 + 1)
 }
 
 pub fn now_ms() -> u64 {
@@ -152,11 +128,11 @@ pub fn boot_time_ms() -> u64 {
     now_ms().saturating_sub(uptime_ms())
 }
 
-/// Identifica a inicialização atual: muda cada vez que o Windows reinicia.
+/// Identifies the current startup: changes every time Windows restarts.
 pub fn boot_id() -> u64 {
     use super::reg::{read_u32, Hive};
     const KEY: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters";
-    // Sem o contador do Windows, vale o minuto em que ele ligou.
+    // Without the Windows counter, the minute in which it started will do.
     read_u32(Hive::Hklm, KEY, "BootId").map_or_else(|| boot_time_ms() / 60_000, u64::from)
 }
 
@@ -194,7 +170,7 @@ pub fn decode_oem(bytes: &[u8]) -> String {
     }
 }
 
-/// Executa um utilitário do Windows sem abrir janela de console, com prazo máximo.
+/// Runs a Windows utility without opening a console window, with a time limit.
 pub fn run_hidden(program: &str, args: &[&str], timeout: Duration) -> Res<String> {
     let mut child = Command::new(program)
         .args(args)
@@ -203,7 +179,7 @@ pub fn run_hidden(program: &str, args: &[&str], timeout: Duration) -> Res<String
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| ApiError::from(e).context(program))?;
+        .map_err(|e| ApiError::from(e).context(Text::plain(program)))?;
     fn drain(mut r: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
         std::thread::spawn(move || {
             let mut v = Vec::new();
@@ -211,8 +187,8 @@ pub fn run_hidden(program: &str, args: &[&str], timeout: Duration) -> Res<String
             v
         })
     }
-    let to = drain(child.stdout.take().expect("stdout redirecionado"));
-    let te = drain(child.stderr.take().expect("stderr redirecionado"));
+    let to = drain(child.stdout.take().expect("redirected stdout"));
+    let te = drain(child.stderr.take().expect("redirected stderr"));
     let start = Instant::now();
     let status = loop {
         if let Some(s) = child.try_wait()? {
@@ -221,7 +197,7 @@ pub fn run_hidden(program: &str, args: &[&str], timeout: Duration) -> Res<String
         if start.elapsed() > timeout {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(ApiError::new(format!("{program} não respondeu em {} s", timeout.as_secs())));
+            return Err(ApiError::new(msg::win_no_answer(program, timeout.as_secs())));
         }
         std::thread::sleep(Duration::from_millis(15));
     };
@@ -233,16 +209,16 @@ pub fn run_hidden(program: &str, args: &[&str], timeout: Duration) -> Res<String
         let msg = if stderr.trim().is_empty() { stdout } else { stderr };
         let msg = msg.trim();
         let denied = status.code() == Some(5) || msg.contains("cesso negado") || msg.contains("Access is denied");
-        Err(ApiError { code: if denied { denied_code() } else { "error" }, message: format!("{program}: {msg}") })
+        Err(ApiError { code: if denied { denied_code() } else { "error" }, message: msg::error_context(program, msg) })
     }
 }
 
-/// Abre arquivo, pasta ou URL no programa padrão.
+/// Opens a file, folder or URL in the default program.
 pub fn shell_open(target: &str) -> Res<()> {
     shell_run(target, "")
 }
 
-/// O mesmo, com argumentos. Um programa começa na própria pasta, como pelo Explorer.
+/// The same, with arguments. A program starts in its own folder, as it does from Explorer.
 pub fn shell_run(target: &str, args: &str) -> Res<()> {
     let dir = std::path::Path::new(target).parent().filter(|_| target.to_lowercase().ends_with(".exe"));
     let dir = dir.map(|d| wide(&d.to_string_lossy()));
@@ -260,12 +236,12 @@ pub fn shell_run(target: &str, args: &str) -> Res<()> {
     if r.0 as isize > 32 {
         Ok(())
     } else {
-        Err(ApiError::new(format!("Não foi possível abrir {target}")))
+        Err(ApiError::new(msg::win_open_failed(target)))
     }
 }
 
-/// Texto guardado como referência a um recurso: `@{Pacote?ms-resource://...}` ou `@arquivo.dll,-100`.
-/// Um texto comum volta igual.
+/// Text stored as a reference to a resource: `@{Package?ms-resource://...}` or `@file.dll,-100`. Ordinary text comes
+/// back unchanged.
 pub fn resource_text(s: &str) -> Option<String> {
     use windows::Win32::UI::Shell::SHLoadIndirectString;
     if !s.starts_with('@') {
@@ -277,27 +253,27 @@ pub fn resource_text(s: &str) -> Option<String> {
     Some(from_wide(&buf).trim().to_string()).filter(|s| !s.is_empty())
 }
 
-/// "Nome_hash" de um pacote da Microsoft Store, a partir do nome e do fornecedor declarados por ele.
-/// O hash são os primeiros 64 bits do SHA-256 do fornecedor em UTF-16, escritos em base 32.
+/// "Name_hash" of a Microsoft Store package, from the name and publisher that it declares. The hash is the first 64
+/// bits of the SHA-256 of the publisher in UTF-16, written in base 32.
 pub fn package_family(name: &str, publisher: &str) -> Option<String> {
     use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
     const DIGITS: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
     let text: Vec<u8> = publisher.encode_utf16().flat_map(u16::to_le_bytes).collect();
     let mut hash = [0u8; 32];
     unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, &text, &mut hash).ok().ok()? };
-    // 13 dígitos de 5 bits cobrem 65: o último ganha um zero à direita.
+    // 13 digits of 5 bits cover 65: the last one gets a zero on the right.
     let bits = u128::from(u64::from_be_bytes(hash[..8].try_into().ok()?)) << 1;
     let id: String = (0..13).map(|i| DIGITS[(bits >> (60 - 5 * i)) as usize & 31] as char).collect();
     Some(format!("{name}_{id}"))
 }
 
-/// Mostra um arquivo selecionado no Explorer (ou abre a pasta).
+/// Shows a file selected in Explorer (or opens the folder).
 pub fn reveal(path: &std::path::Path) -> Res<()> {
     if path.is_dir() {
         return shell_open(&path.to_string_lossy());
     }
     if !path.exists() {
-        return Err(ApiError::new("O arquivo não existe mais."));
+        return Err(ApiError::new(msg::win_file_gone()));
     }
     Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", path.display())).spawn()?;
     Ok(())
@@ -310,7 +286,7 @@ pub struct ProcEntry {
     pub name: String,
 }
 
-/// Memória física total e livre, em bytes.
+/// Total and free physical memory, in bytes.
 pub fn memory() -> (u64, u64) {
     use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
@@ -320,7 +296,7 @@ pub fn memory() -> (u64, u64) {
     (m.ullTotalPhys, m.ullAvailPhys)
 }
 
-/// Processadores lógicos ativos como `(grupo, posição)`. PCs com mais de 64 threads têm vários grupos.
+/// Active logical processors as `(group, position)`. PCs with more than 64 threads have several groups.
 pub fn processors() -> Vec<(u16, u8)> {
     use windows::Win32::System::Threading::{GetActiveProcessorCount, GetActiveProcessorGroupCount};
     unsafe {
@@ -357,7 +333,7 @@ pub fn process_path(pid: u32) -> Option<String> {
     }
 }
 
-/// Dados de versão gravados em um executável, driver ou DLL.
+/// Version data stored in an executable, driver or DLL.
 #[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct FileInfo {
     pub description: Option<String>,
@@ -384,7 +360,7 @@ pub fn file_info(path: &str) -> FileInfo {
             let ok = VerQueryValueW(buf.as_ptr() as *const _, PCWSTR(sub.as_ptr()), &mut ptr, &mut len).as_bool();
             (ok && !ptr.is_null() && len > 0).then_some((ptr as *const u16, len))
         };
-        // Primeiro idioma declarado no arquivo; inglês como reserva.
+        // First language declared in the file; English as a fallback.
         let mut langs = vec![];
         if let Some((t, len)) = query(r"\VarFileInfo\Translation") {
             if len >= 4 {
@@ -412,7 +388,7 @@ pub fn kill_process(pid: u32) -> Res<()> {
     Ok(())
 }
 
-/// Espera outro processo terminar. Usado ao reiniciar elevado, para liberar a instância única.
+/// Waits for another process to end. Used when restarting elevated, to free the single instance.
 pub fn wait_pid_exit(pid: u32, timeout: Duration) -> bool {
     let end = Instant::now() + timeout;
     loop {
@@ -422,7 +398,7 @@ pub fn wait_pid_exit(pid: u32, timeout: Duration) -> bool {
                 let h = Handle(h);
                 return unsafe { WaitForSingleObject(h.raw(), left.as_millis() as u32) } == WAIT_OBJECT_0;
             }
-            // Um processo elevado, visto de um comum: dá para saber que ele existe, mas não esperar por ele.
+            // An elevated process seen from a normal one: we can tell that it exists, but not wait for it.
             Err(e) if e.code() == ERROR_ACCESS_DENIED.to_hresult() && !left.is_zero() => {
                 std::thread::sleep(Duration::from_millis(100));
             }
@@ -431,7 +407,7 @@ pub fn wait_pid_exit(pid: u32, timeout: Duration) -> bool {
     }
 }
 
-/// DLL do Windows ou de um driver, procurada só no System32 e nunca ao lado do app.
+/// DLL of Windows or of a driver, searched only in System32 and never next to the app.
 pub fn system_dll(name: &str) -> Option<libloading::os::windows::Library> {
     const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
     unsafe { libloading::os::windows::Library::load_with_flags(name, LOAD_LIBRARY_SEARCH_SYSTEM32).ok() }
@@ -442,7 +418,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dia_do_calendario() {
+    fn calendar_days() {
         assert_eq!(civil(0), (1970, 1, 1));
         assert_eq!(civil(19_782), (2024, 2, 29));
         assert_eq!(civil(20_810), (2026, 12, 23));
@@ -450,13 +426,13 @@ mod tests {
     }
 
     #[test]
-    fn utf16_ida_e_volta() {
+    fn utf16_there_and_back() {
         assert_eq!(from_wide(&wide("Não é ção")), "Não é ção");
         assert_eq!(from_wide(&[65, 0, 66]), "A");
     }
 
     #[test]
-    fn read_pod_respeita_limites() {
+    fn read_pod_respects_the_limits() {
         let b = [1u8, 0, 0, 0, 2];
         assert_eq!(read_pod::<u32>(&b, 0), Some(1));
         assert_eq!(read_pod::<u32>(&b, 2), None);
@@ -464,16 +440,16 @@ mod tests {
     }
 
     #[test]
-    fn lista_o_proprio_processo() {
+    fn lists_its_own_process() {
         let me = std::process::id();
         assert!(processes().iter().any(|p| p.pid == me));
         assert!(process_path(me).is_some());
     }
 
     #[test]
-    fn comando_oculto_captura_saida_e_prazo() {
-        let s = run_hidden("cmd.exe", &["/c", "echo oi"], Duration::from_secs(10)).unwrap();
+    fn hidden_command_captures_output_and_deadline() {
+        let s = run_hidden("cmd.exe", &["/c", "echo hi"], Duration::from_secs(10)).unwrap();
         assert_eq!(s.trim(), "oi");
-        assert!(run_hidden("nao-existe.exe", &[], Duration::from_secs(1)).is_err());
+        assert!(run_hidden("does-not-exist.exe", &[], Duration::from_secs(1)).is_err());
     }
 }

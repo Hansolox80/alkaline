@@ -1,9 +1,10 @@
-//! WMI em thread própria com COM multithread e prazo por consulta.
+//! WMI on its own thread, with multithreaded COM and a deadline for each query.
 //!
-//! Provedores WMI de terceiros podem travar. Quando uma consulta estoura o prazo, a thread é
-//! abandonada (ela termina sozinha quando o provedor responder) e a próxima consulta usa outra.
+//! Third-party WMI providers may hang. When a query goes past its deadline, the thread is abandoned (it ends by itself
+//! when the provider answers) and the next query uses another one.
 
 use super::error::{ApiError, Res};
+use crate::i18n::msg;
 use parking_lot::Mutex;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -21,7 +22,7 @@ use windows::Win32::System::Wmi::*;
 
 pub type Row = Map<String, Value>;
 
-/// Leitura tolerante: o WMI devolve uint64 como texto e mistura tipos entre fabricantes.
+/// Tolerant reading: WMI returns uint64 as text and mixes types between manufacturers.
 pub trait RowExt {
     fn text(&self, k: &str) -> Option<String>;
     fn num(&self, k: &str) -> Option<f64>;
@@ -78,7 +79,7 @@ impl Wmi {
         self.run(timeout, move |s| s.query(&ns, &wql, timeout))
     }
 
-    /// Chama um método WMI e devolve os parâmetros de saída. Métodos estáticos usam o nome da classe em `path`.
+    /// Calls a WMI method and returns the output parameters. Static methods use the name of the class as `path`.
     pub fn exec(&self, ns: &str, path: &str, class: &str, method: &str, args: Vec<(&str, Arg)>) -> Res<Row> {
         self.exec_t(ns, path, class, method, args, Duration::from_secs(60))
     }
@@ -128,7 +129,7 @@ impl Wmi {
             Ok(r) => r,
             Err(_) => {
                 *self.tx.lock() = None;
-                Err(ApiError::new("O WMI não respondeu a tempo"))
+                Err(ApiError::new(msg::wmi_timeout()))
             }
         }
     }
@@ -140,7 +141,7 @@ fn spawn_worker() -> Res<Sender<Job>> {
         if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
             return;
         }
-        // Falha se outra parte do processo já definiu a segurança; o padrão existente serve.
+        // Fails if another part of the process has already set the security; the existing default will do.
         let _ = CoInitializeSecurity(
             None,
             -1,
@@ -209,7 +210,7 @@ impl Session {
                     return Err(windows::core::Error::from(hr).into());
                 }
                 if hr.0 == WBEM_S_TIMEDOUT.0 {
-                    return Err(ApiError::new("O WMI não respondeu a tempo"));
+                    return Err(ApiError::new(msg::wmi_timeout()));
                 }
                 let Some(o) = objs[0].take().filter(|_| n > 0) else {
                     break;
@@ -225,7 +226,7 @@ impl Session {
         unsafe {
             let mut cls = None;
             svc.GetObject(&BSTR::from(class), WBEM_GENERIC_FLAG_TYPE(0), None, Some(&mut cls), None)?;
-            let cls = cls.ok_or_else(|| ApiError::unsupported(format!("Classe WMI ausente: {class}")))?;
+            let cls = cls.ok_or_else(|| ApiError::unsupported(msg::wmi_no_class(class)))?;
             let mut sig = None;
             let m = super::win::wide(method);
             cls.GetMethod(PCWSTR(m.as_ptr()), 0, &mut sig, std::ptr::null_mut())?;
@@ -275,7 +276,7 @@ unsafe fn object_to_row(o: &IWbemClassObject) -> Res<Row> {
         row.insert(name.to_string(), variant_to_json(&val));
     }
     let _ = o.EndEnumeration();
-    // O caminho do objeto é necessário para chamar métodos em instâncias.
+    // The path of the object is needed to call methods on instances.
     let mut val = VARIANT::default();
     if o.Get(windows::core::w!("__PATH"), 0, &mut val, None, None).is_ok() {
         row.insert("__PATH".into(), variant_to_json(&val));
@@ -345,7 +346,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn leitura_tolerante() {
+    fn tolerant_reading() {
         let mut r = Row::new();
         r.insert("a".into(), Value::String(" 42 ".into()));
         r.insert("b".into(), 7.into());
@@ -360,14 +361,14 @@ mod tests {
     }
 
     #[test]
-    fn consulta_real_e_erro_de_classe() {
+    fn a_real_query_and_a_missing_class() {
         let w = Wmi::default();
         let rows = w.query("ROOT\\CIMV2", "SELECT * FROM Win32_OperatingSystem").unwrap();
         assert!(rows[0].text("Version").is_some());
-        // O Windows devolve erro; o Wine devolve uma lista vazia. Nunca linhas inventadas.
-        let bad = w.query("ROOT\\CIMV2", "SELECT * FROM Classe_Que_Nao_Existe");
+        // Windows returns an error; Wine returns an empty list. Never made-up rows.
+        let bad = w.query("ROOT\\CIMV2", "SELECT * FROM Class_That_Does_Not_Exist");
         assert!(bad.map_or(true, |r| r.is_empty()));
-        // a sessão continua utilizável depois de um erro
+        // the session still works after an error
         assert!(w.query("ROOT\\CIMV2", "SELECT Name FROM Win32_ComputerSystem").is_ok());
     }
 }

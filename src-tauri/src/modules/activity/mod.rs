@@ -1,4 +1,4 @@
-//! "Quem está usando meu hardware?": CPU, RAM, GPU, disco, rede, microfone e câmera por programa.
+//! "Who is using my hardware?": CPU, RAM, GPU, disk, network, microphone and camera by program.
 
 mod privacy;
 
@@ -16,23 +16,23 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct App {
-    /// Nome do executável; processos com o mesmo nome são somados.
+    /// Name of the executable; processes with the same name are added up.
     name: String,
     title: Option<String>,
     pids: Vec<u32>,
     cpu: f64,
     memory: u64,
     gpu: f64,
-    /// Motor da GPU mais usado: "3D", "Compute", "VideoDecode"...
+    /// Busiest GPU engine: "3D", "Compute", "VideoDecode"...
     engine: Option<String>,
     vram: u64,
     read: f64,
     write: f64,
-    /// Bytes/s recebidos e enviados; `null` sem Admin.
+    /// Bytes/s received and sent; `null` without Administrator.
     down: Option<f64>,
     up: Option<f64>,
     connections: u32,
-    /// Parte do Windows: aparece, mas não deve ser encerrado.
+    /// Part of Windows: it shows up, but shouldn't be closed.
     system: bool,
 }
 
@@ -40,7 +40,7 @@ pub struct App {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     ready: bool,
-    /// Disco: `true` = leitura real do disco (Admin); `false` = inclui rede e dispositivos.
+    /// Disk: `true` = real reading of the drive (Administrator); `false` = includes network and devices.
     disk_exact: bool,
     apps: Vec<App>,
     privacy: Vec<privacy::Access>,
@@ -58,7 +58,7 @@ struct Live {
 }
 
 static LIVE: Leased<Mutex<Live>> = Leased::new(Duration::from_secs(8));
-/// Consultas mais frequentes que isto recebem o resultado anterior, para as taxas não oscilarem.
+/// Queries more frequent than this get the previous result, so that the rates don't jump around.
 const MIN_STEP: Duration = Duration::from_millis(800);
 
 pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
@@ -114,7 +114,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     Ok(s)
 }
 
-/// Sem Admin a medição por processo não existe; o restante da tela continua funcionando.
+/// Without Administrator there is no measurement by process; the rest of the screen still works.
 fn net_rates(prev: &mut Option<(Instant, netmon::Totals)>) -> Option<HashMap<u32, [f64; 2]>> {
     let now = netmon::totals().ok()?;
     let at = Instant::now();
@@ -137,7 +137,7 @@ fn parse_instance(i: &str) -> Option<(u32, Option<&str>)> {
     Some((pid, i.split_once("engtype_").map(|(_, e)| e)))
 }
 
-/// Memória de vídeo por processo: a própria nas placas dedicadas e a emprestada da RAM nas integradas.
+/// Video memory by process: its own on dedicated cards, and the part borrowed from RAM on integrated ones.
 fn video_memory(own: &[(String, f64)], shared: &[(String, f64)], integrated: &[String]) -> HashMap<u32, f64> {
     let on_integrated = |i: &str| {
         let i = i.to_lowercase();
@@ -153,7 +153,7 @@ fn video_memory(own: &[(String, f64)], shared: &[(String, f64)], integrated: &[S
     m
 }
 
-/// Uso por processo. Como no Gerenciador de Tarefas, vale o motor mais ocupado, não a soma.
+/// Use by process. As in Task Manager, the busiest engine counts, not the sum.
 fn by_engine(rows: &[(String, f64)]) -> HashMap<u32, (f64, String)> {
     let mut sum: HashMap<(u32, &str), f64> = HashMap::new();
     for (i, v) in rows {
@@ -220,7 +220,7 @@ mod tests {
     use crate::core::procs::Proc;
 
     #[test]
-    fn interpreta_instancias_da_gpu() {
+    fn reads_gpu_instances() {
         let r = |i: &str, v| (i.to_string(), v);
         let e = by_engine(&[
             r("pid_10_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 30.0),
@@ -236,14 +236,14 @@ mod tests {
     }
 
     #[test]
-    fn soma_processos_do_mesmo_programa() {
+    fn adds_up_processes_of_the_same_program() {
         let u = |pid, name: &str, cpu| Usage {
             proc: Proc { pid, name: name.into(), memory: 100, ..Default::default() },
             cpu,
             read: 1.0,
             write: 0.0,
         };
-        let list = [u(1, "chrome.exe", 5.0), u(2, "Chrome.exe", 7.0), u(3, "jogo.exe", 50.0)];
+        let list = [u(1, "chrome.exe", 5.0), u(2, "Chrome.exe", 7.0), u(3, "game.exe", 50.0)];
         let net = HashMap::from([(2, [10.0, 20.0])]);
         let a = group(
             &list,
@@ -254,7 +254,7 @@ mod tests {
         );
         let c = a.iter().find(|a| a.name == "chrome.exe").unwrap();
         assert_eq!((c.cpu, c.memory, c.connections, c.down, c.up), (12.0, 200, 4, Some(10.0), Some(20.0)));
-        let g = a.iter().find(|a| a.name == "jogo.exe").unwrap();
+        let g = a.iter().find(|a| a.name == "game.exe").unwrap();
         assert_eq!((g.gpu, g.engine.as_deref()), (90.0, Some("3D")));
         assert_eq!(group(&list, &HashMap::new(), &HashMap::new(), None, &HashMap::new())[0].down, None);
     }

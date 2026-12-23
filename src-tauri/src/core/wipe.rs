@@ -1,4 +1,4 @@
-//! Exclusão de arquivos descartáveis (logs, caches, temporários), com a conta exata do que foi liberado.
+//! Deletes disposable files (logs, caches, temporary files) and counts exactly what was freed.
 
 use super::scan;
 use serde::Serialize;
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 pub struct Freed {
     pub bytes: u64,
     pub files: u64,
-    /// Arquivos em uso ou protegidos, mantidos no lugar.
+    /// Files in use or protected, left in place.
     pub kept: u64,
     pub kept_bytes: u64,
 }
@@ -23,10 +23,10 @@ impl Freed {
     }
 }
 
-/// Apaga o conteúdo de uma pasta e mantém a pasta. `keep` recebe cada item e pode preservá-lo; de uma pasta
-/// preservada, sai só o conteúdo. Um instalador aberto pode ter acabado de criá-la.
+/// Deletes the content of a folder and keeps the folder. `keep` receives each item and may preserve it; from a
+/// preserved folder, only the content goes. An open installer may have just created it.
 ///
-/// Junções e links nunca são seguidos: nada fora de `dir` é tocado.
+/// Junctions and links are never followed: nothing outside `dir` is touched.
 pub fn empty_dir(dir: &Path, keep: &dyn Fn(&scan::Entry) -> bool) -> Freed {
     fn go(dir: &Path, buf: &mut Vec<u64>, keep: &dyn Fn(&scan::Entry) -> bool, out: &mut Freed) -> bool {
         let mut items: Vec<scan::Entry> = vec![];
@@ -60,7 +60,7 @@ pub fn empty_dir(dir: &Path, keep: &dyn Fn(&scan::Entry) -> bool) -> Freed {
 pub fn remove_files(files: &[PathBuf]) -> Freed {
     let mut out = Freed::default();
     for f in files {
-        // Só arquivos comuns: um link simbólico apagaria a referência, não o espaço contado.
+        // Only ordinary files: a symbolic link would delete the reference, not the space that was counted.
         if let Ok(m) = std::fs::symlink_metadata(f) {
             if m.is_file() {
                 remove(f, m.len(), &mut out);
@@ -74,7 +74,7 @@ fn remove(p: &Path, bytes: u64, out: &mut Freed) -> bool {
     let long = scan::long(p);
     let mut ok = std::fs::remove_file(&long).is_ok();
     if !ok {
-        // Somente leitura impede apagar, mas não quer dizer que o arquivo está em uso.
+        // Read-only prevents deletion, but doesn't mean that the file is in use.
         if let Ok(m) = std::fs::metadata(&long) {
             let mut a = m.permissions();
             if a.readonly() {
@@ -100,29 +100,29 @@ mod tests {
     use crate::core::paths::temp_dir;
 
     #[test]
-    fn esvazia_e_mantem_o_que_esta_em_uso() {
+    fn empties_and_keeps_what_is_in_use() {
         let r = temp_dir("wipe");
         let d = r.join("cache");
         std::fs::create_dir_all(d.join("a/b")).unwrap();
         std::fs::write(d.join("a/b/x.bin"), vec![0u8; 9000]).unwrap();
-        std::fs::write(d.join("novo.log"), b"1").unwrap();
-        std::fs::write(d.join("em-uso.bin"), vec![0u8; 5000]).unwrap();
+        std::fs::write(d.join("new.log"), b"1").unwrap();
+        std::fs::write(d.join("in-use.bin"), vec![0u8; 5000]).unwrap();
         std::fs::write(r.join("fora.txt"), b"fica").unwrap();
-        // Sem compartilhamento de exclusão, como faz um programa que está usando o arquivo.
+        // Without delete sharing, the way a program that is using the file does it.
         use std::os::windows::fs::OpenOptionsExt;
-        let lock = std::fs::OpenOptions::new().read(true).share_mode(1).open(d.join("em-uso.bin")).unwrap();
-        let f = empty_dir(&d, &|e| e.name == "novo.log");
+        let lock = std::fs::OpenOptions::new().read(true).share_mode(1).open(d.join("in-use.bin")).unwrap();
+        let f = empty_dir(&d, &|e| e.name == "new.log");
         assert_eq!((f.files, f.kept), (1, 1), "{f:?}");
         assert!(f.bytes >= 9000 && f.kept_bytes >= 5000);
-        assert!(d.exists() && !d.join("a").exists() && d.join("novo.log").exists() && r.join("fora.txt").exists());
+        assert!(d.exists() && !d.join("a").exists() && d.join("new.log").exists() && r.join("fora.txt").exists());
         drop(lock);
-        let f = remove_files(&[d.join("em-uso.bin"), d.join("nada"), r.clone()]);
+        let f = remove_files(&[d.join("in-use.bin"), d.join("nada"), r.clone()]);
         assert_eq!((f.files, f.bytes, f.kept), (1, 5000, 0));
         std::fs::remove_dir_all(r).unwrap();
     }
 
     #[test]
-    fn recusa_a_raiz_de_uma_unidade() {
+    fn refuses_the_root_of_a_drive() {
         assert_eq!(empty_dir(Path::new(r"Q:\"), &|_| false), Freed::default());
     }
 }

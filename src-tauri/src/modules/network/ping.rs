@@ -1,4 +1,4 @@
-//! Ping contínuo para vários destinos. Existe só enquanto a tela está aberta.
+//! Continuous ping to several targets. It only exists while the screen is open.
 
 use super::Stats;
 use crate::core::config::PingTarget;
@@ -6,6 +6,7 @@ use crate::core::ip::{self, Echo, Pinger};
 use crate::core::lease::Leased;
 use crate::core::win::now_ms;
 use crate::core::{Ctx, Res};
+use crate::i18n::Text;
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -19,9 +20,9 @@ const KEEP: usize = 300;
 #[derive(Default)]
 struct Track {
     ip: Option<String>,
-    /// Alguns servidores ignoram ping; nesse caso vale o tempo de abertura de uma conexão TCP.
+    /// Some servers ignore ping; in that case the time to open a TCP connection counts.
     tcp: bool,
-    error: Option<String>,
+    error: Option<Text>,
     v: VecDeque<(u64, Option<f64>)>,
 }
 
@@ -90,7 +91,7 @@ fn run(host: &str, track: &Mutex<Track>, stop: &AtomicBool) {
             tcp = true;
             let mut t = track.lock();
             t.tcp = true;
-            // As tentativas de ping recusadas não são perda de pacotes.
+            // The refused ping attempts aren't packet loss.
             t.v.clear();
         } else {
             let mut t = track.lock();
@@ -112,7 +113,7 @@ pub struct Line {
     host: String,
     ip: Option<String>,
     tcp: bool,
-    error: Option<String>,
+    error: Option<Text>,
     now: Option<f64>,
     stats: Stats,
     ts: Vec<u64>,

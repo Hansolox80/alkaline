@@ -1,4 +1,4 @@
-//! Impacto de cada programa na última inicialização, medido pelo Windows e gravado em `StartupInfo`.
+//! Impact of each program on the last startup, measured by Windows and stored in `StartupInfo`.
 
 use crate::core::folders;
 use serde::Serialize;
@@ -10,11 +10,11 @@ use std::path::PathBuf;
 pub struct Impact {
     pub cpu_ms: f64,
     pub disk_bytes: f64,
-    /// Mesmas faixas do Gerenciador de Tarefas: `low`, `medium` ou `high`.
+    /// The same ranges as Task Manager: `low`, `medium` or `high`.
     pub level: &'static str,
 }
 
-/// A medição mais recente, por caminho em minúsculas. Vazia sem Admin.
+/// The most recent measurement, by path in lower case. Empty without Admin.
 pub fn read() -> HashMap<String, Impact> {
     latest().and_then(|p| std::fs::read(p).ok()).map(|b| parse(&decode(&b))).unwrap_or_default()
 }
@@ -39,7 +39,7 @@ fn decode(b: &[u8]) -> String {
 }
 
 fn parse(xml: &str) -> HashMap<String, Impact> {
-    // A declaração cita UTF-16, mas o texto já chega decodificado.
+    // The declaration says UTF-16, but the text arrives already decoded.
     let body = xml.find("?>").map_or(xml, |i| &xml[i + 2..]);
     let Ok(doc) = roxmltree::Document::parse(body.trim_start()) else { return HashMap::new() };
     let mut out: HashMap<String, Impact> = HashMap::new();
@@ -50,7 +50,7 @@ fn parse(xml: &str) -> HashMap<String, Impact> {
             let v: f64 = n.text()?.trim().parse().ok()?;
             Some((v, n.attribute("Units").unwrap_or_default().to_lowercase()))
         };
-        // Sem as duas medidas, ou em uma unidade desconhecida, não há o que afirmar.
+        // Without both measurements, or in an unknown unit, there is nothing to state.
         let (Some((cpu, us)), Some((disk, bytes))) = (read("CpuUsage"), read("DiskUsage")) else { continue };
         if us != "us" || bytes != "bytes" {
             continue;
@@ -63,7 +63,7 @@ fn parse(xml: &str) -> HashMap<String, Impact> {
     out
 }
 
-/// Faixas publicadas pela Microsoft: alto acima de 1 s de CPU ou 3 MB de disco; médio acima de 300 ms ou 300 KB.
+/// Ranges published by Microsoft: high above 1 s of CPU or 3 MB of disk; medium above 300 ms or 300 KB.
 fn level(cpu_ms: f64, disk: f64) -> &'static str {
     const KB: f64 = 1024.0;
     if cpu_ms > 1000.0 || disk > 3.0 * KB * KB {
@@ -84,7 +84,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn le_a_medicao_do_windows() {
+    fn reads_the_measurement_from_windows() {
         let xml = r#"<?xml version="1.0" encoding="UTF-16"?>
 <StartupData>
   <Process Name="C:\Apps\Discord.exe" PID="10"><DiskUsage Units="bytes">1048576</DiskUsage><CpuUsage Units="us">200000</CpuUsage></Process>

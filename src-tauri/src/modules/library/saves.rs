@@ -1,6 +1,6 @@
-//! Onde ficam os saves de um jogo e o que pode ser limpo sem perder nada.
+//! Where the saves of a game are and what can be cleaned without losing anything.
 //!
-//! Só aponta pastas que existem, e sempre diz como chegou a cada uma.
+//! It only points to folders that exist, and always says how it got to each one.
 
 use super::stores::Game;
 use super::vdf::Vdf;
@@ -8,11 +8,12 @@ use crate::core::folders;
 use crate::core::scan::{self, Progress};
 use crate::core::win::now_ms;
 use crate::core::wipe::{self, Freed};
+use crate::i18n::Key;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-/// Pastas da pessoa. Separadas para os testes usarem um lugar próprio.
+/// The person's folders. Kept apart so that the tests can use a place of their own.
 #[derive(Default)]
 pub struct Homes {
     pub documents: Option<PathBuf>,
@@ -44,19 +45,19 @@ pub struct Place {
     pub path: PathBuf,
     pub bytes: u64,
     pub files: u64,
-    /// Gravação mais recente, em ms desde 1970.
+    /// Most recent write, in ms since 1970.
     pub modified: u64,
-    pub source: &'static str,
-    /// Falso quando a pasta foi achada só pelo nome.
+    pub source: Key,
+    /// False when the folder was found only by its name.
     pub certain: bool,
 }
 
-const CLOUD: &str = "Indicado pela Steam Cloud";
-const ENGINE: &str = "Indicado pelos arquivos do jogo";
-const BY_NAME: &str = "Pasta com o nome do jogo";
+const CLOUD: Key = Key::save_cloud;
+const ENGINE: Key = Key::save_engine;
+const BY_NAME: Key = Key::save_by_name;
 
 pub fn find(g: &Game, h: &Homes) -> Vec<Place> {
-    let mut out: Vec<(PathBuf, &'static str)> = vec![];
+    let mut out: Vec<(PathBuf, Key)> = vec![];
     if let (Some(s), "steam") = (&h.steam, g.store) {
         out.extend(steam_cloud(s, &g.key, &g.path, h).into_iter().map(|p| (p, CLOUD)));
     }
@@ -79,14 +80,14 @@ pub fn find(g: &Game, h: &Homes) -> Vec<Place> {
             if named(&dir, &names) {
                 out.push((dir, BY_NAME));
             } else if !bases.contains(&dir) && !named(&dir, &skip()) {
-                // Muitos jogos ficam dentro da pasta da produtora: "CD Projekt Red\\Cyberpunk 2077".
+                // Many games are inside the publisher's folder: "CD Projekt Red\\Cyberpunk 2077".
                 out.extend(subfolders(&dir).into_iter().filter(|d| named(d, &names)).map(|d| (d, BY_NAME)));
             }
         }
     }
     let mut seen: Vec<Place> = vec![];
     for (path, source) in out {
-        // Uma pasta dentro de outra já listada não acrescenta nada.
+        // A folder inside another one already listed adds nothing.
         if !path.is_dir() || seen.iter().any(|p| path.starts_with(&p.path)) {
             continue;
         }
@@ -107,23 +108,23 @@ fn named(dir: &Path, names: &[String]) -> bool {
     dir.file_name().is_some_and(|n| names.contains(&norm(&n.to_string_lossy())))
 }
 
-/// Pastas grandes que nunca guardam saves pelo nome do jogo.
+/// Large folders that never keep saves under the name of the game.
 fn skip() -> Vec<String> {
     ["microsoft", "packages", "temp", "google", "programs", "nvidia", "amd", "crashdumps", "npm-cache"]
         .map(norm)
         .to_vec()
 }
 
-/// Só letras e números minúsculos: "Baldur's Gate 3" e "Baldurs Gate 3" são o mesmo jogo.
+/// Only lowercase letters and digits: "Baldur's Gate 3" and "Baldurs Gate 3" are the same game.
 fn norm(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
 fn names(g: &Game) -> Vec<String> {
     let folder = g.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    // Nomes curtos ou genéricos casariam com pastas que não têm relação com o jogo.
+    // Short or generic names would match folders that have nothing to do with the game.
     const GENERIC: &[&str] = &["content", "live", "game", "games", "bin", "microsoft", "google", "steam"];
-    // "The Witcher 3: Wild Hunt" salva em "The Witcher 3".
+    // "The Witcher 3: Wild Hunt" saves in "The Witcher 3".
     let short = g.name.split([':', '–']).next().unwrap_or_default();
     let mut v = vec![norm(&g.name), norm(&folder), norm(short)];
     v.retain(|n| n.len() >= 4 && !GENERIC.contains(&n.as_str()));
@@ -132,7 +133,7 @@ fn names(g: &Game) -> Vec<String> {
     v
 }
 
-/// `userdata\<conta>\<jogo>`: a pasta `remote` guarda os saves, ou `remotecache.vdf` diz onde eles estão.
+/// `userdata\<account>\<game>`: the `remote` folder keeps the saves, or `remotecache.vdf` says where they are.
 fn steam_cloud(steam: &Path, app: &str, install: &Path, h: &Homes) -> Vec<PathBuf> {
     let mut out = vec![];
     for user in std::fs::read_dir(steam.join("userdata")).into_iter().flatten().flatten() {
@@ -153,7 +154,7 @@ fn steam_cloud(steam: &Path, app: &str, install: &Path, h: &Homes) -> Vec<PathBu
                 let safe = file.components().all(|c| matches!(c, std::path::Component::Normal(_)));
                 if let (Some(b), true) = (base, safe) {
                     let p = b.join(file);
-                    // Um arquivo solto direto em Documentos não identifica uma pasta de saves.
+                    // A loose file directly in Documents doesn't identify a saves folder.
                     if let Some(parent) = p.parent().filter(|d| *d != b && p.exists()) {
                         if !out.contains(&parent.to_path_buf()) {
                             out.push(parent.into());
@@ -164,12 +165,12 @@ fn steam_cloud(steam: &Path, app: &str, install: &Path, h: &Homes) -> Vec<PathBu
         }
         out.push(dir.join("remote"));
     }
-    // Da pasta mais rasa para a mais funda, para as internas serem descartadas depois.
+    // From the shallowest folder to the deepest, so that the inner ones are discarded later.
     out.sort_by_key(|p| p.components().count());
     out
 }
 
-/// Jogos Unity trazem empresa e produto em `<jogo>_Data\app.info`.
+/// Unity games bring company and product in `<game>_Data\app.info`.
 fn unity(install: &Path) -> Option<(String, String)> {
     let data = std::fs::read_dir(install)
         .ok()?
@@ -180,7 +181,7 @@ fn unity(install: &Path) -> Option<(String, String)> {
     Some((l.next()?.to_string(), l.next()?.to_string()))
 }
 
-/// Jogos Unreal têm a pasta do projeto com `Binaries\Win64` dentro da instalação.
+/// Unreal games have the project folder with `Binaries\Win64` inside the installation.
 fn unreal(install: &Path) -> Option<String> {
     std::fs::read_dir(install).ok()?.flatten().find_map(|e| {
         let n = e.file_name().to_string_lossy().into_owned();
@@ -201,7 +202,7 @@ fn measure(p: &Path) -> (u64, u64, u64) {
     (bytes, files, modified)
 }
 
-/* ───────────── Limpeza ───────────── */
+/* ───────────── Cleanup ───────────── */
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -215,10 +216,10 @@ pub enum Kind {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Junk {
-    /// Identifica o item no pedido de limpeza.
+    /// Identifies the item in the cleanup request.
     pub id: String,
     pub kind: Kind,
-    pub title: &'static str,
+    pub title: Key,
     pub path: PathBuf,
     pub bytes: u64,
     pub files: u64,
@@ -232,12 +233,12 @@ enum Target {
     Files(Vec<PathBuf>),
 }
 
-/// Arquivos mais novos que isto podem estar sendo escritos agora.
+/// Files newer than this may be being written right now.
 const FRESH_MS: u64 = 60 * 60 * 1000;
 
 pub fn junk(g: &Game, h: &Homes) -> Vec<Junk> {
     let mut out = vec![];
-    let mut dir = |kind: Kind, title: &'static str, path: PathBuf| {
+    let mut dir = |kind: Kind, title: Key, path: PathBuf| {
         let (bytes, files, _) = if path.is_dir() { measure(&path) } else { (0, 0, 0) };
         if files > 0 {
             out.push(Junk {
@@ -253,23 +254,23 @@ pub fn junk(g: &Game, h: &Homes) -> Vec<Junk> {
     };
     if let (Some(local), Some(p)) = (&h.local, unreal(&g.path)) {
         let s = local.join(p).join("Saved");
-        dir(Kind::Logs, "Registros do jogo", s.join("Logs"));
-        dir(Kind::Crashes, "Relatórios de travamento", s.join("Crashes"));
+        dir(Kind::Logs, Key::junk_logs, s.join("Logs"));
+        dir(Kind::Crashes, Key::junk_crashes, s.join("Crashes"));
         for e in std::fs::read_dir(&s).into_iter().flatten().flatten() {
             if e.file_name().to_string_lossy().to_lowercase().starts_with("webcache") {
-                dir(Kind::Webcache, "Cache do navegador interno", e.path());
+                dir(Kind::Webcache, Key::junk_webcache, e.path());
             }
         }
     }
     let unity_dir = h.local_low.as_ref().zip(unity(&g.path)).map(|(l, (c, p))| l.join(c).join(p));
     if let Some(u) = &unity_dir {
-        dir(Kind::Crashes, "Relatórios de travamento", u.join("Crashes"));
+        dir(Kind::Crashes, Key::junk_crashes, u.join("Crashes"));
     }
     if let (Some(lib), "steam") = (&g.library, g.store) {
-        dir(Kind::Shaders, "Cache de shaders da Steam", lib.join("shadercache").join(&g.key));
+        dir(Kind::Shaders, Key::clean_steam, lib.join("shadercache").join(&g.key));
     }
 
-    let mut files = |kind: Kind, title: &'static str, root: &Path, depth: usize, pick: &dyn Fn(&str) -> bool| {
+    let mut files = |kind: Kind, title: Key, root: &Path, depth: usize, pick: &dyn Fn(&str) -> bool| {
         let (mut list, mut bytes) = (vec![], 0);
         let limit = now_ms().saturating_sub(FRESH_MS);
         scan::walk(root, depth, &mut |p, e| {
@@ -280,7 +281,7 @@ pub fn junk(g: &Game, h: &Homes) -> Vec<Junk> {
         });
         if !list.is_empty() {
             out.push(Junk {
-                id: format!("{}|{title}", root.to_string_lossy().to_lowercase()),
+                id: format!("{}|{}", root.to_string_lossy().to_lowercase(), title.name()),
                 kind,
                 title,
                 path: root.into(),
@@ -291,18 +292,14 @@ pub fn junk(g: &Game, h: &Homes) -> Vec<Junk> {
         }
     };
     if let Some(u) = &unity_dir {
-        files(Kind::Logs, "Registros do jogo", u, 0, &|n| {
-            matches!(n, "player.log" | "player-prev.log" | "output_log.txt")
-        });
+        files(Kind::Logs, Key::junk_logs, u, 0, &|n| matches!(n, "player.log" | "player-prev.log" | "output_log.txt"));
     }
-    files(Kind::Logs, "Registros na pasta do jogo", &g.path, 5, &|n| n.ends_with(".log"));
-    files(Kind::Crashes, "Despejos de memória na pasta do jogo", &g.path, 5, &|n| {
-        n.ends_with(".dmp") || n.ends_with(".mdmp")
-    });
+    files(Kind::Logs, Key::junk_folder_logs, &g.path, 5, &|n| n.ends_with(".log"));
+    files(Kind::Crashes, Key::junk_folder_dumps, &g.path, 5, &|n| n.ends_with(".dmp") || n.ends_with(".mdmp"));
     out
 }
 
-/// Limpa só o que a própria busca acabou de confirmar. Um pedido com outro caminho não encontra nada.
+/// Cleans only what the search itself has just confirmed. A request with another path finds nothing.
 pub fn clean(list: &[Junk], ids: &[String]) -> Freed {
     let mut f = Freed::default();
     for j in list.iter().filter(|j| ids.contains(&j.id)) {
@@ -314,9 +311,9 @@ pub fn clean(list: &[Junk], ids: &[String]) -> Freed {
     f
 }
 
-/* ───────────── Executáveis ───────────── */
+/* ───────────── Executables ───────────── */
 
-/// Programas que acompanham o jogo mas não são ele.
+/// Programs that come with the game but aren't it.
 const HELPERS: &[&str] = &[
     "unitycrashhandler",
     "crashreport",
@@ -358,7 +355,7 @@ const HELPERS: &[&str] = &[
     "resourcecompiler",
 ];
 
-/// Siglas usadas no nome do programa: "Counter-Strike 2" é cs2.exe e "Grand Theft Auto V" é gta5.exe.
+/// Acronyms used in the name of the program: "Counter-Strike 2" is cs2.exe and "Grand Theft Auto V" is gta5.exe.
 fn acronyms(name: &str) -> Vec<String> {
     const ROMAN: [&str; 10] = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
     let name = name.replace(['\'', '’', '™', '®'], "").to_lowercase();
@@ -380,7 +377,7 @@ fn acronyms(name: &str) -> Vec<String> {
     v
 }
 
-/// Candidatos a executável do jogo, do mais provável ao menos.
+/// Candidates for the game's executable, from the most likely to the least.
 pub fn executables(g: &Game) -> Vec<PathBuf> {
     let (names, short) = (names(g), acronyms(&g.name));
     let mut l: Vec<(i64, PathBuf)> = vec![];
@@ -397,7 +394,7 @@ pub fn executables(g: &Game) -> Vec<PathBuf> {
         } else if k.len() >= 3 && names.iter().any(|x| x.contains(&k) || k.contains(x.as_str())) {
             score += 200;
         }
-        // O executável final da Unreal; o da raiz é só um iniciador.
+        // The final Unreal executable; the one in the root is just a launcher.
         score += if stem.ends_with("-shipping") { 600 } else { 0 };
         score -= if stem.contains("launcher") { 300 } else { 0 };
         l.push((score, p.to_path_buf()));
@@ -407,7 +404,7 @@ pub fn executables(g: &Game) -> Vec<PathBuf> {
     l.into_iter().map(|(_, p)| p).collect()
 }
 
-/// Tamanho da pasta inteira, medido em disco.
+/// Size of the whole folder, measured on disk.
 pub fn folder_size(p: &Path, threads: usize, progress: &Progress, cancel: &AtomicBool) -> Option<(u64, u64)> {
     let t = scan::scan(p, threads, progress, cancel).ok()??;
     Some((t.dirs[0].size, t.dirs[0].files as u64))
@@ -428,8 +425,8 @@ mod tests {
         let d = |n: &str| Some(root.join(n));
         Pc {
             homes: Homes {
-                documents: d("Documentos"),
-                saved_games: d("Jogos Salvos"),
+                documents: d("Documents"),
+                saved_games: d("Saved Games"),
                 local: d("Local"),
                 local_low: d("LocalLow"),
                 roaming: d("Roaming"),
@@ -464,14 +461,14 @@ mod tests {
     }
 
     #[test]
-    fn acha_saves_de_cada_origem() {
+    fn finds_saves_from_each_source() {
         let pc = pc("saves");
         let g = game(&pc, "Hollow Knight", "steam", "367520");
         put(g.path.join(r"hollow_knight_Data\app.info"), 0);
         std::fs::write(g.path.join(r"hollow_knight_Data\app.info"), "Team Cherry\nHollow Knight").unwrap();
         put(pc.root.join(r"LocalLow\Team Cherry\Hollow Knight\user1.dat"), 100);
         put(pc.root.join(r"Steam\userdata\99\367520\remote\nuvem.dat"), 50);
-        put(pc.root.join(r"Documentos\My Games\Hollow Knight\config.ini"), 10);
+        put(pc.root.join(r"Documents\My Games\Hollow Knight\config.ini"), 10);
         let l = find(&g, &pc.homes);
         let show: Vec<(String, u64, bool)> = l
             .iter()
@@ -482,35 +479,35 @@ mod tests {
             [
                 (r"Steam\userdata\99\367520\remote".to_string(), 50, true),
                 (r"LocalLow\Team Cherry\Hollow Knight".into(), 100, true),
-                (r"Documentos\My Games\Hollow Knight".into(), 10, false),
+                (r"Documents\My Games\Hollow Knight".into(), 10, false),
             ]
         );
         std::fs::remove_dir_all(pc.root).unwrap();
     }
 
     #[test]
-    fn procura_dentro_da_pasta_da_produtora() {
+    fn looks_inside_the_publisher_folder() {
         let pc = pc("produtora");
         let g = Game { name: "The Witcher 3: Wild Hunt".into(), ..game(&pc, "W3 GOTY", "gog", "1") };
-        put(pc.root.join(r"Documentos\The Witcher 3\gamesaves\a.sav"), 30);
-        put(pc.root.join(r"Jogos Salvos\CD Projekt Red\The Witcher 3\b.sav"), 40);
-        put(pc.root.join(r"Local\Temp\The Witcher 3\resto.tmp"), 50);
-        put(pc.root.join(r"Local\CD Projekt Red\Outro Jogo\c.sav"), 60);
+        put(pc.root.join(r"Documents\The Witcher 3\gamesaves\a.sav"), 30);
+        put(pc.root.join(r"Saved Games\CD Projekt Red\The Witcher 3\b.sav"), 40);
+        put(pc.root.join(r"Local\Temp\The Witcher 3\leftover.tmp"), 50);
+        put(pc.root.join(r"Local\CD Projekt Red\Another Game\c.sav"), 60);
         let l: Vec<u64> = find(&g, &pc.homes).iter().map(|p| p.bytes).collect();
         assert_eq!(l, [30, 40]);
         std::fs::remove_dir_all(pc.root).unwrap();
     }
 
     #[test]
-    fn segue_o_mapa_da_steam_cloud() {
+    fn follows_the_steam_cloud_map() {
         let pc = pc("nuvem");
-        let g = game(&pc, "Jogo Qualquer", "steam", "42");
+        let g = game(&pc, "Some Game", "steam", "42");
         put(pc.root.join(r"Roaming\Estudio\Slot1\save.sav"), 70);
         put(pc.root.join(r"Roaming\solto.sav"), 70);
         put(pc.root.join(r"Steam\userdata\1\42\x"), 1);
         std::fs::write(
             pc.root.join(r"Steam\userdata\1\42\remotecache.vdf"),
-            r#""42" { "ChangeNumber" "1" "Estudio/Slot1/save.sav" { "root" "4" } "solto.sav" { "root" "4" } "../fora.sav" { "root" "4" } "sumiu/a.sav" { "root" "2" } }"#,
+            r#""42" { "ChangeNumber" "1" "Studio/Slot1/save.sav" { "root" "4" } "loose.sav" { "root" "4" } "../outside.sav" { "root" "4" } "gone/a.sav" { "root" "2" } }"#,
         )
         .unwrap();
         let l = find(&g, &pc.homes);
@@ -520,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn limpa_so_logs_e_caches_conhecidos() {
+    fn cleans_only_known_logs_and_caches() {
         let pc = pc("lixo");
         let g = game(&pc, "Palworld", "steam", "1623730");
         put(g.path.join(r"Pal\Binaries\Win64\Palworld-Win64-Shipping.exe"), 9000);
@@ -528,26 +525,26 @@ mod tests {
         put(pc.root.join(r"Local\Pal\Saved\SaveGames\1\Level.sav"), 700);
         put(pc.root.join(r"Local\Pal\Saved\webcache_4430\dados"), 300);
         put(pc.root.join(r"Steam\steamapps\shadercache\1623730\fozpipelinesv6\x.foz"), 400);
-        put(g.path.join(r"Pal\erro.dmp"), 800);
-        put(g.path.join("agora.log"), 20);
+        put(g.path.join(r"Pal\error.dmp"), 800);
+        put(g.path.join("now.log"), 20);
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400);
-        std::fs::File::options().write(true).open(g.path.join(r"Pal\erro.dmp")).unwrap().set_modified(old).unwrap();
+        std::fs::File::options().write(true).open(g.path.join(r"Pal\error.dmp")).unwrap().set_modified(old).unwrap();
         let l = junk(&g, &pc.homes);
         let kinds: Vec<Kind> = l.iter().map(|j| j.kind).collect();
         assert_eq!(kinds, [Kind::Logs, Kind::Webcache, Kind::Shaders, Kind::Crashes], "{l:?}");
-        // Um id que não veio da busca não apaga nada.
+        // An id that didn't come from the search deletes nothing.
         assert_eq!(clean(&l, &[r"c:\windows".into()]), Freed::default());
         let ids: Vec<String> = l.iter().map(|j| j.id.clone()).collect();
         let f = clean(&l, &ids);
         assert_eq!((f.files, f.kept), (4, 0));
         assert!(pc.root.join(r"Local\Pal\Saved\SaveGames\1\Level.sav").exists());
-        assert!(g.path.join("agora.log").exists() && !g.path.join(r"Pal\erro.dmp").exists());
+        assert!(g.path.join("now.log").exists() && !g.path.join(r"Pal\error.dmp").exists());
         assert_eq!(executables(&g).len(), 1);
         std::fs::remove_dir_all(pc.root).unwrap();
     }
 
     #[test]
-    fn siglas_dos_jogos() {
+    fn acronyms_of_the_games() {
         assert_eq!(acronyms("Counter-Strike 2"), ["cs2"]);
         assert_eq!(acronyms("Grand Theft Auto V"), ["gtav", "gta5"]);
         assert_eq!(acronyms("Baldur's Gate 3"), ["bg3"]);
@@ -556,7 +553,7 @@ mod tests {
     }
 
     #[test]
-    fn escolhe_o_executavel_do_jogo() {
+    fn picks_the_game_executable() {
         let pc = pc("exes");
         let g = game(&pc, "Hades", "steam", "1145360");
         for (p, n) in [
@@ -570,7 +567,7 @@ mod tests {
         let l = executables(&g);
         assert!(l[0].ends_with(r"x64\Hades.exe"), "{l:?}");
         assert_eq!(l.len(), 2);
-        // A ferramenta de console da Valve é maior que o próprio jogo.
+        // Valve's console tool is larger than the game itself.
         let g = game(&pc, "Counter-Strike 2", "steam", "730");
         for (p, n) in [(r"game\bin\win64\cs2.exe", 3_000_000), (r"game\bin\win64\assettool.exe", 90_000_000)] {
             put(g.path.join(p), n);

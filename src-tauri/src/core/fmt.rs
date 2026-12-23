@@ -1,40 +1,155 @@
-//! Números em português para textos montados no backend.
+//! Numbers for the texts written by the backend. They are formatted only when shown, in the current language and unit.
 
-/// `1234.5` com 1 casa vira `1.234,5`.
-pub fn num(v: f64, digits: usize) -> String {
-    let s = format!("{:.digits$}", v.abs());
-    let (int, frac) = s.split_once('.').unwrap_or((&s, ""));
-    let mut out = String::with_capacity(s.len() + 4);
-    // Evita "-0".
-    if v < 0.0 && s.bytes().any(|b| (b'1'..=b'9').contains(&b)) {
-        out.push('-');
+use crate::i18n::{lang, temp_unit, Lang, TempUnit};
+use serde::{Deserialize, Serialize};
+use std::fmt;
+
+/// A number and how many decimal places it shows.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Num(pub f64, pub u8);
+
+/// A size in base 1024, as File Explorer shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Size(pub u64);
+
+/// A temperature in °C, shown in the unit that the person chose.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Temp {
+    At(f64),
+    /// How far apart two temperatures are: 10 °C more is 18 °F more, without the offset.
+    Apart(f64),
+}
+
+/// A date without the time, in the calendar and in the order of the language. Drivers and BIOSes don't have a time zone.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Day {
+    pub year: i64,
+    pub month: i64,
+    pub day: i64,
+}
+
+impl Day {
+    /// Midnight in UTC: in the Americas, the local time zone would give the previous day.
+    pub fn of_utc(ms: u64) -> Self {
+        let (year, month, day) = civil((ms / 86_400_000) as i64);
+        Self { year, month, day }
     }
-    for (i, c) in int.chars().enumerate() {
-        if i > 0 && (int.len() - i).is_multiple_of(3) {
-            out.push('.');
+
+    /// "2023-04-27"
+    pub fn parse(iso: &str) -> Option<Self> {
+        let mut p = iso.split('-').map(|x| x.parse().ok());
+        let (year, month, day) = (p.next()??, p.next()??, p.next()??);
+        (1..=12).contains(&month).then_some(Self { year, month, day })
+    }
+}
+
+/// Days since 1970 → year, month and day (Gregorian calendar).
+fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + (m <= 2) as i64, m, doy - (153 * mp + 2) / 5 + 1)
+}
+
+pub fn num(v: f64, digits: u8) -> Num {
+    Num(v, digits)
+}
+
+pub fn size(bytes: u64) -> Size {
+    Size(bytes)
+}
+
+pub fn temp(c: f64) -> Temp {
+    Temp::At(c)
+}
+
+pub fn apart(c: f64) -> Temp {
+    Temp::Apart(c)
+}
+
+/// "°C" or "°F"
+pub fn degree() -> &'static str {
+    match temp_unit() {
+        TempUnit::C => "°C",
+        TempUnit::F => "°F",
+    }
+}
+
+/// A temperature in the unit that the person chose.
+pub fn degrees(c: f64) -> f64 {
+    match temp_unit() {
+        TempUnit::C => c,
+        TempUnit::F => c * 1.8 + 32.0,
+    }
+}
+
+impl fmt::Display for Num {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (group, point) = match lang() {
+            Lang::En => (',', '.'),
+            Lang::PtBr => ('.', ','),
+        };
+        let s = format!("{:.*}", self.1 as usize, self.0.abs());
+        let (int, frac) = s.split_once('.').unwrap_or((&s, ""));
+        let mut out = String::with_capacity(s.len() + 4);
+        // Avoids "-0".
+        if self.0 < 0.0 && s.bytes().any(|b| (b'1'..=b'9').contains(&b)) {
+            out.push('-');
         }
-        out.push(c);
+        for (i, c) in int.chars().enumerate() {
+            if i > 0 && (int.len() - i).is_multiple_of(3) {
+                out.push(group);
+            }
+            out.push(c);
+        }
+        if !frac.is_empty() {
+            out.push(point);
+            out.push_str(frac);
+        }
+        f.write_str(&out)
     }
-    if !frac.is_empty() {
-        out.push(',');
-        out.push_str(frac);
-    }
-    out
 }
 
-/// Tamanho em base 1024, como o Explorer mostra.
-pub fn size(bytes: u64) -> String {
-    const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
-    let (mut v, mut i) = (bytes as f64, 0);
-    while v >= 1024.0 && i < U.len() - 1 {
-        v /= 1024.0;
-        i += 1;
+impl fmt::Display for Day {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        match lang() {
+            Lang::En => write!(f, "{} {}, {}", MONTHS[(self.month - 1).clamp(0, 11) as usize], self.day, self.year),
+            Lang::PtBr => write!(f, "{:02}/{:02}/{}", self.day, self.month, self.year),
+        }
     }
-    format!("{} {}", num(v, if i == 0 || v >= 100.0 { 0 } else { 1 }), U[i])
 }
 
-/// Taxa em base 1000, como `rate` na interface: ("1,2", "MB/s").
-pub fn rate(bytes_per_s: f64) -> (String, &'static str) {
+impl fmt::Display for Size {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+        let (mut v, mut i) = (self.0 as f64, 0);
+        while v >= 1024.0 && i < U.len() - 1 {
+            v /= 1024.0;
+            i += 1;
+        }
+        write!(f, "{} {}", num(v, if i == 0 || v >= 100.0 { 0 } else { 1 }), U[i])
+    }
+}
+
+impl fmt::Display for Temp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let v = match (*self, temp_unit()) {
+            (Self::At(c), _) => degrees(c),
+            (Self::Apart(c), TempUnit::F) => c * 1.8,
+            (Self::Apart(c), TempUnit::C) => c,
+        };
+        write!(f, "{} {}", num(v, 0), degree())
+    }
+}
+
+/// A rate in base 1000, like `rate` in the interface: (1.2, "MB/s").
+pub fn rate(bytes_per_s: f64) -> (Num, &'static str) {
     if bytes_per_s >= 1e9 {
         (num(bytes_per_s / 1e9, 2), "GB/s")
     } else if bytes_per_s >= 1e6 {
@@ -47,18 +162,32 @@ pub fn rate(bytes_per_s: f64) -> (String, &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::with;
 
     #[test]
-    fn numeros_em_portugues() {
-        assert_eq!(num(1234.56, 1), "1.234,6");
-        assert_eq!(num(1234567.0, 0), "1.234.567");
-        assert_eq!(num(-0.04, 1), "0,0");
-        assert_eq!(num(-3.24, 1), "-3,2");
-        assert_eq!(num(999.0, 0), "999");
-        assert_eq!(rate(1_260_000.0), ("1,3".into(), "MB/s"));
+    fn numbers_in_each_language() {
+        let show = |v: f64, d| [Lang::En, Lang::PtBr].map(|l| with(l, TempUnit::C, || num(v, d).to_string()));
+        assert_eq!(show(1234.56, 1), ["1,234.6", "1.234,6"]);
+        assert_eq!(show(1234567.0, 0), ["1,234,567", "1.234.567"]);
+        assert_eq!(show(-0.04, 1), ["0.0", "0,0"]);
+        assert_eq!(show(-3.24, 1), ["-3.2", "-3,2"]);
+        assert_eq!(show(999.0, 0), ["999", "999"]);
+    }
+
+    #[test]
+    fn rates_and_sizes() {
+        let rate = |v| (rate(v).0.to_string(), rate(v).1);
+        assert_eq!(rate(1_260_000.0), ("1.3".into(), "MB/s"));
         assert_eq!(rate(900.0), ("1".into(), "KB/s"));
-        assert_eq!(size(512), "512 B");
-        assert_eq!(size(1536), "1,5 KB");
-        assert_eq!(size(250 * 1024 * 1024), "250 MB");
+        assert_eq!(size(512).to_string(), "512 B");
+        assert_eq!(size(1536).to_string(), "1.5 KB");
+        assert_eq!(size(250 * 1024 * 1024).to_string(), "250 MB");
+    }
+
+    #[test]
+    fn temperatures_in_each_unit() {
+        let show = |t: Temp| [TempUnit::C, TempUnit::F].map(|u| with(Lang::En, u, || t.to_string()));
+        assert_eq!(show(temp(90.0)), ["90 °C", "194 °F"]);
+        assert_eq!(show(apart(10.0)), ["10 °C", "18 °F"]);
     }
 }

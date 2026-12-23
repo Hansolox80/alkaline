@@ -1,7 +1,8 @@
-//! Tamanho real de pastas. Lê os diretórios em paralelo, em blocos, sem abrir nenhum arquivo.
+//! Real size of folders. Reads the directories in parallel, in blocks, without opening any file.
 
 use super::error::{ApiError, Res};
 use super::win::{read_pod, wide, Handle};
+use crate::i18n::msg;
 use parking_lot::{Condvar, Mutex};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -10,21 +11,21 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::ERROR_NO_MORE_FILES;
 use windows::Win32::Storage::FileSystem::*;
 
-/// Um item dentro de uma pasta.
+/// An item inside a folder.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub name: String,
     pub dir: bool,
-    /// Tamanho do conteúdo.
+    /// Size of the content.
     pub size: u64,
-    /// Espaço que ocupa de fato: menor em arquivos compactados e zero nos que só existem na nuvem.
+    /// Space it really takes: less for compressed files and zero for the ones that only exist in the cloud.
     pub disk: u64,
-    /// Última gravação, em ms desde 1970.
+    /// Last write, in ms since 1970.
     pub modified: u64,
     id: u64,
 }
 
-/// Lista uma pasta. Atalhos para outros lugares (junções e links) ficam de fora, para nada ser contado duas vezes.
+/// Lists a folder. Shortcuts to other places (junctions and links) are left out, so that nothing counts twice.
 pub fn read_dir(path: &str, buf: &mut Vec<u64>, mut each: impl FnMut(Entry)) -> windows::core::Result<()> {
     if buf.is_empty() {
         buf.resize(8192, 0);
@@ -47,13 +48,13 @@ pub fn read_dir(path: &str, buf: &mut Vec<u64>, mut each: impl FnMut(Entry)) -> 
             if let Err(e) = r {
                 return if e.code() == ERROR_NO_MORE_FILES.to_hresult() { Ok(()) } else { Err(e) };
             }
-            // SAFETY: qualquer padrão de bits é válido em bytes, e o bloco pertence a `buf`.
+            // SAFETY: any bit pattern is valid as bytes, and the block belongs to `buf`.
             parse(std::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), bytes), &mut each);
         }
     }
 }
 
-/// Percorre registros FILE_ID_BOTH_DIR_INFO.
+/// Walks through FILE_ID_BOTH_DIR_INFO records.
 fn parse(b: &[u8], each: &mut impl FnMut(Entry)) {
     const NAME: usize = 104;
     let mut o = 0;
@@ -65,7 +66,7 @@ fn parse(b: &[u8], each: &mut impl FnMut(Entry)) {
         let name: Vec<u16> = name.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         let name = String::from_utf16_lossy(&name);
         let has = |f: FILE_FLAGS_AND_ATTRIBUTES| attrs & f.0 != 0;
-        // Pastas do OneDrive também usam pontos de nova análise, mas o conteúdo está ali mesmo.
+        // OneDrive folders also use reparse points, but their content is right there.
         let cloud = tag & 0xFFFF_0FFF == 0x9000_001A;
         let link = has(FILE_ATTRIBUTE_REPARSE_POINT) && !cloud;
         let dir = has(FILE_ATTRIBUTE_DIRECTORY);
@@ -86,17 +87,17 @@ fn parse(b: &[u8], each: &mut impl FnMut(Entry)) {
     }
 }
 
-/// Uma pasta do resultado. O índice do pai é sempre menor que o dela, e as irmãs ficam lado a lado.
+/// A folder of the result. The parent's index is always lower than its own, and siblings are next to each other.
 #[derive(Clone, Debug)]
 pub struct Dir {
     pub name: Box<str>,
     pub parent: u32,
-    /// Espaço em disco com tudo que há dentro.
+    /// Disk space with everything inside.
     pub size: u64,
-    /// Só os arquivos que estão direto nela.
+    /// Only the files directly in it.
     pub own: u64,
     pub files: u32,
-    /// Onde começam as subpastas diretas e quantas são.
+    /// Where its direct subfolders start and how many there are.
     pub first: u32,
     pub count: u32,
 }
@@ -107,7 +108,7 @@ impl Dir {
     }
 }
 
-/// Arquivo grande o bastante para aparecer sozinho no resultado.
+/// A file large enough to show up by itself in the result.
 #[derive(Clone, Debug)]
 pub struct Big {
     pub path: String,
@@ -115,15 +116,15 @@ pub struct Big {
     pub modified: u64,
 }
 
-/// Tamanho a partir do qual um arquivo é lembrado pelo nome.
+/// Size from which a file is remembered by name.
 const BIG: u64 = 64 << 20;
 
 pub struct Tree {
     pub root: PathBuf,
     pub dirs: Vec<Dir>,
-    /// Os maiores arquivos, do maior ao menor.
+    /// The largest files, from largest to smallest.
     pub big: Vec<Big>,
-    /// Pastas que o Windows não deixou ler.
+    /// Folders that Windows didn't let us read.
     pub denied: u32,
 }
 
@@ -136,29 +137,29 @@ pub struct Progress {
 struct Shared {
     dirs: Vec<Dir>,
     big: Vec<Big>,
-    /// Pasta a ler: índice e caminho.
+    /// Folder to read: index and path.
     queue: Vec<(u32, String)>,
     busy: usize,
     denied: u32,
 }
 
-/// Arquivos já contados. O mesmo arquivo pode aparecer em várias pastas (vínculos físicos): no Windows (WinSxS) e em
-/// jogos que reaproveitam conteúdo.
+/// Files already counted. The same file may show up in many folders (hard links): in Windows (WinSxS) and in games that
+/// reuse content.
 #[derive(Default)]
 struct Seen {
-    /// No NTFS, os 48 bits baixos do código são a posição na tabela de arquivos. Um bit por posição ocupa 250 KB
-    /// para dois milhões de arquivos.
+    /// On NTFS, the low 48 bits of the id are the position in the file table. One bit per position takes 250 KB for two
+    /// million files.
     bits: Vec<u64>,
-    /// Sistemas com códigos espalhados, como o ReFS.
+    /// Systems with scattered ids, such as ReFS.
     other: HashSet<u64>,
 }
 
 impl Seen {
     const LIMIT: u64 = 1 << 28;
 
-    /// `true` na primeira vez em que o arquivo aparece.
+    /// `true` the first time the file shows up.
     fn first(&mut self, id: u64) -> bool {
-        // FAT e pastas de rede não informam o código.
+        // FAT and network folders don't report the id.
         if id == 0 {
             return true;
         }
@@ -176,7 +177,7 @@ impl Seen {
     }
 }
 
-/// Caminho no formato que aceita mais de 260 caracteres.
+/// Path in the format that accepts more than 260 characters.
 pub fn long(path: &Path) -> String {
     let s = path.to_string_lossy().replace('/', r"\");
     if s.starts_with(r"\\") {
@@ -186,12 +187,12 @@ pub fn long(path: &Path) -> String {
     }
 }
 
-/// Mede uma pasta inteira. `None` = cancelado.
+/// Measures a whole folder. `None` = canceled.
 pub fn scan(root: &Path, threads: usize, progress: &Progress, cancel: &AtomicBool) -> Res<Option<Tree>> {
     let top = long(root).trim_end_matches('\\').to_string();
-    // Confere o acesso antes de criar as threads, para o erro chegar com o motivo certo.
+    // Checks the access before creating the threads, so that the error arrives with the right reason.
     read_dir(&format!("{top}\\"), &mut vec![], |_| {})
-        .map_err(|e| ApiError::from(e).context(&format!("Não foi possível abrir {}", root.display())))?;
+        .map_err(|e| ApiError::from(e).context(msg::scan_open(root.display().to_string())))?;
     let first = Dir::new("".into(), 0);
     let shared = Mutex::new(Shared { dirs: vec![first], big: vec![], queue: vec![(0, top)], busy: 0, denied: 0 });
     let wake = Condvar::new();
@@ -275,7 +276,7 @@ pub fn scan(root: &Path, threads: usize, progress: &Progress, cancel: &AtomicBoo
     Ok(Some(Tree { root: root.into(), dirs, big, denied }))
 }
 
-/// Percorre arquivos até `depth` níveis abaixo de `root`. Pastas sem acesso são ignoradas.
+/// Goes through files up to `depth` levels below `root`. Folders without access are skipped.
 pub fn walk(root: &Path, depth: usize, each: &mut impl FnMut(&Path, &Entry)) {
     fn go(dir: &Path, depth: usize, buf: &mut Vec<u64>, each: &mut impl FnMut(&Path, &Entry)) {
         let mut subs = vec![];
@@ -304,19 +305,19 @@ mod tests {
         std::fs::create_dir_all(r.join("a/b/c")).unwrap();
         std::fs::create_dir_all(r.join("vazia")).unwrap();
         std::fs::write(r.join("raiz.bin"), vec![1u8; 10_000]).unwrap();
-        std::fs::write(r.join("a/um.bin"), vec![1u8; 20_000]).unwrap();
+        std::fs::write(r.join("a/one.bin"), vec![1u8; 20_000]).unwrap();
         std::fs::write(r.join("a/b/c/dois.bin"), vec![1u8; 50_000]).unwrap();
         r
     }
 
     #[test]
-    fn soma_as_subpastas() {
+    fn adds_up_the_subfolders() {
         let r = sample("scan");
         let p = Progress::default();
         let t = scan(&r, 4, &p, &AtomicBool::new(false)).unwrap().unwrap();
         assert_eq!((t.dirs.len(), t.dirs[0].files, t.denied), (5, 3, 0));
         assert!(t.dirs.iter().enumerate().skip(1).all(|(i, d)| (d.parent as usize) < i));
-        // O espaço em disco é múltiplo do bloco, então nunca fica abaixo do conteúdo.
+        // The space on disk is a multiple of the block, so it's never below the content.
         assert!(t.dirs[0].size >= 80_000 && t.dirs[0].size < 200_000, "{}", t.dirs[0].size);
         let a = t.dirs.iter().find(|d| &*d.name == "a").unwrap();
         assert!(a.size >= 70_000 && a.own < a.size);
@@ -325,9 +326,9 @@ mod tests {
     }
 
     #[test]
-    fn cada_arquivo_conta_uma_vez() {
+    fn each_file_counts_once() {
         let mut s = Seen::default();
-        // A sequência nos 16 bits altos não muda a posição na tabela.
+        // The sequence in the high 16 bits doesn't change the position in the table.
         let id = |at: u64| (7 << 48) | at;
         assert!(s.first(id(100)) && !s.first(id(100)) && s.first(id(101)));
         assert!(s.first(id(5_000_000)) && !s.first(id(5_000_000)));
@@ -335,14 +336,14 @@ mod tests {
         assert!(s.first(0) && s.first(0));
 
         let r = sample("scan-links");
-        std::fs::hard_link(r.join(r"a\um.bin"), r.join(r"vazia\outro-nome.bin")).unwrap();
+        std::fs::hard_link(r.join(r"a\one.bin"), r.join(r"empty\another-name.bin")).unwrap();
         let t = scan(&r, 2, &Progress::default(), &AtomicBool::new(false)).unwrap().unwrap();
         assert_eq!(t.dirs[0].files, 3);
         std::fs::remove_dir_all(r).unwrap();
     }
 
     #[test]
-    fn cancela_e_informa_pasta_inexistente() {
+    fn cancels_and_reports_a_missing_folder() {
         let r = sample("scan-cancela");
         assert!(scan(&r, 2, &Progress::default(), &AtomicBool::new(true)).unwrap().is_none());
         assert!(scan(&r.join("nada"), 2, &Progress::default(), &AtomicBool::new(false)).is_err());
@@ -353,7 +354,7 @@ mod tests {
             }
         });
         found.sort();
-        assert_eq!(found, [(r"a\um.bin".to_string(), 20_000), ("raiz.bin".to_string(), 10_000)]);
+        assert_eq!(found, [(r"a\one.bin".to_string(), 20_000), ("raiz.bin".to_string(), 10_000)]);
         std::fs::remove_dir_all(r).unwrap();
     }
 }

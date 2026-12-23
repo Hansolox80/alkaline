@@ -3,7 +3,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SystemParametersInfoW, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_GETMOUSE, SPI_SETMOUSE,
 };
 
-/// [limiar 1, limiar 2, aceleração]. "Aprimorar precisão do ponteiro" ligado = aceleração 1.
+/// [threshold 1, threshold 2, acceleration]. "Enhance pointer precision" on = acceleration 1.
 pub type MouseParams = [i32; 3];
 
 pub fn get() -> Res<MouseParams> {

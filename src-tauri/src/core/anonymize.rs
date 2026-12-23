@@ -1,11 +1,11 @@
-//! Modo Anonimizado para Suporte: remove dados que identificam a pessoa ou o PC.
+//! Anonymized Mode for support: removes data that identifies the person or the PC.
 
 use serde_json::Value;
 use std::net::Ipv6Addr;
 
 const MASK: &str = "[oculto]";
 
-/// Campos sempre ocultados, qualquer que seja o conteúdo.
+/// Fields that are always hidden, whatever they contain.
 const SECRET_KEYS: &[&str] = &[
     "serial",
     "systemserial",
@@ -26,11 +26,11 @@ const SECRET_KEYS: &[&str] = &[
 const FACTORY_LABELS: &[&str] =
     &["os", "windows", "system", "sistema", "recovery", "data", "dados", "new volume", "novo volume"];
 
-/// Números com pontos nestes campos são versões, não endereços.
+/// Numbers with dots in these fields are versions, not addresses.
 const VERSION_KEYS: &[&str] = &["version", "build", "firmware", "driver", "bios", "vbios", "revision", "driverversion"];
 
 pub struct Identity {
-    /// Textos exatos a substituir (nome do PC, usuário, pasta do perfil) e o substituto.
+    /// Exact texts to replace (PC name, user, profile folder) and what goes in their place.
     pub literals: Vec<(String, &'static str)>,
 }
 
@@ -41,7 +41,7 @@ impl Identity {
         if let Some(p) = env("USERPROFILE").rsplit(['\\', '/']).next() {
             l.push((p.to_string(), "usuário"));
         }
-        // Nomes muito curtos ou genéricos causariam trocas em palavras comuns.
+        // Very short or generic names would cause replacements inside common words.
         l.retain(|(s, _)| {
             s.chars().count() >= 3 && !["user", "admin", "root", "pc", "default"].contains(&s.to_lowercase().as_str())
         });
@@ -58,7 +58,7 @@ pub fn apply(v: &mut Value, id: &Identity) {
 fn walk(v: &mut Value, key: &str, id: &Identity) {
     match v {
         Value::Object(m) => {
-            // Rótulos de volume são escolhidos pela pessoa; só os de fábrica ficam.
+            // Volume labels are chosen by the person; only the factory ones stay.
             if m.contains_key("letter") && m.contains_key("fs") {
                 if let Some(Value::String(l)) = m.get_mut("label") {
                     if !l.is_empty() && !FACTORY_LABELS.contains(&l.to_lowercase().as_str()) {
@@ -93,10 +93,10 @@ pub fn text(s: &str, id: &Identity, version: bool) -> String {
     mask_tokens(&out, version)
 }
 
-/// Substitui ocorrências inteiras, sem diferenciar maiúsculas.
+/// Replaces whole occurrences, ignoring case.
 fn replace_word(s: &str, what: &str, with: &str) -> String {
     let (ls, lw) = (s.to_lowercase(), what.to_lowercase());
-    // Se a caixa baixa muda o tamanho em bytes, os índices não valem para o original.
+    // If lowercase changes the size in bytes, the indexes don't match the original.
     if ls.len() != s.len() || lw.is_empty() {
         return s.replace(what, with);
     }
@@ -144,7 +144,7 @@ fn is_mac(t: &str) -> bool {
 }
 
 fn is_ipv4(t: &str) -> bool {
-    // Aceita porta no final; endereços de laço e coringa não identificam ninguém.
+    // Accepts a port at the end; loopback and wildcard addresses identify nobody.
     let host = t.split(':').next().unwrap_or(t);
     host.parse::<std::net::Ipv4Addr>().is_ok_and(|a| !a.is_loopback() && !a.is_unspecified())
 }
@@ -167,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn mascara_campos_e_textos() {
+    fn masks_fields_and_texts() {
         let mut v = json!({
             "os": {"hostname": "DESKTOP-ABC", "username": "mariana", "build": "10.0.0.1"},
             "disks": [{"serial": "S4EV1234", "model": "Samsung 980"}],
@@ -175,26 +175,26 @@ mod tests {
             "nota": "C:\\Users\\Mariana\\jogo.exe via 192.168.0.15:443, fe80::1ff:fe23:4567:890a e mari@exemplo.com.",
             "marianas": "Marianas",
             "driver": "32.0.15.81",
-            "volumes": [{"letter": "C:", "fs": "NTFS", "label": "OS"}, {"letter": "D:", "fs": "NTFS", "label": "Fotos da família"}],
-            "action": {"label": "Ver bateria"},
+            "volumes": [{"letter": "C:", "fs": "NTFS", "label": "OS"}, {"letter": "D:", "fs": "NTFS", "label": "Family photos"}],
+            "action": {"label": "View battery"},
         });
         apply(&mut v, &id());
         let t = v.to_string();
         for leak in ["S4EV1234", "AA:BB", "192.168", "fe80", "mari@", "DESKTOP-ABC", "\\\\Mariana"] {
-            assert!(!t.contains(leak), "vazou {leak}: {t}");
+            assert!(!t.contains(leak), "leaked {leak}: {t}");
         }
         assert_eq!(v["disks"][0]["model"], "Samsung 980");
         assert_eq!(v["os"]["build"], "10.0.0.1");
         assert_eq!(v["driver"], "32.0.15.81");
         assert_eq!(v["marianas"], "Marianas");
         assert_eq!((v["volumes"][0]["label"].as_str(), v["volumes"][1]["label"].as_str()), (Some("OS"), Some(MASK)));
-        assert_eq!(v["action"]["label"], "Ver bateria");
+        assert_eq!(v["action"]["label"], "View battery");
         assert!(v["nota"].as_str().unwrap().contains(r"C:\Users\usuário\jogo.exe"));
     }
 
     #[test]
-    fn nao_mascara_valores_comuns() {
-        for s in ["12:30:45", "PCIe 4.0 x16", "1.2.3", "00-11", "Núcleo 3: 95 °C", "127.0.0.1"] {
+    fn does_not_mask_common_values() {
+        for s in ["12:30:45", "PCIe 4.0 x16", "1.2.3", "00-11", "Core 3: 95 °C", "127.0.0.1"] {
             assert_eq!(text(s, &id(), false), s);
         }
     }

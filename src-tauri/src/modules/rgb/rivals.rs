@@ -1,41 +1,42 @@
-//! Outros programas que controlam as mesmas luzes. Dois no mesmo componente fazem a cor piscar.
+//! Other programs that control the same lights. Two on the same component make the color flicker.
 
 use super::Source;
 use crate::core::win::{process_path, ProcEntry};
+use crate::i18n::Key;
 use serde::Serialize;
 
-/// Nome na tela, o que controla e os processos que indicam o programa aberto.
-const KNOWN: [(&str, &str, &[&str]); 18] = [
-    ("SignalRGB", "vários componentes", &["SignalRgb.exe"]),
-    ("Alienware Command Center", "luzes da Alienware e da Dell", &["AWCC.exe", "AWCC.Service.exe"]),
-    ("Armoury Crate", "componentes ASUS Aura", &["ArmouryCrate.exe", "LightingService.exe"]),
-    ("MSI Center", "componentes MSI Mystic Light", &["MSI Center.exe", "LEDKeeper2.exe", "MysticLight.exe"]),
-    ("Gigabyte Control Center", "componentes RGB Fusion", &["GCC.exe", "RGBFusion.exe"]),
-    ("ASRock Polychrome", "componentes ASRock", &["AsrPolychromeRGB.exe", "AsrRGBLED.exe"]),
-    ("NZXT CAM", "componentes NZXT", &["NZXT CAM.exe"]),
-    ("Logitech G HUB", "periféricos Logitech", &["lghub.exe", "lghub_agent.exe"]),
-    ("SteelSeries GG", "periféricos SteelSeries", &["SteelSeriesGG.exe", "SteelSeriesEngine.exe"]),
-    ("HyperX NGENUITY", "periféricos HyperX", &["NGENUITY.exe", "HyperXNGenuity.exe"]),
-    ("Cooler Master MasterPlus", "componentes Cooler Master", &["MasterPlus.exe", "MasterPlusApp.exe"]),
-    ("L-Connect 3", "ventoinhas Lian Li", &["L-Connect 3.exe", "L-Connect-Service.exe"]),
-    ("TT RGB Plus", "componentes Thermaltake", &["TT RGB Plus.exe", "TTRGBPlus.exe"]),
-    ("Predator Sense", "luzes de notebooks Acer", &["PredatorSense.exe", "NitroSense.exe"]),
-    ("OMEN Gaming Hub", "luzes de notebooks HP", &["OmenCommandCenterBackground.exe", "OMENCommandCenter.exe"]),
-    ("Lenovo Vantage", "luzes de notebooks Lenovo", &["LenovoVantage.exe", "LenovoLegionToolkit.exe"]),
-    ("Corsair iCUE", "componentes Corsair", &["iCUE.exe"]),
-    ("Razer Synapse", "aparelhos Razer", &["RazerAppEngine.exe", "Razer Synapse 3.exe", "RazerCentral.exe"]),
+/// Name on screen, what it controls and the processes that show the program is open.
+const KNOWN: [(&str, Key, &[&str]); 18] = [
+    ("SignalRGB", Key::rival_several, &["SignalRgb.exe"]),
+    ("Alienware Command Center", Key::rival_alienware, &["AWCC.exe", "AWCC.Service.exe"]),
+    ("Armoury Crate", Key::rival_asus, &["ArmouryCrate.exe", "LightingService.exe"]),
+    ("MSI Center", Key::rival_msi, &["MSI Center.exe", "LEDKeeper2.exe", "MysticLight.exe"]),
+    ("Gigabyte Control Center", Key::rival_gigabyte, &["GCC.exe", "RGBFusion.exe"]),
+    ("ASRock Polychrome", Key::rival_asrock, &["AsrPolychromeRGB.exe", "AsrRGBLED.exe"]),
+    ("NZXT CAM", Key::rival_nzxt, &["NZXT CAM.exe"]),
+    ("Logitech G HUB", Key::rival_logitech, &["lghub.exe", "lghub_agent.exe"]),
+    ("SteelSeries GG", Key::rival_steelseries, &["SteelSeriesGG.exe", "SteelSeriesEngine.exe"]),
+    ("HyperX NGENUITY", Key::rival_hyperx, &["NGENUITY.exe", "HyperXNGenuity.exe"]),
+    ("Cooler Master MasterPlus", Key::rival_coolermaster, &["MasterPlus.exe", "MasterPlusApp.exe"]),
+    ("L-Connect 3", Key::rival_lianli, &["L-Connect 3.exe", "L-Connect-Service.exe"]),
+    ("TT RGB Plus", Key::rival_thermaltake, &["TT RGB Plus.exe", "TTRGBPlus.exe"]),
+    ("Predator Sense", Key::rival_acer, &["PredatorSense.exe", "NitroSense.exe"]),
+    ("OMEN Gaming Hub", Key::rival_hp, &["OmenCommandCenterBackground.exe", "OMENCommandCenter.exe"]),
+    ("Lenovo Vantage", Key::rival_lenovo, &["LenovoVantage.exe", "LenovoLegionToolkit.exe"]),
+    ("Corsair iCUE", Key::rival_corsair, &["iCUE.exe"]),
+    ("Razer Synapse", Key::rival_razer, &["RazerAppEngine.exe", "Razer Synapse 3.exe", "RazerCentral.exe"]),
 ];
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Rival {
     name: &'static str,
-    controls: &'static str,
-    /// Executável em uso, para abrir o programa outra vez.
+    controls: Key,
+    /// Executable in use, to open the program again.
     exe: Option<String>,
 }
 
 impl Rival {
-    /// Os que também são ponte para o alkaline deixam de ser concorrentes quando conectados.
+    /// The ones that are also a bridge for alkaline are no longer competitors once connected.
     pub fn source(&self) -> Option<Source> {
         match self.name {
             "Corsair iCUE" => Some(Source::Icue),
@@ -48,7 +49,7 @@ impl Rival {
 pub fn open_now(procs: &[ProcEntry]) -> Vec<Rival> {
     let mut out = vec![];
     for (name, controls, exes) in KNOWN {
-        // O primeiro nome da lista é a janela do programa; os outros são serviços sem tela.
+        // The first name of the list is the window of the program; the others are services without a screen.
         let Some((i, p)) = exes
             .iter()
             .enumerate()
@@ -66,7 +67,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reconhece_pelo_processo() {
+    fn recognizes_by_the_process() {
         let p = |name: &str| ProcEntry { pid: 0, name: name.into(), ..Default::default() };
         let r = open_now(&[p("signalrgb.exe"), p("explorer.exe"), p("AWCC.Service.exe")]);
         assert_eq!(r.iter().map(|r| r.name).collect::<Vec<_>>(), ["SignalRGB", "Alienware Command Center"]);

@@ -1,5 +1,6 @@
 use crate::core::error::{ApiError, Res};
 use crate::core::win::{from_wide, system_dll};
+use crate::i18n::msg;
 use serde::Serialize;
 use windows::core::GUID;
 use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
@@ -12,7 +13,7 @@ pub const ULTIMATE: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
 
 pub const SUB_PROCESSOR: &str = "54533251-82be-4824-96c1-47b60b740d00";
 pub const PROC_MAX_STATE: &str = "bc5038f7-23e0-4960-96da-33abaf5935ec";
-/// Estado máximo do processador. Em CPUs híbridas cada classe de núcleo tem o seu; as ausentes dão erro ao ler.
+/// Maximum processor state. On hybrid CPUs each class of core has its own; the missing ones give an error when read.
 pub const PROC_MAX_STATES: [&str; 3] =
     [PROC_MAX_STATE, "bc5038f7-23e0-4960-96da-33abaf5935ed", "bc5038f7-23e0-4960-96da-33abaf5935ee"];
 
@@ -26,11 +27,11 @@ pub struct Scheme {
 pub fn parse_guid(s: &str) -> Res<GUID> {
     let s = s.trim().trim_matches(|c| c == '{' || c == '}');
     if s.len() != 36 {
-        return Err(ApiError::invalid(format!("GUID inválido: {s}")));
+        return Err(ApiError::invalid(msg::power_bad_guid(s)));
     }
     u128::from_str_radix(&s.replace('-', ""), 16)
         .map(GUID::from_u128)
-        .map_err(|_| ApiError::invalid(format!("GUID inválido: {s}")))
+        .map_err(|_| ApiError::invalid(msg::power_bad_guid(s)))
 }
 
 pub fn fmt_guid(g: &GUID) -> String {
@@ -84,15 +85,16 @@ pub fn list() -> Vec<Scheme> {
     out
 }
 
-/// Identificador da cópia que o alkaline cria de um modelo. É sempre o mesmo: a cópia é reaproveitada e, ao
-/// desfazer, pode ser apagada sem confundir com um plano da pessoa.
+/// Identifier of the copy that alkaline makes of a template. It's always the same: the copy is reused and, when
+/// undoing, it can be deleted without being mistaken for one of the person's plans.
 pub fn copy_of(template: &str) -> Res<String> {
     let mut g = parse_guid(template)?;
     g.data1 ^= u32::from_be_bytes(*b"alka");
     Ok(fmt_guid(&g))
 }
 
-/// Garante que o plano existe; em alguns PCs o Alto Desempenho vem oculto e precisa ser duplicado do modelo.
+/// Makes sure that the plan exists; on some PCs High Performance comes hidden and has to be duplicated from the
+/// template.
 pub fn ensure_scheme(template: &str) -> Res<String> {
     let copy = copy_of(template)?;
     if let Some(s) = list().into_iter().find(|s| s.guid == template || s.guid == copy) {
@@ -104,7 +106,7 @@ pub fn ensure_scheme(template: &str) -> Res<String> {
     Ok(copy)
 }
 
-/// Apaga uma cópia criada por `ensure_scheme`. Qualquer outro plano fica como está.
+/// Deletes a copy created by `ensure_scheme`. Any other plan stays as it is.
 pub fn drop_copy(guid: &str) {
     if [HIGH_PERFORMANCE, ULTIMATE].iter().any(|t| copy_of(t).is_ok_and(|c| c == guid)) {
         if let Ok(g) = parse_guid(guid) {
@@ -115,7 +117,7 @@ pub fn drop_copy(guid: &str) {
     }
 }
 
-/// (tomada, bateria)
+/// (plugged in, battery)
 pub fn read_setting(scheme: &str, sub: &str, setting: &str) -> Res<(u32, u32)> {
     let (s, g, k) = (parse_guid(scheme)?, parse_guid(sub)?, parse_guid(setting)?);
     let (mut ac, mut dc) = (0, 0);
@@ -132,7 +134,7 @@ pub fn write_setting(scheme: &str, sub: &str, setting: &str, ac: u32, dc: u32) -
     unsafe {
         PowerWriteACValueIndex(None, &s, Some(&g), Some(&k), ac).ok()?;
         windows::Win32::Foundation::WIN32_ERROR(PowerWriteDCValueIndex(None, &s, Some(&g), Some(&k), dc)).ok()?;
-        // Reaplica o plano para que a mudança valha imediatamente.
+        // Applies the plan again so that the change takes effect immediately.
         if active()? == fmt_guid(&s) {
             PowerSetActiveScheme(None, Some(&s)).ok()?;
         }
@@ -140,7 +142,7 @@ pub fn write_setting(scheme: &str, sub: &str, setting: &str, ac: u32, dc: u32) -
     Ok(())
 }
 
-/// Modo de energia do Windows 10/11 (Configurações > Sistema > Energia), aplicado por cima do plano.
+/// Power mode of Windows 10/11 (Settings > System > Power), applied on top of the plan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PowerMode {
@@ -150,7 +152,7 @@ pub enum PowerMode {
 }
 
 pub fn mode() -> Option<PowerMode> {
-    // Exportada por powrprof.dll desde o Windows 10 1709, sem declaração nos cabeçalhos públicos.
+    // Exported by powrprof.dll since Windows 10 1709, without a declaration in the public headers.
     type Get = unsafe extern "system" fn(*mut GUID) -> u32;
     let g = unsafe {
         let lib = system_dll("powrprof.dll")?;
@@ -180,7 +182,7 @@ pub fn status() -> PowerStatus {
     if unsafe { GetSystemPowerStatus(&mut s) }.is_err() {
         return PowerStatus::default();
     }
-    // BatteryFlag: 128 = sem bateria, 255 = desconhecido
+    // BatteryFlag: 128 = no battery, 255 = unknown
     let has = s.BatteryFlag != 255 && s.BatteryFlag & 128 == 0;
     PowerStatus {
         on_ac: match s.ACLineStatus {
@@ -199,7 +201,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn guid_ida_e_volta() {
+    fn guid_there_and_back() {
         for g in [HIGH_PERFORMANCE, BALANCED, POWER_SAVER, ULTIMATE] {
             assert_eq!(fmt_guid(&parse_guid(g).unwrap()), g);
         }

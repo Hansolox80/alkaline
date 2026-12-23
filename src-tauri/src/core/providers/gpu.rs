@@ -1,4 +1,4 @@
-//! Reúne todas as fontes de GPU por adaptador: DXGI (lista), NVML/NVAPI, ADL, D3DKMT e PDH.
+//! Brings together every GPU source for each adapter: DXGI (list), NVML/NVAPI, ADL, D3DKMT and PDH.
 
 use super::adl::Adl;
 use super::nvapi::{ExtraTemps, Nvapi};
@@ -8,6 +8,7 @@ use crate::core::pdh::{Counter, Query};
 use crate::core::sys::{devices, power};
 use crate::core::value::SensorValue;
 use crate::core::win::from_wide;
+use crate::i18n::{msg, Key, Text};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -66,7 +67,7 @@ pub struct GpuLive {
     pub name: String,
     pub vendor: Vendor,
     pub integrated: bool,
-    /// GPU dedicada em repouso (D3) ou com leitura pausada para poder repousar.
+    /// Dedicated GPU asleep (D3), or with its readings paused so that it can sleep.
     pub asleep: bool,
     pub temp: SensorValue,
     pub hotspot: SensorValue,
@@ -85,7 +86,7 @@ pub struct GpuLive {
     pub vram_total: SensorValue,
     pub limits: Vec<Limit>,
     pub limits_known: bool,
-    /// A GPU está ociosa: clock baixo aqui não é limitação.
+    /// The GPU is idle: a low clock here isn't throttling.
     pub idle: bool,
 }
 
@@ -95,7 +96,7 @@ impl GpuLive {
         let a = Adapter {
             id: "teste".into(),
             luid: LUID::default(),
-            name: "GPU de teste".into(),
+            name: "Test GPU".into(),
             vendor: Vendor::Nvidia,
             vendor_id: 0x10DE,
             device_id: 0,
@@ -150,31 +151,31 @@ impl GpuLive {
         };
         const GB: f64 = 1_073_741_824.0;
         let rows = [
-            ("temp", "Núcleo", Kind::Temperature, self.temp.clone()),
-            ("hotspot", "Hotspot", Kind::Temperature, self.hotspot.clone()),
-            ("memtemp", "Junção da VRAM", Kind::Temperature, self.mem_temp.clone()),
-            ("load", "Uso do núcleo", Kind::Load, self.load.clone()),
-            ("memload", "Controlador de memória", Kind::Load, self.mem_load.clone()),
-            ("video", "Motor de vídeo", Kind::Load, self.video_load.clone()),
-            ("core", "Clock do núcleo", Kind::Clock, self.core_mhz.clone()),
-            ("mem", "Clock da memória", Kind::Clock, self.mem_mhz.clone()),
-            ("power", "Consumo da placa", Kind::Power, self.power_w.clone()),
-            ("limit", "Limite de energia", Kind::Power, self.power_limit_w.clone()),
-            ("volt", "Tensão do núcleo", Kind::Voltage, self.voltage.clone()),
-            ("fanpct", "Ventoinha", Kind::Control, self.fan_pct.clone()),
-            ("fan", "Ventoinha", Kind::Fan, self.fan_rpm.clone()),
-            ("vram", "VRAM em uso", Kind::Data, self.vram_used.clone().map(|b| b / GB)),
-            ("vramtotal", "VRAM total", Kind::Data, self.vram_total.clone().map(|b| b / GB)),
+            ("temp", Key::gpu_core, Kind::Temperature, self.temp.clone()),
+            ("hotspot", Key::gpu_hotspot, Kind::Temperature, self.hotspot.clone()),
+            ("memtemp", Key::gpu_vram_junction, Kind::Temperature, self.mem_temp.clone()),
+            ("load", Key::gpu_core_load, Kind::Load, self.load.clone()),
+            ("memload", Key::gpu_memory_controller, Kind::Load, self.mem_load.clone()),
+            ("video", Key::gpu_video_engine, Kind::Load, self.video_load.clone()),
+            ("core", Key::gpu_core_clock, Kind::Clock, self.core_mhz.clone()),
+            ("mem", Key::gpu_memory_clock, Kind::Clock, self.mem_mhz.clone()),
+            ("power", Key::gpu_board_power, Kind::Power, self.power_w.clone()),
+            ("limit", Key::gpu_power_limit, Kind::Power, self.power_limit_w.clone()),
+            ("volt", Key::gpu_core_voltage, Kind::Voltage, self.voltage.clone()),
+            ("fanpct", Key::gpu_fan, Kind::Control, self.fan_pct.clone()),
+            ("fan", Key::gpu_fan, Kind::Fan, self.fan_rpm.clone()),
+            ("vram", Key::gpu_vram_used, Kind::Data, self.vram_used.clone().map(|b| b / GB)),
+            ("vramtotal", Key::gpu_vram_total, Kind::Data, self.vram_total.clone().map(|b| b / GB)),
         ];
         rows.into_iter()
-            // "Não suportado" não ocupa linha na tabela; os demais estados aparecem com o motivo.
+            // "Not supported" takes no row in the table; the other states show up with the reason.
             .filter(|r| r.3 != SensorValue::Unsupported)
             .map(|(k, n, kind, v)| Reading::new(format!("gpu/{}/{k}", self.id), &self.name, n, kind, v, src))
             .collect()
     }
 }
 
-/// Uso por motor e memória por adaptador, dos contadores do Windows.
+/// Use of each engine and memory of each adapter, from the Windows counters.
 struct GpuPdh {
     q: Query,
     engines: Option<Counter>,
@@ -194,7 +195,7 @@ pub fn luid_key(l: LUID) -> String {
     format!("0x{:08X}_0x{:08X}", l.HighPart as u32, l.LowPart)
 }
 
-/// "pid_10_luid_0x00000000_0x0000D3F4_phys_0_eng_3_engtype_3D" → (pid, luid, motor, tipo)
+/// "pid_10_luid_0x00000000_0x0000D3F4_phys_0_eng_3_engtype_3D" → (pid, luid, engine, type)
 pub fn parse_engine(name: &str) -> Option<(u32, String, u32, String)> {
     let pid = name.strip_prefix("pid_")?.split('_').next()?.parse().ok()?;
     let rest = &name[name.find("luid_")? + 5..];
@@ -209,7 +210,7 @@ fn same_luid(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)
 }
 
-/// Soma os processos em cada motor e usa o motor mais ocupado, como o Gerenciador de Tarefas.
+/// Adds up the processes of each engine and uses the busiest engine, like Task Manager.
 fn aggregate(items: &[(String, f64)], luid: &str) -> (f64, f64) {
     let mut by: HashMap<(u32, String), f64> = HashMap::new();
     for (n, v) in items {
@@ -253,7 +254,7 @@ impl GpuPdh {
     }
 }
 
-/// Permite que a GPU híbrida durma quando o notebook está na bateria.
+/// Lets the hybrid GPU sleep when the laptop is on battery.
 #[derive(Default)]
 struct Rest {
     idle_since: Option<Instant>,
@@ -291,7 +292,7 @@ impl GpuHub {
         h
     }
 
-    /// Relê a lista de adaptadores (troca de driver, dock, eGPU).
+    /// Reads the list of adapters again (driver change, dock, eGPU).
     pub fn refresh(&mut self) {
         self.adapters = enumerate();
         for a in &mut self.adapters {
@@ -311,7 +312,7 @@ impl GpuHub {
         self.adapters.iter().find(|a| a.id == id)
     }
 
-    /// Posição da GPU principal: a dedicada com mais memória; sem dedicada, a integrada.
+    /// Position of the main GPU: the dedicated one with the most memory; without a dedicated one, the integrated one.
     pub fn primary(list: &[GpuLive]) -> usize {
         list.iter()
             .enumerate()
@@ -343,7 +344,7 @@ impl GpuHub {
             let paused =
                 on_battery && self.rest.get(&a.id).and_then(|r| r.paused_until).is_some_and(|t| t > Instant::now());
             if paused || Self::is_asleep(a) {
-                let mut g = GpuLive::blank(a, SensorValue::unavailable("GPU em repouso para economizar energia"));
+                let mut g = GpuLive::blank(a, SensorValue::unavailable(msg::gpu_asleep()));
                 g.asleep = true;
                 g.idle = true;
                 g.vram_total = total;
@@ -401,18 +402,18 @@ impl GpuHub {
 
     pub fn statuses(&self) -> Vec<ProviderStatus> {
         let has = |v: Vendor| self.adapters.iter().any(|a| a.vendor == v);
-        let st = |id, name, ok: bool, vendor, on: &str, lacking: &str| ProviderStatus {
+        let st = |id, name: &str, ok: bool, vendor, on: Text, lacking: Text| ProviderStatus {
             id,
-            name,
+            name: Text::plain(name),
             state: match (ok, has(vendor)) {
                 (true, _) => ProviderState::Active,
                 (false, true) => ProviderState::Failed,
                 _ => ProviderState::NotPresent,
             },
             detail: match (ok, has(vendor)) {
-                (true, _) => on.to_string(),
-                (false, true) => lacking.to_string(),
-                _ => "Nenhuma placa deste fabricante neste PC.".into(),
+                (true, _) => on,
+                (false, true) => lacking,
+                _ => msg::gpu_no_vendor(),
             },
         };
         vec![
@@ -421,17 +422,10 @@ impl GpuHub {
                 "NVIDIA (NVML)",
                 self.nvml.as_ref().is_some_and(|n| n.count() > 0),
                 Vendor::Nvidia,
-                "Leituras completas do driver NVIDIA.",
-                "Há uma placa NVIDIA, mas o driver não respondeu. Reinstale o driver oficial.",
+                msg::gpu_nvidia_ok(),
+                msg::gpu_nvidia_silent(),
             ),
-            st(
-                "adl",
-                "AMD (ADL)",
-                self.adl.is_some(),
-                Vendor::Amd,
-                "Leituras completas do driver AMD.",
-                "Há uma placa AMD, mas o driver não respondeu. Reinstale o driver oficial.",
-            ),
+            st("adl", "AMD (ADL)", self.adl.is_some(), Vendor::Amd, msg::gpu_amd_ok(), msg::gpu_amd_silent()),
         ]
     }
 }
@@ -478,7 +472,7 @@ pub fn nvidia_limits(r: u64) -> Vec<Limit> {
     if r & reason::RELIABILITY != 0 {
         l.push(Limit::Reliability);
     }
-    // HW_SLOWDOWN sem causa detalhada: proteção elétrica ou térmica da placa.
+    // HW_SLOWDOWN without a detailed cause: electrical or thermal protection of the card.
     if r & reason::HW_SLOWDOWN != 0 && l.is_empty() {
         l.push(Limit::Current);
     }
@@ -541,7 +535,7 @@ pub fn enumerate() -> Vec<Adapter> {
             });
             let vendor = Vendor::from_id(d.VendorId);
             let name = from_wide(&d.Description).trim().to_string();
-            // A mesma placa pode aparecer mais de uma vez (monitores virtuais renderizam nela).
+            // The same card may show up more than once (virtual monitors render on it).
             if out.iter().any(|o| o.pci.is_some() && o.pci == pci && o.name == name) {
                 continue;
             }
@@ -589,14 +583,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn instancia_de_motor() {
+    fn engine_instance() {
         let n = "pid_8236_luid_0x00000000_0x00010F5C_phys_0_eng_3_engtype_VideoDecode";
         assert_eq!(parse_engine(n), Some((8236, "0x00000000_0x00010F5C".into(), 3, "VideoDecode".into())));
         assert_eq!(parse_engine("_Total"), None);
     }
 
     #[test]
-    fn uso_e_do_motor_mais_ocupado() {
+    fn the_load_is_the_one_of_the_busiest_engine() {
         let l = "0x00000000_0x0000000A";
         let e = |pid: u32, luid: &str, eng: u32, ty: &str, v: f64| {
             (format!("pid_{pid}_luid_{luid}_phys_0_eng_{eng}_engtype_{ty}"), v)
@@ -612,7 +606,7 @@ mod tests {
     }
 
     #[test]
-    fn motivos_nvidia() {
+    fn nvidia_reasons() {
         assert!(nvidia_limits(reason::IDLE).is_empty());
         assert_eq!(nvidia_limits(reason::SW_POWER_CAP), vec![Limit::Power]);
         assert_eq!(nvidia_limits(reason::HW_SLOWDOWN | reason::HW_THERMAL), vec![Limit::Thermal]);
@@ -620,7 +614,7 @@ mod tests {
     }
 
     #[test]
-    fn classifica_integradas() {
+    fn classifies_integrated_graphics() {
         let pci0 = Some((0, 2, 0));
         let pci1 = Some((1, 0, 0));
         assert!(is_integrated(Vendor::Intel, "Intel(R) UHD Graphics", 128 << 20, pci0, false));

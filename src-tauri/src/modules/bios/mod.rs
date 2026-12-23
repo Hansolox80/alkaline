@@ -1,9 +1,10 @@
-//! Dados do PC que acompanham o guia de BIOS: o que já está ativo, a tecla de entrada e o reinício direto.
-//! O texto do guia fica na interface (`src/modules/bios`).
+//! Data about the PC that goes with the BIOS guide: what is already active, the key to enter it and the direct restart.
+//! The text of the guide lives in the interface (`src/modules/bios`).
 
 use crate::core::sys::firmware::{self, SetupKey};
 use crate::core::sys::{devices, power};
 use crate::core::{cpuinfo, smbios, Ctx, Res};
+use crate::i18n::Key;
 use serde::Serialize;
 use std::sync::{Arc, OnceLock};
 
@@ -17,7 +18,7 @@ pub enum Maker {
 
 #[derive(Serialize)]
 pub struct Ram {
-    /// Em uso e nominal do kit, em MT/s.
+    /// In use and nominal speed of the kit, in MT/s.
     current: u32,
     rated: u32,
     kind: Option<&'static str>,
@@ -26,7 +27,7 @@ pub struct Ram {
 #[derive(Serialize)]
 pub struct Bar {
     gpu: String,
-    /// `None` quando o Windows não informa.
+    /// `None` when Windows doesn't say.
     on: Option<bool>,
 }
 
@@ -94,6 +95,6 @@ pub fn info(ctx: &Arc<Ctx>, _: ()) -> Res<Info> {
 }
 
 pub fn restart(ctx: &Arc<Ctx>, _: ()) -> Res<()> {
-    ctx.require_admin("Reiniciar direto na BIOS")?;
+    ctx.require_admin(Key::bios_restarting)?;
     firmware::restart_to_setup()
 }

@@ -1,9 +1,10 @@
-//! Mapa de disco: varredura paralela de uma unidade ou pasta e os blocos de cada nível para o treemap.
+//! Disk map: parallel scan of a drive or folder and the blocks of each level for the treemap.
 
 use crate::core::scan::{self, Big, Dir, Progress, Tree};
 use crate::core::sys::storage::{self, Volume};
 use crate::core::worker::{Status, Worker};
 use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::{msg, Key, Text};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -11,12 +12,12 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-/// O resultado ocupa dezenas de MB: sai da memória depois deste tempo sem uso.
+/// The result takes tens of MB: it leaves memory after this long without use.
 const KEEP: Duration = Duration::from_secs(600);
-/// Blocos por nível. O resto vira um bloco "Outros".
+/// Blocks per level. The rest becomes an "Other" block.
 const BLOCKS: usize = 60;
 const INNER: usize = 14;
-/// Uma pasta com quase todo o conteúdo em uma única subpasta aparece junto com ela: "Users\\ana".
+/// A folder with almost all of its content in a single subfolder shows up together with it: "Users\\ana".
 const CHAIN: f64 = 0.92;
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -25,12 +26,12 @@ pub struct Job {
     root: String,
     files: u64,
     bytes: u64,
-    /// Espaço usado da unidade, para o progresso. `None` ao medir uma pasta.
+    /// Used space of the drive, for the progress. `None` when measuring a folder.
     used: Option<u64>,
     seconds: f64,
     done: bool,
     denied: u32,
-    error: Option<String>,
+    error: Option<Text>,
 }
 
 struct Loaded {
@@ -47,14 +48,14 @@ pub fn volumes(_: &Arc<Ctx>, _: ()) -> Res<Vec<Volume>> {
 
 #[derive(Deserialize)]
 pub struct StartArgs {
-    /// "C:\" ou uma pasta.
+    /// "C:\" or a folder.
     root: String,
 }
 
 pub fn start(_: &Arc<Ctx>, a: StartArgs) -> Res<Status<Job>> {
     let root = PathBuf::from(a.root.trim().replace('/', r"\"));
     if !root.is_absolute() || !root.is_dir() {
-        return Err(ApiError::invalid("Esta pasta não existe ou não está acessível."));
+        return Err(ApiError::invalid(msg::diskmap_no_folder()));
     }
     let drive = root.parent().is_none();
     let used = storage::volumes()
@@ -66,7 +67,7 @@ pub fn start(_: &Arc<Ctx>, a: StartArgs) -> Res<Status<Job>> {
         *TREE.lock() = None;
         let began = Instant::now();
         let progress = Progress::default();
-        // Metade dos núcleos: o gargalo é o disco, e o PC continua utilizável.
+        // Half of the cores: the bottleneck is the disk, and the PC stays usable.
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get() / 2).clamp(2, 8);
         let over = std::sync::atomic::AtomicBool::new(false);
         let r = std::thread::scope(|s| {
@@ -101,7 +102,7 @@ pub fn start(_: &Arc<Ctx>, a: StartArgs) -> Res<Status<Job>> {
     Ok(JOB.status())
 }
 
-/// Solta o resultado quando ninguém o consulta há algum tempo.
+/// Drops the result when nobody has asked for it for a while.
 fn expire() {
     static WATCH: Mutex<bool> = Mutex::new(false);
     let mut on = WATCH.lock();
@@ -111,7 +112,7 @@ fn expire() {
     *on = true;
     std::thread::spawn(|| loop {
         std::thread::sleep(Duration::from_secs(30));
-        // A mesma ordem de travas de `expire`, para as duas nunca se esperarem.
+        // The same lock order as in `expire`, so that the two never wait for each other.
         let mut on = WATCH.lock();
         let mut t = TREE.lock();
         if t.as_ref().is_none_or(|l| l.used.elapsed() > KEEP) {
@@ -124,7 +125,7 @@ fn expire() {
 
 pub fn status(_: &Arc<Ctx>, _: ()) -> Res<Status<Job>> {
     let mut s = JOB.status();
-    // Depois de solto, o mapa precisa ser refeito.
+    // Once dropped, the map has to be made again.
     s.data.done &= TREE.lock().is_some();
     Ok(s)
 }
@@ -136,23 +137,23 @@ pub fn stop(_: &Arc<Ctx>, _: ()) -> Res<()> {
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Block {
-    /// Pasta que pode ser aberta. `None` em "Arquivos aqui" e "Outros".
+    /// Folder that can be opened. `None` in "Files here" and "Other".
     id: Option<u32>,
-    /// `dir`, `files` (arquivos soltos nesta pasta) ou `rest` (pastas pequenas somadas)
+    /// `dir`, `files` (loose files in this folder) or `rest` (small folders added up)
     kind: &'static str,
-    name: String,
+    name: Text,
     size: u64,
     files: u64,
-    /// Um segundo nível, só com nome e tamanho.
+    /// A second level, with just name and size.
     inner: Vec<Inner>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Inner {
     id: Option<u32>,
-    name: String,
+    name: Text,
     size: u64,
-    /// Só nos blocos grandes o bastante para mostrar mais um nível.
+    /// Only in blocks large enough to show one more level.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     inner: Vec<Inner>,
 }
@@ -171,7 +172,7 @@ pub struct View {
     files: u64,
     crumbs: Vec<Crumb>,
     blocks: Vec<Block>,
-    /// Maiores arquivos dentro desta pasta, em qualquer nível.
+    /// Largest files inside this folder, at any level.
     big: Vec<BigFile>,
 }
 
@@ -190,13 +191,13 @@ pub struct ViewArgs {
 
 pub fn view(_: &Arc<Ctx>, a: Option<ViewArgs>) -> Res<View> {
     let mut g = TREE.lock();
-    let l = g.as_mut().ok_or_else(|| ApiError::invalid("O mapa não está mais na memória. Analise de novo."))?;
+    let l = g.as_mut().ok_or_else(|| ApiError::invalid(msg::diskmap_expired()))?;
     l.used = Instant::now();
     look(&l.tree, a.unwrap_or_default().dir)
 }
 
 fn look(t: &Tree, id: u32) -> Res<View> {
-    let d = t.dirs.get(id as usize).ok_or_else(|| ApiError::invalid("Pasta desconhecida"))?;
+    let d = t.dirs.get(id as usize).ok_or_else(|| ApiError::invalid(msg::diskmap_unknown()))?;
     let mut up = vec![id];
     while *up.last().unwrap() != 0 {
         up.push(t.dirs[*up.last().unwrap() as usize].parent);
@@ -219,14 +220,14 @@ fn look(t: &Tree, id: u32) -> Res<View> {
         big: big
             .map(|Big { path, size, modified }| BigFile { path: path.clone(), size: *size, modified: *modified })
             .collect(),
-        // "C:" sozinho seria a pasta atual da unidade.
+        // "C:" alone would be the current folder of the drive.
         path: if path.ends_with(':') { format!("{path}\\") } else { path },
         id,
         crumbs,
     })
 }
 
-/// Subpastas diretas.
+/// Direct subfolders.
 fn kids(t: &Tree, of: u32) -> impl Iterator<Item = (u32, &Dir)> {
     let d = &t.dirs[of as usize];
     (d.first..d.first + d.count).filter_map(|i| Some((i, t.dirs.get(i as usize)?)))
@@ -234,15 +235,15 @@ fn kids(t: &Tree, of: u32) -> impl Iterator<Item = (u32, &Dir)> {
 
 const BIN: &str = "$RECYCLE.BIN";
 
-/// A Lixeira guarda tudo com nomes internos ("$RZ5B5T1"), que não dizem nada.
+/// The Recycle Bin keeps everything under internal names ("$RZ5B5T1"), which say nothing.
 fn is_bin(t: &Tree, id: u32) -> bool {
     t.dirs[id as usize].name.eq_ignore_ascii_case(BIN)
 }
 
-/// Desce enquanto quase tudo estiver em uma única subpasta. Devolve a pasta final e o caminho até ela.
-fn chain(t: &Tree, mut id: u32) -> (u32, String) {
+/// Goes down while almost everything is in a single subfolder. Returns the final folder and the path to it.
+fn chain(t: &Tree, mut id: u32) -> (u32, Text) {
     if is_bin(t, id) {
-        return (id, "Lixeira".into());
+        return (id, msg::diskmap_bin());
     }
     let mut name = t.dirs[id as usize].name.to_string();
     let whole = t.dirs[id as usize].size as f64;
@@ -250,15 +251,15 @@ fn chain(t: &Tree, mut id: u32) -> (u32, String) {
         name = format!(r"{name}\{}", d.name);
         id = i;
     }
-    (id, name)
+    (id, name.into())
 }
 
-/// Os blocos dentro de um bloco. `total` é o tamanho da tela inteira, para só detalhar o que vai aparecer.
+/// The blocks inside a block. `total` is the size of the whole screen, to detail only what will show up.
 fn inside(t: &Tree, id: u32, size: u64, total: u64, depth: u8) -> Vec<Inner> {
     if is_bin(t, id) {
         return vec![];
     }
-    let mut l: Vec<(u32, String, u64)> = kids(t, id)
+    let mut l: Vec<(u32, Text, u64)> = kids(t, id)
         .filter(|(_, d)| d.size * 100 >= size && d.size * 1000 >= total)
         .map(|(i, d)| {
             let (end, name) = chain(t, i);
@@ -276,7 +277,7 @@ fn inside(t: &Tree, id: u32, size: u64, total: u64, depth: u8) -> Vec<Inner> {
         })
         .collect();
     if left > 0 && !out.is_empty() {
-        let name = if t.dirs[id as usize].own * 2 > left { "Arquivos" } else { "Outros" };
+        let name = if t.dirs[id as usize].own * 2 > left { Key::diskmap_files } else { Key::diskmap_other };
         out.push(Inner { id: None, name: name.into(), size: left, inner: vec![] });
     }
     out
@@ -287,19 +288,19 @@ fn blocks(t: &Tree, id: u32) -> Vec<Block> {
     let block = |id, kind, name, size, files| Block { id, kind, name, size, files, inner: vec![] };
     let mut l: Vec<Block> = kids(t, id)
         .filter(|(_, d)| d.size > 0)
-        .map(|(i, d)| block(Some(i), "dir", d.name.to_string(), d.size, d.files as u64))
+        .map(|(i, d)| block(Some(i), "dir", Text::plain(&*d.name), d.size, d.files as u64))
         .collect();
     let in_dirs: u64 = l.iter().map(|b| b.files).sum();
     l.sort_by_key(|b| std::cmp::Reverse(b.size));
     if l.len() > BLOCKS {
         let rest = l.split_off(BLOCKS);
         let (size, files) = rest.iter().fold((0, 0), |a, b| (a.0 + b.size, a.1 + b.files));
-        l.push(block(None, "rest", format!("Outras {} pastas", rest.len()), size, files));
+        l.push(block(None, "rest", msg::diskmap_rest(rest.len()), size, files));
     }
     if me.own > 0 {
-        l.push(block(None, "files", "Arquivos aqui".into(), me.own, (me.files as u64).saturating_sub(in_dirs)));
+        l.push(block(None, "files", msg::diskmap_here(), me.own, (me.files as u64).saturating_sub(in_dirs)));
     }
-    // Só vale detalhar por dentro os blocos que ocupam área visível.
+    // Only the blocks that take up visible area are worth detailing inside.
     for b in l.iter_mut().filter(|b| b.size * 25 >= me.size) {
         let Some(i) = b.id else { continue };
         let (end, name) = chain(t, i);
@@ -321,11 +322,11 @@ mod tests {
     use std::sync::atomic::AtomicBool;
 
     #[test]
-    fn blocos_somam_o_tamanho_da_pasta() {
+    fn blocks_add_up_to_the_size_of_the_folder() {
         let r = temp_dir("diskmap");
-        std::fs::create_dir_all(r.join(r"jogos\a\dados")).unwrap();
+        std::fs::create_dir_all(r.join(r"games\a\data")).unwrap();
         std::fs::create_dir_all(r.join("docs")).unwrap();
-        std::fs::write(r.join(r"jogos\a\dados\x.pak"), vec![1u8; 200_000]).unwrap();
+        std::fs::write(r.join(r"games\a\data\x.pak"), vec![1u8; 200_000]).unwrap();
         std::fs::write(r.join(r"docs\y.txt"), vec![1u8; 9_000]).unwrap();
         std::fs::write(r.join("solto.bin"), vec![1u8; 30_000]).unwrap();
         for i in 0..BLOCKS + 5 {
@@ -336,13 +337,13 @@ mod tests {
         let v = look(&t, 0).unwrap();
         assert_eq!(v.blocks.iter().map(|b| b.size).sum::<u64>(), v.size);
         assert_eq!(v.blocks.iter().map(|b| b.files).sum::<u64>(), v.files);
-        // "jogos" só tem "a", que só tem "dados": os três viram um bloco.
-        assert_eq!(v.blocks[0].name, r"jogos\a\dados");
+        // "games" only has "a", which only has "data": the three become one block.
+        assert_eq!(v.blocks[0].name, r"games\a\data");
         assert!(v.blocks[0].inner.is_empty());
         assert!(v.blocks.iter().any(|b| b.kind == "files"));
-        assert!(v.blocks.iter().any(|b| b.kind == "rest" && b.name.starts_with("Outras")));
+        assert!(v.blocks.iter().any(|b| b.kind == "rest" && b.name.starts_with("other folders")));
         let inner = look(&t, v.blocks[0].id.unwrap()).unwrap();
-        assert!(inner.path.ends_with(r"\jogos\a\dados") && inner.crumbs.len() == 4);
+        assert!(inner.path.ends_with(r"\games\a\data") && inner.crumbs.len() == 4);
         assert!(look(&t, 9999).is_err());
         let d = |name: &str, parent, size, first, count| Dir {
             name: name.into(),
@@ -368,7 +369,7 @@ mod tests {
             denied: 0,
         };
         let b = &blocks(&t, 0)[0];
-        // "a" tem duas pastas grandes; a maior delas mostra mais um nível.
+        // "a" has two large folders; the largest one shows one more level.
         assert_eq!((b.name.as_str(), b.inner.len()), ("a", 2));
         assert_eq!(b.inner[0].inner.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["f", "g"]);
         std::fs::remove_dir_all(r).unwrap();

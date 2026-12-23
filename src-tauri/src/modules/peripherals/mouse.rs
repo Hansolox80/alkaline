@@ -1,12 +1,12 @@
-//! Taxa de leitura e cliques do mouse.
+//! Mouse polling rate and clicks.
 
 use serde::Serialize;
 use std::collections::VecDeque;
 
 const KEEP: usize = 16_384;
-/// Pausa maior que isto entre leituras significa mouse parado, não taxa baixa.
+/// A longer pause than this between readings means a still mouse, not a low rate.
 const IDLE_MS: f64 = 20.0;
-/// Pessoas levam ao menos uns 60 ms entre dois cliques; menos que isso é o contato repicando.
+/// People take at least some 60 ms between two clicks; less than that is the contact bouncing.
 const CHATTER_MS: f64 = 45.0;
 const RATES: [u32; 7] = [125, 250, 500, 1000, 2000, 4000, 8000];
 const BUTTONS: [(u32, u32, &str); 5] = [
@@ -23,9 +23,9 @@ pub struct Button {
     id: &'static str,
     down: bool,
     clicks: u32,
-    /// Cliques duplicados por repique do contato.
+    /// Clicks duplicated by contact bounce.
     chatter: u32,
-    /// Menor intervalo entre soltar e apertar de novo, em ms.
+    /// Shortest interval between releasing and pressing again, in ms.
     min_gap: Option<f64>,
     #[serde(skip)]
     last_up: Option<f64>,
@@ -43,17 +43,17 @@ pub struct Meter {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
-    /// Taxa medida agora; `null` com o mouse parado.
+    /// Rate measured now; `null` with the mouse still.
     hz: Option<f64>,
-    /// Taxa típica de fábrica mais próxima do pico medido.
+    /// Typical factory rate closest to the measured peak.
     nominal: Option<u32>,
     peak: Option<f64>,
     avg_ms: Option<f64>,
-    /// Variação entre leituras (percentis 5 a 95), em ms.
+    /// Variation between readings (5th to 95th percentile), in ms.
     p5_ms: Option<f64>,
     p95_ms: Option<f64>,
     events: u64,
-    /// Intervalos mais recentes, em ms.
+    /// Most recent intervals, in ms.
     intervals: Vec<f32>,
     buttons: [Button; 5],
 }
@@ -62,7 +62,7 @@ fn fresh() -> [Button; 5] {
     std::array::from_fn(|i| Button { id: BUTTONS[i].2, ..Default::default() })
 }
 
-/// Leituras por segundo considerando só o tempo em movimento.
+/// Readings per second considering only the time in motion.
 fn rate(v: &[f64]) -> Option<f64> {
     let (mut n, mut t) = (0u32, 0.0);
     for w in v.windows(2) {
@@ -83,7 +83,7 @@ impl Meter {
     pub fn event(&mut self, device: isize, ms: f64, moved: bool, flags: u32) {
         if moved {
             if device != self.device {
-                // Trocar de mouse (ou usar o touchpad) recomeça a medição de taxa.
+                // Changing mouse (or using the touchpad) restarts the rate measurement.
                 self.device = device;
                 self.moves.clear();
                 self.peak = 0.0;
@@ -117,7 +117,7 @@ impl Meter {
         let v: Vec<f64> = self.moves.iter().copied().collect();
         let from = v.partition_point(|t| *t < now - 500.0);
         let hz = rate(&v[from..]);
-        // O pico usa a janela com mais leituras e ignora trechos curtos demais.
+        // The peak uses the window with the most readings and ignores stretches that are too short.
         self.peak = self.peak.max(hz.unwrap_or(0.0));
         let mut d: Vec<f64> = v.windows(2).map(|w| w[1] - w[0]).filter(|d| *d < IDLE_MS).collect();
         let recent: Vec<f32> = d.iter().rev().take(400).rev().map(|x| *x as f32).collect();
@@ -143,10 +143,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mede_taxa_ignorando_pausas() {
+    fn measures_the_rate_ignoring_pauses() {
         let mut m = Meter::default();
         for i in 0..300 {
-            // Uma pausa de 100 ms no meio não reduz a taxa.
+            // A 100 ms pause in the middle doesn't lower the rate.
             let t = i as f64 + if i > 150 { 100.0 } else { 0.0 };
             m.event(1, t, true, 0);
         }
@@ -158,24 +158,24 @@ mod tests {
     }
 
     #[test]
-    fn taxa_nominal_mais_proxima() {
+    fn closest_nominal_rate() {
         assert_eq!((nominal(118.0), nominal(960.0), nominal(7100.0), nominal(3500.0)), (125, 1000, 8000, 4000));
     }
 
     #[test]
-    fn detecta_clique_duplicado() {
+    fn detects_a_duplicated_click() {
         let mut m = Meter::default();
         m.event(1, 0.0, false, 1);
         m.event(1, 80.0, false, 2);
-        m.event(1, 90.0, false, 1); // repique
+        m.event(1, 90.0, false, 1); // bounce
         m.event(1, 95.0, false, 2);
-        m.event(1, 300.0, false, 1); // clique normal
+        m.event(1, 300.0, false, 1); // normal click
         let b = m.status(400.0).buttons[0];
         assert_eq!((b.clicks, b.chatter, b.min_gap, b.down), (3, 1, Some(10.0), true));
     }
 
     #[test]
-    fn trocar_de_mouse_recomeca() {
+    fn changing_mouse_starts_over() {
         let mut m = Meter::default();
         for i in 0..100 {
             m.event(1, i as f64, true, 0);

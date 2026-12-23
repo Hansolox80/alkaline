@@ -1,7 +1,7 @@
-//! Janela, bandeja e ciclo de vida.
+//! Window, tray and life cycle.
 //!
-//! O WebView2 roda em processos próprios e responde pela maior parte da memória. Por isso, ao ir para a
-//! bandeja a janela é destruída; só o backend continua ativo.
+//! WebView2 runs in processes of its own and accounts for most of the memory. That's why, on going to the tray, the
+//! window is destroyed; only the backend stays active.
 
 use crate::core::config::WindowBounds;
 use crate::core::host::{self, Event};
@@ -9,6 +9,7 @@ use crate::core::paths::Paths;
 use crate::core::reg::{self, Hive};
 use crate::core::win::wait_pid_exit;
 use crate::core::{errlog, ApiError, Ctx, Res};
+use crate::i18n::{msg, Text};
 use crate::{modules, routes, webview2};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
@@ -23,23 +24,24 @@ use tauri::{
 };
 
 const MAIN: &str = "main";
-/// Testes de monitor em tela cheia.
+/// Full-screen monitor tests.
 const LAB: &str = "lab";
-/// Cenas 3D de stress e benchmark.
+/// 3D scenes for stress and benchmark.
 const SCENE: &str = "scene";
 
-/// Reduz processos e serviços do WebView2 que o app não usa.
+/// Cuts WebView2 processes and services that the app doesn't use.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msEdgeSidebarV2,\
 SpareRendererForSitePerProcess,Translate,MediaRouter,OptimizationHints,CalculateNativeWinOcclusion --renderer-process-limit=1 \
 --disable-extensions --disable-background-networking --disable-component-update --disable-sync --no-pings \
 --autoplay-policy=no-user-gesture-required";
 
-/// Só na janela principal, que não tem 3D. Medido em um PC real: de 218 para 116 MB com a janela aberta, e mais 5 MB a
-/// menos com a rede no mesmo processo. `expose-gc` deixa a interface soltar a memória da tela anterior (`lib/memory.ts`).
+/// Only on the main window, which has no 3D. Measured on a real PC: from 218 to 116 MB with the window open, and 5 MB
+/// less with the network in the same process. `expose-gc` lets the interface release the memory of the previous screen
+/// (`lib/memory.ts`).
 const LEAN_ARGS: &str = "--disable-gpu --enable-low-end-device-mode --enable-features=NetworkServiceInProcess2 \
 --js-flags=--expose-gc";
 
-/// Para as cenas 3D: usa a GPU dedicada em PCs híbridos e não reduz o ritmo com a janela coberta.
+/// For the 3D scenes: uses the dedicated GPU on hybrid PCs and doesn't slow down with the window covered.
 const GPU_ARGS: &str = "--force_high_performance_gpu --ignore-gpu-blocklist --disable-backgrounding-occluded-windows \
 --disable-renderer-backgrounding --disable-background-timer-throttling";
 
@@ -48,7 +50,7 @@ pub struct Launch {
     pub tab: Option<String>,
     pub wait_pid: Option<u32>,
     pub minimized: bool,
-    /// Substitui os argumentos do WebView2. Serve para medir o consumo de memória de cada opção.
+    /// Replaces the WebView2 arguments. Used to measure the memory use of each option.
     pub browser_args: Option<String>,
 }
 
@@ -63,14 +65,14 @@ async fn api(
     args: Option<Value>,
 ) -> Result<tauri::ipc::Response, ApiError> {
     let ctx = state.0.clone();
-    // Nenhum comando roda na thread principal: um disco lento não pode travar a janela.
+    // No command runs on the main thread: a slow drive can't freeze the window.
     tauri::async_runtime::spawn_blocking(move || routes::dispatch(&ctx, &cmd, args.unwrap_or(Value::Null)))
         .await
-        .map_err(|_| ApiError::new("O comando falhou inesperadamente."))?
+        .map_err(|_| ApiError::new(msg::command_crashed()))?
         .map(tauri::ipc::Response::new)
 }
 
-/// Imagem ao vivo de um benchmark ou do overlay, em bytes puros.
+/// Live image of a benchmark or of the overlay, as raw bytes.
 #[tauri::command(async)]
 fn frame(state: tauri::State<'_, State>, source: String) -> tauri::ipc::Response {
     tauri::ipc::Response::new(routes::image(&state.0, &source))
@@ -132,13 +134,13 @@ pub fn run(launch: Launch) {
                 WindowEvent::Focused(on) if w.label() == MAIN => focus_changed(w.app_handle(), *on),
                 WindowEvent::Destroyed => {
                     match w.label() {
-                        // Nenhum teste pesado continua sem a tela que o controla.
+                        // No heavy test goes on without the screen that controls it.
                         MAIN => drop(std::thread::spawn(modules::stop_tests)),
                         SCENE => modules::scene_closed(),
                         _ => {}
                     }
                     std::thread::spawn(|| {
-                        // O WebView2 ainda libera recursos por alguns instantes.
+                        // WebView2 still releases resources for a few moments.
                         std::thread::sleep(Duration::from_secs(3));
                         trim_memory();
                     });
@@ -147,16 +149,17 @@ pub fn run(launch: Launch) {
             }
         })
         .build(tauri::generate_context!())
-        .expect("falha ao iniciar a janela");
+        .expect("failed to start the window");
     app.run(move |_, e| match e {
-        // Sem código de saída: a última janela foi destruída, mas o app continua na bandeja.
+        // Without an exit code: the last window was destroyed, but the app stays in the tray.
         RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
         RunEvent::Exit => shutdown(&ctx),
         _ => {}
     });
 }
 
-/// Com a janela atrás de outro programa por meio minuto, um jogo por exemplo, o app solta caches até ela voltar.
+/// With the window behind another program for half a minute, a game for example, the app drops caches until it comes
+/// back.
 fn focus_changed(app: &AppHandle, on: bool) {
     static TURN: AtomicU32 = AtomicU32::new(0);
     static LOW: AtomicBool = AtomicBool::new(false);
@@ -184,7 +187,7 @@ fn browser_memory(app: &AppHandle, low: bool) {
     let Some(w) = app.get_webview_window(MAIN) else { return };
     let level =
         if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
-    // Versões antigas do WebView2 não têm este controle.
+    // Old versions of WebView2 don't have this control.
     let _ = w.with_webview(move |v| unsafe {
         if let Ok(c) = v.controller().CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_19>()) {
             let _ = c.SetMemoryUsageTargetLevel(level);
@@ -192,7 +195,7 @@ fn browser_memory(app: &AppHandle, low: bool) {
     });
 }
 
-/// Devolve ao Windows a memória que não está em uso.
+/// Gives Windows back the memory that isn't in use.
 pub fn trim_memory() {
     use windows::Win32::System::Memory::{GetProcessHeap, HeapCompact, HEAP_FLAGS};
     use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
@@ -214,10 +217,10 @@ fn shutdown(ctx: &Arc<Ctx>) {
     ctx.hub.sidecar.lock().stop();
 }
 
-/// Mostra a janela, criando-a se estiver só na bandeja.
+/// Shows the window, creating it if it's only in the tray.
 pub fn show_window(app: &AppHandle, ctx: &Arc<Ctx>) {
     if let (Some(t), Ok(i)) = (app.tray_by_id("tray"), tray_icon()) {
-        // O tema da barra de tarefas pode ter mudado desde a última abertura.
+        // The theme of the taskbar may have changed since the last time it opened.
         let _ = t.set_icon(Some(i));
     }
     if let Some(w) = app.get_webview_window(MAIN) {
@@ -231,12 +234,12 @@ pub fn show_window(app: &AppHandle, ctx: &Arc<Ctx>) {
         return;
     }
     let (app, ctx) = (app.clone(), ctx.clone());
-    // Criar a janela dentro de um manipulador de eventos trava o WebView2; uma thread própria evita isso.
+    // Creating the window inside an event handler freezes WebView2; a thread of its own avoids that.
     std::thread::spawn(move || {
         let r = create_window(&app, &ctx);
         CREATING.store(false, Ordering::SeqCst);
         if let Err(e) = r {
-            eprintln!("alkaline: falha ao criar a janela: {e}");
+            eprintln!("alkaline: failed to create the window: {e}");
         }
     });
 }
@@ -260,12 +263,12 @@ fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
         .additional_browser_args(&format!("{BROWSER_ARGS} {LEAN_ARGS} {}", EXTRA_ARGS.get().map_or("", String::as_str)))
         .initialization_script(format!("window.__ALKALINE__ = {boot};"))
         .on_page_load(|w, p| {
-            // Só aparece depois de carregar, para não piscar uma janela vazia.
+            // Only appears after loading, so as not to flash an empty window.
             if p.event() == PageLoadEvent::Finished {
                 let _ = w.show();
                 let _ = w.set_focus();
                 std::thread::spawn(|| {
-                    // Boa parte da memória só serve para iniciar: bibliotecas, WMI e consultas ao hardware.
+                    // A good part of the memory is only used to start: libraries, WMI and hardware queries.
                     std::thread::sleep(Duration::from_secs(20));
                     trim_memory();
                 });
@@ -282,19 +285,19 @@ fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Janela separada para o que precisa da GPU: testes de monitor e cenas 3D. Ver `src/lab/Lab.tsx`.
+/// Separate window for what needs the GPU: monitor tests and 3D scenes. See `src/lab/Lab.tsx`.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Lab {
     view: String,
-    /// Monitor de destino, ex.: `\\.\DISPLAY1`. Sem ele, usa o principal.
+    /// Target monitor, e.g. `\\.\DISPLAY1`. Without it, uses the main one.
     #[serde(default)]
     device: Option<String>,
-    /// Opções da cena, repassadas à página.
+    /// Options of the scene, passed on to the page.
     #[serde(default)]
     options: Value,
 }
 
-/// Cada tipo usa um perfil próprio do WebView2: argumentos diferentes não podem dividir a mesma pasta de dados.
+/// Each type uses its own WebView2 profile: different arguments can't share the same data folder.
 fn lab_window(app: &AppHandle, ctx: &Arc<Ctx>, label: &str, lab: &Lab, args: &str) -> Res<tauri::WebviewWindow> {
     let err = |e: tauri::Error| ApiError::new(e.to_string());
     let monitor = label == LAB;
@@ -343,20 +346,20 @@ pub fn close_lab(app: &AppHandle) {
     }
 }
 
-/// Janela 3D aberta por um teste. Fecha junto com ele.
+/// 3D window opened by a test. Closes together with it.
 pub struct Scene(Option<AppHandle>);
 
 impl Scene {
     pub fn open(ctx: &Arc<Ctx>, view: &str, options: Value) -> Res<Self> {
         let Some(app) = ctx.app() else {
-            // Na ponte de desenvolvimento, a página é aberta à parte.
+            // On the development bridge, the page is opened separately.
             return if cfg!(debug_assertions) {
                 Ok(Self(None))
             } else {
-                Err(ApiError::unsupported("O teste de GPU precisa da janela do aplicativo."))
+                Err(ApiError::unsupported(msg::scene_needs_window()))
             };
         };
-        // A janela do teste anterior pode ainda estar terminando de fechar.
+        // The window of the previous test may still be closing.
         for _ in 0..50 {
             if app.get_webview_window(SCENE).is_none() {
                 break;
@@ -377,14 +380,14 @@ impl Drop for Scene {
     }
 }
 
-/// "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Laptop GPU (0x0000249D) Direct3D11 vs_5_0 ps_5_0, D3D11)" → só o nome.
+/// "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Laptop GPU (0x0000249D) Direct3D11 vs_5_0 ps_5_0, D3D11)" → just the name.
 pub fn clean_renderer(r: &str) -> String {
     let inner = r.strip_prefix("ANGLE (").and_then(|s| s.split(", ").nth(1)).unwrap_or(r);
     let end = [" (0x", " Direct3D", " OpenGL", " Vulkan"].iter().filter_map(|m| inner.find(m)).min();
     inner[..end.unwrap_or(inner.len())].trim().to_string()
 }
 
-/// Ignora uma posição salva em um monitor que não está mais conectado.
+/// Ignores a position saved on a monitor that is no longer connected.
 fn is_visible(w: &tauri::WebviewWindow, b: &WindowBounds) -> bool {
     let (cx, cy) = (b.x + b.width as i32 / 2, b.y + 20);
     b.width >= 400
@@ -405,7 +408,7 @@ fn save_bounds(app: &AppHandle, ctx: &Ctx) {
     let maximized = w.is_maximized().unwrap_or(false);
     let _ = ctx.update_config(|c| {
         if maximized {
-            // Mantém o tamanho normal anterior para quando a janela for restaurada.
+            // Keeps the previous normal size for when the window is restored.
             if let Some(b) = c.window.as_mut() {
                 b.maximized = true;
             }
@@ -415,9 +418,9 @@ fn save_bounds(app: &AppHandle, ctx: &Ctx) {
     });
 }
 
-/// Ações da barra de título própria. Devolve se a janela está maximizada.
+/// Actions of the custom title bar. Returns whether the window is maximized.
 pub fn window_action(app: &AppHandle, ctx: &Arc<Ctx>, action: &str) -> Res<bool> {
-    let w = app.get_webview_window(MAIN).ok_or_else(|| ApiError::new("A janela não está aberta"))?;
+    let w = app.get_webview_window(MAIN).ok_or_else(|| ApiError::new(Text::plain("The window isn't open")))?;
     let r = match action {
         "minimize" => w.minimize(),
         "toggleMaximize" => match w.is_maximized() {
@@ -428,7 +431,7 @@ pub fn window_action(app: &AppHandle, ctx: &Arc<Ctx>, action: &str) -> Res<bool>
             }
         },
         "close" => w.close(),
-        // Fica só na bandeja, mesmo quando o botão fechar encerra o app.
+        // Stays only in the tray, even when the close button exits the app.
         "tray" => {
             save_bounds(app, ctx);
             w.destroy()
@@ -438,18 +441,18 @@ pub fn window_action(app: &AppHandle, ctx: &Arc<Ctx>, action: &str) -> Res<bool>
             Ok(())
         }
         "state" => Ok(()),
-        _ => return Err(ApiError::invalid("Ação de janela desconhecida")),
+        _ => return Err(ApiError::invalid(Text::plain("Unknown window action"))),
     };
     r.map_err(|e| ApiError::new(e.to_string()))?;
     Ok(w.is_maximized().unwrap_or(false))
 }
 
-/// Estado do Modo Eco desenhado no menu da bandeja; 2 = precisa redesenhar.
+/// State of Eco Mode drawn in the tray menu; 2 = needs redrawing.
 static ECO_SHOWN: AtomicU8 = AtomicU8::new(2);
-/// O mesmo para o mini-widget.
+/// The same for the mini-widget.
 static WIDGET_SHOWN: AtomicU8 = AtomicU8::new(2);
 
-/// Chamado pelo menu da bandeja. Se não der certo, abre a tela do modo, que explica o motivo.
+/// Called by the tray menu. If it doesn't work, opens the screen of the mode, which explains why.
 fn toggle_eco(app: AppHandle) {
     let ctx = app.state::<State>().0.clone();
     std::thread::spawn(move || {
@@ -457,18 +460,22 @@ fn toggle_eco(app: AppHandle) {
             let _ = ctx.update_config(|c| c.last_tab = "bench.eco".into());
             show_window(&app, &ctx);
         }
-        // O Windows marca o item sozinho ao clicar, mesmo quando a troca falha.
+        // Windows ticks the item by itself on click, even when the change fails.
         ECO_SHOWN.store(2, Ordering::Relaxed);
     });
 }
 
 fn build_tray(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
-    let open = MenuItemBuilder::with_id("open", "Abrir alkaline").build(app)?;
-    let eco = CheckMenuItemBuilder::with_id("eco", "Modo Eco").checked(modules::eco::is_on(ctx)).build(app)?;
-    let widget = CheckMenuItemBuilder::with_id("widget", "Mini-widget").checked(modules::widget::is_on()).build(app)?;
-    let quit = MenuItemBuilder::with_id("quit", "Sair").build(app)?;
+    let open = MenuItemBuilder::with_id("open", msg::tray_open().to_string()).build(app)?;
+    let eco = CheckMenuItemBuilder::with_id("eco", msg::tray_eco().to_string())
+        .checked(modules::eco::is_on(ctx))
+        .build(app)?;
+    let widget = CheckMenuItemBuilder::with_id("widget", msg::tray_widget().to_string())
+        .checked(modules::widget::is_on())
+        .build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", msg::tray_exit().to_string()).build(app)?;
     let menu = MenuBuilder::new(app).item(&open).item(&widget).item(&eco).separator().item(&quit).build()?;
-    // Os dois também mudam por outros caminhos: telas, histórico de alterações e o menu do próprio widget.
+    // Both also change in other ways: screens, history of changes and the menu of the widget itself.
     let weak = Arc::downgrade(ctx);
     ctx.hub.subscribe(move |_| {
         let on = weak.upgrade().is_some_and(|c| modules::eco::is_on(&c));
@@ -503,7 +510,7 @@ fn build_tray(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Traço claro em barra de tarefas escura e vice-versa.
+/// Light strokes on a dark taskbar and vice versa.
 fn tray_icon() -> tauri::Result<Image<'static>> {
     let key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     let light_bar = reg::read_u32(Hive::Hkcu, key, "SystemUsesLightTheme") == Some(1);

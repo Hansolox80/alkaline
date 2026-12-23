@@ -1,7 +1,8 @@
-//! Fontes de sensores.
+//! Sensor sources.
 //!
-//! Base garantida em qualquer PC: Windows (NT, PDH, D3DKMT) e a API do fabricante da GPU, se houver driver.
-//! Extras: WMI do fabricante do PC (Admin) e o sidecar com LibreHardwareMonitorLib (Admin + driver PawnIO).
+//! Base guaranteed on any PC: Windows (NT, PDH, D3DKMT) and the API of the GPU manufacturer, if there is a driver.
+//! Extras: the WMI of the PC manufacturer (Administrator) and the sidecar with LibreHardwareMonitorLib (Administrator +
+//! PawnIO driver).
 
 pub mod adl;
 pub mod adlx;
@@ -16,9 +17,10 @@ pub mod sidecar;
 pub mod vendor;
 
 use super::value::SensorValue;
+use crate::i18n::Text;
 use serde::{Deserialize, Serialize};
 
-/// Categorias usadas nos filtros da tabela de sensores.
+/// Categories used by the filters of the sensor table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
@@ -53,8 +55,8 @@ impl Kind {
 #[derive(Clone, Debug, Serialize)]
 pub struct Reading {
     pub id: String,
-    pub hw: String,
-    pub name: String,
+    pub hw: Text,
+    pub name: Text,
     pub kind: Kind,
     pub value: SensorValue,
     pub source: &'static str,
@@ -63,13 +65,13 @@ pub struct Reading {
 impl Reading {
     pub fn new(
         id: impl Into<String>,
-        hw: &str,
-        name: impl Into<String>,
+        hw: impl Into<Text>,
+        name: impl Into<Text>,
         kind: Kind,
         value: SensorValue,
         source: &'static str,
     ) -> Self {
-        Self { id: id.into(), hw: hw.to_string(), name: name.into(), kind, value, source }
+        Self { id: id.into(), hw: hw.into(), name: name.into(), kind, value, source }
     }
 }
 
@@ -78,9 +80,9 @@ impl Reading {
 pub enum ProviderState {
     Active,
     RequiresAdmin,
-    /// O hardware ou o driver que esta fonte lê não existe neste PC.
+    /// The hardware or driver that this source reads doesn't exist on this PC.
     NotPresent,
-    /// Existe, mas falta um componente opcional.
+    /// It exists, but an optional component is missing.
     MissingComponent,
     Failed,
 }
@@ -88,19 +90,19 @@ pub enum ProviderState {
 #[derive(Clone, Debug, Serialize)]
 pub struct ProviderStatus {
     pub id: &'static str,
-    pub name: &'static str,
+    pub name: Text,
     pub state: ProviderState,
-    pub detail: String,
+    pub detail: Text,
 }
 
-/// Contrato comum a todas as fontes. `poll` deve ser rápido; fontes lentas mantêm uma thread própria
-/// e aqui só entregam a última leitura.
+/// Contract shared by every source. `poll` has to be quick; slow sources keep a thread of their own and only hand over
+/// the last reading here.
 pub trait HardwareSensorProvider: Send {
     fn status(&self) -> ProviderStatus;
     fn poll(&mut self, out: &mut Vec<Reading>);
 }
 
-/// Motivos de limitação de clock, comuns a CPU e GPU.
+/// Reasons for clock throttling, shared by CPU and GPU.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum Limit {
@@ -108,8 +110,8 @@ pub enum Limit {
     Power,
     Current,
     Vrm,
-    /// Limite de confiabilidade ou tensão definido pelo fabricante.
+    /// Reliability or voltage limit set by the manufacturer.
     Reliability,
-    /// Política externa (plano de energia, firmware, clocks fixados).
+    /// External policy (power plan, firmware, locked clocks).
     Policy,
 }

@@ -1,10 +1,11 @@
-//! Dispositivos Plug and Play: enumeração (inclusive fantasmas), propriedades, remoção e restauração.
+//! Plug and Play devices: listing (ghosts included), properties, removal and restoring.
 
 use crate::core::elevation::enable_privilege;
 use crate::core::error::{ApiError, Res};
 use crate::core::providers::gpu::Adapter;
 use crate::core::reg::{self, Hive};
 use crate::core::win::{from_wide, wide};
+use crate::i18n::{msg, Key};
 use serde::Serialize;
 use std::path::Path;
 use windows::core::{GUID, PCWSTR};
@@ -21,15 +22,15 @@ pub struct Device {
     pub class: String,
     pub manufacturer: Option<String>,
     pub present: bool,
-    /// Código de problema do Gerenciador de Dispositivos (0 = nenhum).
+    /// Problem code from Device Manager (0 = none).
     pub problem: u32,
     pub driver_version: Option<String>,
     pub driver_date_ms: Option<u64>,
-    /// Última vez em que foi conectado, em ms desde 1970.
+    /// Last time it was connected, in ms since 1970.
     pub last_arrival_ms: Option<u64>,
 }
 
-/// Propriedades de `pciprop.h`, ausentes da crate `windows`.
+/// Properties from `pciprop.h`, missing from the `windows` crate.
 pub mod pci {
     use windows::core::GUID;
     use windows::Win32::Foundation::DEVPROPKEY;
@@ -117,7 +118,7 @@ pub fn filetime_ms(f: FILETIME) -> Option<u64> {
     (v / 10_000).checked_sub(11_644_473_600_000)
 }
 
-/// `(status, problema)`; `None` para dispositivos fantasmas.
+/// `(status, problem)`; `None` for ghost devices.
 pub fn status(dev: u32) -> Option<(u32, u32)> {
     let mut st = CM_DEVNODE_STATUS_FLAGS(0);
     let mut pr = CM_PROB(0);
@@ -129,22 +130,23 @@ pub fn parent(dev: u32) -> Option<u32> {
     (unsafe { CM_Get_Parent(&mut p, dev, 0) } == CR_SUCCESS).then_some(p)
 }
 
-/// `DEVPKEY_Device_LastKnownParent`, que o Gerenciador de Dispositivos mostra mas os cabeçalhos do Windows não trazem.
+/// `DEVPKEY_Device_LastKnownParent`, which Device Manager shows but the Windows headers don't include.
 const LAST_KNOWN_PARENT: DEVPROPKEY =
     DEVPROPKEY { fmtid: GUID::from_u128(0x83da6326_97a6_4088_9453_a1923f573b29), pid: 10 };
 
-/// Aparelho de onde este saiu. Funciona também para os que não estão mais conectados.
+/// Device that this one came from. It also works for the ones that are no longer connected.
 pub fn parent_id(dev: u32) -> Option<String> {
     prop_str(dev, &DEVPKEY_Device_Parent).or_else(|| prop_str(dev, &LAST_KNOWN_PARENT))
 }
 
-/// Código hexadecimal que vem depois de `tag` no ID: `code(r"USB\VID_046D&PID_C52B\1", "VID_")` = 0x046D.
+/// Hexadecimal code that comes after `tag` in the ID: `code(r"USB\VID_046D&PID_C52B\1", "VID_")` = 0x046D.
 pub fn code(id: &str, tag: &str) -> Option<u32> {
     let i = id.find(tag)? + tag.len();
     u32::from_str_radix(id.get(i..i + 4)?, 16).ok()
 }
 
-/// Fabricante pelo código que o aparelho informa. O campo "fabricante" do Windows costuma trazer só o autor do driver.
+/// Manufacturer from the code that the device reports. The "manufacturer" field of Windows usually only holds the
+/// author of the driver.
 pub fn vendor(id: &str) -> Option<&'static str> {
     let v = code(id, "VID_").or_else(|| code(id, "VEN_").filter(|_| id.starts_with("PCI")))?;
     let known: &[(&[u32], &str)] = &[
@@ -197,7 +199,7 @@ pub fn vendor(id: &str) -> Option<&'static str> {
     known.iter().find(|(codes, _)| codes.contains(&v)).map(|k| k.1)
 }
 
-/// Serviço que atende o dispositivo, ex.: `USBHUB3`.
+/// Service that handles the device, such as `USBHUB3`.
 pub fn service(dev: u32) -> Option<String> {
     prop_str(dev, &DEVPKEY_Device_Service)
 }
@@ -207,7 +209,7 @@ pub fn instance_id(dev: u32) -> Option<String> {
     (unsafe { CM_Get_Device_IDW(dev, &mut b, 0) } == CR_SUCCESS).then(|| from_wide(&b))
 }
 
-/// Estado de energia atual (1 = D0, 4 = D3). Consultar isto não acorda o dispositivo.
+/// Current power state (1 = D0, 4 = D3). Asking doesn't wake up the device.
 pub fn power_state(dev: u32) -> Option<u32> {
     let (_, b) = prop_raw(dev, &DEVPKEY_Device_PowerData)?;
     // CM_POWER_DATA { PD_Size, PD_MostRecentPowerState, ... }
@@ -222,7 +224,7 @@ pub fn describe(instance_id: &str) -> Option<Device> {
         name: prop_str(dev, &DEVPKEY_Device_FriendlyName)
             .or_else(|| prop_str(dev, &DEVPKEY_Device_DeviceDesc))
             .or_else(|| prop_str(dev, &DEVPKEY_Device_BusReportedDeviceDesc))
-            .unwrap_or_else(|| "Dispositivo sem nome".into()),
+            .unwrap_or_else(|| msg::device_unnamed().to_string()),
         class: prop_str(dev, &DEVPKEY_Device_Class).unwrap_or_default(),
         manufacturer: prop_str(dev, &DEVPKEY_Device_Manufacturer),
         present: st.is_some(),
@@ -234,7 +236,7 @@ pub fn describe(instance_id: &str) -> Option<Device> {
     })
 }
 
-/// IDs de instância. `enumerator` filtra por barramento ("USB", "PCI") e inclui fantasmas quando `present` é falso.
+/// Instance IDs. `enumerator` filters by bus ("USB", "PCI"), and ghosts are included when `present` is false.
 pub fn instance_ids(enumerator: Option<&str>, class: Option<&GUID>, present: bool) -> Vec<String> {
     let en = enumerator.map(wide);
     let mut flags = SETUP_DI_GET_CLASS_DEVS_FLAGS(0);
@@ -269,7 +271,7 @@ fn devinfo() -> SP_DEVINFO_DATA {
     SP_DEVINFO_DATA { cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() }
 }
 
-/// Caminhos de interface (para abrir com CreateFile), junto do ID da instância.
+/// Interface paths (to open with CreateFile), next to the instance ID.
 pub fn interfaces(class: &GUID) -> Vec<(String, String)> {
     let mut out = vec![];
     unsafe {
@@ -310,11 +312,11 @@ pub fn interfaces(class: &GUID) -> Vec<(String, String)> {
 
 const ENUM: &str = r"SYSTEM\CurrentControlSet\Enum";
 const CLASS: &str = r"SYSTEM\CurrentControlSet\Control\Class";
-/// Pede ao Windows para instalar o driver de novo na próxima conexão.
+/// Asks Windows to install the driver again on the next connection.
 const CONFIGFLAG_REINSTALL: u32 = 0x20;
 
-struct Key(HKEY);
-impl Drop for Key {
+struct OpenKey(HKEY);
+impl Drop for OpenKey {
     fn drop(&mut self) {
         unsafe {
             let _ = RegCloseKey(self.0);
@@ -322,10 +324,10 @@ impl Drop for Key {
     }
 }
 
-/// Abre uma chave do sistema ignorando a ACL do SYSTEM, com os privilégios de backup/restauração do Administrador.
-fn backup_key(path: &str, for_restore: bool) -> Res<Key> {
+/// Opens a system key ignoring the ACL of SYSTEM, with the Administrator's backup/restore privileges.
+fn backup_key(path: &str, for_restore: bool) -> Res<OpenKey> {
     if !enable_privilege("SeBackupPrivilege") || !enable_privilege("SeRestorePrivilege") {
-        return Err(ApiError::admin("Salvar e restaurar dispositivos"));
+        return Err(ApiError::admin(Key::device_backup));
     }
     let path = wide(path);
     let mut k = HKEY::default();
@@ -353,7 +355,7 @@ fn backup_key(path: &str, for_restore: bool) -> Res<Key> {
         };
         r.ok()?;
     }
-    Ok(Key(k))
+    Ok(OpenKey(k))
 }
 
 fn save_key(path: &str, file: &Path) -> Res<()> {
@@ -371,7 +373,7 @@ fn load_key(path: &str, file: &Path) -> Res<()> {
     Ok(())
 }
 
-/// Chave de driver do dispositivo dentro de `Control\Class`: "{guid}\0007".
+/// Driver key of the device inside `Control\Class`: "{guid}\0007".
 pub fn driver_key(instance_id: &str) -> Option<String> {
     let d = reg::read_str(Hive::Hklm, &format!(r"{ENUM}\{instance_id}"), "Driver")?;
     Some(format!(r"{CLASS}\{d}"))
@@ -381,7 +383,7 @@ fn driver_file(file: &Path) -> std::path::PathBuf {
     file.with_extension("driver")
 }
 
-/// Exporta o registro do dispositivo e a configuração do driver dele para arquivos usados depois por [`restore`].
+/// Exports the device's registry data and the settings of its driver to files that [`restore`] uses later.
 pub fn backup(instance_id: &str, file: &Path) -> Res<()> {
     save_key(&format!(r"{ENUM}\{instance_id}"), file)?;
     let extra = driver_file(file);
@@ -394,14 +396,14 @@ pub fn backup(instance_id: &str, file: &Path) -> Res<()> {
 
 pub fn restore(instance_id: &str, file: &Path) -> Res<()> {
     if !file.exists() {
-        return Err(ApiError::new("A cópia de segurança deste dispositivo não existe mais."));
+        return Err(ApiError::new(msg::device_no_backup()));
     }
     let path = format!(r"{ENUM}\{instance_id}");
     load_key(&path, file)?;
     let extra = driver_file(file);
     let driver = driver_key(instance_id);
     match driver.filter(|_| extra.exists()) {
-        // O número pode ter passado para outro dispositivo; nesse caso o Windows reinstala o driver sozinho.
+        // The number may have gone to another device; in that case Windows reinstalls the driver by itself.
         Some(k) if !reg::exists(Hive::Hklm, &k) => load_key(&k, &extra)?,
         _ => {
             let k = backup_key(&path, true)?;
@@ -423,12 +425,12 @@ pub fn remove(instance_id: &str) -> Res<()> {
         SetupDiCallClassInstaller(DIF_REMOVE, set.0, Some(&d))?;
     }
     if locate(instance_id, true).is_some() {
-        return Err(ApiError::new("O Windows não removeu o dispositivo."));
+        return Err(ApiError::new(msg::device_not_removed()));
     }
     Ok(())
 }
 
-/// Equivale a "Verificar se há alterações de hardware" no Gerenciador de Dispositivos.
+/// Same as "Scan for hardware changes" in Device Manager.
 pub fn rescan() {
     unsafe {
         let mut root = 0;
@@ -438,8 +440,8 @@ pub fn rescan() {
     }
 }
 
-/// Aparelho físico ao qual a entrada pertence. As partes de um mesmo aparelho têm o mesmo código.
-/// `None` para o que é do próprio PC.
+/// Physical device that the entry belongs to. The parts of a device share the same code. `None` for what belongs to the
+/// PC itself.
 pub fn container(dev: u32) -> Option<GUID> {
     const PC: GUID = GUID::from_u128(0x00000000_0000_0000_ffff_ffffffffffff);
     let (ty, b) = prop_raw(dev, &DEVPKEY_Device_ContainerId)?;
@@ -451,7 +453,7 @@ pub fn container(dev: u32) -> Option<GUID> {
     (g != PC && g != GUID::zeroed()).then_some(g)
 }
 
-/// Com o Resizable BAR ativo, o Windows reserva uma faixa do tamanho da VRAM; sem ele, só 256 MB.
+/// With Resizable BAR active, Windows reserves a range the size of the VRAM; without it, only 256 MB.
 pub fn resizable_bar(a: &Adapter) -> Option<bool> {
     const CLASSIC: u64 = 256 << 20;
     if a.integrated || a.dedicated_bytes <= CLASSIC {
@@ -460,7 +462,7 @@ pub fn resizable_bar(a: &Adapter) -> Option<bool> {
     largest_memory(locate(a.instance_id.as_deref()?, false)?).map(|range| range > CLASSIC)
 }
 
-/// Maior faixa de memória que o Windows reservou para o dispositivo, em bytes. Não acorda o dispositivo.
+/// Largest memory range that Windows reserved for the device, in bytes. It doesn't wake up the device.
 pub fn largest_memory(dev: u32) -> Option<u64> {
     let mut best = None;
     unsafe {
@@ -486,7 +488,7 @@ pub fn largest_memory(dev: u32) -> Option<u64> {
                 }
                 let mut buf = vec![0u8; size as usize];
                 if CM_Get_Res_Des_Data(cur, buf.as_mut_ptr().cast(), size, 0) == CR_SUCCESS {
-                    // MEM_DES e MEM_LARGE_DES têm o mesmo início: contagem, tipo, primeiro e último endereço.
+                    // MEM_DES and MEM_LARGE_DES start the same way: count, type, first and last address.
                     let at = |i: usize| buf.get(i..i + 8).map(|b| u64::from_le_bytes(b.try_into().unwrap_or_default()));
                     if let (Some(first), Some(last)) = (at(8), at(16)) {
                         best = best.max(last.checked_sub(first).map(|n| n + 1));
@@ -499,49 +501,49 @@ pub fn largest_memory(dev: u32) -> Option<u64> {
     best
 }
 
-/// Nome que o aparelho informou ao ser conectado.
+/// Name that the device reported when it was connected.
 pub fn bus_name(dev: u32) -> Option<String> {
     prop_str(dev, &DEVPKEY_Device_BusReportedDeviceDesc)
 }
 
-/// Porta serial da entrada: 3 para "COM3".
+/// Serial port of the entry: 3 for "COM3".
 pub fn com_port(instance_id: &str) -> Option<u32> {
     let key = format!(r"{ENUM}\{instance_id}\Device Parameters");
     reg::read_str(Hive::Hklm, &key, "PortName")?.strip_prefix("COM")?.parse().ok()
 }
 
-/// Texto dos códigos de problema mais comuns do Gerenciador de Dispositivos.
-pub fn problem_text(code: u32) -> &'static str {
+/// Text of Device Manager's most common problem codes.
+pub fn problem_text(code: u32) -> Key {
     match code {
-        0 => "Funcionando",
-        1 => "Não configurado corretamente: reinstale o driver",
-        3 => "Driver corrompido ou memória insuficiente",
-        10 => "O dispositivo não conseguiu iniciar",
-        12 => "Conflito de recursos com outro dispositivo",
-        14 => "Reinicie o PC para concluir a configuração",
-        18 => "Reinstale os drivers deste dispositivo",
-        19 => "Configuração corrompida no Registro",
-        21 => "O Windows está removendo o dispositivo",
-        22 => "Desativado pelo usuário",
-        24 => "Ausente ou com defeito, ou driver incompleto",
-        28 => "Sem driver instalado",
-        29 => "Desativado pelo firmware (BIOS)",
-        31 => "O Windows não carregou o driver necessário",
-        32 => "O serviço do driver está desativado",
-        37 => "O driver falhou ao inicializar",
-        38 => "Uma versão antiga do driver ainda está na memória: reinicie",
-        39 => "Driver corrompido ou ausente",
-        41 => "O driver carregou, mas não encontrou o hardware",
-        43 => "O dispositivo relatou um problema e foi interrompido",
-        45 => "Não está conectado no momento",
-        47 => "Preparado para remoção segura",
-        48 => "Driver bloqueado por incompatibilidade conhecida",
-        52 => "O Windows não conseguiu verificar a assinatura do driver",
-        _ => "Problema informado pelo Windows",
+        0 => Key::device_ok,
+        1 => Key::device_code_1,
+        3 => Key::device_code_3,
+        10 => Key::device_code_10,
+        12 => Key::device_code_12,
+        14 => Key::device_code_14,
+        18 => Key::device_code_18,
+        19 => Key::device_code_19,
+        21 => Key::device_code_21,
+        22 => Key::device_code_22,
+        24 => Key::device_code_24,
+        28 => Key::device_code_28,
+        29 => Key::device_code_29,
+        31 => Key::device_code_31,
+        32 => Key::device_code_32,
+        37 => Key::device_code_37,
+        38 => Key::device_code_38,
+        39 => Key::device_code_39,
+        41 => Key::device_code_41,
+        43 => Key::device_code_43,
+        45 => Key::device_code_45,
+        47 => Key::device_code_47,
+        48 => Key::device_code_48,
+        52 => Key::device_code_52,
+        _ => Key::device_code_other,
     }
 }
 
-/// Abre um dispositivo só para consultas (sem acesso de leitura/gravação, dispensa Admin).
+/// Opens a device only for queries (without read/write access, Administrator isn't needed).
 pub fn open_query(path: &str) -> Res<crate::core::win::Handle> {
     open(path, 0)
 }
@@ -568,7 +570,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn filetime_para_unix() {
+    fn filetime_to_unix() {
         // 2020-01-01T00:00:00Z
         let v: u64 = (1_577_836_800_000 + 11_644_473_600_000) * 10_000;
         let f = FILETIME { dwLowDateTime: v as u32, dwHighDateTime: (v >> 32) as u32 };
@@ -577,7 +579,7 @@ mod tests {
     }
 
     #[test]
-    fn dispositivo_inexistente() {
+    fn a_device_that_does_not_exist() {
         assert!(locate("USB\\VID_FFFF&PID_FFFF\\ALK", true).is_none());
         assert!(describe("USB\\VID_FFFF&PID_FFFF\\ALK").is_none());
     }

@@ -1,9 +1,10 @@
-//! Consumo de eventos do Windows (ETW) em tempo real. Exige Admin.
+//! Real-time consumption of Windows events (ETW). Requires Administrator.
 //!
-//! Cada sessão tem nome fixo: se o app cair, a próxima execução encerra a sessão órfã antes de criar a nova.
+//! Each session has a fixed name: if the app crashes, the next run ends the orphan session before creating the new one.
 
 use super::error::{ApiError, Res};
 use super::win::{read_pod, wide};
+use crate::i18n::Key;
 use std::ffi::c_void;
 use std::thread::JoinHandle;
 use windows::core::{GUID, PCWSTR, PWSTR};
@@ -14,7 +15,7 @@ pub struct Provider {
     pub guid: GUID,
     pub keywords: u64,
     pub level: u8,
-    /// Vazio = todos os eventos. O filtro é aplicado no kernel, o que reduz muito o custo.
+    /// Empty = every event. The filter runs in the kernel, which makes it much cheaper.
     pub ids: &'static [u16],
 }
 
@@ -23,10 +24,10 @@ pub struct Event<'a> {
     pub id: u16,
     pub opcode: u8,
     pub pid: u32,
-    /// Instante em unidades de QPC.
+    /// Moment in QPC units.
     pub qpc: i64,
     pub cpu: u16,
-    /// O evento veio de um programa de 32 bits: ponteiros têm 4 bytes.
+    /// The event came from a 32-bit program: pointers have 4 bytes.
     pub is_32bit: bool,
     pub data: &'a [u8],
 }
@@ -37,7 +38,7 @@ impl Event<'_> {
     }
 }
 
-/// `EVENT_TRACE_USE_MS_FLUSH_TIMER`, ausente da crate `windows`: `FlushTimer` passa a ser em milissegundos.
+/// `EVENT_TRACE_USE_MS_FLUSH_TIMER`, missing from the `windows` crate: makes `FlushTimer` count in milliseconds.
 const USE_MS_FLUSH_TIMER: u32 = 0x10;
 
 type Sink = Box<dyn FnMut(&Event) + Send>;
@@ -48,7 +49,7 @@ pub struct Session {
     thread: Option<JoinHandle<()>>,
 }
 
-/// `EVENT_TRACE_PROPERTIES` seguido do espaço em que o Windows copia o nome da sessão.
+/// `EVENT_TRACE_PROPERTIES` followed by the space where Windows copies the session name.
 #[repr(C)]
 struct Props {
     p: EVENT_TRACE_PROPERTIES,
@@ -59,7 +60,7 @@ fn props() -> Box<Props> {
     let mut b = Box::new(Props { p: Default::default(), name: [0; 128] });
     b.p.Wnode.BufferSize = std::mem::size_of::<Props>() as u32;
     b.p.Wnode.Flags = WNODE_FLAG_TRACED_GUID;
-    // 1 = marca de tempo em QPC
+    // 1 = timestamps in QPC
     b.p.Wnode.ClientContext = 1;
     b.p.LoggerNameOffset = std::mem::size_of::<EVENT_TRACE_PROPERTIES>() as u32;
     b
@@ -68,7 +69,7 @@ fn props() -> Box<Props> {
 fn check(e: WIN32_ERROR) -> Res<()> {
     match e {
         ERROR_SUCCESS => Ok(()),
-        ERROR_ACCESS_DENIED => Err(ApiError::denied("Leitura de eventos do Windows")),
+        ERROR_ACCESS_DENIED => Err(ApiError::denied(Key::etw_what)),
         _ => Err(windows::core::Error::from(e).into()),
     }
 }
@@ -101,12 +102,12 @@ unsafe extern "system" fn callback(rec: *mut EVENT_RECORD) {
 }
 
 impl Session {
-    /// Sessão com provedores modernos (DXGI, rede do kernel...).
+    /// Session with modern providers (DXGI, kernel network...).
     pub fn start(name: &str, providers: &[Provider], sink: impl FnMut(&Event) + Send + 'static) -> Res<Self> {
         Self::open(name, providers, None, sink)
     }
 
-    /// Como [`Session::start`], mas entrega os eventos em fração de segundo.
+    /// Like [`Session::start`], but delivers the events within a fraction of a second.
     pub fn live(name: &str, providers: &[Provider], sink: impl FnMut(&Event) + Send + 'static) -> Res<Self> {
         Self::open(name, providers, Some(150), sink)
     }
@@ -119,7 +120,7 @@ impl Session {
     ) -> Res<Self> {
         unsafe {
             let (name, handle) = match flush_ms {
-                // Versões antigas do Windows 10 recusam o prazo em milissegundos: usa o mínimo de 1 s.
+                // Old versions of Windows 10 refuse the timer in milliseconds: falls back to the minimum of 1 s.
                 Some(ms) => Self::create(name, 0, 0, Some(ms)).or_else(|e| match e.code {
                     "requires_admin" => Err(e),
                     _ => Self::create(name, 0, 0, None),
@@ -136,8 +137,8 @@ impl Session {
         }
     }
 
-    /// Sessão com eventos clássicos do kernel (DPC, ISR). Usa uma sessão de sistema privada, sem disputar
-    /// a "NT Kernel Logger" com outras ferramentas.
+    /// Session with classic kernel events (DPC, ISR). Uses a private system session, without competing with other tools
+    /// for the "NT Kernel Logger".
     pub fn kernel(name: &str, flags: EVENT_TRACE_FLAG, sink: impl FnMut(&Event) + Send + 'static) -> Res<Self> {
         unsafe {
             let (name, _) = Self::create(name, EVENT_TRACE_SYSTEM_LOGGER_MODE, flags.0, None)?;
@@ -179,7 +180,7 @@ impl Session {
         let ctx = ctx as usize;
         let thread = std::thread::Builder::new().name("etw".into()).spawn(move || {
             let _ = ProcessTrace(&[trace], None, None);
-            // Depois que `ProcessTrace` volta, nenhuma chamada nova acontece.
+            // Once `ProcessTrace` returns, no new call happens.
             drop(Box::from_raw(ctx as *mut Sink));
         })?;
         Ok(Self { name, trace, thread: Some(thread) })

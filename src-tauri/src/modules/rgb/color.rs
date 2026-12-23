@@ -1,4 +1,4 @@
-//! Cores dos LEDs.
+//! LED colors.
 
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 
@@ -16,7 +16,7 @@ impl Rgb {
         Self { r, g, b }
     }
 
-    /// "#RRGGBB", com ou sem o "#".
+    /// "#RRGGBB", with or without the "#".
     pub fn parse(s: &str) -> Option<Self> {
         let h = s.trim().trim_start_matches('#');
         if h.len() != 6 || !h.is_ascii() {
@@ -26,7 +26,7 @@ impl Rgb {
         Some(Self::new((v >> 16) as u8, (v >> 8) as u8, v as u8))
     }
 
-    /// Matiz em voltas completas, saturação e brilho de 0 a 1.
+    /// Hue in full turns, saturation and brightness from 0 to 1.
     pub fn hsv(h: f32, s: f32, v: f32) -> Self {
         let h = h.rem_euclid(1.0) * 6.0;
         let part = |n: f32| {
@@ -48,7 +48,7 @@ impl Rgb {
         Self::new(f(self.r, to.r), f(self.g, to.g), f(self.b, to.b))
     }
 
-    /// Formato usado pelo OpenRGB e pelo Chroma: vermelho no byte mais baixo.
+    /// Format used by OpenRGB and Chroma: red in the lowest byte.
     pub fn bgr(self) -> u32 {
         self.r as u32 | (self.g as u32) << 8 | (self.b as u32) << 16
     }
@@ -57,7 +57,7 @@ impl Rgb {
         Self::new(v as u8, (v >> 8) as u8, (v >> 16) as u8)
     }
 
-    /// Média das cores, usada na amostra da interface.
+    /// Average of the colors, used for the sample in the interface.
     pub fn average(all: &[Self]) -> Option<Self> {
         let n = all.len() as u32;
         if n == 0 {
@@ -68,7 +68,7 @@ impl Rgb {
     }
 }
 
-/// Do frio ao quente: azul, verde, âmbar e vermelho.
+/// From cold to hot: blue, green, amber and red.
 pub fn heat(t: f32) -> Rgb {
     const STOPS: [(f32, Rgb); 4] = [
         (0.0, Rgb::new(0x1E, 0x6B, 0xFF)),
@@ -91,7 +91,7 @@ impl Serialize for Rgb {
 impl<'de> Deserialize<'de> for Rgb {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let s = String::deserialize(d)?;
-        Self::parse(&s).ok_or_else(|| de::Error::custom("cor inválida, use #RRGGBB"))
+        Self::parse(&s).ok_or_else(|| de::Error::custom("invalid color, use #RRGGBB"))
     }
 }
 
@@ -100,11 +100,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn le_e_escreve_cores() {
+    fn reads_and_writes_colors() {
         assert_eq!(Rgb::parse("#FF8000"), Some(Rgb::new(255, 128, 0)));
         assert_eq!(Rgb::parse(" ff8000 "), Some(Rgb::new(255, 128, 0)));
         assert_eq!(Rgb::parse("#FFF"), None);
-        assert_eq!(Rgb::parse("çççabc"), None);
+        assert_eq!(Rgb::parse("€€abc"), None);
         assert_eq!(serde_json::to_string(&Rgb::new(1, 171, 255)).unwrap(), "\"#01ABFF\"");
         assert!(serde_json::from_str::<Rgb>("\"azul\"").is_err());
         assert_eq!(Rgb::new(1, 2, 3).bgr(), 0x03_02_01);
@@ -112,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn matiz_da_a_volta_completa() {
+    fn hue_goes_full_circle() {
         assert_eq!(Rgb::hsv(0.0, 1.0, 1.0), Rgb::new(255, 0, 0));
         assert_eq!(Rgb::hsv(1.0 / 3.0, 1.0, 1.0), Rgb::new(0, 255, 0));
         assert_eq!(Rgb::hsv(2.0 / 3.0, 1.0, 1.0), Rgb::new(0, 0, 255));
@@ -122,7 +122,7 @@ mod tests {
     }
 
     #[test]
-    fn escala_de_calor() {
+    fn heat_scale() {
         let cold = heat(0.0);
         let hot = heat(1.0);
         assert!(cold.b > cold.r && hot.r > hot.b);
@@ -132,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn media_e_brilho() {
+    fn average_and_brightness() {
         assert_eq!(Rgb::average(&[Rgb::new(0, 0, 0), Rgb::new(200, 100, 50)]), Some(Rgb::new(100, 50, 25)));
         assert_eq!(Rgb::average(&[]), None);
         assert_eq!(Rgb::new(200, 100, 50).scaled(0.5), Rgb::new(100, 50, 25));

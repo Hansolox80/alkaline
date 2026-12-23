@@ -1,9 +1,12 @@
-//! Motor das curvas: uma leitura por segundo, com devolução ao controle automático em qualquer saída.
+//! Curve engine: one reading per second, giving control back to the automatic mode on any exit.
 //!
-//! Três proteções, da mais comum à mais rara:
-//! 1. ao desligar, fechar o app ou perder a leitura de temperatura, a ventoinha volta ao automático;
-//! 2. se o app cair, um processo guardião devolve o que o sidecar não controla (placa de vídeo e firmware);
-//! 3. se os dois forem encerrados, o arquivo de pendências é tratado na próxima abertura.
+//! Three protections, from the most common to the rarest:
+//!
+//! 1. when turning off, closing the app or losing the temperature reading, the fan goes back to automatic;
+//!
+//! 2. if the app crashes, a guardian process gives back what the sidecar doesn't control (graphics card and firmware);
+//!
+//! 3. if both are killed, the pending file is handled the next time the app opens.
 
 use super::curve::{Curve, Follower, CRITICAL_CPU, CRITICAL_GPU};
 use super::Config;
@@ -15,6 +18,7 @@ use crate::core::telemetry::Snapshot;
 use crate::core::win::{now_ms, CREATE_NO_WINDOW};
 use crate::core::wmi::Wmi;
 use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::{msg, Text};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -27,37 +31,38 @@ use std::time::{Duration, Instant};
 
 const HELD: &str = "fans_held.json";
 const TICK: Duration = Duration::from_secs(1);
-/// O valor é reenviado neste intervalo: o sidecar solta a ventoinha sem renovação e o driver a solta ao suspender.
+/// The value is sent again at this interval: the sidecar releases the fan without a renewal, and the driver releases it
+/// on sleep.
 const RENEW: Duration = Duration::from_secs(8);
-/// Uma falha rápida de leitura não derruba o controle.
+/// A brief reading failure doesn't bring control down.
 const MISSING: Duration = Duration::from_secs(5);
 const STALE_MS: u64 = 6000;
 const MAX_FAILS: u32 = 3;
 
-/// Situação de uma curva em uso.
+/// State of a curve in use.
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CurveLive {
     pub temp: Option<f64>,
-    /// Temperatura que está valendo, com a histerese.
+    /// Temperature in effect, with the hysteresis.
     pub held: Option<f64>,
     pub percent: Option<f64>,
     pub critical: bool,
-    pub note: Option<String>,
+    pub note: Option<Text>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct FanLive {
     pub target: Option<f64>,
-    pub error: Option<String>,
+    pub error: Option<Text>,
 }
 
 #[derive(Default)]
 pub struct Runtime {
     alive: bool,
-    /// Curva pedida pelo perfil do jogo aberto.
+    /// Curve requested by the profile of the open game.
     pub game: Option<u32>,
-    /// Ventoinha sendo identificada, a 100%, até este instante.
+    /// Fan being identified, at 100%, until this moment.
     pub probe: Option<(String, Instant)>,
     pub fans: HashMap<String, FanLive>,
     pub curves: HashMap<u32, CurveLive>,
@@ -74,7 +79,7 @@ fn wanted(r: &Runtime, on: bool) -> bool {
     !STOP.load(Ordering::Relaxed) && (on || r.game.is_some() || r.probe.as_ref().is_some_and(|p| p.1 > Instant::now()))
 }
 
-/// Sobe o motor se houver o que controlar.
+/// Starts the engine if there is something to control.
 pub fn ensure(ctx: &Arc<Ctx>) {
     if !ctx.elevated {
         return;
@@ -99,7 +104,7 @@ pub fn is_running() -> bool {
     with(|r| r.alive)
 }
 
-/// Devolve todas as ventoinhas e espera o motor terminar.
+/// Gives all the fans back and waits for the engine to finish.
 pub fn stop() {
     STOP.store(true, Ordering::Relaxed);
     let t = Instant::now();
@@ -109,7 +114,7 @@ pub fn stop() {
 }
 
 fn run(ctx: &Arc<Ctx>) {
-    /// Uma falha interna também conta como saída: o motor pode ser ligado de novo.
+    /// An internal failure also counts as an exit: the engine can be turned on again.
     struct Alive;
     impl Drop for Alive {
         fn drop(&mut self) {
@@ -125,7 +130,7 @@ fn run(ctx: &Arc<Ctx>) {
         let cfg = super::config(ctx);
         if with(|r| !wanted(r, cfg.on)) {
             e.release_all();
-            // Alguém pode ter religado enquanto as ventoinhas eram devolvidas.
+            // Someone may have turned it back on while the fans were being given back.
             let done = with(|r| {
                 let done = !wanted(r, super::config(ctx).on);
                 if done {
@@ -149,7 +154,7 @@ fn run(ctx: &Arc<Ctx>) {
 
 enum Temp {
     Value(f64),
-    /// GPU de notebook em repouso: fria por definição.
+    /// Laptop GPU at idle: cold by definition.
     Asleep,
     Missing,
 }
@@ -165,8 +170,8 @@ struct Engine {
     held: HashMap<String, Take>,
     followers: HashMap<u32, Follower>,
     missing: HashMap<u32, Instant>,
-    /// Desistiu destas depois de falhas seguidas; volta a tentar quando a configuração mudar.
-    refused: HashMap<String, String>,
+    /// Gave up on these after repeated failures; tries again when the configuration changes.
+    refused: HashMap<String, Text>,
     seen: Config,
     guard: Option<Guard>,
     last: Instant,
@@ -198,7 +203,7 @@ impl Engine {
         v.map_or(Temp::Missing, Temp::Value)
     }
 
-    /// Rotação pedida pela curva; `None` = devolver ao automático.
+    /// Speed requested by the curve; `None` = give back to automatic.
     fn follow(&mut self, c: &Curve, s: &Snapshot, seconds: f64) -> CurveLive {
         let (mut temps, mut critical, mut missing) = (vec![], false, now_ms().saturating_sub(s.ts) > STALE_MS);
         for src in &c.sources {
@@ -218,11 +223,11 @@ impl Engine {
                 return CurveLive { held: f.held, percent: f.out, ..Default::default() };
             }
             *f = Follower::default();
-            let note = Some("Sem leitura de temperatura: as ventoinhas ficaram no automático.".into());
+            let note = Some(msg::fans_no_reading());
             return CurveLive { note, ..Default::default() };
         }
         self.missing.remove(&c.id);
-        // Só GPU em repouso: fica no ponto mais frio da curva.
+        // Only an idle GPU: stays at the coldest point of the curve.
         let t = c.mixed(&temps).unwrap_or(c.points[0].0);
         let percent = f.step(c, t, critical, seconds);
         CurveLive {
@@ -230,7 +235,7 @@ impl Engine {
             held: f.held,
             percent: Some(percent),
             critical,
-            note: temps.is_empty().then(|| "A placa de vídeo está em repouso.".into()),
+            note: temps.is_empty().then(|| msg::fans_gpu_asleep()),
         }
     }
 
@@ -244,7 +249,7 @@ impl Engine {
         let (game, probe) = with(|r| (r.game, r.probe.clone().filter(|p| p.1 > Instant::now()).map(|p| p.0)));
         let snap = self.ctx.hub.latest();
 
-        // Ventoinha → curva. O perfil do jogo troca a curva de todas.
+        // Fan → curve. The game profile swaps the curve of all of them.
         let mut plan: HashMap<String, u32> =
             if cfg.on || game.is_some() { cfg.assign.clone().into_iter().collect() } else { HashMap::new() };
         if let Some(g) = game {
@@ -305,7 +310,7 @@ impl Engine {
         r
     }
 
-    /// Antes da primeira escrita, deixa gravado o que precisa ser devolvido.
+    /// Before the first write, saves what has to be given back.
     fn take(&mut self, fan: &str) -> Res<()> {
         if fan.starts_with("lhm:") {
             return Ok(());
@@ -343,8 +348,8 @@ impl Engine {
                 l.retain(|p| p.id != fan);
                 save_pending(&self.ctx.paths, &l);
             }
-            // Fica no arquivo de pendências, tratado na próxima abertura.
-            Err(e) => eprintln!("alkaline: {fan} não voltou ao automático: {e}"),
+            // It stays in the pending file, handled the next time the app opens.
+            Err(e) => eprintln!("alkaline: {fan} didn't go back to automatic: {e}"),
         }
     }
 
@@ -358,7 +363,7 @@ impl Engine {
     }
 
     fn dismiss_guard(&mut self) {
-        // Com pendências, o guardião tenta de novo depois que o app sair.
+        // With pending fans, the guardian tries again after the app exits.
         if pending(&self.ctx.paths).is_empty() {
             if let Some(g) = self.guard.take() {
                 g.dismiss();
@@ -367,14 +372,14 @@ impl Engine {
     }
 }
 
-/// Vale também para uma falha interna: nenhuma ventoinha fica presa no último valor sem ninguém olhando a temperatura.
+/// This also covers an internal failure: no fan stays stuck at the last value with nobody watching the temperature.
 impl Drop for Engine {
     fn drop(&mut self) {
         self.release_all();
     }
 }
 
-/// "gpu:10de:2504@1#0" → (placa, ventoinha)
+/// "gpu:10de:2504@1#0" → (card, fan)
 fn gpu_fan(id: &str) -> Option<(&str, u32)> {
     let (k, i) = id.strip_prefix("gpu:")?.rsplit_once('#')?;
     Some((k, i.parse().ok()?))
@@ -384,7 +389,7 @@ fn write(ctx: &Ctx, fan: &str, percent: f64) -> Res<()> {
     if let Some(id) = fan.strip_prefix("lhm:") {
         let mut s = ctx.hub.sidecar.lock();
         if !s.controls().iter().any(|c| c.id == id) {
-            return Err(ApiError::unsupported("Esta ventoinha não respondeu."));
+            return Err(ApiError::unsupported(msg::fans_no_answer()));
         }
         s.set_fan(id, percent)
     } else if let Some((k, i)) = gpu_fan(fan) {
@@ -394,7 +399,7 @@ fn write(ctx: &Ctx, fan: &str, percent: f64) -> Res<()> {
     }
 }
 
-/// Ventoinha fora do automático, com o estado original quando o driver não sabe voltar sozinho.
+/// Fan out of automatic, with the original state when the driver can't go back by itself.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Pending {
     id: String,
@@ -413,7 +418,7 @@ fn save_pending(p: &Paths, l: &[Pending]) {
     }
 }
 
-/// Devolve o que uma execução anterior deixou fora do automático.
+/// Gives back what a previous run left out of automatic.
 pub fn recover(paths: &Paths, wmi: &Wmi) {
     let mut l = pending(paths);
     if l.is_empty() {
@@ -427,7 +432,7 @@ pub fn recover(paths: &Paths, wmi: &Wmi) {
     save_pending(paths, &l);
 }
 
-/// Processo auxiliar que só age se o app cair com ventoinhas em controle manual.
+/// Helper process that only acts if the app crashes with fans under manual control.
 struct Guard(Child);
 
 impl Guard {
@@ -459,13 +464,14 @@ impl Guard {
     }
 }
 
-/// Entrada de `alkaline.exe --fan-guard <pasta>`: espera o app terminar e confere se tudo foi devolvido.
+/// Entry point of `alkaline.exe --fan-guard <folder>`: waits for the app to end and checks that everything was given
+/// back.
 pub fn guard_main(dir: &str) {
     if watch(std::io::stdin().lock()) {
         return;
     }
     let paths = Paths::at(dir.into());
-    // O driver pode estar se recuperando do mesmo problema que derrubou o app.
+    // The driver may be recovering from the same problem that brought the app down.
     for wait in [0, 2, 5] {
         std::thread::sleep(Duration::from_secs(wait));
         recover(&paths, &Wmi::default());
@@ -475,7 +481,7 @@ pub fn guard_main(dir: &str) {
     }
 }
 
-/// `true` quando o app avisou que devolveu tudo; `false` quando ele sumiu.
+/// `true` when the app said that it gave everything back; `false` when it vanished.
 fn watch(mut from: impl BufRead) -> bool {
     let mut line = String::new();
     let _ = from.read_line(&mut line);
@@ -506,37 +512,37 @@ mod tests {
     }
 
     #[test]
-    fn usa_a_maior_temperatura_e_ignora_gpu_em_repouso() {
+    fn uses_the_highest_temperature_and_ignores_an_idle_gpu() {
         let mut e = engine("fan1");
         let c = curve();
         let l = e.follow(&c, &snap(Some(50.0), Some(65.0), false), 1.0);
         assert_eq!((l.temp, l.percent), (Some(65.0), Some(55.0)));
         let l = e.follow(&Curve { id: 9, ..c.clone() }, &snap(Some(50.0), None, true), 1.0);
         assert_eq!((l.temp, l.percent), (Some(50.0), Some(35.0)));
-        // Só a GPU, e ela está em repouso.
+        // Only the GPU, and it's idle.
         let l = e.follow(&Curve { id: 8, sources: vec!["gpu".into()], ..c }, &snap(None, None, true), 1.0);
         assert_eq!((l.temp, l.percent), (None, Some(25.0)));
     }
 
     #[test]
-    fn sem_leitura_devolve_ao_automatico() {
+    fn without_a_reading_it_goes_back_to_automatic() {
         let mut e = engine("fan2");
         let c = curve();
-        // Nunca houve leitura: não assume o controle.
+        // There was never a reading: doesn't take control.
         assert_eq!(e.follow(&c, &snap(None, Some(50.0), false), 1.0).percent, None);
-        // Falha curta mantém o último valor; falha longa devolve.
+        // A short failure keeps the last value; a long one gives it back.
         e.follow(&c, &snap(Some(50.0), Some(50.0), false), 1.0);
         assert_eq!(e.follow(&c, &snap(None, Some(50.0), false), 1.0).percent, Some(35.0));
         e.missing.insert(c.id, Instant::now() - MISSING);
         let l = e.follow(&c, &snap(None, Some(50.0), false), 1.0);
         assert!(l.percent.is_none() && l.note.is_some());
-        // Telemetria parada também conta como falta de leitura.
+        // Stalled telemetry also counts as a missing reading.
         let old = Snapshot { ts: now_ms() - 60_000, ..snap(Some(50.0), Some(50.0), false) };
         assert!(e.follow(&Curve { id: 5, ..c }, &old, 1.0).percent.is_none());
     }
 
     #[test]
-    fn temperatura_critica_vai_a_100() {
+    fn a_critical_temperature_goes_to_100() {
         let mut e = engine("fan3");
         let mut c = curve();
         c.points = vec![(40.0, 10.0), (99.0, 20.0)];
@@ -546,23 +552,23 @@ mod tests {
     }
 
     #[test]
-    fn ventoinha_que_nao_responde_e_abandonada() {
+    fn a_fan_that_does_not_respond_is_abandoned() {
         let mut e = engine("fan4");
         for _ in 0..MAX_FAILS {
-            assert!(e.drive("lhm:/nao/existe", 50.0).is_err());
+            assert!(e.drive("lhm:/not/there", 50.0).is_err());
         }
-        assert!(e.refused.contains_key("lhm:/nao/existe") && e.held.is_empty());
+        assert!(e.refused.contains_key("lhm:/not/there") && e.held.is_empty());
     }
 
     #[test]
-    fn pendencias_e_guardiao() {
+    fn pending_fans_and_guardian() {
         let p = Paths::at(temp_dir("fan5"));
         let l = vec![Pending { id: "gpu:10de:2504@1#0".into(), original: None }];
         save_pending(&p, &l);
         assert_eq!(pending(&p).len(), 1);
         assert_eq!(gpu_fan(&l[0].id), Some(("10de:2504@1", 0)));
         assert_eq!(gpu_fan("awcc/32"), None);
-        // A placa não existe aqui: a pendência continua anotada.
+        // The card doesn't exist here: the pending entry stays on record.
         recover(&p, &Wmi::default());
         assert_eq!(pending(&p).len(), 1);
         save_pending(&p, &[]);

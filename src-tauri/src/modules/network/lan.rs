@@ -1,15 +1,16 @@
-//! Aparelhos conectados à mesma rede local.
+//! Devices connected to the same local network.
 
 use crate::core::ip::{self, Adapter};
 use crate::core::worker::{Status, Worker};
 use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::{msg, Text};
 use serde::Serialize;
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-/// Redes maiores que uma /22 levariam minutos; varre só o bloco /24 deste PC.
+/// Networks larger than a /22 would take minutes; scans only this PC's /24 block.
 const MAX_HOSTS: u32 = 1022;
 const THREADS: usize = 96;
 
@@ -25,7 +26,7 @@ pub enum Role {
 pub struct Host {
     ip: Ipv4Addr,
     mac: Option<String>,
-    /// Endereço físico sorteado pelo aparelho por privacidade (comum em celulares).
+    /// Physical address drawn at random by the device for privacy (common on phones).
     random: bool,
     name: Option<String>,
     role: Role,
@@ -36,7 +37,7 @@ pub struct State {
     progress: f64,
     range: Option<String>,
     hosts: Vec<Host>,
-    error: Option<String>,
+    error: Option<Text>,
 }
 
 static W: LazyLock<Worker<State>> = LazyLock::new(Default::default);
@@ -74,9 +75,8 @@ fn targets(ip: Ipv4Addr, prefix: u8) -> (Vec<Ipv4Addr>, String) {
 }
 
 fn run(w: &'static Worker<State>) -> Res<()> {
-    let a: Adapter = ip::default_adapter()
-        .filter(|a| a.gateway.is_some())
-        .ok_or_else(|| ApiError::new("Este PC não está em uma rede local."))?;
+    let a: Adapter =
+        ip::default_adapter().filter(|a| a.gateway.is_some()).ok_or_else(|| ApiError::new(msg::lan_none()))?;
     let (list, range) = targets(a.ip, a.prefix);
     w.update(|s| {
         s.range = Some(range);
@@ -123,7 +123,7 @@ fn run(w: &'static Worker<State>) -> Res<()> {
     };
     ip::local_names(&ips, a.ip, Duration::from_millis(1800), set);
     w.update(|s| s.progress = 0.95);
-    // O DNS reverso pode demorar vários segundos por endereço: threads soltas com prazo comum.
+    // Reverse DNS can take several seconds per address: loose threads with a common deadline.
     let missing: Vec<Ipv4Addr> = w.update(|s| s.hosts.iter().filter(|h| h.name.is_none()).map(|h| h.ip).collect());
     let (tx, rx) = std::sync::mpsc::channel();
     for ip in missing {
@@ -148,12 +148,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn calcula_a_faixa() {
+    fn works_out_the_range() {
         let (l, r) = targets(Ipv4Addr::new(192, 168, 1, 20), 24);
         assert_eq!((l.len(), r.as_str()), (253, "192.168.1.0/24"));
         assert!(!l.contains(&Ipv4Addr::new(192, 168, 1, 20)));
         assert_eq!((l[0], *l.last().unwrap()), (Ipv4Addr::new(192, 168, 1, 1), Ipv4Addr::new(192, 168, 1, 254)));
-        // Redes enormes são reduzidas ao bloco /24 deste PC.
+        // Huge networks are reduced to this PC's /24 block.
         assert_eq!(targets(Ipv4Addr::new(10, 1, 2, 3), 8).1, "10.1.2.0/24");
         assert_eq!(targets(Ipv4Addr::new(10, 1, 2, 3), 22).0.len(), 1021);
     }

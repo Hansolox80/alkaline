@@ -1,7 +1,7 @@
-//! Abrir com o Windows, na bandeja.
+//! Opening with Windows, in the tray.
 //!
-//! No modo comum basta um valor na chave `Run` da pessoa. No modo completo é uma tarefa agendada com privilégio
-//! alto: sem ela, o Windows pediria confirmação a cada logon. As duas formas passam pelo histórico de alterações.
+//! In Standard Mode, a value in the person's `Run` key is enough. In Full Mode it is a scheduled task with high
+//! privilege: without it, Windows would ask for confirmation at every sign-in. Both go through the change history.
 
 use super::cmdline;
 use super::error::Res;
@@ -9,6 +9,7 @@ use super::reg::{self, Hive, RegValue};
 use super::rollback::Change;
 use super::sys::tasks;
 use super::Ctx;
+use crate::i18n::Key;
 use serde::{Deserialize, Serialize};
 
 const MODULE: &str = "autostart";
@@ -21,16 +22,16 @@ const TASK: &str = r"\alkaline";
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     Off,
-    /// Sem Admin.
+    /// Without Administrator rights.
     Normal,
-    /// Em modo completo, sem a pergunta do Windows.
+    /// In Full Mode, without the Windows prompt.
     Full,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct State {
     pub mode: Mode,
-    /// A versão portátil mudou de pasta: o Windows tentaria abrir um arquivo que não está mais lá.
+    /// The portable version moved to another folder: Windows would try to open a file that is no longer there.
     pub moved: bool,
 }
 
@@ -46,7 +47,7 @@ pub fn state() -> State {
         }
     }
     match reg::read_str(Hive::Hkcu, RUN, NAME) {
-        // O bit 0 marca as entradas desligadas pelo Gerenciador de Tarefas.
+        // Bit 0 marks the entries turned off in Task Manager.
         Some(c) if !matches!(reg::read(Hive::Hkcu, APPROVED, NAME), Ok(Some(RegValue::Binary(b))) if b.first().is_some_and(|x| x & 1 == 1)) => {
             State { mode: Mode::Normal, moved: moved(&c) }
         }
@@ -56,20 +57,20 @@ pub fn state() -> State {
 
 pub fn set(ctx: &Ctx, mode: Mode) -> Res<State> {
     if mode == Mode::Full || state().mode == Mode::Full {
-        ctx.require_admin("Abrir com o Windows em modo completo")?;
+        ctx.require_admin(Key::autostart_full)?;
     }
     let rb = &ctx.rollback;
     if let Some(e) = rb.revert_all(Some(MODULE)).1.into_iter().next() {
         return Err(super::ApiError::new(e));
     }
-    let title = "Abrir o alkaline com o Windows";
+    let title = Key::autostart_on;
     let run = |v: Option<String>| Change::registry(Hive::Hkcu, RUN, NAME, v.map(RegValue::Sz));
-    // Desfazer pode não bastar: a entrada pode ter vindo de outra instalação.
+    // Undoing may not be enough: the entry may have come from another installation.
     let exe = std::env::current_exe()?.to_string_lossy().into_owned();
     match mode {
         Mode::Off => {
-            rb.apply(MODULE, "Não abrir o alkaline com o Windows", run(None)?)?;
-            rb.apply(MODULE, "Não abrir o alkaline com o Windows", Change::task_definition(TASK, None))?;
+            rb.apply(MODULE, Key::autostart_off, run(None)?)?;
+            rb.apply(MODULE, Key::autostart_off, Change::task_definition(TASK, None))?;
         }
         Mode::Normal => {
             rb.apply(MODULE, title, Change::registry(Hive::Hkcu, APPROVED, NAME, None)?)?;
@@ -83,7 +84,8 @@ pub fn set(ctx: &Ctx, mode: Mode) -> Res<State> {
     Ok(state())
 }
 
-/// Antes de remover o app: tira o que ainda abriria este executável, mesmo sem registro no histórico.
+/// Before the app is removed: takes out whatever would still open this executable, even without a record in the
+/// history.
 pub fn forget() -> Res<()> {
     match state() {
         State { mode: Mode::Normal, moved: false } => {
@@ -137,27 +139,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_tarefa_descreve_o_programa_certo() {
-        let x = task_xml(r"C:\Jogos & cia\alkaline.exe", r"PC\ana");
+    fn the_task_describes_the_right_program() {
+        let x = task_xml(r"C:\Games & more\alkaline.exe", r"PC\ana");
         let (author, command, at_logon) = tasks::parse_xml(&x);
         assert_eq!(author.as_deref(), Some("alkaline"));
-        assert_eq!(command.as_deref(), Some(r"C:\Jogos & cia\alkaline.exe --minimized"));
+        assert_eq!(command.as_deref(), Some(r"C:\Games & more\alkaline.exe --minimized"));
         assert!(at_logon);
     }
 
     #[test]
-    fn liga_e_desliga_pela_chave_run() {
+    fn turns_on_and_off_through_the_run_key() {
         use crate::core::paths::{temp_dir, Paths};
         let ctx = Ctx::new(Paths::at(temp_dir("autostart")));
         reg::delete_value(Hive::Hkcu, RUN, NAME).unwrap();
         reg::delete_value(Hive::Hkcu, APPROVED, NAME).unwrap();
         assert_eq!(set(&ctx, Mode::Normal).unwrap(), State { mode: Mode::Normal, moved: false });
-        // Desligada pelo Gerenciador de Tarefas.
+        // Turned off in Task Manager.
         reg::write(Hive::Hkcu, APPROVED, NAME, &RegValue::Binary(vec![3; 12])).unwrap();
         assert_eq!(state().mode, Mode::Off);
         assert_eq!(set(&ctx, Mode::Normal).unwrap().mode, Mode::Normal);
-        // Pasta antiga da versão portátil.
-        reg::write(Hive::Hkcu, RUN, NAME, &RegValue::Sz(r#""D:\antigo\alkaline.exe" --minimized"#.into())).unwrap();
+        // Old folder of the portable version.
+        reg::write(Hive::Hkcu, RUN, NAME, &RegValue::Sz(r#""D:\old\alkaline.exe" --minimized"#.into())).unwrap();
         assert!(state().moved);
         assert_eq!(set(&ctx, Mode::Off).unwrap().mode, Mode::Off);
         assert_eq!(reg::read_str(Hive::Hkcu, RUN, NAME), None);

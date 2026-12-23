@@ -1,5 +1,5 @@
-//! Thread nativa com bomba de mensagens: instância única, fim de sessão, suspensão, atalhos globais
-//! e as janelas Win32 leves (overlay e mini-widget).
+//! Native thread with a message pump: single instance, end of session, sleep, global shortcuts and the light Win32
+//! windows (overlay and mini-widget).
 
 use super::win::{wait_pid_exit, wide, Handle};
 use parking_lot::Mutex;
@@ -21,11 +21,11 @@ const WM_LEAVE: u32 = WM_APP + 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// Outra instância foi aberta e pediu para mostrar esta.
+    /// Another instance was opened and asked to show this one.
     Show,
-    /// O instalador pediu para sair.
+    /// The installer asked the app to exit.
     Quit,
-    /// O Windows está desligando ou encerrando a sessão.
+    /// Windows is shutting down or ending the session.
     EndSession,
     Suspend,
     Resume,
@@ -39,10 +39,10 @@ static LISTENERS: Mutex<Vec<std::sync::Arc<Listener>>> = Mutex::new(Vec::new());
 static TASKS: Mutex<VecDeque<Task>> = Mutex::new(VecDeque::new());
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 
-/// Dono da instância única. O mutex é liberado quando o processo termina.
+/// Owner of the single instance. The mutex is released when the process ends.
 pub struct Instance(#[allow(dead_code)] Option<Handle>);
 
-/// `None` = já existe outra instância, que foi avisada para aparecer.
+/// `None` = another instance already exists, and it was told to show up.
 pub fn claim() -> Option<Instance> {
     unsafe {
         match CreateMutexW(None, false, w!("Local\\alkaline-instancia")) {
@@ -56,7 +56,7 @@ pub fn claim() -> Option<Instance> {
                     Some(Instance(Some(h)))
                 }
             }
-            // Acesso negado: a outra instância roda elevada.
+            // Access denied: the other instance runs elevated.
             Err(_) if signal_existing() => None,
             Err(_) => Some(Instance(None)),
         }
@@ -68,7 +68,7 @@ unsafe fn signal_existing() -> bool {
         Ok(h) if !h.is_invalid() => {
             let mut pid = 0;
             GetWindowThreadProcessId(h, Some(&mut pid));
-            // Permite que a instância existente assuma o primeiro plano.
+            // Lets the existing instance take the foreground.
             let _ = AllowSetForegroundWindow(pid);
             PostMessageW(Some(h), WM_SHOW, WPARAM(0), LPARAM(0)).is_ok()
         }
@@ -76,8 +76,8 @@ unsafe fn signal_existing() -> bool {
     }
 }
 
-/// Pede para a instância aberta sair e espera o fim dela. `true` = nenhuma ficou aberta.
-/// Sair por aqui, e não encerrando o processo, devolve ventoinhas, luzes e limites antes.
+/// Asks the open instance to exit and waits for it to end. `true` = none was left open. Leaving this way, instead of
+/// killing the process, gives back fans, lights and limits first.
 pub fn quit_running(timeout: Duration) -> bool {
     unsafe {
         let Ok(h) = FindWindowW(CLASS, None) else {
@@ -94,7 +94,7 @@ pub fn on_event(f: impl Fn(Event) + Send + Sync + 'static) {
 }
 
 fn emit(e: Event) {
-    // Copia a lista para que um ouvinte possa registrar outro sem travar.
+    // Copies the list so that a listener can register another one without a deadlock.
     let l: Vec<_> = LISTENERS.lock().clone();
     for f in l {
         f(e);
@@ -106,7 +106,7 @@ fn hwnd() -> Option<HWND> {
     (h != 0).then_some(HWND(h as *mut _))
 }
 
-/// Executa na thread nativa. Usado para criar e atualizar janelas Win32.
+/// Runs on the native thread. Used to create and update Win32 windows.
 pub fn post(f: impl FnOnce() + Send + 'static) {
     TASKS.lock().push_back(Box::new(f));
     if let Some(h) = hwnd() {
@@ -116,7 +116,7 @@ pub fn post(f: impl FnOnce() + Send + 'static) {
     }
 }
 
-/// Registra um atalho global. `false` = outro programa já usa a combinação.
+/// Registers a global shortcut. `false` = another program already uses the combination.
 pub fn register_hotkey(id: i32, mods: HOT_KEY_MODIFIERS, vk: u32) -> bool {
     let (tx, rx) = std::sync::mpsc::channel();
     post(move || {
@@ -159,7 +159,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
     LRESULT(0)
 }
 
-/// Sobe a thread nativa e espera a janela oculta existir.
+/// Starts the native thread and waits for the hidden window to exist.
 pub fn start() {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
@@ -175,7 +175,7 @@ pub fn start() {
             };
             RegisterClassW(&class);
             let title = wide("alkaline");
-            // Janela de nível superior invisível: só ela recebe avisos de desligamento e suspensão.
+            // Invisible top-level window: only that kind receives the shutdown and sleep notices.
             let h = CreateWindowExW(
                 WS_EX_TOOLWINDOW,
                 CLASS,
@@ -194,7 +194,7 @@ pub fn start() {
                 let _ = tx.send(());
                 return;
             };
-            // Uma instância comum, ou o instalador, precisa conseguir chamar a elevada.
+            // A normal instance, or the installer, has to be able to call the elevated one.
             for m in [WM_SHOW, WM_LEAVE] {
                 let _ = ChangeWindowMessageFilterEx(h, m, MSGFLT_ALLOW, None);
             }
@@ -207,7 +207,7 @@ pub fn start() {
                 DispatchMessageW(&m);
             }
         })
-        .expect("thread nativa");
+        .expect("native thread");
     let _ = rx.recv_timeout(Duration::from_secs(5));
 }
 
@@ -216,7 +216,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn executa_tarefas_na_thread_nativa() {
+    fn runs_tasks_on_the_native_thread() {
         start();
         let (tx, rx) = std::sync::mpsc::channel();
         post(move || {

@@ -1,4 +1,4 @@
-//! De onde vêm as entradas: chaves Run, pasta Inicializar, tarefas e aplicativos da Microsoft Store.
+//! Where the entries come from: Run keys, Startup folder, tasks and Microsoft Store apps.
 
 use crate::core::cmdline::{expand, program};
 use crate::core::folders;
@@ -7,6 +7,7 @@ use crate::core::rollback::Change;
 use crate::core::store;
 use crate::core::sys::{shortcut, tasks};
 use crate::core::win::{file_info, now_ms};
+use crate::i18n::{msg, Text};
 use std::path::{Path, PathBuf};
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -14,7 +15,7 @@ const RUN32: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
 const APPS: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel";
 
-/// Onde a entrada está registrada. Define como ligar e desligar.
+/// Where the entry is registered. Defines how to turn it on and off.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Place {
     Run {
@@ -27,7 +28,7 @@ pub enum Place {
         file: String,
     },
     Task(String),
-    /// Família do pacote e código da tarefa de inicialização.
+    /// Package family and code of the startup task.
     App {
         family: String,
         task: String,
@@ -57,12 +58,12 @@ impl Place {
         matches!(self, Self::Run { hive: Hive::Hklm, .. } | Self::Folder { hive: Hive::Hklm, .. })
     }
 
-    /// Tarefas criadas por instaladores costumam pertencer ao Administrador.
+    /// Tasks created by installers usually belong to the Administrator.
     pub fn needs_admin(&self) -> bool {
         self.machine() || matches!(self, Self::Task(_))
     }
 
-    /// Valor do Registro que guarda ligado ou desligado.
+    /// Registry value that stores on or off.
     pub fn switch(&self) -> Option<(Hive, String, String)> {
         match self {
             Self::Run { hive, wow, name } => {
@@ -76,22 +77,24 @@ impl Place {
         }
     }
 
-    /// Alvo como aparece no histórico de alterações.
-    pub fn target(&self) -> Option<String> {
+    /// Target as it appears in the history of changes.
+    pub fn target(&self) -> Option<Text> {
         match (self, self.switch()) {
-            (Self::Task(p), _) => Some(format!("Tarefa agendada {p}")),
-            (_, Some((h, p, n))) => Some(format!(r"{}\{p}\{n}", if h == Hive::Hklm { "HKLM" } else { "HKCU" })),
+            (Self::Task(p), _) => Some(msg::rollback_task(p)),
+            (_, Some((h, p, n))) => {
+                Some(Text::plain(format!(r"{}\{p}\{n}", if h == Hive::Hklm { "HKLM" } else { "HKCU" })))
+            }
             _ => None,
         }
     }
 
-    /// Valor que liga ou desliga, no formato que o próprio Windows grava.
+    /// Value that turns it on or off, in the format that Windows itself writes.
     pub fn value(&self, on: bool, now: Option<&RegValue>) -> RegValue {
         if matches!(self, Self::App { .. }) {
-            // StartupTaskState: 1 = desativado pela pessoa, 2 = ativado.
+            // StartupTaskState: 1 = turned off by the person, 2 = turned on.
             return RegValue::Dword(if on { 2 } else { 1 });
         }
-        // O bit 0 marca "desativado"; os demais são do Windows e ficam como estão.
+        // Bit 0 marks "turned off"; the others belong to Windows and stay as they are.
         let base = match now {
             Some(RegValue::Binary(b)) => b.first().copied().unwrap_or(2) & !1,
             _ => 2,
@@ -99,13 +102,13 @@ impl Place {
         let mut b = vec![0u8; 12];
         b[0] = if on { base } else { base | 1 };
         if !on {
-            // Data em que foi desativado, em FILETIME.
+            // Date when it was turned off, in FILETIME.
             b[4..].copy_from_slice(&((now_ms() + 11_644_473_600_000) * 10_000).to_le_bytes());
         }
         RegValue::Binary(b)
     }
 
-    /// Estado antes de uma alteração já feita neste alvo.
+    /// State before a change already made to this target.
     pub fn was_on(&self, old: &Change) -> Option<bool> {
         match (self, old) {
             (Self::App { .. }, Change::Registry { before, .. }) => before.as_ref()?.as_u32().map(app_on),
@@ -116,7 +119,7 @@ impl Place {
     }
 }
 
-/// Sem valor, a entrada está ligada. Com valor, vale o bit 0 do primeiro byte.
+/// Without a value, the entry is on. With a value, bit 0 of the first byte counts.
 fn approved(v: Option<&RegValue>) -> bool {
     match v {
         Some(RegValue::Binary(b)) => b.first().is_none_or(|b| b & 1 == 0),
@@ -124,7 +127,7 @@ fn approved(v: Option<&RegValue>) -> bool {
     }
 }
 
-/// 2 = ativado, 4 = ativado por política.
+/// 2 = turned on, 4 = turned on by policy.
 fn app_on(state: u32) -> bool {
     matches!(state, 2 | 4)
 }
@@ -133,7 +136,7 @@ pub struct Source {
     pub place: Place,
     pub name: String,
     pub publisher: Option<String>,
-    pub command: String,
+    pub command: Text,
     pub path: Option<String>,
     pub missing: bool,
     pub enabled: bool,
@@ -159,26 +162,26 @@ fn on(place: &Place) -> bool {
     place.switch().is_none_or(|(h, p, n)| approved(reg::read(h, &p, &n).ok().flatten().as_ref()))
 }
 
-/// Nome e fabricante vêm do próprio programa; o nome da entrada é a reserva.
+/// Name and maker come from the program itself; the name of the entry is the fallback.
 fn describe(place: Place, name: &str, command: String, exe: Option<PathBuf>, enabled: bool) -> Source {
     let path = exe.map(|p| p.to_string_lossy().into_owned());
     let info = path.as_deref().map(file_info).unwrap_or_default();
-    // Estes só hospedam outro programa: a descrição deles não diz nada.
+    // These only host another program: their description says nothing.
     let host = path.as_deref().is_some_and(is_host);
     let own = info.description.filter(|d| !host && d.len() > 2);
     Source {
         name: squirrel(&command).or(own).unwrap_or_else(|| name.to_string()),
         publisher: info.company.filter(|_| !host),
-        // Um nome sem pasta é procurado pelo Windows no PATH; não dá para dizer que sumiu.
+        // A name without a folder is looked up by Windows in the PATH; there is no way to say that it's gone.
         missing: path.as_deref().is_some_and(|p| p.contains('\\') && !Path::new(p).exists()),
         place,
-        command,
+        command: command.into(),
         path,
         enabled,
     }
 }
 
-/// Discord, Slack e outros iniciam por um "Update.exe" que recebe o nome do programa de verdade.
+/// Discord, Slack and others start through an "Update.exe" that receives the name of the real program.
 fn squirrel(command: &str) -> Option<String> {
     let (_, rest) = command.split_once("--processStart ")?;
     let rest = rest.trim_start();
@@ -190,7 +193,7 @@ fn squirrel(command: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_string())
 }
 
-/// "NvProfileUpdaterOnLogon_{B2FE1952-...}" e "OneDrive Startup Task-S-1-5-21-..." perdem o código do final.
+/// "NvProfileUpdaterOnLogon_{B2FE1952-...}" and "OneDrive Startup Task-S-1-5-21-..." lose the code at the end.
 fn tidy(name: &str) -> &str {
     let end = [name.find('{'), name.find("S-1-5-")].into_iter().flatten().min().unwrap_or(name.len());
     let short = name[..end].trim_end_matches([' ', '-', '_']);
@@ -256,7 +259,7 @@ fn folder(hive: Hive, dir: &Path) -> Vec<Source> {
                 Some(l) => (format!("{} {}", l.target, l.args).trim().to_string(), Some(PathBuf::from(l.target))),
                 None => (f.to_string_lossy().into_owned(), Some(f)),
             };
-            // O nome do atalho é o que a pessoa vê no Menu Iniciar.
+            // The name of the shortcut is what the person sees in the Start menu.
             Source { name: stem.clone(), ..describe(place, &stem, command, exe, enabled) }
         })
         .collect()
@@ -270,7 +273,7 @@ fn scheduled() -> Vec<Source> {
         .map(|t| {
             let command = expand(t.command.as_deref().unwrap_or_default());
             let s = describe(Place::Task(t.path), &t.name, command.clone(), program(&command), t.enabled);
-            // O nome da tarefa separa as várias que apontam para o mesmo programa.
+            // The name of the task tells apart the several ones that point to the same program.
             Source {
                 name: tidy(&t.name).to_string(),
                 publisher: s.publisher.or(t.author.filter(|a| !a.starts_with('$'))),
@@ -291,9 +294,9 @@ fn apps() -> Vec<Source> {
         for task in reg::subkeys(Hive::Hkcu, &format!(r"{APPS}\SystemAppData\{family}")) {
             let place = Place::App { family: family.clone(), task: task.clone() };
             let (h, p, n) = place.switch().unwrap();
-            // Só as tarefas de inicialização têm `State`.
+            // Only the startup tasks have `State`.
             let Some(state) = reg::read_u32(h, &p, &n) else { continue };
-            // 0 é "nunca ligado pelo programa"; 3 e 4 são decididos pela empresa que administra o PC.
+            // 0 is "never turned on by the program"; 3 and 4 are decided by the company that manages the PC.
             if matches!(state, 3 | 4) {
                 continue;
             }
@@ -304,7 +307,7 @@ fn apps() -> Vec<Source> {
                     .or_else(|| text("DisplayName"))
                     .unwrap_or_else(|| store::from_identity(&family)),
                 publisher: text("PublisherDisplayName"),
-                command: "Aplicativo da Microsoft Store".into(),
+                command: msg::startup_store(),
                 path: None,
                 missing: false,
                 enabled: app_on(state),
@@ -315,7 +318,7 @@ fn apps() -> Vec<Source> {
     out
 }
 
-/// "Nome_hash" vira o pacote instalado "Nome_versão_arquitetura_recurso_hash".
+/// "Name_hash" becomes the installed package "Name_version_architecture_resource_hash".
 fn package(installed: &[String], family: &str) -> Option<String> {
     let (name, id) = family.rsplit_once('_')?;
     let (start, end) = (format!("{name}_").to_lowercase(), format!("_{id}").to_lowercase());
@@ -323,7 +326,7 @@ fn package(installed: &[String], family: &str) -> Option<String> {
         .iter()
         .filter(|p| {
             let p = p.to_lowercase();
-            // Pacotes de idioma e de escala não são o aplicativo.
+            // Language and scale packages aren't the app.
             p.starts_with(&start) && p.ends_with(&end) && !p.contains("_neutral_split.")
         })
         .max_by_key(|p| p.contains("_x64_"))
@@ -335,7 +338,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn interpreta_o_interruptor_do_windows() {
+    fn interprets_the_windows_switch() {
         let bin = |b: u8| Some(RegValue::Binary(vec![b, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
         assert!(approved(None) && approved(bin(2).as_ref()) && approved(bin(6).as_ref()));
         assert!(!approved(bin(3).as_ref()) && !approved(bin(7).as_ref()));
@@ -348,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn nomes_que_a_pessoa_reconhece() {
+    fn names_that_people_recognize() {
         let c = r#""C:\Users\a\AppData\Local\Discord\Update.exe" --processStart Discord.exe --process-start-args "--start-inactive""#;
         assert_eq!(squirrel(c).as_deref(), Some("Discord"));
         assert_eq!(
@@ -362,7 +365,7 @@ mod tests {
     }
 
     #[test]
-    fn aplicativos_da_loja() {
+    fn store_apps() {
         let l = [
             "Microsoft.App_1.0_neutral_split.language-pt_8wekyb3d8bbwe".to_string(),
             "Microsoft.App_1.0_x64__8wekyb3d8bbwe".to_string(),

@@ -1,4 +1,4 @@
-//! Características fixas da CPU: topologia, caches, instruções e virtualização.
+//! Fixed traits of the CPU: topology, caches, instructions and virtualization.
 
 use super::reg::{self, Hive, RegValue};
 use super::win::read_pod;
@@ -12,14 +12,14 @@ pub struct Topology {
     pub packages: u32,
     pub cores: u32,
     pub threads: u32,
-    /// Núcleos de desempenho e de eficiência; zero quando a CPU não é híbrida.
+    /// Performance and efficiency cores; zero when the CPU isn't hybrid.
     pub p_cores: u32,
     pub e_cores: u32,
     pub l1d: u64,
     pub l1i: u64,
     pub l2: u64,
     pub l3: u64,
-    /// Classe de eficiência de cada processador lógico (maior = mais rápido).
+    /// Efficiency class of each logical processor (higher = faster).
     #[serde(skip)]
     pub class_of: Vec<u8>,
 }
@@ -36,13 +36,13 @@ pub struct CpuInfo {
     pub base_mhz: Option<u32>,
     pub topology: Topology,
     pub features: Vec<&'static str>,
-    /// Virtualização ativa na BIOS.
+    /// Virtualization enabled in the BIOS.
     pub virtualization: bool,
-    /// O Windows já roda sobre o hipervisor (VBS, Hyper-V, WSL2).
+    /// Windows already runs on top of the hypervisor (VBS, Hyper-V, WSL2).
     pub hypervisor: bool,
 }
 
-/// Lista SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX de todos os tipos.
+/// SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX list with every type.
 fn relations() -> Vec<u8> {
     unsafe {
         let mut len = 0;
@@ -61,7 +61,7 @@ pub fn topology() -> Topology {
     parse_topology(&relations())
 }
 
-/// Tamanho dos caches L1 de dados, L2 e L3 que atendem um processador lógico.
+/// Size of the L1 data, L2 and L3 caches that serve a logical processor.
 pub fn caches_of(group: u16, bit: u8) -> [u64; 3] {
     let b = relations();
     let mut out = [0; 3];
@@ -71,7 +71,7 @@ pub fn caches_of(group: u16, bit: u8) -> [u64; 3] {
             break;
         }
         let r = &b[o..o + size as usize];
-        // RelationCache; o tipo 1 é cache de instruções.
+        // RelationCache; type 1 is the instruction cache.
         if kind == 2 && (1..=3).contains(&r[8]) && read_pod::<u32>(r, 16) != Some(1) {
             let (mask, g) = (read_pod::<u64>(r, 40).unwrap_or(0), read_pod::<u16>(r, 48).unwrap_or(0));
             if g == group && mask & (1 << bit) != 0 {
@@ -83,8 +83,8 @@ pub fn caches_of(group: u16, bit: u8) -> [u64; 3] {
     out
 }
 
-/// Processador lógico em que os testes de uma só thread rodam: do tipo mais rápido e longe do primeiro, que
-/// atende a maioria das interrupções.
+/// Logical processor where the single-thread tests run: of the fastest type and away from the first one, which handles
+/// most of the interrupts.
 pub fn best_cpu() -> (u16, u8) {
     let class = topology().class_of;
     let top = class.iter().copied().max().unwrap_or(0);
@@ -94,7 +94,7 @@ pub fn best_cpu() -> (u16, u8) {
     all.get(i).copied().unwrap_or((0, 0))
 }
 
-/// Percorre SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX.
+/// Walks through SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX.
 fn parse_topology(b: &[u8]) -> Topology {
     let mut t = Topology::default();
     let mut classes: Vec<(u8, u64, u16)> = vec![];
@@ -105,7 +105,7 @@ fn parse_topology(b: &[u8]) -> Topology {
         }
         let r = &b[o..o + size as usize];
         match kind {
-            // RelationProcessorCore: Flags, EfficiencyClass, 20 reservados, GroupCount, GROUP_AFFINITY[]
+            // RelationProcessorCore: Flags, EfficiencyClass, 20 reserved, GroupCount, GROUP_AFFINITY[]
             0 => {
                 t.cores += 1;
                 let mask = read_pod::<u64>(r, 32).unwrap_or(0);
@@ -163,7 +163,7 @@ pub fn read() -> CpuInfo {
     }
     feat!("sse4.2" => "SSE4.2", "aes" => "AES-NI", "avx" => "AVX", "avx2" => "AVX2", "fma" => "FMA3", "avx512f" => "AVX-512", "sha" => "SHA");
     let microcode = match reg::read(Hive::Hklm, CPU_KEY, "Update Revision") {
-        // Os 4 bytes altos guardam a revisão.
+        // The 4 high bytes hold the revision.
         Ok(Some(RegValue::Binary(b))) => read_pod::<u32>(&b, if b.len() >= 8 { 4 } else { 0 })
             .filter(|v| *v != 0)
             .or_else(|| read_pod::<u32>(&b, 0))
@@ -197,21 +197,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn assinatura_cpuid() {
-        // i7-11800H (Tiger Lake-H) e Ryzen 7 5800X (Vermeer)
+    fn cpuid_signature() {
+        // i7-11800H (Tiger Lake-H) and Ryzen 7 5800X (Vermeer)
         assert_eq!(signature(0x0008_06D1), (6, 0x8D, 1));
         assert_eq!(signature(0x00A2_0F12), (0x19, 0x21, 2));
     }
 
     #[test]
-    fn topologia_real_e_coerente() {
+    fn the_real_topology_makes_sense() {
         let t = topology();
         assert!(t.cores >= 1 && t.threads >= t.cores, "{t:?}");
         assert_eq!(t.class_of.len(), t.threads as usize);
     }
 
     #[test]
-    fn topologia_hibrida() {
+    fn hybrid_topology() {
         let mut b = vec![];
         let mut core = |class: u8, mask: u64| {
             let mut r = vec![0u8; 48];
@@ -230,7 +230,7 @@ mod tests {
     }
 
     #[test]
-    fn leitura_completa() {
+    fn full_reading() {
         let c = read();
         assert!(!c.name.is_empty());
         assert!(c.family > 0);

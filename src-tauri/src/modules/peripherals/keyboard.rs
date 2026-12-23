@@ -1,21 +1,21 @@
-//! Teclas pressionadas, simultâneas, repique e repetição automática.
+//! Keys pressed, held together, chatter and auto-repeat.
 
 use serde::Serialize;
 use std::collections::{BTreeMap, VecDeque};
 
 const KEEP: usize = 256;
-/// Um toque humano rápido na mesma tecla leva mais que isso entre soltar e apertar.
+/// A fast human tap on the same key takes longer than this between releasing and pressing.
 const CHATTER_MS: f64 = 30.0;
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
 pub struct KeyEvent {
     seq: u64,
-    /// Código de varredura (0xE0xx para teclas estendidas).
+    /// Scan code (0xE0xx for extended keys).
     code: u16,
     up: bool,
-    /// Repetição automática com a tecla mantida.
+    /// Auto-repeat with the key held down.
     repeat: bool,
-    /// Tempo pressionada ao soltar; ao apertar de novo, tempo desde que foi solta.
+    /// Time held down, on release; when pressed again, time since it was released.
     ms: Option<f64>,
 }
 
@@ -32,9 +32,9 @@ struct Key {
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Repeat {
-    /// Espera até a primeira repetição.
+    /// Wait until the first repeat.
     delay_ms: f64,
-    /// Repetições por segundo depois dela.
+    /// Repeats per second after it.
     per_second: Option<f64>,
 }
 
@@ -52,11 +52,11 @@ pub struct Meter {
 pub struct Status {
     seq: u64,
     down: Vec<u16>,
-    /// Teclas já testadas.
+    /// Keys already tested.
     seen: Vec<u16>,
     max_down: usize,
     presses: u32,
-    /// `[código, repiques]`
+    /// `[code, chatters]`
     chatter: Vec<(u16, u32)>,
     repeat: Option<Repeat>,
     events: Vec<KeyEvent>,
@@ -67,7 +67,7 @@ impl Meter {
         self.seq
     }
 
-    /// Recomeça a contagem sem voltar a numeração, para não confundir quem está esperando eventos.
+    /// Restarts the count without rewinding the numbering, so as not to confuse whoever is waiting for events.
     pub fn reset(&mut self) {
         *self = Self { seq: self.seq + 1, ..Default::default() };
     }
@@ -88,7 +88,7 @@ impl Meter {
                 1 => self.repeat = Some(Repeat { delay_ms: ms - d, per_second: None }),
                 _ => {
                     if let Some(r) = self.repeat.as_mut() {
-                        // Média móvel: o intervalo entre repetições oscila alguns ms.
+                        // Moving average: the interval between repeats varies by a few ms.
                         let now = 1000.0 / (ms - k.last).max(1.0);
                         r.per_second = Some(r.per_second.map_or(now, |p| p * 0.8 + now * 0.2));
                     }
@@ -128,12 +128,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn conta_simultaneas_e_repique() {
+    fn counts_keys_held_together_and_chatter() {
         let mut m = Meter::default();
         m.event(0x11, false, 0.0);
         m.event(0x1E, false, 5.0);
         m.event(0x11, true, 50.0);
-        m.event(0x11, false, 60.0); // repique: 10 ms
+        m.event(0x11, false, 60.0); // chatter: 10 ms
         let s = m.status(0);
         assert_eq!((s.max_down, s.down.len(), s.presses), (2, 2, 3));
         assert_eq!(s.chatter, vec![(0x11, 1)]);
@@ -141,7 +141,7 @@ mod tests {
     }
 
     #[test]
-    fn mede_repeticao() {
+    fn measures_auto_repeat() {
         let mut m = Meter::default();
         m.event(0x1E, false, 0.0);
         for i in 0..20 {
@@ -150,12 +150,12 @@ mod tests {
         let r = m.status(0).repeat.unwrap();
         assert_eq!(r.delay_ms, 500.0);
         assert!((r.per_second.unwrap() - 30.3).abs() < 0.2);
-        // Segurar uma tecla não é repique.
+        // Holding a key down isn't chatter.
         assert!(m.status(0).chatter.is_empty());
     }
 
     #[test]
-    fn zerar_mantem_a_numeracao() {
+    fn resetting_keeps_the_numbering() {
         let mut m = Meter::default();
         m.event(1, false, 0.0);
         let n = m.seq();

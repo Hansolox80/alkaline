@@ -1,7 +1,8 @@
-//! Vigia de erros de hardware durante um teste: WHEA e reinício do driver de vídeo (TDR).
+//! Watches for hardware errors during a test: WHEA and display driver restarts (TDR).
 
 use super::eventlog::{self, Event};
 use super::win::now_ms;
+use crate::i18n::Key;
 use serde::Serialize;
 use std::time::{Duration, Instant};
 
@@ -11,16 +12,16 @@ const EVERY: Duration = Duration::from_secs(3);
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct HwEvent {
     pub ts: u64,
-    pub text: &'static str,
+    pub text: Key,
 }
 
-fn describe(e: &Event) -> &'static str {
+fn describe(e: &Event) -> Key {
     match (e.provider.as_str(), e.id) {
-        (WHEA, 17) => "Erro corrigido no barramento PCIe",
-        (WHEA, 19) => "Erro corrigido dentro da CPU",
-        (WHEA, 47) => "Erro corrigido na memória RAM",
-        (WHEA, _) => "Erro de hardware registrado pelo Windows",
-        _ => "O driver de vídeo parou de responder e foi reiniciado",
+        (WHEA, 17) => Key::hw_pcie,
+        (WHEA, 19) => Key::hw_cpu,
+        (WHEA, 47) => Key::hw_ram,
+        (WHEA, _) => Key::hw_other,
+        _ => Key::hw_tdr,
     }
 }
 
@@ -37,7 +38,7 @@ impl Default for HwWatch {
 }
 
 impl HwWatch {
-    /// Eventos desde o início. Consulta o Windows no máximo a cada 3 s.
+    /// Events since the start. Asks Windows at most every 3 s.
     pub fn poll(&mut self) -> &[HwEvent] {
         if Instant::now() >= self.next {
             self.next = Instant::now() + EVERY;
@@ -46,7 +47,7 @@ impl HwWatch {
         &self.events
     }
 
-    /// Consulta agora. Usado no fim do teste, para não perder um evento recém-gravado.
+    /// Asks now. Used at the end of the test, so that a recently logged event isn't missed.
     pub fn refresh(&mut self) -> &[HwEvent] {
         let age = now_ms().saturating_sub(self.since) + 1000;
         let x = eventlog::xpath_ms(&[(WHEA, &[]), ("Display", &[4101]), ("nvlddmkm", &[13, 14, 153])], age);
@@ -63,10 +64,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn descreve_eventos() {
+    fn describes_events() {
         let e = |p: &str, id| Event { record: 1, ts: 0, provider: p.into(), id, level: 2, data: Default::default() };
-        assert!(describe(&e(WHEA, 47)).contains("memória"));
+        assert!(describe(&e(WHEA, 47)).contains("RAM"));
         assert!(describe(&e(WHEA, 18)).contains("hardware"));
-        assert!(describe(&e("Display", 4101)).contains("vídeo"));
+        assert!(describe(&e("Display", 4101)).contains("display"));
     }
 }

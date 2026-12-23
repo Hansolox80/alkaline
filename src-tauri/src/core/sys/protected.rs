@@ -1,6 +1,6 @@
-//! Processos que o alkaline nunca oferece para encerrar.
+//! Processes that alkaline never offers to close.
 
-/// Partes do Windows. Encerrar qualquer um derruba a sessão, a área de trabalho ou a segurança.
+/// Parts of Windows. Ending any of them brings down the session, the desktop or the security.
 const WINDOWS: &[&str] = &[
     "applicationframehost.exe",
     "audiodg.exe",
@@ -65,7 +65,7 @@ const WINDOWS: &[&str] = &[
     "wudfhost.exe",
 ];
 
-/// Drivers, segurança e anti-cheat. Encerrar pode desligar vídeo, som, ventoinhas ou causar banimento.
+/// Drivers, security and anti-cheat. Ending them may turn off video, sound or fans, or cause a ban.
 const SENSITIVE: &[&str] = &[
     "alkaline",
     "gameinput",
@@ -123,8 +123,8 @@ const SENSITIVE: &[&str] = &[
     "tailscale",
 ];
 
-/// Ferramentas que costumam trabalhar sem janela. Encerrar no meio perde o que estava sendo feito, e a
-/// Java também roda jogos, como o Minecraft.
+/// Tools that usually work without a window. Ending them halfway loses what was being done, and Java also runs games,
+/// such as Minecraft.
 const WORKING: &[&str] = &[
     "bash.exe",
     "cargo.exe",
@@ -174,7 +174,7 @@ pub fn is_windows_process(name: &str) -> bool {
     WINDOWS.contains(&name.to_lowercase().as_str())
 }
 
-/// `true` para tudo que não pode ser oferecido em listas de encerramento.
+/// `true` for everything that can't be offered in lists of programs to close.
 pub fn is_protected(name: &str) -> bool {
     let n = name.to_lowercase();
     WINDOWS.contains(&n.as_str()) || SENSITIVE.iter().chain(WORKING).any(|s| n.starts_with(&s.to_lowercase()))
@@ -185,7 +185,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn protege_o_essencial() {
+    fn protects_the_essentials() {
         for p in ["lsass.exe", "CSRSS.EXE", "dwm.exe", "System", "EasyAntiCheat_EOS.exe", "alkaline.exe", "svchost.exe"]
         {
             assert!(is_protected(p), "{p}");

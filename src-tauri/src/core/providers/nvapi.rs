@@ -1,6 +1,6 @@
-//! Complemento da NVML: hotspot, junção da VRAM, tensão e clocks de referência (`nvapi64.dll`).
+//! Complement to NVML: hotspot, VRAM junction, voltage and reference clocks (`nvapi64.dll`).
 //!
-//! Os identificadores vêm da interface `nvapi_QueryInterface`. Qualquer falha resulta em `None`.
+//! The identifiers come from the `nvapi_QueryInterface` interface. Any failure results in `None`.
 
 use crate::core::win::system_dll;
 use libloading::os::windows::Library;
@@ -58,7 +58,7 @@ struct Entry {
     mask: u32,
 }
 
-// SAFETY: a NVAPI pode ser chamada de qualquer thread; os handles são globais ao processo.
+// SAFETY: NVAPI can be called from any thread; the handles are global to the process.
 unsafe impl Send for Nvapi {}
 unsafe impl Sync for Nvapi {}
 
@@ -117,14 +117,14 @@ impl Nvapi {
         (self.thermal?(h, &mut t) == 0).then_some(t.temps)
     }
 
-    /// `name` define em qual posição cada geração publica a junção da VRAM.
+    /// `name` decides in which position each generation publishes the VRAM junction.
     pub fn temps(&mut self, i: usize, name: &str) -> ExtraTemps {
         let Some(g) = self.gpus.get(i) else {
             return ExtraTemps::default();
         };
         let (h, mut mask) = (g.handle, g.mask);
         if mask == 0 {
-            // Descobre quantos sensores a placa aceita: o driver recusa máscaras com bits inexistentes.
+            // Finds out how many sensors the card accepts: the driver refuses masks with bits that don't exist.
             mask =
                 (0..32).take_while(|b| unsafe { self.read_thermal(h, 1 << b) }.is_some()).fold(0, |m, b| m | (1 << b));
             self.gpus[i].mask = if mask == 0 { u32::MAX } else { mask };
@@ -145,8 +145,7 @@ impl Nvapi {
         (ok && v.core_uv > 0).then_some(v.core_uv as f64 / 1e6)
     }
 
-    /// (núcleo MHz, memória MHz); `kind`: 1 = base, 2 = boost.
-    /// Clock de referência do núcleo em MHz. `kind`: 1 = base, 2 = boost.
+    /// Reference clock of the core in MHz. `kind`: 1 = base, 2 = boost.
     pub fn reference_clock(&self, i: usize, kind: u32) -> Option<f64> {
         let g = self.gpus.get(i)?;
         let mut c = ClockFreqs { version: version::<ClockFreqs>(3), kind, domains: [[0; 2]; 32] };
@@ -183,7 +182,7 @@ fn pick_temps(t: &[i32; 32], name: &str) -> ExtraTemps {
         (1.0..150.0).contains(&v).then_some(v)
     };
     if name.contains("RTX 50") {
-        // A geração 50 deixou de publicar o hotspot.
+        // The 50 series stopped publishing the hotspot.
         ExtraTemps { hotspot: None, memory: at(2) }
     } else if name.contains("RTX 40") {
         ExtraTemps { hotspot: at(1), memory: at(7) }
@@ -197,7 +196,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tamanhos_das_estruturas_batem_com_o_driver() {
+    fn structure_sizes_match_the_driver() {
         assert_eq!(std::mem::size_of::<ThermalSensors>(), 168);
         assert_eq!(std::mem::size_of::<VoltRails>(), 0x4C);
         assert_eq!(std::mem::offset_of!(VoltRails, core_uv), 0x28);
@@ -205,7 +204,7 @@ mod tests {
     }
 
     #[test]
-    fn posicao_dos_sensores_por_geracao() {
+    fn sensor_positions_by_generation() {
         let mut t = [0i32; 32];
         t[1] = 70 * 256;
         t[2] = 60 * 256;

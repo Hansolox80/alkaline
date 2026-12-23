@@ -1,4 +1,4 @@
-//! Ficha técnica das placas de vídeo, no estilo do GPU-Z.
+//! Technical sheet of the graphics cards, in the style of GPU-Z.
 
 use crate::core::providers::d3dkmt;
 use crate::core::providers::gpu::{Adapter, GpuHub, Vendor};
@@ -23,7 +23,7 @@ pub struct Clocks {
 pub struct Limits {
     pub current_w: f64,
     pub default_w: Option<f64>,
-    /// Menor e maior limite que o driver aceita.
+    /// Lowest and highest limit that the driver accepts.
     pub range_w: Option<(f64, f64)>,
 }
 
@@ -34,7 +34,7 @@ pub struct Sheet {
     pub name: String,
     pub vendor: Vendor,
     pub integrated: bool,
-    /// Em repouso: campos que exigiriam acordar a GPU ficam vazios.
+    /// Idle: fields that would require waking up the GPU stay empty.
     pub asleep: bool,
     pub architecture: Option<String>,
     pub cores: Option<u32>,
@@ -45,11 +45,11 @@ pub struct Sheet {
     pub shared_bytes: u64,
     pub vram_type: Option<&'static str>,
     pub bus_width: Option<u32>,
-    /// Largura de banda teórica da VRAM em GB/s.
+    /// Theoretical VRAM bandwidth in GB/s.
     pub bandwidth_gbs: Option<f64>,
     pub clocks: Clocks,
     pub driver_version: Option<String>,
-    /// Numeração pública da NVIDIA ("581.42").
+    /// NVIDIA's public numbering ("581.42").
     pub driver_public: Option<String>,
     pub driver_date_ms: Option<u64>,
     pub wddm: Option<String>,
@@ -68,10 +68,11 @@ pub fn list(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Sheet>> {
     Ok(sheets(ctx, true))
 }
 
-/// `full` inclui o nível de Direct3D, que carrega o driver de vídeo inteiro no processo. A auditoria não precisa dele.
+/// `full` includes the Direct3D level, which loads the whole graphics driver into the process. The audit doesn't need
+/// it.
 pub fn sheets(ctx: &Arc<Ctx>, full: bool) -> Vec<Sheet> {
     let hags = Tweak::Hags.is_on().ok();
-    // Copia os adaptadores para não segurar a trava durante as consultas ao Windows.
+    // Copies the adapters so as not to hold the lock during the Windows queries.
     let adapters = ctx.hub.gpus.lock().adapters.clone();
     adapters
         .iter()
@@ -158,7 +159,7 @@ fn vendor_sheet(h: &GpuHub, a: &Adapter, s: &mut Sheet) {
     };
 }
 
-/// A NVML informa o clock da VRAM em MHz de barramento; a taxa por pino depende do tipo de memória.
+/// NVML reports the VRAM clock in bus MHz; the rate per pin depends on the type of memory.
 fn bandwidth(mem_mhz: f64, bus_bits: u32, kind: &str) -> Option<f64> {
     let per_clock = match kind {
         "GDDR5" | "GDDR6" | "GDDR6X" | "GDDR7" | "GDDR5X" => 2.0,
@@ -199,7 +200,7 @@ fn board_maker(id: u32) -> Option<&'static str> {
     })
 }
 
-/// Nível de recursos Direct3D. Cria um dispositivo temporário, por isso só roda com a GPU acordada.
+/// Direct3D feature level. It creates a temporary device, so it only runs with the GPU awake.
 fn feature_level(a: &Adapter) -> Option<&'static str> {
     use windows::Win32::Foundation::HMODULE;
     use windows::Win32::Graphics::Direct3D::*;
@@ -247,7 +248,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn largura_de_banda() {
+    fn bandwidth_of_known_cards() {
         // RTX 3060 desktop: 15 Gb/s, 192 bits = 360 GB/s
         assert_eq!(bandwidth(7500.0, 192, "GDDR6"), Some(360.0));
         assert_eq!(bandwidth(7500.0, 192, "?"), None);

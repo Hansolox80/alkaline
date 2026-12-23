@@ -1,4 +1,4 @@
-//! Infraestrutura compartilhada. Os módulos de funcionalidade dependem só daqui.
+//! Shared infrastructure. Feature modules depend only on what is here.
 
 pub mod anonymize;
 pub mod apps;
@@ -56,7 +56,7 @@ pub use ctx::Ctx;
 pub use error::{ApiError, Res};
 pub use value::SensorValue;
 
-/// Espera uma condição nos testes. Uma pausa de tempo fixo falha quando o PC está ocupado.
+/// Waits for a condition in the tests. A fixed pause fails when the PC is busy.
 #[cfg(test)]
 pub fn until(seconds: u64, ready: impl Fn() -> bool) -> bool {
     let t = std::time::Instant::now();

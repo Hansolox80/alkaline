@@ -1,4 +1,4 @@
-//! Tabela de sensores com mínimo, máximo e histórico curto.
+//! Table of sensors with minimum, maximum and a short history.
 
 use crate::core::providers::ProviderStatus;
 use crate::core::telemetry::SensorRow;
@@ -20,7 +20,7 @@ pub struct HistoryArgs {
     ids: Vec<String>,
 }
 
-/// Uma série por sensor pedido, do mais antigo ao mais recente.
+/// One series per requested sensor, from oldest to newest.
 pub fn history(ctx: &Arc<Ctx>, a: HistoryArgs) -> Res<Vec<Vec<Option<f32>>>> {
     let t = ctx.hub.table.lock();
     Ok(a.ids.iter().take(16).map(|id| t.history(id)).collect())

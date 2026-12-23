@@ -1,7 +1,7 @@
-//! Detector de latência DPC: mede quanto tempo os drivers seguram a CPU.
+//! DPC latency detector: measures how long the drivers hold the CPU.
 //!
-//! Com Admin, os eventos do kernel dão a duração exata de cada DPC e interrupção, por driver. Sem Admin,
-//! uma thread de prioridade máxima mede o atraso real para acordar, que é o efeito percebido em áudio e jogos.
+//! With Admin, the kernel events give the exact duration of each DPC and interrupt, by driver. Without Admin, a thread
+//! with maximum priority measures the real delay in waking up, which is the effect noticed in audio and games.
 
 mod hints;
 
@@ -10,6 +10,7 @@ use crate::core::kmods::Modules;
 use crate::core::lease::Leased;
 use crate::core::win::{file_info, now_ms, qpc, qpc_freq, Handle};
 use crate::core::{Ctx, Res};
+use crate::i18n::{msg, Key};
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
@@ -21,10 +22,10 @@ use windows::Win32::System::Diagnostics::Etw::{EVENT_TRACE_FLAG, EVENT_TRACE_FLA
 use windows::Win32::System::Threading::*;
 
 const PERF_INFO: GUID = GUID::from_u128(0xce1dbfb4_137e_4da6_87b0_3f59aa102cbc);
-/// Cada ponto do gráfico, e quantos ficam guardados.
+/// Each point of the chart, and how many are kept.
 const SLOT_MS: i64 = 500;
 const KEEP: usize = 240;
-/// O Windows entrega os eventos em lotes, cerca de uma vez por segundo. Um ponto só aparece depois de receber os seus.
+/// Windows delivers the events in batches, about once per second. A point only shows up after receiving its own.
 const BATCH_MS: i64 = 2000;
 
 #[derive(Clone, Copy, Default)]
@@ -51,24 +52,24 @@ struct Peak {
 
 struct Acc {
     started_ms: u64,
-    /// Contador do Windows no início, em ms. O que aconteceu antes de zerar não conta, mesmo que seja entregue depois.
+    /// Windows counter at the start, in ms. What happened before the reset doesn't count, even if it's delivered later.
     since: i64,
-    /// Por endereço da rotina; o nome do driver é resolvido só na consulta.
+    /// By address of the routine; the name of the driver is only resolved in the query.
     dpc: HashMap<u64, Stat>,
     isr: HashMap<u64, Stat>,
     max: Peak,
     over_1ms: u64,
-    /// Número do primeiro intervalo de `series`; os outros são consecutivos.
+    /// Number of the first interval of `series`; the others are consecutive.
     first: i64,
     series: VecDeque<Peak>,
 }
 
-/// Leitura do contador do Windows em milissegundos.
+/// Reading of the Windows counter in milliseconds.
 fn ms(at: i64) -> i64 {
     (at as i128 * 1000 / qpc_freq() as i128) as i64
 }
 
-/// Número do intervalo do gráfico que contém um instante, em ms do contador.
+/// Number of the chart interval that contains a moment, in ms of the counter.
 fn slot(ms: i64) -> i64 {
     ms / SLOT_MS
 }
@@ -89,7 +90,7 @@ impl Acc {
     }
 
     fn peak(&mut self, slot: i64) -> Option<&mut Peak> {
-        // Depois de uma suspensão longa, tudo que havia já saiu do gráfico.
+        // After a long sleep, everything there was has already left the chart.
         if slot - self.first > 2 * KEEP as i64 {
             self.series.clear();
             self.first = slot;
@@ -125,7 +126,7 @@ impl Acc {
         }
     }
 
-    /// Intervalos já completos no instante `now`, com o fim de cada um em ms Unix.
+    /// Intervals already complete at the moment `now`, with the end of each one in Unix ms.
     fn done(&self, now: i64) -> Vec<(u64, Peak)> {
         let ready = usize::try_from(slot(now) - self.first).unwrap_or(0);
         let end = |i: usize| (self.first + i as i64 + 1) * SLOT_MS - self.since;
@@ -151,7 +152,7 @@ impl Live {
                 sink.lock().event(ms(e.qpc), isr, routine, t);
             }
         });
-        // Sem os eventos do Windows ainda há a medição própria; a tela explica o que falta.
+        // Without the Windows events there is still our own measurement; the screen explains what is missing.
         let etw = etw.ok();
         let modules = if etw.is_some() { Modules::load() } else { Modules::from_list(vec![]) };
         let stop = Arc::new(AtomicBool::new(false));
@@ -167,7 +168,7 @@ impl Drop for Live {
     }
 }
 
-/// `(é interrupção, endereço da rotina, duração em µs)`
+/// `(is an interrupt, address of the routine, duration in µs)`
 fn decode(e: &Event, us_per_tick: f64) -> Option<(bool, u64, f64)> {
     if e.provider != PERF_INFO {
         return None;
@@ -178,14 +179,14 @@ fn decode(e: &Event, us_per_tick: f64) -> Option<(bool, u64, f64)> {
         _ => return None,
     };
     let ticks = e.qpc - e.read::<i64>(0)?;
-    // Descarta relógio inconsistente em vez de mostrar um pico falso.
+    // Discards an inconsistent clock instead of showing a false spike.
     if !(0..=10_000_000).contains(&ticks) {
         return None;
     }
     Some((isr, e.read::<u64>(8)?, ticks as f64 * us_per_tick))
 }
 
-/// Pede para acordar a cada 1 ms e mede o atraso. Também fecha os intervalos do gráfico.
+/// Asks to wake up every 1 ms and measures the delay. It also closes the intervals of the chart.
 fn probe(acc: &Mutex<Acc>, stop: &AtomicBool) {
     let us = 1e6 / qpc_freq() as f64;
     unsafe {
@@ -223,15 +224,15 @@ pub struct Driver {
     max_us: f64,
     avg_us: f64,
     total_ms: f64,
-    /// O que fazer quando este driver é o vilão.
-    hint: Option<&'static str>,
+    /// What to do when this driver is the culprit.
+    hint: Option<Key>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Series {
     ts: Vec<u64>,
-    /// Vazias sem Admin.
+    /// Empty without Admin.
     dpc: Vec<f64>,
     isr: Vec<f64>,
     wake: Vec<f64>,
@@ -240,7 +241,7 @@ pub struct Series {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
-    /// Há eventos do kernel (modo completo) ou só a medição de atraso.
+    /// There are kernel events (Full Mode) or only the delay measurement.
     detailed: bool,
     elapsed_ms: u64,
     max_dpc_us: Option<f64>,
@@ -266,14 +267,14 @@ pub enum Level {
 
 const SETTLE_MS: u64 = 20_000;
 
-/// Limites usuais para áudio em tempo real: buffers de 2 a 5 ms toleram rotinas de até cerca de 1 ms.
+/// Usual limits for real-time audio: buffers of 2 to 5 ms tolerate routines of up to about 1 ms.
 fn classify(elapsed_ms: u64, dpc: Option<f64>, wake: f64) -> Level {
     let (v, [great, good, warn]) = match dpc {
         Some(d) => (d, [500.0, 1000.0, 2000.0]),
         None => (wake, [1000.0, 2000.0, 4000.0]),
     };
     match v {
-        // Um problema aparece na hora; para dizer que está tudo bem é preciso observar um pouco.
+        // A problem shows up right away; to say that everything is fine, it has to be watched for a while.
         v if v < good && elapsed_ms < SETTLE_MS => Level::Measuring,
         v if v < great => Level::Great,
         v if v < good => Level::Good,
@@ -320,7 +321,7 @@ fn by_driver(mods: &Modules, stats: Vec<(u64, Stat)>) -> Vec<Driver> {
         let key = mods
             .find(addr)
             .map(|m| (m.name.clone(), m.path.clone()))
-            .unwrap_or_else(|| ("Desconhecido".into(), String::new()));
+            .unwrap_or_else(|| (msg::name_unknown().to_string(), String::new()));
         let e = by.entry(key).or_default();
         e.count += s.count;
         e.total_us += s.total_us;
@@ -347,14 +348,14 @@ fn by_driver(mods: &Modules, stats: Vec<(u64, Stat)>) -> Vec<Driver> {
     v
 }
 
-/// A leitura da versão do arquivo é lenta e não muda durante a execução.
+/// Reading the file version is slow and it doesn't change while running.
 fn describe(path: &str) -> crate::core::win::FileInfo {
     static CACHE: Mutex<Option<HashMap<String, crate::core::win::FileInfo>>> = Mutex::new(None);
     let mut c = CACHE.lock();
     c.get_or_insert_with(HashMap::new).entry(path.to_string()).or_insert_with(|| file_info(path)).clone()
 }
 
-/// Zera os acumulados sem interromper a sessão.
+/// Resets the totals without interrupting the session.
 pub fn reset(_: &Arc<Ctx>, _: ()) -> Res<()> {
     if let Some(l) = LIVE.peek() {
         *l.acc.lock() = Acc::new();
@@ -376,10 +377,10 @@ mod tests {
     }
 
     #[test]
-    fn decodifica_dpc_e_isr() {
+    fn decodes_dpc_and_isr() {
         let mut d = 1000i64.to_le_bytes().to_vec();
         d.extend(0xFFFF_F800_1234_0000u64.to_le_bytes());
-        // 10 MHz: 5000 ciclos = 500 µs
+        // 10 MHz: 5000 cycles = 500 µs
         assert_eq!(decode(&ev(68, 6000, &d), 0.1), Some((false, 0xFFFF_F800_1234_0000, 500.0)));
         assert!(decode(&ev(67, 6000, &d), 0.1).unwrap().0);
         assert_eq!(decode(&ev(50, 6000, &d), 0.1), None);
@@ -388,7 +389,7 @@ mod tests {
     }
 
     #[test]
-    fn agrupa_por_driver_e_ordena_pelo_pior() {
+    fn groups_by_driver_and_sorts_by_the_worst() {
         let m = |base, name: &str| Module { base, name: name.into(), path: String::new() };
         let mods = Modules::from_list(vec![m(0x1000, "ndis.sys"), m(0x9000, "nvlddmkm.sys")]);
         let s = |count, total_us, max_us| Stat { count, total_us, max_us };
@@ -402,7 +403,7 @@ mod tests {
     }
 
     #[test]
-    fn classifica() {
+    fn classifies() {
         assert_eq!(classify(1000, Some(9.0), 0.0), Level::Measuring);
         assert_eq!(classify(6000, Some(120.0), 0.0), Level::Measuring);
         assert_eq!(classify(26_000, Some(120.0), 9e9), Level::Great);
@@ -412,16 +413,16 @@ mod tests {
     }
 
     #[test]
-    fn cada_evento_entra_no_intervalo_em_que_aconteceu() {
+    fn each_event_goes_into_the_interval_when_it_happened() {
         let mut a = Acc::new();
         let start = (slot(a.since) + 1) * SLOT_MS;
-        // Um lote com dois segundos de eventos, entregue de uma vez, depois da medição própria.
+        // A batch with two seconds of events, delivered at once, after our own measurement.
         a.wake(slot(start + 3 * SLOT_MS), 50.0);
         for (i, us) in [10.0, 20.0, 1500.0, 40.0].into_iter().enumerate() {
             a.event(start + i as i64 * SLOT_MS, false, 7, us);
         }
         a.event(start, true, 9, 5.0);
-        // Aconteceu antes de zerar e chegou depois.
+        // It happened before the reset and arrived later.
         a.event(a.since - 1, false, 7, 9000.0);
         let done = a.done(start + 4 * SLOT_MS);
         let n = done.len();
@@ -429,9 +430,9 @@ mod tests {
         assert_eq!((done[n - 4].1.isr, done[n - 1].1.wake), (5.0, 50.0));
         assert!(done.windows(2).all(|w| w[1].0 - w[0].0 == 500), "{:?}", done.iter().map(|d| d.0).collect::<Vec<_>>());
         assert_eq!((a.max.dpc, a.over_1ms, a.dpc[&7].count), (1500.0, 1, 4));
-        // O intervalo aberto ainda não aparece.
+        // The open interval doesn't show up yet.
         assert_eq!(a.done(start + 3 * SLOT_MS).len(), n - 1);
-        // Uma noite suspenso: recomeça, sem criar um intervalo para cada meio segundo.
+        // A night asleep: starts over, without creating an interval for every half second.
         a.wake(slot(start) + 100_000, 1.0);
         assert_eq!(a.series.len(), 1);
         for i in 0..KEEP as i64 + 50 {
@@ -441,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn mede_sem_admin_e_para_ao_soltar() {
+    fn measures_without_admin_and_stops_when_released() {
         let l = Live::start().unwrap();
         assert!(crate::core::until(20, || !l.acc.lock().done(ms(qpc())).is_empty()));
         let stop = l.stop.clone();

@@ -1,4 +1,4 @@
-//! Estado compartilhado do aplicativo.
+//! Shared state of the app.
 
 use super::config::Config;
 use super::elevation;
@@ -8,6 +8,7 @@ use super::rollback::Rollback;
 use super::telemetry::Hub;
 use super::win::now_ms;
 use super::wmi::Wmi;
+use crate::i18n::{self, Key, Text};
 use parking_lot::RwLock;
 use std::sync::{Arc, OnceLock};
 
@@ -25,6 +26,7 @@ pub struct Ctx {
 impl Ctx {
     pub fn new(paths: Paths) -> Arc<Self> {
         let config = Config::load(&paths);
+        i18n::set(config.language, config.temperature_unit);
         let elevated = elevation::is_elevated();
         let wmi = Arc::new(Wmi::default());
         Arc::new(Self {
@@ -48,14 +50,15 @@ impl Ctx {
         self.config.read().clone()
     }
 
-    /// Altera e persiste a configuração de forma atômica.
+    /// Changes the settings and saves them, all or nothing.
     pub fn update_config(&self, f: impl FnOnce(&mut Config)) -> Res<Config> {
         let mut g = self.config.write();
         let mut c = g.clone();
         f(&mut c);
         let c = c.sanitized();
         if c != *g {
-            c.save(&self.paths).map_err(|e| ApiError::from(e).context("Não foi possível salvar as configurações"))?;
+            c.save(&self.paths).map_err(|e| ApiError::from(e).context(Key::config_save_failed))?;
+            i18n::set(c.language, c.temperature_unit);
             *g = c.clone();
         }
         Ok(c)
@@ -65,12 +68,12 @@ impl Ctx {
         let _ = self.app.set(app);
     }
 
-    /// Ausente nos modos de linha de comando e nos testes.
+    /// Missing in the command-line modes and in the tests.
     pub fn app(&self) -> Option<&tauri::AppHandle> {
         self.app.get()
     }
 
-    pub fn require_admin(&self, what: &str) -> Res<()> {
+    pub fn require_admin(&self, what: impl Into<Text>) -> Res<()> {
         if self.elevated {
             Ok(())
         } else {

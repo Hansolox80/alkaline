@@ -1,5 +1,5 @@
-//! Funcionalidades. Um módulo não importa outro, exceto os agregadores
-//! (`overview`, `export`, `snapshots`, `profiles`, `assistant`).
+//! Features. One module doesn't import another, except the aggregators (`overview`, `export`, `snapshots`, `profiles`,
+//! `assistant`).
 
 pub mod activity;
 pub mod app;
@@ -43,7 +43,7 @@ pub mod widget;
 use crate::core::Ctx;
 use std::sync::Arc;
 
-/// Serviços que ficam ativos enquanto o app existe, inclusive na bandeja.
+/// Services that stay active while the app exists, including in the tray.
 pub fn start_background(ctx: &Arc<Ctx>) {
     blackbox::start(ctx);
     throttling::start(ctx);
@@ -57,7 +57,7 @@ pub fn start_background(ctx: &Arc<Ctx>) {
     remote::start(ctx);
 }
 
-/// Interrompe cargas pesadas quando a janela principal fecha.
+/// Stops heavy loads when the main window closes.
 pub fn stop_tests() {
     snapshots::shutdown();
     stress::shutdown();
@@ -65,13 +65,13 @@ pub fn stop_tests() {
     bench::shutdown();
 }
 
-/// A janela 3D foi fechada pela pessoa.
+/// The 3D window was closed by the person.
 pub fn scene_closed() {
     stress::scene_closed();
     bench::scene_closed();
 }
 
-/// Encerramento ordenado: devolve hardware e sessões ao estado normal.
+/// Orderly shutdown: returns hardware and sessions to their normal state.
 pub fn shutdown(ctx: &Arc<Ctx>) {
     stop_tests();
     profiles::stop(ctx);

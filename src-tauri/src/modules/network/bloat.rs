@@ -1,12 +1,13 @@
-//! Bufferbloat: quanto a latência sobe quando a conexão está em uso pesado.
+//! Bufferbloat: how much the latency goes up when the connection is under heavy use.
 //!
-//! Baixa e envia dados aleatórios no serviço público de teste de velocidade da Cloudflare enquanto mede o ping.
+//! It downloads and uploads random data on Cloudflare's public speed test service while measuring the ping.
 
 use super::Stats;
 use crate::core::http::Client;
 use crate::core::ip::{self, Pinger};
 use crate::core::worker::{Status, Worker};
 use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::{msg, Key, Text};
 use serde::Serialize;
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -17,12 +18,12 @@ const SERVER: &str = "https://speed.cloudflare.com";
 const TARGET: Ipv4Addr = Ipv4Addr::new(1, 1, 1, 1);
 const IDLE: Duration = Duration::from_secs(5);
 const LOAD: Duration = Duration::from_secs(10);
-/// Os primeiros segundos de carga são aceleração do TCP e ficam fora da velocidade.
+/// The first seconds of load are TCP acceleration and stay out of the speed.
 const RAMP: Duration = Duration::from_secs(2);
-/// Os pings saem neste ritmo sem esperar a resposta do anterior: um de cada vez, as medidas rareariam justo quando a
-/// conexão piora.
+/// The pings leave at this pace without waiting for the previous answer: one at a time, the measurements would get
+/// sparse exactly when the connection gets worse.
 const PING_EVERY: Duration = Duration::from_millis(100);
-/// Depois disso o pacote conta como perdido.
+/// After this the packet counts as lost.
 const PING_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq)]
@@ -37,7 +38,7 @@ pub enum Phase {
 
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Sample {
-    /// ms desde o início do teste.
+    /// ms since the start of the test.
     t: u64,
     ms: Option<f64>,
     phase: Phase,
@@ -46,7 +47,7 @@ pub struct Sample {
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
 pub struct Grade {
     grade: &'static str,
-    /// Aumento da latência em ms: baixando e enviando. `None` = a maioria dos pacotes se perdeu.
+    /// Increase in latency in ms: downloading and uploading. `None` = most packets were lost.
     down: Option<f64>,
     up: Option<f64>,
 }
@@ -60,13 +61,13 @@ pub struct State {
     idle: Stats,
     down: Stats,
     up: Stats,
-    /// Bits por segundo.
+    /// Bits per second.
     down_bps: Option<f64>,
     up_bps: Option<f64>,
     data_used: u64,
     grade: Option<Grade>,
     wifi: bool,
-    error: Option<String>,
+    error: Option<Text>,
 }
 
 static W: LazyLock<Worker<State>> = LazyLock::new(Default::default);
@@ -89,29 +90,22 @@ pub fn bloat_stop(_: &Arc<Ctx>, _: ()) -> Res<()> {
 }
 
 fn run(w: &'static Worker<State>) -> Res<()> {
-    let a = ip::default_adapter().ok_or_else(|| ApiError::new("Este PC está sem conexão de rede."))?;
+    let a = ip::default_adapter().ok_or_else(|| ApiError::new(msg::net_offline()))?;
     w.update(|s| s.wifi = a.kind == "wifi");
-    // Falha cedo se não houver internet, antes de abrir as conexões de carga.
+    // Fails early if there is no internet, before opening the load connections.
     let r = Client::new(SERVER, 8000)?.request("GET", "/__down?bytes=1000", "", &[])?;
     if r.status >= 400 {
-        return Err(ApiError::new("O servidor de teste recusou a conexão. Tente de novo em alguns minutos."));
+        return Err(ApiError::new(msg::bloat_refused()));
     }
     with_pings(w, ping, || phases(w))?;
     w.update(|s| {
-        // De novo, agora com as respostas que chegaram depois do fim de cada fase.
+        // Again, now with the answers that arrived after the end of each phase.
         [s.idle, s.down, s.up] = [Phase::Idle, Phase::Download, Phase::Upload].map(|p| phase_stats(&s.samples, p));
         s.phase = Phase::Done;
         s.progress = 1.0;
         s.grade = grade(&s.idle, &s.down, &s.up);
         if s.grade.is_none() {
-            s.error = Some(
-                if s.idle.lost == s.idle.sent {
-                    "O ping está bloqueado nesta rede, então não dá para medir a latência."
-                } else {
-                    "A conexão perdeu a maioria dos pacotes antes mesmo de ser usada. Veja em Origem do lag onde está a falha."
-                }
-                .into(),
-            );
+            s.error = Some(if s.idle.lost == s.idle.sent { Key::bloat_ping_blocked } else { Key::bloat_lossy }.into());
         }
     });
     Ok(())
@@ -121,10 +115,10 @@ fn ping() -> Option<f64> {
     Pinger::new().ok()?.ping(TARGET, 64, PING_TIMEOUT.as_millis() as u32).ms()
 }
 
-/// Roda `work` com um ping a cada `PING_EVERY` ao lado. São várias filas, cada uma com um ping por `PING_TIMEOUT`:
-/// juntas elas mantêm o ritmo mesmo se nenhuma resposta vier.
+/// Runs `work` with a ping every `PING_EVERY` alongside it. There are several queues, each with one ping per
+/// `PING_TIMEOUT`: together they keep the pace even if no answer comes.
 fn with_pings<R>(w: &Worker<State>, ping: fn() -> Option<f64>, work: impl FnOnce() -> R) -> R {
-    /// Encerra as filas mesmo se `work` entrar em pânico.
+    /// Ends the queues even if `work` panics.
     struct Finish<'a>(&'a AtomicBool);
     impl Drop for Finish<'_> {
         fn drop(&mut self) {
@@ -143,7 +137,7 @@ fn with_pings<R>(w: &Worker<State>, ping: fn() -> Option<f64>, work: impl FnOnce
             }
             let (t, phase) = (start.elapsed().as_millis() as u64, w.update(|s| s.phase));
             let ms = ping();
-            // As respostas chegam fora de ordem; a lista fica na ordem de envio.
+            // The answers arrive out of order; the list stays in the order they were sent.
             w.update(|s| s.samples.insert(s.samples.partition_point(|x| x.t <= t), Sample { t, ms, phase }));
             next = (next + PING_TIMEOUT).max(Instant::now());
         }
@@ -163,14 +157,14 @@ fn with_pings<R>(w: &Worker<State>, ping: fn() -> Option<f64>, work: impl FnOnce
 
 fn phase_stats(samples: &[Sample], p: Phase) -> Stats {
     let mut v = samples.iter().filter(|x| x.phase == p).peekable();
-    // Descarta a aceleração do início de cada fase de carga.
+    // Discards the acceleration at the start of each load phase.
     let ramp = if p == Phase::Idle { 0 } else { RAMP.as_millis() as u64 };
     let from = v.peek().map_or(0, |x| x.t + ramp);
     Stats::of(&v.filter(|x| x.t >= from).map(|x| x.ms).collect::<Vec<_>>())
 }
 
 fn phases(w: &'static Worker<State>) -> Res<()> {
-    let cancelled = || ApiError::new("Teste cancelado.");
+    let cancelled = || ApiError::new(msg::bloat_canceled());
     let total = (IDLE + LOAD * 2).as_secs_f64();
     let begin = Instant::now();
     let tick = || w.update(|s| s.progress = (begin.elapsed().as_secs_f64() / total).min(0.99));
@@ -202,7 +196,7 @@ fn phases(w: &'static Worker<State>) -> Res<()> {
     Ok(())
 }
 
-/// Ocupa a conexão com várias transferências em paralelo e devolve a velocidade sustentada.
+/// Keeps the connection busy with several transfers in parallel and returns the sustained speed.
 fn load(w: &'static Worker<State>, phase: Phase, streams: usize, tick: &dyn Fn()) -> Res<Option<f64>> {
     let bytes = AtomicU64::new(0);
     let t0 = Instant::now();
@@ -213,7 +207,7 @@ fn load(w: &'static Worker<State>, phase: Phase, streams: usize, tick: &dyn Fn()
             sc.spawn(|| {
                 let Ok(c) = Client::new(SERVER, 5000) else { return };
                 let mut buf = vec![0u8; 64 << 10];
-                // Conteúdo pseudoaleatório: dados repetidos seriam comprimidos no caminho.
+                // Pseudorandom content: repeated data would be compressed along the way.
                 let mut x = 0x9E37_79B9u32;
                 buf.iter_mut().for_each(|b| {
                     x ^= x << 13;
@@ -251,9 +245,7 @@ fn load(w: &'static Worker<State>, phase: Phase, streams: usize, tick: &dyn Fn()
     let n = bytes.load(Ordering::Relaxed);
     w.update(|s| s.data_used += n);
     if n == 0 && !w.cancelled() {
-        return Err(ApiError::new(
-            "O servidor de teste não respondeu durante a medição. Tente de novo em alguns minutos.",
-        ));
+        return Err(ApiError::new(msg::bloat_no_answer()));
     }
     Ok(measured.filter(|v| *v > 0.0))
 }
@@ -273,7 +265,7 @@ fn download(c: &Client, buf: &mut [u8], mut count: impl FnMut(usize) -> bool) ->
     }
 }
 
-/// Mesma escala dos testes públicos de bufferbloat: aumento da latência mediana sob carga.
+/// Same scale as the public bufferbloat tests: increase of the median latency under load.
 fn grade(idle: &Stats, down: &Stats, up: &Stats) -> Option<Grade> {
     let base = idle.median?;
     let [down, up] = [down, up].map(|s| s.median.map(|m| (m - base).max(0.0)));
@@ -293,7 +285,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nota_pelo_pior_sentido() {
+    fn graded_by_the_worst_direction() {
         let s = |m| Stats { median: Some(m), ..Default::default() };
         let g = |d, u| grade(&s(10.0), &s(d), &s(u)).unwrap().grade;
         assert_eq!(g(12.0, 13.0), "A+");
@@ -302,13 +294,13 @@ mod tests {
         assert_eq!(g(500.0, 10.0), "F");
         assert_eq!(g(5.0, 8.0), "A+");
         assert!(grade(&Stats::default(), &s(1.0), &s(1.0)).is_none());
-        // Perder a maioria dos pacotes enviando é o pior resultado, não um teste sem nota.
+        // Losing most of the packets while uploading is the worst result, not a test without a grade.
         let g = grade(&s(10.0), &s(12.0), &Stats::default()).unwrap();
         assert_eq!((g.grade, g.down, g.up), ("F", Some(2.0), None));
     }
 
     #[test]
-    fn cada_fase_sem_a_aceleracao() {
+    fn each_phase_without_the_acceleration() {
         let of = |phase, t, ms| Sample { t, ms, phase };
         let v = [
             of(Phase::Idle, 0, Some(10.0)),
@@ -324,7 +316,7 @@ mod tests {
     }
 
     #[test]
-    fn ritmo_nao_depende_das_respostas() {
+    fn the_pace_does_not_depend_on_the_answers() {
         static W: LazyLock<Worker<State>> = LazyLock::new(Default::default);
         let slow = || {
             std::thread::sleep(Duration::from_millis(700));
@@ -332,7 +324,7 @@ mod tests {
         };
         with_pings(&W, slow, || std::thread::sleep(Duration::from_millis(1500)));
         let s = W.get().samples;
-        // Um de cada vez, seriam três.
+        // One at a time, there would be three.
         assert!(s.len() >= 8, "{}", s.len());
         assert!(s.is_sorted_by_key(|x| x.t));
     }

@@ -1,8 +1,9 @@
-//! NVIDIA via NVML (`nvml.dll`), carregada em tempo de execução.
+//! NVIDIA through NVML (`nvml.dll`), loaded at run time.
 
 use crate::core::error::{ApiError, Res};
 use crate::core::folders;
 use crate::core::win::system_dll;
+use crate::i18n::{msg, Key};
 use libloading::os::windows::{Library, Symbol};
 use std::ffi::{c_char, c_int, c_uint, c_ulonglong, c_void, CStr};
 
@@ -39,7 +40,7 @@ struct Memory {
     used: c_ulonglong,
 }
 
-/// Declara a tabela de funções opcionais: driver antigo sem um símbolo só perde aquele recurso.
+/// Declares the table of optional functions: an old driver without one symbol only loses that feature.
 macro_rules! table {
     ($( $field:ident : $sym:literal => fn($($a:ty),*) ),* $(,)?) => {
         struct Fns { $( $field: Option<Symbol<unsafe extern "C" fn($($a),*) -> Ret>>, )* }
@@ -99,7 +100,7 @@ pub struct Nvml {
     _lib: Library,
 }
 
-// SAFETY: a NVML é thread-safe por contrato e os handles são globais ao processo.
+// SAFETY: NVML is thread-safe by contract and the handles are global to the process.
 unsafe impl Send for Nvml {}
 unsafe impl Sync for Nvml {}
 
@@ -107,7 +108,7 @@ unsafe impl Sync for Nvml {}
 pub struct PowerLimits {
     pub current_w: f64,
     pub default_w: Option<f64>,
-    /// Faixa aceita para alteração. `None` quando o fabricante bloqueia o ajuste, comum em notebooks.
+    /// Range accepted for changes. `None` when the manufacturer blocks the setting, which is common on laptops.
     pub range_w: Option<(f64, f64)>,
 }
 
@@ -117,7 +118,7 @@ pub mod clock {
     pub const VIDEO: i32 = 3;
 }
 
-/// Bits de `nvmlClocksEventReasons`.
+/// Bits of `nvmlClocksEventReasons`.
 pub mod reason {
     pub const IDLE: u64 = 0x1;
     pub const APP_CLOCKS: u64 = 0x2;
@@ -133,16 +134,16 @@ pub mod reason {
 }
 
 fn cstr(buf: &[c_char]) -> String {
-    // SAFETY: as funções da NVML sempre terminam a string em zero; o último byte é garantido por nós.
+    // SAFETY: NVML's functions always end the string with a zero; we guarantee the last byte.
     unsafe { CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned()
 }
 
 impl Nvml {
-    /// `None` quando não há driver NVIDIA.
+    /// `None` when there is no NVIDIA driver.
     pub fn load() -> Option<Self> {
         unsafe {
             let lib = system_dll("nvml.dll").or_else(|| {
-                // Drivers antigos.
+                // Old drivers.
                 Library::new(folders::program_files()?.join(r"NVIDIA Corporation\NVSMI\nvml.dll")).ok()
             })?;
             let f = Fns::load(&lib);
@@ -172,7 +173,7 @@ impl Nvml {
         self.devices.len()
     }
 
-    /// Índice NVML da placa em um barramento PCI.
+    /// NVML index of the card on a PCI bus.
     pub fn index_by_bus(&self, bus: u32) -> Option<usize> {
         self.devices.iter().position(|d| d.1 == bus)
     }
@@ -212,21 +213,21 @@ impl Nvml {
         (unsafe { f(self.devices.get(i)?.0, 0, &mut v) } == OK).then_some(v as f64)
     }
 
-    /// Limiar em °C: 0 = desligamento, 1 = redução de clock, 3 = máximo da GPU.
+    /// Threshold in °C: 0 = shutdown, 1 = slowdown, 3 = GPU maximum.
     pub fn threshold(&self, i: usize, kind: i32) -> Option<f64> {
         let mut v = 0;
         let f = self.f.threshold.as_ref()?;
         (unsafe { f(self.devices.get(i)?.0, kind, &mut v) } == OK && v > 0).then_some(v as f64)
     }
 
-    /// (núcleo %, controlador de memória %)
+    /// (core %, memory controller %)
     pub fn utilization(&self, i: usize) -> Option<(f64, f64)> {
         let mut u = Utilization::default();
         let f = self.f.utilization.as_ref()?;
         (unsafe { f(self.devices.get(i)?.0, &mut u) } == OK).then_some((u.gpu as f64, u.memory as f64))
     }
 
-    /// (codificador %, decodificador %)
+    /// (encoder %, decoder %)
     pub fn video_utilization(&self, i: usize) -> Option<(f64, f64)> {
         let d = self.devices.get(i)?.0;
         let (mut e, mut dc, mut p) = (0, 0, 0);
@@ -260,7 +261,8 @@ impl Nvml {
         let (mut lo, mut hi) = (0, 0);
         let ranged = self.f.limit_range.as_ref().is_some_and(|f| unsafe { f(d, &mut lo, &mut hi) } == OK) && hi > lo;
         let read = |f| self.uint(i, f).filter(|v| *v > 0).map(w);
-        // Placas travadas pelo fabricante ainda informam a faixa, mas não o limite configurável: só o efetivo.
+        // Cards locked by the manufacturer still report the range, but not the configurable limit: only the effective
+        // one.
         let configured = read(&self.f.limit);
         Some(PowerLimits {
             current_w: configured.or_else(|| read(&self.f.enforced_limit))?,
@@ -271,24 +273,24 @@ impl Nvml {
 
     pub fn set_power_limit(&self, i: usize, watts: f64) -> Res<()> {
         let (d, f) = self.target(i, &self.f.set_limit)?;
-        check(unsafe { f(d, (watts * 1000.0).round() as c_uint) }, "Alterar o limite de energia")
+        check(unsafe { f(d, (watts * 1000.0).round() as c_uint) }, Key::nvidia_set_power)
     }
 
-    /// Impede que o núcleo passe de `mhz`. Volta ao normal com [`Nvml::unlock_clocks`] ou ao reiniciar o PC.
+    /// Keeps the core from going past `mhz`. Goes back to normal with [`Nvml::unlock_clocks`] or when the PC restarts.
     pub fn limit_clock(&self, i: usize, mhz: f64) -> Res<()> {
         let (d, f) = self.target(i, &self.f.lock_clocks)?;
         let max = mhz.round() as c_uint;
-        // O mínimo zero deixa a placa economizar energia quando está ociosa. A documentação não garante que ele seja
-        // aceito; nesse caso vale o clock ocioso mais comum.
+        // A minimum of zero lets the card save energy while idle. The documentation doesn't guarantee that it will be
+        // accepted; in that case, the most common idle clock is used.
         let r = match unsafe { f(d, 0, max) } {
             INVALID_ARGUMENT => unsafe { f(d, 210.min(max), max) },
             r => r,
         };
-        check(r, "Limitar o clock da GPU")
+        check(r, Key::nvidia_set_clock)
     }
     pub fn unlock_clocks(&self, i: usize) -> Res<()> {
         let (d, f) = self.target(i, &self.f.unlock_clocks)?;
-        check(unsafe { f(d) }, "Liberar o clock da GPU")
+        check(unsafe { f(d) }, Key::nvidia_free_clock)
     }
     pub fn can_limit_clock(&self) -> bool {
         self.f.lock_clocks.is_some() && self.f.unlock_clocks.is_some()
@@ -304,16 +306,16 @@ impl Nvml {
     }
     pub fn set_fan(&self, i: usize, fan: u32, percent: f64) -> Res<()> {
         let (d, f) = self.target(i, &self.f.set_fan)?;
-        check(unsafe { f(d, fan, percent.clamp(0.0, 100.0).round() as c_uint) }, "Controlar a ventoinha da GPU")
+        check(unsafe { f(d, fan, percent.clamp(0.0, 100.0).round() as c_uint) }, Key::nvidia_set_fan)
     }
     pub fn reset_fan(&self, i: usize, fan: u32) -> Res<()> {
         let (d, f) = self.target(i, &self.f.default_fan)?;
-        check(unsafe { f(d, fan) }, "Restaurar a ventoinha da GPU")
+        check(unsafe { f(d, fan) }, Key::nvidia_free_fan)
     }
     pub fn can_set_fan(&self) -> bool {
         self.f.set_fan.is_some() && self.f.default_fan.is_some()
     }
-    /// Faixa (%) aceita pela placa. Muitas não giram abaixo de 30%.
+    /// Range (%) accepted by the card. Many don't spin below 30%.
     pub fn fan_range(&self, i: usize) -> Option<(f64, f64)> {
         let (mut lo, mut hi) = (0, 0);
         let f = self.f.fan_range.as_ref()?;
@@ -321,20 +323,19 @@ impl Nvml {
     }
 
     fn target<'a, F>(&'a self, i: usize, f: &'a Option<Symbol<F>>) -> Res<(Dev, &'a Symbol<F>)> {
-        let d = self.devices.get(i).ok_or_else(|| ApiError::invalid("GPU não encontrada"))?;
-        let f =
-            f.as_ref().ok_or_else(|| ApiError::unsupported("O driver NVIDIA instalado não oferece este controle."))?;
+        let d = self.devices.get(i).ok_or_else(|| ApiError::invalid(msg::gpu_not_found()))?;
+        let f = f.as_ref().ok_or_else(|| ApiError::unsupported(msg::nvidia_no_control()))?;
         Ok((d.0, f))
     }
 
-    /// (usada, total) em bytes.
+    /// (used, total) in bytes.
     pub fn memory(&self, i: usize) -> Option<(f64, f64)> {
         let mut m = Memory::default();
         let f = self.f.memory.as_ref()?;
         (unsafe { f(self.devices.get(i)?.0, &mut m) } == OK).then_some((m.used as f64, m.total as f64))
     }
 
-    /// Tamanho da janela BAR1 em bytes. Com Resizable BAR ativo ela cobre a VRAM inteira.
+    /// Size of the BAR1 window in bytes. With Resizable BAR active it covers the whole VRAM.
     pub fn bar1_total(&self, i: usize) -> Option<f64> {
         let mut m = Memory::default();
         let f = self.f.bar1.as_ref()?;
@@ -347,7 +348,7 @@ impl Nvml {
         (unsafe { f(self.devices.get(i)?.0, &mut v) } == OK).then_some(v)
     }
 
-    /// (geração atual, pistas atuais, geração máxima, pistas máximas)
+    /// (current generation, current lanes, highest generation, highest lanes)
     pub fn pcie(&self, i: usize) -> Option<(u32, u32, u32, u32)> {
         Some((
             self.uint(i, &self.f.pcie_gen)?,
@@ -388,18 +389,18 @@ impl Drop for Nvml {
     }
 }
 
-fn check(r: Ret, what: &str) -> Res<()> {
+fn check(r: Ret, what: Key) -> Res<()> {
     match r {
         OK => Ok(()),
-        3 => Err(ApiError::unsupported(format!("{what}: o fabricante bloqueou este controle nesta placa."))),
+        3 => Err(ApiError::unsupported(msg::nvidia_locked(what))),
         4 => Err(ApiError::denied(what)),
-        INVALID_ARGUMENT => Err(ApiError::invalid(format!("{what}: valor fora da faixa permitida."))),
-        15 => Err(ApiError::new(format!("{what}: a GPU foi desconectada."))),
-        c => Err(ApiError::new(format!("{what}: a NVML retornou o erro {c}."))),
+        INVALID_ARGUMENT => Err(ApiError::invalid(msg::nvidia_out_of_range(what))),
+        15 => Err(ApiError::new(msg::nvidia_unplugged(what))),
+        c => Err(ApiError::new(msg::nvidia_failed(what, c))),
     }
 }
 
-/// "32.0.15.8142" → "581.42": os cinco últimos dígitos formam a versão que a NVIDIA divulga.
+/// "32.0.15.8142" → "581.42": the last five digits form the version that NVIDIA publishes.
 pub fn public_version(v: &str) -> Option<String> {
     let d: String = v.chars().filter(char::is_ascii_digit).collect();
     let t = d.get(d.len().checked_sub(5)?..)?;
@@ -411,7 +412,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn versao_publica() {
+    fn public_version_of_the_driver() {
         assert_eq!(public_version("32.0.15.8142").as_deref(), Some("581.42"));
         assert_eq!(public_version("31.0.15.5222").as_deref(), Some("552.22"));
         assert_eq!(public_version("9.1"), None);

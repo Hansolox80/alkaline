@@ -1,6 +1,7 @@
-//! Trabalho em segundo plano com progresso consultável e cancelamento cooperativo.
+//! Background work with progress that can be read and cooperative cancellation.
 
 use super::error::{ApiError, Res};
+use crate::i18n::msg;
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,7 +16,7 @@ pub struct Worker<S> {
 #[derive(Serialize)]
 pub struct Status<S> {
     pub running: bool,
-    /// Uma falha interna interrompeu o último trabalho. Os detalhes vão para `erros.log`.
+    /// An internal failure interrupted the last job. The details go to `errors.log`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub crashed: bool,
     #[serde(flatten)]
@@ -34,10 +35,10 @@ impl<S: Default> Default for Worker<S> {
 }
 
 impl<S: Clone + Send + 'static> Worker<S> {
-    /// Inicia com um estado novo. Falha se já houver um trabalho em andamento.
+    /// Starts with a fresh state. Fails if a job is already running.
     pub fn start(&'static self, name: &str, initial: S, f: impl FnOnce(&'static Self) + Send + 'static) -> Res<()> {
         if self.running.swap(true, Ordering::SeqCst) {
-            return Err(ApiError::new("Já existe um teste em andamento."));
+            return Err(ApiError::new(msg::worker_busy()));
         }
         self.cancel.store(false, Ordering::SeqCst);
         self.crashed.store(false, Ordering::SeqCst);
@@ -52,7 +53,7 @@ impl<S: Clone + Send + 'static> Worker<S> {
         std::thread::Builder::new()
             .name(name.into())
             .spawn(move || {
-                // Libera o estado mesmo se `f` entrar em pânico.
+                // Frees the state even if `f` panics.
                 let _done = Done(self);
                 f(self);
             })
@@ -67,7 +68,7 @@ impl<S: Clone + Send + 'static> Worker<S> {
         self.cancel.store(true, Ordering::SeqCst);
     }
 
-    /// Cancela e espera terminar.
+    /// Cancels and waits for the end.
     pub fn stop_and_wait(&self, timeout: std::time::Duration) -> bool {
         self.stop();
         let t = std::time::Instant::now();
@@ -102,7 +103,7 @@ impl<S: Clone + Send + 'static> Worker<S> {
         Status { running: self.is_running(), crashed: self.crashed.load(Ordering::SeqCst), data: self.get() }
     }
 
-    /// Dorme em fatias curtas; devolve `false` se foi cancelado.
+    /// Sleeps in short slices; returns `false` if it was canceled.
     pub fn sleep(&self, d: std::time::Duration) -> bool {
         let end = std::time::Instant::now() + d;
         loop {
@@ -126,7 +127,7 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn um_por_vez_e_cancelavel() {
+    fn one_at_a_time_and_cancelable() {
         static W: LazyLock<Worker<u32>> = LazyLock::new(Default::default);
         W.start("t", 0, |w| {
             while w.sleep(Duration::from_millis(5)) {
@@ -140,20 +141,20 @@ mod tests {
     }
 
     #[test]
-    fn panico_libera_o_trabalho() {
+    fn a_panic_frees_the_worker() {
         static W: LazyLock<Worker<u32>> = LazyLock::new(Default::default);
-        W.start("t", 0, |_| panic!("teste")).unwrap();
+        W.start("t", 0, |_| panic!("on purpose")).unwrap();
         assert!(until(20, || !W.is_running()));
     }
 
     #[test]
-    fn falha_interna_aparece_no_estado() {
+    fn an_internal_failure_shows_in_the_state() {
         #[derive(Clone, Default, Serialize)]
         struct S {
             step: u32,
         }
         static W: LazyLock<Worker<S>> = LazyLock::new(Default::default);
-        W.start("t", S { step: 7 }, |_| panic!("de propósito")).unwrap();
+        W.start("t", S { step: 7 }, |_| panic!("on purpose")).unwrap();
         assert!(W.stop_and_wait(Duration::from_secs(20)));
         assert_eq!(serde_json::to_string(&W.status()).unwrap(), r#"{"running":false,"crashed":true,"step":7}"#);
         W.start("t", S::default(), |_| {}).unwrap();

@@ -1,5 +1,5 @@
-//! Servidor HTTP mínimo para o painel remoto e a ponte de desenvolvimento.
-//! Uma thread por conexão, com limites de tamanho e de tempo.
+//! Minimal HTTP server for the remote dashboard and the development bridge. One thread per connection, with size and
+//! time limits.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -12,7 +12,7 @@ use tungstenite::WebSocket;
 
 const MAX_HEAD: u64 = 16 * 1024;
 const MAX_CONN: usize = 32;
-/// Maior mensagem aceita de um WebSocket.
+/// Largest message accepted from a WebSocket.
 const MAX_MESSAGE: usize = 4096;
 
 #[derive(Debug, Default)]
@@ -20,7 +20,7 @@ pub struct Request {
     pub method: String,
     pub path: String,
     pub query: HashMap<String, String>,
-    /// Nomes em minúsculas.
+    /// Names in lowercase.
     pub headers: HashMap<String, String>,
     pub body: Vec<u8>,
 }
@@ -47,7 +47,7 @@ impl Response {
     }
 }
 
-/// O tratador responde a requisição ou assume a conexão (WebSocket).
+/// The handler answers the request or takes over the connection (WebSocket).
 pub enum Reply {
     Http(Response),
     Taken,
@@ -85,7 +85,7 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Completa a troca para WebSocket. `None` = a requisição não pedia isso.
+/// Completes the switch to WebSocket. `None` = the request wasn't asking for it.
 pub fn websocket(r: &Request, mut s: &TcpStream) -> Option<WebSocket<TcpStream>> {
     let key = r.headers.get("sec-websocket-key")?;
     r.headers.get("upgrade").filter(|u| u.eq_ignore_ascii_case("websocket"))?;
@@ -94,7 +94,7 @@ pub fn websocket(r: &Request, mut s: &TcpStream) -> Option<WebSocket<TcpStream>>
         "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
     );
     s.write_all(head.as_bytes()).ok()?;
-    // O padrão da biblioteca reserva 128 KB para cada sentido.
+    // The library's default reserves 128 KB for each direction.
     let limits = WebSocketConfig::default()
         .read_buffer_size(MAX_MESSAGE)
         .write_buffer_size(0)
@@ -103,7 +103,7 @@ pub fn websocket(r: &Request, mut s: &TcpStream) -> Option<WebSocket<TcpStream>>
     Some(WebSocket::from_raw_socket(s.try_clone().ok()?, Role::Server, Some(limits)))
 }
 
-/// `max_body` limita o corpo aceito: a memória é reservada antes de ele chegar.
+/// `max_body` limits the accepted body: the memory is reserved before it arrives.
 pub fn read_request(s: &TcpStream, max_body: usize) -> std::io::Result<Request> {
     let bad = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, m.to_string());
     let mut r = BufReader::new(s.take(MAX_HEAD));
@@ -111,7 +111,7 @@ pub fn read_request(s: &TcpStream, max_body: usize) -> std::io::Result<Request> 
     r.read_line(&mut line)?;
     let mut p = line.split_whitespace();
     let (Some(method), Some(target)) = (p.next(), p.next()) else {
-        return Err(bad("linha de requisição inválida"));
+        return Err(bad("invalid request line"));
     };
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let mut req = Request {
@@ -123,7 +123,7 @@ pub fn read_request(s: &TcpStream, max_body: usize) -> std::io::Result<Request> 
     loop {
         line.clear();
         if r.read_line(&mut line)? == 0 {
-            return Err(bad("cabeçalho incompleto"));
+            return Err(bad("incomplete header"));
         }
         let l = line.trim_end();
         if l.is_empty() {
@@ -135,7 +135,7 @@ pub fn read_request(s: &TcpStream, max_body: usize) -> std::io::Result<Request> 
     }
     let len: usize = req.headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
     if len > max_body {
-        return Err(bad("corpo grande demais"));
+        return Err(bad("body too large"));
     }
     if len > 0 {
         let mut body = r.buffer().to_vec();
@@ -174,7 +174,7 @@ pub fn write_response(mut s: &TcpStream, r: &Response) -> std::io::Result<()> {
     s.flush()
 }
 
-/// Atende até `stop` virar verdadeiro. Bloqueia a thread atual.
+/// Serves until `stop` becomes true. Blocks the current thread.
 pub fn serve(
     listener: TcpListener,
     stop: Arc<AtomicBool>,
@@ -209,11 +209,11 @@ pub fn serve(
             let _slot = slot;
             let reply = match read_request(&s, max_body) {
                 Ok(r) => h(r, &s),
-                Err(_) => Reply::Http(Response::text(400, "Requisição inválida")),
+                Err(_) => Reply::Http(Response::text(400, "Invalid request")),
             };
             if let Reply::Http(r) = reply {
                 let _ = write_response(&s, &r);
-                // Fecha o envio antes de descartar, para o cliente receber tudo.
+                // Closes the sending side before dropping, so that the client receives everything.
                 let _ = s.shutdown(std::net::Shutdown::Write);
             }
         });
@@ -225,7 +225,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn decodifica_consulta() {
+    fn decodes_the_query() {
         let q = parse_query("a=1&b=ol%C3%A1+mundo&c&d=%zz&e=%4");
         assert_eq!(q["a"], "1");
         assert_eq!(q["b"], "olá mundo");
@@ -235,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn atende_post_com_corpo() {
+    fn handles_a_post_with_a_body() {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap();
         let stop = Arc::new(AtomicBool::new(false));

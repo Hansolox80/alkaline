@@ -1,7 +1,8 @@
-//! Dispositivos USB e a velocidade negociada em cada porta, consultando os hubs diretamente.
+//! USB devices and the speed negotiated on each port, asking the hubs directly.
 
 use crate::core::sys::devices;
 use crate::core::win::{from_wide, ioctl, read_pod, Handle};
+use crate::i18n::msg;
 use serde::Serialize;
 use std::collections::HashMap;
 use windows::Win32::Devices::Properties::*;
@@ -18,17 +19,17 @@ pub struct UsbDevice {
     pub port: u32,
     pub vid: u16,
     pub pid: u16,
-    /// Versão USB declarada pelo dispositivo ("2.0", "3.2").
+    /// USB version declared by the device ("2.0", "3.2").
     pub version: String,
-    /// Velocidade negociada em Mb/s.
+    /// Negotiated speed in Mb/s.
     pub speed_mbps: Option<f64>,
     pub is_hub: bool,
-    /// O dispositivo aceita USB 3 e está ligado em velocidade menor.
+    /// The device accepts USB 3 and is connected at a lower speed.
     pub below_capability: bool,
 }
 
 pub fn devices() -> Vec<UsbDevice> {
-    // Chave do driver → dispositivo, para dar nome a cada porta.
+    // Driver key → device, to give each port a name.
     let by_key: HashMap<String, String> = devices::instance_ids(Some("USB"), None, true)
         .into_iter()
         .filter_map(|id| {
@@ -41,12 +42,12 @@ pub fn devices() -> Vec<UsbDevice> {
         let Ok(h) = devices::open(&path, GENERIC_WRITE.0) else {
             continue;
         };
-        let hub = devices::describe(&hub_id).map(|d| d.name).unwrap_or_else(|| "Hub USB".into());
+        let hub = devices::describe(&hub_id).map(|d| d.name).unwrap_or_else(|| msg::usb_hub().to_string());
         let mut info = [0u8; 80];
         if ioctl(&h, IOCTL_USB_GET_NODE_INFORMATION, &[0u8; 80], &mut info).is_err() {
             continue;
         }
-        // USB_NODE_INFORMATION: NodeType (4) + USB_HUB_DESCRIPTOR { len, tipo, nº de portas }.
+        // USB_NODE_INFORMATION: NodeType (4) + USB_HUB_DESCRIPTOR { length, type, number of ports }.
         for port in 1..=info[6] as u32 {
             if let Some(mut d) = port_device(&h, port, &by_key) {
                 d.hub = hub.clone();
@@ -73,7 +74,7 @@ fn port_device(h: &Handle, port: u32, by_key: &HashMap<String, String>) -> Optio
     let dev = driver_key(h, port).and_then(|k| by_key.get(&k.to_lowercase())).and_then(|id| devices::describe(id));
     match dev {
         Some(x) => {
-            // O nome relatado pelo próprio dispositivo costuma ser mais claro que o genérico do driver.
+            // The name reported by the device itself is usually clearer than the driver's generic one.
             let own = devices::locate(&x.instance_id, false)
                 .and_then(|n| devices::prop_str(n, &DEVPKEY_Device_BusReportedDeviceDesc));
             d.name = match own {
@@ -83,12 +84,12 @@ fn port_device(h: &Handle, port: u32, by_key: &HashMap<String, String>) -> Optio
             d.class = x.class;
             d.instance_id = Some(x.instance_id);
         }
-        None => d.name = format!("Dispositivo USB {:04X}:{:04X}", d.vid, d.pid),
+        None => d.name = msg::usb_device(format!("{:04X}:{:04X}", d.vid, d.pid)).to_string(),
     }
     Some(d)
 }
 
-/// USB_NODE_CONNECTION_INFORMATION_EX (empacotada em 1 byte).
+/// USB_NODE_CONNECTION_INFORMATION_EX (packed at 1 byte).
 fn parse_connection(b: &[u8], port: u32) -> Option<UsbDevice> {
     let status = read_pod::<i32>(b, 31)?;
     if status != DeviceConnected.0 {
@@ -112,7 +113,7 @@ fn parse_connection(b: &[u8], port: u32) -> Option<UsbDevice> {
     })
 }
 
-/// `(operando em SuperSpeed, capaz de SuperSpeed, SuperSpeed+)`
+/// `(running at SuperSpeed, capable of SuperSpeed, SuperSpeed+)`
 fn super_speed(h: &Handle, port: u32) -> Option<(bool, bool, bool)> {
     let mut b = [0u8; 16];
     b[..4].copy_from_slice(&port.to_le_bytes());
@@ -138,7 +139,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn interpreta_porta() {
+    fn interprets_a_port() {
         let mut b = vec![0u8; 64];
         b[6..8].copy_from_slice(&0x0320u16.to_le_bytes());
         b[12..14].copy_from_slice(&0x046Du16.to_le_bytes());

@@ -1,4 +1,4 @@
-//! Laço único de telemetria. Todos os consumidores (UI, Caixa-Preta, overlay, painel remoto...) leem daqui.
+//! The single telemetry loop. Every consumer (interface, Black Box, overlay, remote dashboard...) reads from here.
 
 use super::config::Config;
 use super::pdh::{Counter, Query};
@@ -13,6 +13,7 @@ use super::sys::power;
 use super::value::{SensorValue, WARMING_UP};
 use super::win::{self, now_ms};
 use super::wmi::Wmi;
+use crate::i18n::{msg, Key, Text};
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
@@ -36,9 +37,9 @@ pub struct Ram {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Io {
-    /// Bytes/s recebidos ou lidos.
+    /// Bytes/s received or read.
     pub down: SensorValue,
-    /// Bytes/s enviados ou gravados.
+    /// Bytes/s sent or written.
     pub up: SensorValue,
 }
 
@@ -52,13 +53,13 @@ impl Default for Io {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Power {
-    /// Soma do que tem sensor: CPU, GPUs dedicadas. Na bateria, é a descarga medida.
+    /// Sum of what has a sensor: CPU and dedicated GPUs. On battery, it's the measured discharge.
     pub measured_w: SensorValue,
-    /// `battery` (medição do PC inteiro) ou `components` (soma + valor base).
+    /// `battery` (measurement of the whole PC) or `components` (sum + base value).
     pub source: &'static str,
-    /// Consumo na tomada, já considerando o restante do PC e a eficiência da fonte.
+    /// Draw at the wall, already counting the rest of the PC and the efficiency of the power supply.
     pub wall_w: SensorValue,
-    /// Componentes sem leitura de consumo neste PC.
+    /// Components without a power reading on this PC.
     pub missing: Vec<&'static str>,
     pub cost_hour: SensorValue,
     pub cost_month: SensorValue,
@@ -112,7 +113,7 @@ impl Snapshot {
     }
 }
 
-/// Ponto compacto do histórico usado nos gráficos principais.
+/// Compact point of the history used in the main charts.
 #[derive(Clone, Copy, Debug, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Point {
@@ -159,7 +160,7 @@ struct Track {
     hist: VecDeque<f32>,
 }
 
-/// Mínimos, máximos e histórico curto de cada sensor desde a abertura (ou desde o último "zerar").
+/// Lowest, highest and short history of each sensor since the app opened (or since the last reset).
 #[derive(Default)]
 pub struct SensorTable {
     rows: Vec<Reading>,
@@ -201,7 +202,7 @@ impl SensorTable {
             .collect()
     }
 
-    /// Leitura atual de um sensor.
+    /// Current reading of a sensor.
     pub fn value(&self, id: &str) -> Option<f64> {
         self.rows.iter().find(|r| r.id == id).and_then(|r| r.value.get())
     }
@@ -229,13 +230,13 @@ pub struct Hub {
     pub sidecar: Mutex<Sidecar>,
     pub vendor: Mutex<Vendor>,
     batteries: RwLock<Vec<Battery>>,
-    /// Preenchido pelo rastreador de quadros quando ele está ativo.
+    /// Filled in by the frame tracker while it is active.
     pub fps: RwLock<Option<Fps>>,
     subscribers: RwLock<Vec<Subscriber>>,
     interval_ms: AtomicU64,
-    /// Quantos testes pedem leituras no ritmo mais rápido agora.
+    /// How many tests are asking for readings at the fastest pace right now.
     fast: AtomicUsize,
-    /// Quantos controles precisam de uma leitura por segundo, mesmo que a pessoa tenha escolhido um ritmo lento.
+    /// How many controls need one reading per second, even if the person chose a slow pace.
     steady: AtomicUsize,
     stop: AtomicBool,
     running: AtomicBool,
@@ -275,7 +276,7 @@ impl Hub {
         self.batteries.read().clone()
     }
 
-    /// Registra um consumidor. O retorno de chamada roda na thread de telemetria e precisa ser rápido.
+    /// Registers a consumer. The callback runs on the telemetry thread and has to be quick.
     pub fn subscribe(&self, f: impl Fn(&Arc<Snapshot>) + Send + Sync + 'static) {
         self.subscribers.write().push(Box::new(f));
     }
@@ -303,14 +304,14 @@ impl Hub {
         self.vendor.lock().set_interval(ms * 2);
     }
 
-    /// Lê no ritmo mais rápido enquanto o retorno existir. Um corte térmico não pode esperar 10 s pela leitura.
+    /// Reads at the fastest pace while the returned value exists. A thermal cutoff can't wait 10 s for a reading.
     pub fn fast(self: &Arc<Self>) -> Fast {
         self.fast.fetch_add(1, Ordering::Relaxed);
         self.apply_interval();
         Fast(self.clone())
     }
 
-    /// Garante uma leitura por segundo enquanto o retorno existir.
+    /// Guarantees one reading per second while the returned value exists.
     pub fn steady(self: &Arc<Self>) -> Steady {
         self.steady.fetch_add(1, Ordering::Relaxed);
         self.apply_interval();
@@ -320,9 +321,9 @@ impl Hub {
     pub fn statuses(&self) -> Vec<ProviderStatus> {
         let mut v = vec![ProviderStatus {
             id: "windows",
-            name: "Windows (NT, PDH e WDDM)",
+            name: msg::provider_windows(),
             state: ProviderState::Active,
-            detail: "Carga, clock, memória, rede, disco e zonas térmicas.".into(),
+            detail: msg::provider_windows_detail(),
         }];
         v.extend(self.gpus.lock().statuses());
         v.push(self.vendor.lock().status());
@@ -336,12 +337,12 @@ impl Hub {
         }
         let hub = self.clone();
         std::thread::Builder::new()
-            .name("telemetria".into())
+            .name("telemetry".into())
             .spawn(move || {
                 let mut s = Sampler::new();
                 let mut next = Instant::now();
                 while !hub.stop.load(Ordering::Relaxed) {
-                    // Uma falha em uma fonte não pode calar todas as outras nem cegar os cortes térmicos.
+                    // A failure in one source can't silence all the others or blind the thermal cutoffs.
                     let done = catch_unwind(AssertUnwindSafe(|| {
                         let snap = Arc::new(s.tick(&hub, &config()));
                         *hub.latest.write() = snap.clone();
@@ -362,7 +363,8 @@ impl Hub {
                     next += Duration::from_millis(hub.interval());
                     let now = Instant::now();
                     if next <= now {
-                        // O PC suspendeu ou uma fonte atrasou: retoma o ritmo sem disparar leituras em rajada.
+                        // The PC slept or a source fell behind: goes back to the pace without firing a burst of
+                        // readings.
                         next = now + Duration::from_millis(100);
                     }
                     while Instant::now() < next && !hub.stop.load(Ordering::Relaxed) {
@@ -371,7 +373,7 @@ impl Hub {
                     }
                 }
             })
-            .expect("thread de telemetria");
+            .expect("telemetry thread");
     }
 
     pub fn shutdown(&self) {
@@ -379,10 +381,10 @@ impl Hub {
     }
 }
 
-/// Ver [`Hub::fast`].
+/// See [`Hub::fast`].
 pub struct Fast(Arc<Hub>);
 
-/// Ver [`Hub::steady`].
+/// See [`Hub::steady`].
 pub struct Steady(Arc<Hub>);
 
 impl Drop for Steady {
@@ -456,7 +458,7 @@ impl Sampler {
         }
         if let Some(q) = self.disk.as_mut() {
             if q.collect() {
-                let v = |c| SensorValue::from_opt(q.value(c), SensorValue::unavailable("contador de disco desativado"));
+                let v = |c| SensorValue::from_opt(q.value(c), SensorValue::unavailable(msg::sensor_disk_counter()));
                 s.disk = Io { down: v(self.c_read), up: v(self.c_write) };
                 s.disk_active = v(self.c_idle).map(|i| (100.0 - i).clamp(0.0, 100.0));
             }
@@ -474,19 +476,19 @@ impl Sampler {
     }
 }
 
-/// Escolhe a melhor temperatura de CPU: sidecar (núcleo) → firmware do fabricante → zona ACPI.
+/// Picks the best CPU temperature: sidecar (core) → manufacturer's firmware → ACPI zone.
 fn merge_cpu(c: &mut CpuLive, side: &Sidecar, vendor: &Vendor, _cfg: &Config) {
     if let Some(t) = side.cpu_temp() {
         c.temp = SensorValue::of(t);
-        c.temp_source = Some("Sensor interno da CPU".into());
+        c.temp_source = Some(msg::sensor_cpu_internal());
     } else if let Some(t) = vendor.cpu_temp() {
         c.temp = SensorValue::of(t);
-        c.temp_source = Some("Firmware Alienware".into());
+        c.temp_source = Some(msg::sensor_firmware("Alienware"));
     } else if !c.temp.is_available() {
         c.temp = match side.status().state {
             ProviderState::RequiresAdmin => SensorValue::RequiresAdmin,
-            ProviderState::MissingComponent => SensorValue::unavailable("falta o driver PawnIO"),
-            _ => SensorValue::unavailable("nenhuma fonte informa a temperatura"),
+            ProviderState::MissingComponent => SensorValue::unavailable(msg::sensor_no_pawnio()),
+            _ => SensorValue::unavailable(msg::sensor_no_temp()),
         };
     }
     if let Some(w) = side.cpu_power() {
@@ -507,7 +509,7 @@ fn ram() -> Ram {
     Ram { used, total, load: used / total * 100.0 }
 }
 
-/// Consumo e custo. Só soma o que foi medido; o restante do PC entra pelo valor base configurável.
+/// Power draw and cost. Only adds up what was measured; the rest of the PC goes in as the configurable base value.
 pub fn estimate_power(s: &Snapshot, bats: &[Battery], cfg: &Config) -> Power {
     let discharge: f64 = bats.iter().filter_map(|b| b.rate_w.get()).filter(|r| *r < 0.0).map(|r| -r).sum();
     let on_battery = s.on_ac == Some(false) && discharge > 0.5;
@@ -515,10 +517,10 @@ pub fn estimate_power(s: &Snapshot, bats: &[Battery], cfg: &Config) -> Power {
     let wall = if on_battery {
         p.source = "battery";
         p.measured_w = SensorValue::of(discharge);
-        // Ao recarregar, essa energia passa pela eficiência da fonte.
+        // When charging back, this energy goes through the efficiency of the power supply.
         discharge / (cfg.psu_efficiency / 100.0)
     } else {
-        // Sem a primeira leitura da CPU a soma ficaria abaixo do real.
+        // Without the first reading of the CPU, the sum would be below the real value.
         if s.cpu.power_w == SensorValue::unavailable(WARMING_UP) {
             return p;
         }
@@ -541,7 +543,7 @@ pub fn estimate_power(s: &Snapshot, bats: &[Battery], cfg: &Config) -> Power {
             }
         }
         if !any {
-            p.measured_w = SensorValue::unavailable("nenhum componente informa consumo neste PC");
+            p.measured_w = SensorValue::unavailable(msg::sensor_no_power());
             p.wall_w = p.measured_w.clone();
             p.cost_hour = p.measured_w.clone();
             p.cost_month = p.measured_w.clone();
@@ -565,24 +567,24 @@ fn native_rows(s: &Snapshot, cpu: &CpuSampler, bats: &[Battery]) -> Vec<Reading>
     const W: &str = "Windows";
     let mut v = vec![];
     let c = &s.cpu;
-    let hw = c.name.as_str();
+    let hw = &c.name;
     v.push(Reading::new(
         "cpu/temp",
         hw,
-        "CPU",
+        Text::plain("CPU"),
         Kind::Temperature,
         c.temp.clone(),
-        if c.temp_source.as_deref().is_some_and(|x| x.starts_with("Zona")) { "ACPI" } else { W },
+        if c.temp_source.as_ref().is_some_and(|x| x.is(Key::cpu_acpi_zone)) { "ACPI" } else { W },
     ));
-    v.push(Reading::new("cpu/load", hw, "Uso total", Kind::Load, c.load.clone(), W));
-    v.push(Reading::new("cpu/clock", hw, "Clock máximo entre núcleos", Kind::Clock, c.clock_mhz.clone(), W));
-    v.push(Reading::new("cpu/clockavg", hw, "Clock médio", Kind::Clock, c.clock_avg_mhz.clone(), W));
-    v.push(Reading::new("cpu/power", hw, "Pacote da CPU", Kind::Power, c.power_w.clone(), W));
+    v.push(Reading::new("cpu/load", hw, msg::sensor_load_total(), Kind::Load, c.load.clone(), W));
+    v.push(Reading::new("cpu/clock", hw, msg::sensor_clock_max(), Kind::Clock, c.clock_mhz.clone(), W));
+    v.push(Reading::new("cpu/clockavg", hw, msg::sensor_clock_avg(), Kind::Clock, c.clock_avg_mhz.clone(), W));
+    v.push(Reading::new("cpu/power", hw, msg::sensor_cpu_package(), Kind::Power, c.power_w.clone(), W));
     for (i, l) in c.cores.iter().enumerate() {
         v.push(Reading::new(
             format!("cpu/load/{i}"),
             hw,
-            format!("Núcleo lógico {i}"),
+            msg::sensor_logical_core(i),
             Kind::Load,
             SensorValue::of(*l as f64),
             W,
@@ -592,7 +594,7 @@ fn native_rows(s: &Snapshot, cpu: &CpuSampler, bats: &[Battery]) -> Vec<Reading>
         v.push(Reading::new(
             format!("cpu/clock/{i}"),
             hw,
-            format!("Núcleo lógico {i}"),
+            msg::sensor_logical_core(i),
             Kind::Clock,
             SensorValue::of(*m as f64),
             W,
@@ -605,7 +607,7 @@ fn native_rows(s: &Snapshot, cpu: &CpuSampler, bats: &[Battery]) -> Vec<Reading>
         let short = n.trim_start_matches(r"\_TZ.").to_string();
         v.push(Reading::new(
             format!("acpi/{short}"),
-            "Zonas térmicas ACPI",
+            msg::sensor_acpi_zones(),
             short,
             Kind::Temperature,
             SensorValue::of(t),
@@ -615,29 +617,78 @@ fn native_rows(s: &Snapshot, cpu: &CpuSampler, bats: &[Battery]) -> Vec<Reading>
     for g in &s.gpus {
         v.extend(g.readings());
     }
-    v.push(Reading::new("ram/used", "Memória RAM", "Em uso", Kind::Data, SensorValue::of(s.ram.used / GB), W));
-    v.push(Reading::new("ram/load", "Memória RAM", "Ocupação", Kind::Load, SensorValue::of(s.ram.load), W));
+    v.push(Reading::new(
+        "ram/used",
+        msg::sensor_ram(),
+        msg::sensor_in_use(),
+        Kind::Data,
+        SensorValue::of(s.ram.used / GB),
+        W,
+    ));
+    v.push(Reading::new(
+        "ram/load",
+        msg::sensor_ram(),
+        msg::sensor_occupied(),
+        Kind::Load,
+        SensorValue::of(s.ram.load),
+        W,
+    ));
     let mb = |x: &SensorValue| x.clone().map(|b| b / 1e6);
-    v.push(Reading::new("net/down", "Rede", "Recebendo", Kind::Throughput, mb(&s.net.down), W));
-    v.push(Reading::new("net/up", "Rede", "Enviando", Kind::Throughput, mb(&s.net.up), W));
-    v.push(Reading::new("disk/read", "Discos", "Leitura", Kind::Throughput, mb(&s.disk.down), W));
-    v.push(Reading::new("disk/write", "Discos", "Gravação", Kind::Throughput, mb(&s.disk.up), W));
-    v.push(Reading::new("disk/active", "Discos", "Tempo ativo", Kind::Load, s.disk_active.clone(), W));
+    v.push(Reading::new(
+        "net/down",
+        msg::sensor_network(),
+        msg::sensor_receiving(),
+        Kind::Throughput,
+        mb(&s.net.down),
+        W,
+    ));
+    v.push(Reading::new("net/up", msg::sensor_network(), msg::sensor_sending(), Kind::Throughput, mb(&s.net.up), W));
+    v.push(Reading::new(
+        "disk/read",
+        msg::sensor_drives(),
+        msg::sensor_reading(),
+        Kind::Throughput,
+        mb(&s.disk.down),
+        W,
+    ));
+    v.push(Reading::new(
+        "disk/write",
+        msg::sensor_drives(),
+        msg::sensor_writing(),
+        Kind::Throughput,
+        mb(&s.disk.up),
+        W,
+    ));
+    v.push(Reading::new(
+        "disk/active",
+        msg::sensor_drives(),
+        msg::sensor_active_time(),
+        Kind::Load,
+        s.disk_active.clone(),
+        W,
+    ));
     for (i, b) in bats.iter().enumerate() {
         v.push(Reading::new(
             format!("bat/{i}/rate"),
             &b.name,
-            "Carga (+) / descarga (−)",
+            msg::sensor_battery_rate(),
             Kind::Power,
             b.rate_w.clone(),
             W,
         ));
-        v.push(Reading::new(format!("bat/{i}/volt"), &b.name, "Tensão", Kind::Voltage, b.voltage_v.clone(), W));
+        v.push(Reading::new(
+            format!("bat/{i}/volt"),
+            &b.name,
+            msg::sensor_voltage(),
+            Kind::Voltage,
+            b.voltage_v.clone(),
+            W,
+        ));
     }
     v
 }
 
-/// Memória ligada sempre gasta energia: zero quer dizer que o processador não mede esse canal.
+/// Memory that is on always uses energy: zero means that the processor doesn't measure this channel.
 fn rail_power(n: &str, w: f64) -> SensorValue {
     if w == 0.0 && n.to_uppercase().ends_with("_DRAM") {
         SensorValue::Unsupported
@@ -646,16 +697,16 @@ fn rail_power(n: &str, w: f64) -> SensorValue {
     }
 }
 
-fn rail_name(n: &str) -> String {
+fn rail_name(n: &str) -> Text {
     let u = n.to_uppercase();
     let s = u.rsplit('_').next().unwrap_or(&u);
     match s {
-        "PKG" => "RAPL: pacote".into(),
-        "PP0" => "RAPL: núcleos".into(),
-        "PP1" => "RAPL: gráficos integrados".into(),
-        "DRAM" => "RAPL: memória".into(),
-        "PSYS" => "RAPL: plataforma".into(),
-        _ => n.to_string(),
+        "PKG" => msg::sensor_rail_package(),
+        "PP0" => msg::sensor_rail_cores(),
+        "PP1" => msg::sensor_rail_igpu(),
+        "DRAM" => msg::sensor_rail_ram(),
+        "PSYS" => msg::sensor_rail_platform(),
+        _ => Text::plain(n),
     }
 }
 
@@ -670,21 +721,21 @@ mod tests {
     }
 
     #[test]
-    fn canal_de_memoria_sem_medicao_nao_vira_zero_watt() {
+    fn a_memory_channel_without_measurement_does_not_become_zero_watts() {
         assert!(matches!(rail_power("RAPL_Package0_DRAM", 0.0), SensorValue::Unsupported));
         assert_eq!(rail_power("RAPL_Package0_DRAM", 2.5).get(), Some(2.5));
-        // Vídeo integrado desligado gasta zero de verdade.
+        // Integrated graphics that are off really use zero.
         assert_eq!(rail_power("RAPL_Package0_PP1", 0.0).get(), Some(0.0));
     }
 
     #[test]
-    fn custo_da_referencia() {
-        // 275 W a R$ 0,85/kWh ≈ R$ 0,23 por hora
+    fn cost_of_the_reference() {
+        // 275 W at 0.85/kWh ≈ 0.23 per hour
         assert!((cost_per_hour(275.0, 0.85) - 0.23375).abs() < 1e-9);
     }
 
     #[test]
-    fn consumo_soma_base_e_aplica_eficiencia() {
+    fn draw_adds_the_base_and_applies_the_efficiency() {
         let cfg = Config {
             other_watts: Some(40.0),
             psu_efficiency: 80.0,
@@ -700,7 +751,7 @@ mod tests {
     }
 
     #[test]
-    fn sem_sensor_de_consumo_nao_inventa_numero() {
+    fn without_a_power_sensor_no_number_is_made_up() {
         let p = estimate_power(&snap(None), &[], &Config::default());
         assert!(!p.wall_w.is_available());
         assert!(!p.cost_hour.is_available());
@@ -708,7 +759,7 @@ mod tests {
     }
 
     #[test]
-    fn min_max_e_historico() {
+    fn min_max_and_history() {
         let mut t = SensorTable::default();
         let r = |v: SensorValue| vec![Reading::new("a", "h", "n", Kind::Load, v, "t")];
         t.update(r(SensorValue::RequiresAdmin));

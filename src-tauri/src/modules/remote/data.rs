@@ -1,13 +1,14 @@
-//! O que sai deste PC: a leitura completa para o celular e a linha compacta para um display.
+//! What leaves this PC: the complete reading for the phone and the compact line for a display.
 
 use crate::core::telemetry::{Fps, Io, Snapshot};
 use crate::core::{fps, Ctx, SensorValue};
+use crate::i18n::{msg, Text};
 use parking_lot::{Condvar, Mutex};
 use serde::Serialize;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-/// Entrega cada leitura nova a quem estiver esperando.
+/// Hands each new reading to whoever is waiting.
 #[derive(Default)]
 pub struct Feed {
     last: Mutex<(u64, Arc<Snapshot>)>,
@@ -15,7 +16,7 @@ pub struct Feed {
 }
 
 impl Feed {
-    /// Espera uma leitura mais nova que `seen`. `None` = o prazo acabou.
+    /// Waits for a reading newer than `seen`. `None` = the time ran out.
     pub fn next(&self, seen: &mut u64, wait: Duration) -> Option<Arc<Snapshot>> {
         let mut g = self.last.lock();
         if g.0 == *seen {
@@ -34,7 +35,7 @@ impl Feed {
     }
 }
 
-/// A inscrição na telemetria acontece no primeiro uso.
+/// The telemetry subscription happens on first use.
 pub fn feed(ctx: &Ctx) -> &'static Feed {
     static FEED: OnceLock<Feed> = OnceLock::new();
     static SUBSCRIBED: OnceLock<()> = OnceLock::new();
@@ -43,7 +44,7 @@ pub fn feed(ctx: &Ctx) -> &'static Feed {
     f
 }
 
-/// Mantém o medidor de FPS ligado enquanto alguém acompanha de fora. Sem Admin ele não existe.
+/// Keeps the FPS meter on while someone follows from outside. Without Admin it doesn't exist.
 pub fn keep_fps(ctx: &Ctx) {
     static FAILED: Mutex<Option<Instant>> = Mutex::new(None);
     if !ctx.elevated || FAILED.lock().is_some_and(|t| t.elapsed() < Duration::from_secs(20)) {
@@ -57,38 +58,38 @@ fn short(v: &SensorValue) -> Option<f64> {
     v.get().map(|v| (v * 10.0).round() / 10.0)
 }
 
-fn why(v: &SensorValue) -> Option<&str> {
+fn why(v: &SensorValue) -> Option<Text> {
     match v {
         SensorValue::Available(_) => None,
-        SensorValue::RequiresAdmin => Some("só com o alkaline em modo completo no PC"),
-        SensorValue::Unsupported => Some("este PC não informa"),
-        SensorValue::Unavailable(r) => Some(r),
+        SensorValue::RequiresAdmin => Some(msg::remote_needs_admin()),
+        SensorValue::Unsupported => Some(msg::remote_unsupported()),
+        SensorValue::Unavailable(r) => Some(r.clone()),
     }
 }
 
-/// CPU ou GPU. Leitura ausente vai como `null`, com o motivo da temperatura em `why`.
+/// CPU or GPU. A missing reading goes as `null`, with the reason for the temperature in `why`.
 #[derive(Serialize)]
-struct Chip<'a> {
+struct Chip {
     load: Option<f64>,
     temp: Option<f64>,
     clock: Option<f64>,
     power: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    why: Option<&'a str>,
+    why: Option<Text>,
 }
 
-/// Uma leitura para o celular.
+/// A reading for the phone.
 #[derive(Serialize)]
 pub struct Live<'a> {
     t: u64,
-    cpu: Chip<'a>,
-    gpu: Option<Chip<'a>>,
-    /// Bytes em uso e total.
+    cpu: Chip,
+    gpu: Option<Chip>,
+    /// Bytes in use and total.
     ram: [f64; 2],
     vram: Option<[f64; 2]>,
-    /// Bytes por segundo: recebidos e enviados.
+    /// Bytes per second: received and sent.
     net: [Option<f64>; 2],
-    /// Bytes por segundo lidos e gravados, e % do tempo ocupado.
+    /// Bytes per second read and written, and % of the time busy.
     disk: [Option<f64>; 3],
     fps: Option<&'a Fps>,
     battery: Option<u8>,
@@ -131,23 +132,22 @@ impl<'a> Live<'a> {
     }
 }
 
-/// Uma linha por segundo para um display com microcontrolador: chaves curtas, números inteiros, só ASCII.
-/// Sem leitura = `null`.
+/// One line per second for a microcontroller display: short keys, whole numbers, ASCII only. No reading = `null`.
 #[derive(Serialize)]
 struct Line {
-    /// CPU: uso em % e temperatura em °C.
+    /// CPU: load in % and temperature in °C.
     c: Option<i64>,
     ct: Option<i64>,
-    /// GPU: uso em % e temperatura em °C.
+    /// GPU: load in % and temperature in °C.
     g: Option<i64>,
     gt: Option<i64>,
-    /// RAM e memória de vídeo em uso, em %.
+    /// RAM and video memory in use, in %.
     r: Option<i64>,
     v: Option<i64>,
-    /// Rede em KB/s: recebendo e enviando.
+    /// Network in KB/s: receiving and sending.
     d: Option<i64>,
     u: Option<i64>,
-    /// FPS do jogo aberto.
+    /// FPS of the open game.
     f: Option<i64>,
 }
 
@@ -193,11 +193,11 @@ mod tests {
     }
 
     #[test]
-    fn linha_para_o_display() {
+    fn line_for_the_display() {
         let l = line(&snap());
         assert_eq!(l, r#"{"c":12,"ct":null,"g":98,"gt":71,"r":63,"v":50,"d":1235,"u":0,"f":null}"#);
         assert!(l.is_ascii());
-        // Tudo no máximo ainda cabe no buffer comum de 128 bytes de um Arduino.
+        // Everything at its maximum still fits in an Arduino's usual 128-byte buffer.
         let mut s = snap();
         s.cpu.temp = SensorValue::of(100.0);
         s.net.up = SensorValue::of(1.25e9);
@@ -207,18 +207,18 @@ mod tests {
     }
 
     #[test]
-    fn leitura_para_o_celular_diz_o_motivo_do_que_falta() {
+    fn the_reading_for_the_phone_says_why_something_is_missing() {
         let s = snap();
         let j = serde_json::to_value(Live::of(&s)).unwrap();
         assert_eq!(j["cpu"]["load"], 12.3);
         assert!(j["cpu"]["temp"].is_null());
-        assert!(j["cpu"]["why"].as_str().unwrap().contains("modo completo"));
+        assert!(j["cpu"]["why"].as_str().unwrap().contains("Full Mode"));
         assert!(j["gpu"].get("why").is_none());
         assert_eq!(j["vram"], serde_json::json!([3.0, 6.0]));
     }
 
     #[test]
-    fn cada_leitura_chega_uma_vez() {
+    fn each_reading_arrives_once() {
         let f = Feed::default();
         let mut seen = 0;
         assert!(f.next(&mut seen, Duration::from_millis(5)).is_none());

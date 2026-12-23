@@ -1,4 +1,4 @@
-//! Leitura e escrita no Registro com valores tipados (sempre na visão de 64 bits).
+//! Reads and writes typed values in the registry (always in the 64-bit view).
 
 use super::error::{ApiError, Res};
 use super::win::{from_wide, wide};
@@ -37,7 +37,7 @@ pub enum RegValue {
     ExpandSz(String),
     MultiSz(Vec<String>),
     Binary(Vec<u8>),
-    /// Tipos raros (REG_NONE, REG_LINK...) preservados byte a byte.
+    /// Rare types (REG_NONE, REG_LINK...) kept byte for byte.
     Other(u32, Vec<u8>),
 }
 
@@ -92,7 +92,7 @@ impl RegValue {
 
 #[cfg(not(test))]
 const KEEP: REG_OPEN_CREATE_OPTIONS = REG_OPTION_NON_VOLATILE;
-/// O que os testes gravam vive só na memória.
+/// What the tests write lives only in memory.
 #[cfg(test)]
 const KEEP: REG_OPEN_CREATE_OPTIONS = REG_OPTION_VOLATILE;
 
@@ -112,7 +112,7 @@ fn open(hive: Hive, path: &str, access: REG_SAM_FLAGS) -> Res<Option<Key>> {
     match r {
         ERROR_SUCCESS => Ok(Some(Key(k))),
         ERROR_FILE_NOT_FOUND => Ok(None),
-        e => Err(ApiError::from(windows::core::Error::from(e)).context(path)),
+        e => Err(ApiError::from(windows::core::Error::from(e)).context(crate::i18n::Text::plain(path))),
     }
 }
 
@@ -120,7 +120,7 @@ pub fn exists(hive: Hive, path: &str) -> bool {
     matches!(open(hive, path, KEY_READ), Ok(Some(_)))
 }
 
-/// `Ok(None)` quando a chave ou o valor não existem.
+/// `Ok(None)` when the key or the value doesn't exist.
 pub fn read(hive: Hive, path: &str, name: &str) -> Res<Option<RegValue>> {
     let Some(key) = open(hive, path, KEY_QUERY_VALUE)? else {
         return Ok(None);
@@ -174,7 +174,7 @@ pub fn write(hive: Hive, path: &str, name: &str, value: &RegValue) -> Res<()> {
     Ok(())
 }
 
-/// Remover um valor inexistente não é erro.
+/// Removing a value that doesn't exist is not an error.
 pub fn delete_value(hive: Hive, path: &str, name: &str) -> Res<()> {
     let Some(key) = open(hive, path, KEY_SET_VALUE)? else {
         return Ok(());
@@ -248,8 +248,8 @@ pub fn values(hive: Hive, path: &str) -> Vec<(String, RegValue)> {
 mod tests {
     use super::*;
 
-    /// O "HKCU" dos testes: uma chave deste processo que o Windows não lê e que some ao sair da conta. Interromper os
-    /// testes no meio não deixa nenhum ajuste da pessoa trocado.
+    /// The "HKCU" of the tests: a key of this process that Windows doesn't read and that disappears at sign-out.
+    /// Interrupting the tests halfway leaves none of the person's settings changed.
     pub fn user_root() -> HKEY {
         static ROOT: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
         let k = ROOT.get_or_init(|| {
@@ -268,14 +268,14 @@ mod tests {
                     None,
                 )
             };
-            assert_eq!(r, ERROR_SUCCESS, "a chave dos testes não abriu");
+            assert_eq!(r, ERROR_SUCCESS, "the key of the tests didn't open");
             k.0 as isize
         });
         HKEY(*k as _)
     }
 
     #[test]
-    fn os_testes_nao_mexem_nos_ajustes_da_pessoa() {
+    fn the_tests_never_touch_the_persons_settings() {
         const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
         write(Hive::Hkcu, RUN, "alkaline-isolado", &RegValue::Dword(1)).unwrap();
         assert_eq!(read_u32(Hive::Hkcu, RUN, "alkaline-isolado"), Some(1));
@@ -287,7 +287,7 @@ mod tests {
     }
 
     #[test]
-    fn grava_le_lista_e_apaga() {
+    fn writes_reads_lists_and_deletes() {
         let k = r"Software\alkaline-test\reg";
         let vals = [
             ("d", RegValue::Dword(7)),
@@ -307,11 +307,11 @@ mod tests {
         }
         delete_value(Hive::Hkcu, k, "d").unwrap();
         assert_eq!(read(Hive::Hkcu, k, "d").unwrap(), None);
-        assert_eq!(read(Hive::Hkcu, r"Software\nao-existe-alk", "x").unwrap(), None);
+        assert_eq!(read(Hive::Hkcu, r"Software\does-not-exist-alk", "x").unwrap(), None);
     }
 
     #[test]
-    fn dado_binario_grande() {
+    fn large_binary_data() {
         let k = r"Software\alkaline-test\big";
         let v = RegValue::Binary(vec![9; 5000]);
         write(Hive::Hkcu, k, "x", &v).unwrap();

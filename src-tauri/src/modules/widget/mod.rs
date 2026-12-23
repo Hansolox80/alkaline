@@ -1,10 +1,11 @@
-//! Mini-widget: um painel pequeno e translúcido na área de trabalho, com CPU, GPU, RAM e rede.
-//! É uma janela nativa: continua na tela com o alkaline só na bandeja, sem abrir o WebView2.
+//! Mini-widget: a small, translucent panel on the desktop, with CPU, GPU, RAM and network. It's a native window: it
+//! stays on the screen with alkaline only in the tray, without opening WebView2.
 
-use crate::core::fmt::{num, rate, size};
+use crate::core::fmt::{degree, degrees, num, rate, size};
 use crate::core::hud::{self, Act, Cell, Item, Place, Spec, Tone};
 use crate::core::telemetry::Snapshot;
 use crate::core::{Ctx, Res, SensorValue};
+use crate::i18n::msg;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use std::sync::Arc;
 const PANEL: &str = "widget";
 const SIZES: [&str; 3] = ["small", "medium", "large"];
 
-/// Fica preso enquanto um quadro é enviado, para o painel não voltar depois de desligado.
+/// Held while a frame is being sent, so that the panel doesn't come back after being turned off.
 static ON: Mutex<bool> = Mutex::new(false);
 
 pub fn start(ctx: &Arc<Ctx>) {
@@ -29,7 +30,7 @@ pub fn start(ctx: &Arc<Ctx>) {
             show(&c, s);
         }
     });
-    // A primeira leitura da telemetria já mostra o painel.
+    // The first telemetry reading already shows the panel.
     *ON.lock() = ctx.config().widget.restore_on_start;
 }
 
@@ -86,15 +87,16 @@ fn show(ctx: &Ctx, s: &Snapshot) {
 }
 
 fn items(s: &Snapshot) -> Vec<Item> {
-    let cell = |v: &SensorValue, unit, tone: fn(f64) -> Tone| match v.get() {
-        Some(v) => Cell::new(num(v, 0), unit, tone(v)),
+    // `shown` is what appears; the color always comes from the reading itself, in °C.
+    let cell = |v: &SensorValue, unit, shown: fn(f64) -> f64, tone: fn(f64) -> Tone| match v.get() {
+        Some(v) => Cell::new(num(shown(v), 0).to_string(), unit, tone(v)),
         None => Cell::new("—".into(), "", Tone::Dim),
     };
     let chip = |label: &str, load: &SensorValue, temp: &SensorValue, tone: fn(f64) -> Tone| Item::Bar {
         label: label.into(),
         part: load.get().map(|v| (v / 100.0) as f32),
         tone: Tone::Text,
-        cells: vec![cell(load, "%", |_| Tone::Text), cell(temp, "°C", tone)],
+        cells: vec![cell(load, "%", |v| v, |_| Tone::Text), cell(temp, degree(), degrees, tone)],
     };
     let mut out = vec![chip("CPU", &s.cpu.load, &s.cpu.temp, |v| Tone::at(v, 88.0, 95.0))];
     if let Some(g) = s.gpu() {
@@ -103,20 +105,22 @@ fn items(s: &Snapshot) -> Vec<Item> {
     if s.ram.total > 0.0 {
         let p = s.ram.used / s.ram.total * 100.0;
         let tone = Tone::at(p, 90.0, 96.0);
-        let used = size(s.ram.used as u64);
+        let used = size(s.ram.used as u64).to_string();
         let (used, unit) = used.rsplit_once(' ').map_or(("—", ""), |(v, u)| (v, if u == "GB" { "GB" } else { "MB" }));
         out.push(Item::Bar {
             label: "RAM".into(),
             part: Some((p / 100.0) as f32),
             tone,
-            cells: vec![Cell::new(num(p, 0), "%", tone), Cell::new(used.into(), unit, Tone::Text)],
+            cells: vec![Cell::new(num(p, 0).to_string(), "%", tone), Cell::new(used.into(), unit, Tone::Text)],
         });
     }
     let flow = |arrow: &str, v: &SensorValue| {
-        let (value, unit) = v.get().map_or(("—".into(), ""), rate);
+        let (value, unit) = v.get().map(rate).map_or(("—".into(), ""), |(v, unit)| (v.to_string(), unit));
         Cell { value: format!("{arrow} {value}"), unit, tone: Tone::Text }
     };
-    out.push(Item::Loose { label: "Rede".into(), cells: vec![flow("↓", &s.net.down), flow("↑", &s.net.up)] });
+    out.push(Item::Loose {
+        label: msg::net().to_string(), cells: vec![flow("↓", &s.net.down), flow("↑", &s.net.up)]
+    });
     out
 }
 
@@ -162,7 +166,7 @@ pub struct ConfigArgs {
     always_on_top: Option<bool>,
     #[serde(default)]
     restore_on_start: Option<bool>,
-    /// Volta ao canto inferior direito.
+    /// Goes back to the bottom right corner.
     #[serde(default)]
     recenter: bool,
 }
@@ -196,7 +200,7 @@ mod tests {
     use crate::core::telemetry::Ram;
 
     #[test]
-    fn quatro_linhas_com_dados_reais() {
+    fn four_rows_with_real_data() {
         let mut s = Snapshot::default();
         s.cpu.load = SensorValue::of(48.4);
         s.cpu.temp = SensorValue::RequiresAdmin;
@@ -210,7 +214,7 @@ mod tests {
         else {
             panic!("{l:?}")
         };
-        // Sem leitura aparece um traço, nunca um zero.
+        // Without a reading a dash appears, never a zero.
         assert_eq!(cpu[1].as_ref().unwrap().value, "—");
         assert_eq!((gpu[1].as_ref().unwrap().tone, *part), (Tone::Crit, Some(0.97)));
         assert_eq!((ram[0].as_ref().unwrap().value.as_str(), ram[1].as_ref().unwrap().value.as_str()), ("62", "9,9"));
@@ -218,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn ajustes_ficam_salvos_e_dentro_do_limite() {
+    fn settings_are_saved_and_kept_within_limits() {
         let ctx = Ctx::new(Paths::at(temp_dir("widget")));
         let a = |j: &str| serde_json::from_str::<ConfigArgs>(j).unwrap();
         let s = config(&ctx, a(r#"{"size":"large","opacity":0.01,"alwaysOnTop":false}"#)).unwrap();

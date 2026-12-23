@@ -1,4 +1,4 @@
-//! Dados de GPU que o próprio Windows mantém (os mesmos do Gerenciador de Tarefas). Valem para qualquer fabricante.
+//! GPU data that Windows itself keeps (the same as Task Manager's). It works for any manufacturer.
 
 use windows::Wdk::Graphics::Direct3D::*;
 use windows::Win32::Foundation::LUID;
@@ -32,12 +32,12 @@ fn query<T: Default>(a: &Adapter, kind: KMTQUERYADAPTERINFOTYPE) -> Option<T> {
 pub struct Perf {
     pub temp: Option<f64>,
     pub fan_rpm: Option<f64>,
-    /// % do limite de energia.
+    /// % of the power limit.
     pub power_pct: Option<f64>,
     pub mem_mhz: Option<f64>,
 }
 
-/// Contadores do driver (WDDM 2.4+). Campos zerados significam "o driver não informa".
+/// Driver counters (WDDM 2.4+). Fields at zero mean "the driver doesn't say".
 pub fn perf(luid: LUID) -> Option<Perf> {
     let a = open(luid)?;
     let d: D3DKMT_ADAPTER_PERFDATA = query(&a, KMTQAITYPE_ADAPTERPERFDATA)?;
@@ -55,7 +55,7 @@ pub struct AdapterKind {
     pub software: bool,
     pub hybrid_discrete: bool,
     pub hybrid_integrated: bool,
-    /// Monitores virtuais (Parsec, Spacedesk...).
+    /// Virtual monitors (Parsec, Spacedesk...).
     pub indirect: bool,
 }
 
@@ -70,7 +70,7 @@ fn decode_kind(bits: u32) -> AdapterKind {
     AdapterKind { software: b(2), hybrid_discrete: b(4), hybrid_integrated: b(5), indirect: b(6) }
 }
 
-/// (barramento, dispositivo, função) PCI
+/// PCI (bus, device, function)
 pub fn pci_address(luid: LUID) -> Option<(u32, u32, u32)> {
     let a = open(luid)?;
     let d: D3DKMT_ADAPTERADDRESS = query(&a, KMTQAITYPE_ADAPTERADDRESS)?;
@@ -83,14 +83,14 @@ pub struct HwSched {
     pub enabled: bool,
 }
 
-/// Agendamento por hardware (HAGS) em uso agora, segundo o kernel gráfico.
+/// Hardware scheduling (HAGS) in use right now, according to the graphics kernel.
 pub fn hw_sched(luid: LUID) -> Option<HwSched> {
     let a = open(luid)?;
     let bits: u32 = query(&a, KMTQAITYPE_WDDM_2_7_CAPS)?;
     Some(HwSched { supported: bits & 1 != 0, enabled: bits & 2 != 0 })
 }
 
-/// O mesmo para o PC inteiro: basta uma GPU oferecer ou usar o recurso.
+/// The same for the whole PC: one GPU offering or using the feature is enough.
 pub fn hw_sched_any() -> HwSched {
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
     let mut out = HwSched::default();
@@ -105,7 +105,7 @@ pub fn hw_sched_any() -> HwSched {
     out
 }
 
-/// Versão do modelo de driver (WDDM), ex.: "3.2".
+/// Version of the driver model (WDDM), such as "3.2".
 pub fn wddm(luid: LUID) -> Option<String> {
     let a = open(luid)?;
     let v: i32 = query(&a, KMTQAITYPE_DRIVERVERSION)?;
@@ -117,7 +117,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bits_do_tipo_de_adaptador() {
+    fn adapter_type_bits() {
         assert!(decode_kind(0b1000100).indirect);
         assert!(decode_kind(0b1000100).software);
         assert!(decode_kind(0b0010011).hybrid_discrete);

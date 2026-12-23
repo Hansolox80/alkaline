@@ -1,4 +1,4 @@
-//! Drivers carregados no kernel, para traduzir um endereço no arquivo .sys responsável.
+//! Drivers loaded in the kernel, to translate an address into the .sys file responsible for it.
 
 use super::elevation;
 use super::win::from_wide;
@@ -12,7 +12,7 @@ pub struct Module {
     pub path: String,
 }
 
-/// Lista ordenada por endereço. Vazia sem Admin: desde o Windows 11 24H2 os endereços exigem SeDebugPrivilege.
+/// List sorted by address. Empty without Administrator: since Windows 11 24H2 the addresses require SeDebugPrivilege.
 pub struct Modules(Vec<Module>);
 
 impl Modules {
@@ -57,7 +57,7 @@ impl Modules {
         self.0.is_empty()
     }
 
-    /// Módulo que contém o endereço: o de maior base que não o ultrapassa, a até 256 MB.
+    /// Module that contains the address: the one with the highest base that doesn't go past it, up to 256 MB away.
     pub fn find(&self, addr: u64) -> Option<&Module> {
         let i = self.0.partition_point(|m| m.base <= addr).checked_sub(1)?;
         self.0.get(i).filter(|m| addr - m.base < 256 << 20)
@@ -80,7 +80,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn encontra_pelo_endereco() {
+    fn finds_by_address() {
         let m = |base, name: &str| Module { base, name: name.into(), path: String::new() };
         let l = Modules::from_list(vec![m(0x9000_0000, "b.sys"), m(0x1000_0000, "a.sys")]);
         assert_eq!(l.find(0x1000_0010).unwrap().name, "a.sys");
@@ -90,7 +90,7 @@ mod tests {
     }
 
     #[test]
-    fn caminho_nativo() {
+    fn native_path_becomes_a_normal_one() {
         assert!(native_path(r"\SystemRoot\System32\drivers\x.sys").ends_with(r"\System32\drivers\x.sys"));
         assert_eq!(native_path(r"\??\C:\d\y.sys"), r"C:\d\y.sys");
     }

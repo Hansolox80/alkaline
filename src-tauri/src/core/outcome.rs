@@ -1,5 +1,6 @@
-//! Desfecho de um teste, com texto pronto para a tela.
+//! How a test ended, with text ready for the screen.
 
+use crate::i18n::Text;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -14,12 +15,12 @@ pub enum Outcome {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct End {
     pub outcome: Outcome,
-    pub title: String,
-    pub text: String,
+    pub title: Text,
+    pub text: Text,
 }
 
 impl End {
-    pub fn new(outcome: Outcome, title: impl Into<String>, text: impl Into<String>) -> Self {
+    pub fn new(outcome: Outcome, title: impl Into<Text>, text: impl Into<Text>) -> Self {
         Self { outcome, title: title.into(), text: text.into() }
     }
 }
@@ -39,7 +40,7 @@ mod tests {
     use super::span;
 
     #[test]
-    fn duracao_por_extenso() {
+    fn durations_in_words() {
         assert_eq!([span(5.0), span(60.0), span(125.0)], ["5 s", "1 min", "2 min 5 s"]);
     }
 }

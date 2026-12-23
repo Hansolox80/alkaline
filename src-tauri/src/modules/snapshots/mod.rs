@@ -1,9 +1,10 @@
-//! Snapshots com nome: hardware, versões, ajustes, temperaturas e notas em um momento, para comparar depois de uma mudança.
+//! Named snapshots: hardware, versions, settings, temperatures and scores at one moment, to compare after a change.
 //!
-//! As medições usam o stress test e os benchmarks já existentes, um de cada vez.
+//! The measurements use the existing stress test and benchmarks, one at a time.
 
 mod facts;
 
+use crate::core::fmt::{num, temp};
 use crate::core::heavy::Heavy;
 use crate::core::load::Kind;
 use crate::core::outcome::{span, Outcome};
@@ -11,6 +12,7 @@ use crate::core::paths::{read_json, write_json};
 use crate::core::win::now_ms;
 use crate::core::worker::{Status, Worker};
 use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::{msg, Arg, Text};
 use crate::modules::{bench, stress};
 use facts::{Fact, Idle};
 use serde::{Deserialize, Serialize};
@@ -20,7 +22,7 @@ use std::time::{Duration, Instant};
 
 const DIR: &str = "snapshots";
 const POLL: Duration = Duration::from_millis(250);
-/// Acima disso a medição em repouso perde o sentido.
+/// Above this the idle measurement loses its meaning.
 const BUSY_CPU: f64 = 12.0;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -32,9 +34,9 @@ pub struct Snap {
     #[serde(default)]
     pub note: String,
     pub facts: Vec<Fact>,
-    /// Ressalvas das medições: PC ocupado, resultado antigo, teste que falhou.
+    /// Remarks about the measurements: a busy PC, an old result, a test that failed.
     #[serde(default)]
-    pub remarks: Vec<String>,
+    pub remarks: Vec<Text>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -47,7 +49,7 @@ pub struct LoadArgs {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "use", rename_all = "camelCase")]
 pub enum BenchArg {
-    /// Resultado que já está no histórico.
+    /// A result that is already in the history.
     Last {
         ts: u64,
     },
@@ -62,7 +64,7 @@ pub struct StartArgs {
     name: String,
     #[serde(default)]
     note: String,
-    /// `0` = não medir em repouso.
+    /// `0` = don't measure at idle.
     #[serde(default)]
     idle_seconds: u32,
     #[serde(default)]
@@ -87,7 +89,7 @@ pub enum StepState {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Step {
-    title: String,
+    title: Text,
     state: StepState,
 }
 
@@ -95,13 +97,13 @@ pub struct Step {
 #[serde(rename_all = "camelCase")]
 pub struct State {
     steps: Vec<Step>,
-    /// Andamento da etapa atual, de 0 a 1.
+    /// Progress of the current step, from 0 to 1.
     progress: f64,
-    detail: String,
-    /// Identificador do snapshot salvo.
+    detail: Text,
+    /// Identifier of the saved snapshot.
     saved: Option<String>,
     stopped: bool,
-    error: Option<String>,
+    error: Option<Text>,
 }
 
 static W: LazyLock<Worker<State>> = LazyLock::new(Default::default);
@@ -109,10 +111,10 @@ static W: LazyLock<Worker<State>> = LazyLock::new(Default::default);
 pub fn start(ctx: &Arc<Ctx>, a: StartArgs) -> Res<()> {
     let name = clean(&a.name)?;
     if let Some(what) = Heavy::current() {
-        return Err(ApiError::new(format!("Encerre antes o teste em andamento: {what}.")));
+        return Err(ApiError::new(msg::heavy_busy(what)));
     }
     if let Some(l) = a.load.filter(|l| l.cpu || l.gpu) {
-        // A falta de sensor precisa ser aceita antes de começar, não no meio do caminho.
+        // A missing sensor has to be accepted before starting, not halfway through.
         stress::check_sensors(ctx, l.cpu, l.gpu, a.allow_blind)?;
     }
     let c = ctx.clone();
@@ -140,7 +142,7 @@ pub fn shutdown() {
     W.stop_and_wait(Duration::from_secs(6));
 }
 
-/// Do mais antigo para o mais novo.
+/// From oldest to newest.
 pub fn list(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Snap>> {
     let mut v: Vec<Snap> = std::fs::read_dir(ctx.paths.dir(DIR))?
         .flatten()
@@ -162,7 +164,7 @@ pub struct RenameArgs {
 
 pub fn rename(ctx: &Arc<Ctx>, a: RenameArgs) -> Res<()> {
     let p = path(ctx, &a.id)?;
-    let mut s: Snap = read_json(&p).ok_or_else(|| ApiError::new("Este snapshot não existe mais."))?;
+    let mut s: Snap = read_json(&p).ok_or_else(|| ApiError::new(msg::snapshot_gone()))?;
     s.name = clean(&a.name)?;
     s.note = a.note.trim().chars().take(400).collect();
     Ok(write_json(&p, &s)?)
@@ -183,45 +185,42 @@ pub fn delete(ctx: &Arc<Ctx>, a: IdArgs) -> Res<()> {
 fn clean(name: &str) -> Res<String> {
     let n: String = name.trim().chars().filter(|c| !c.is_control()).take(80).collect();
     if n.is_empty() {
-        return Err(ApiError::invalid("Dê um nome ao snapshot."));
+        return Err(ApiError::invalid(msg::snapshot_no_name()));
     }
     Ok(n)
 }
 
-/// O identificador vem da interface: só dígitos, para nunca apontar para fora da pasta.
+/// The identifier comes from the interface: digits only, so that it never points outside the folder.
 fn path(ctx: &Ctx, id: &str) -> Res<PathBuf> {
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(ApiError::invalid("Snapshot inválido"));
+        return Err(ApiError::invalid(Text::plain("Invalid snapshot")));
     }
     Ok(ctx.paths.dir(DIR).join(format!("{id}.json")))
 }
 
 fn steps(a: &StartArgs) -> Vec<Step> {
-    let mut v = vec!["Hardware, versões e ajustes".to_string()];
+    let mut v = vec![msg::snapshot_step_facts()];
     if a.idle_seconds > 0 {
-        v.push(format!("PC em repouso por {}", span(a.idle_seconds as f64)));
+        v.push(msg::snapshot_step_idle(span(a.idle_seconds as f64)));
     }
     v.extend(a.bench.iter().filter_map(|b| match b {
-        BenchArg::Now { job } => Some(job.bench().title().to_string()),
+        BenchArg::Now { job } => Some(job.bench().title().into()),
         BenchArg::Last { .. } => None,
     }));
     if let Some(l) = a.load.filter(|l| l.cpu || l.gpu) {
-        v.push(format!("{} em carga por {}", target(&l), span(l.seconds as f64)));
+        v.push(msg::snapshot_step_load(target(&l), span(l.seconds as f64)));
     }
     v.into_iter().map(|title| Step { title, ..Default::default() }).collect()
 }
 
-fn target(l: &LoadArgs) -> &'static str {
-    match (l.cpu, l.gpu) {
-        (true, true) => "CPU e GPU",
-        (true, false) => "CPU",
-        _ => "GPU",
-    }
+/// "CPU and GPU"
+fn target(l: &LoadArgs) -> Arg {
+    Arg::List([(l.cpu, "CPU"), (l.gpu, "GPU")].into_iter().filter(|x| x.0).map(|x| Text::plain(x.1)).collect())
 }
 
 type W = Worker<State>;
 
-/// Passa para a próxima etapa.
+/// Moves on to the next step.
 fn enter(w: &W, n: &mut usize) {
     w.update(|s| {
         if let Some(prev) = n.checked_sub(1).and_then(|i| s.steps.get_mut(i)).filter(|p| p.state == StepState::Running)
@@ -231,7 +230,7 @@ fn enter(w: &W, n: &mut usize) {
         if let Some(x) = s.steps.get_mut(*n) {
             x.state = StepState::Running;
         }
-        (s.progress, s.detail) = (0.0, String::new());
+        (s.progress, s.detail) = (0.0, Text::EMPTY);
     });
     *n += 1;
 }
@@ -244,7 +243,7 @@ fn failed(w: &W) {
     });
 }
 
-/// `None` = cancelado: nada é salvo.
+/// `None` = canceled: nothing is saved.
 fn run(w: &'static W, ctx: &Arc<Ctx>, a: &StartArgs, name: String) -> Res<Option<String>> {
     let ts = now_ms();
     let mut n = 0;
@@ -255,7 +254,7 @@ fn run(w: &'static W, ctx: &Arc<Ctx>, a: &StartArgs, name: String) -> Res<Option
         enter(w, &mut n);
         let Some(i) = idle(w, ctx, a.idle_seconds.clamp(5, 600))? else { return Ok(None) };
         if let Some(v) = i.mean(4).filter(|v| *v > BUSY_CPU) {
-            remarks.push(format!("A CPU ficou com {v:.0}% de uso durante a medição em repouso. Feche programas para comparar temperaturas."));
+            remarks.push(msg::snapshot_busy(num(v, 0)));
         }
         list.extend(i.facts());
     }
@@ -273,11 +272,11 @@ fn run(w: &'static W, ctx: &Arc<Ctx>, a: &StartArgs, name: String) -> Res<Option
                     Ok(None) if w.cancelled() => return Ok(None),
                     Ok(None) => {
                         failed(w);
-                        remarks.push(format!("{}: interrompido antes do fim.", job.bench().title()));
+                        remarks.push(msg::snapshot_cut(job.bench().title()));
                     }
                     Err(e) => {
                         failed(w);
-                        remarks.push(format!("{}: {}", job.bench().title(), e.message));
+                        remarks.push(Text::join(&[job.bench().title().into(), e.message], ": "));
                     }
                 }
             }
@@ -290,13 +289,13 @@ fn run(w: &'static W, ctx: &Arc<Ctx>, a: &StartArgs, name: String) -> Res<Option
             Ok(s) => {
                 if let Some(e) = s.end.as_ref().filter(|e| e.outcome != Outcome::Passed) {
                     failed(w);
-                    remarks.push(format!("Carga: {}. {}", e.title, e.text));
+                    remarks.push(msg::snapshot_load_end(&e.title, &e.text));
                 }
                 list.extend(facts::load(&s, (l.cpu, l.gpu), l.seconds));
             }
             Err(e) => {
                 failed(w);
-                remarks.push(format!("Carga: {}", e.message));
+                remarks.push(msg::snapshot_load_failed(e.message));
             }
         }
     }
@@ -310,12 +309,13 @@ fn run(w: &'static W, ctx: &Arc<Ctx>, a: &StartArgs, name: String) -> Res<Option
     Ok(Some(s.id))
 }
 
-/// Tempo máximo de espera para o PC esfriar depois de uma carga.
+/// Longest wait for the PC to cool down after a load.
 const COOL_MAX: f64 = 120.0;
-/// A temperatura está estável quando cai menos de 1 °C neste intervalo.
+/// The temperature is stable when it falls less than 1 °C in this interval.
 const COOL_SPAN: f64 = 12.0;
 
-/// Espera as temperaturas pararem de cair. Sem isso, o "repouso" mediria o calor do teste anterior.
+/// Waits until the temperatures stop falling. Without it, the "idle" reading would measure the heat of the previous
+/// test.
 fn cool_down(w: &'static W, ctx: &Arc<Ctx>) -> bool {
     let start = Instant::now();
     let mut seen: Vec<(f64, [Option<f64>; 2])> = vec![];
@@ -332,7 +332,7 @@ fn cool_down(w: &'static W, ctx: &Arc<Ctx>) -> bool {
         }
         w.update(|x| {
             let hot = now.iter().flatten().fold(0.0f64, |a, b| a.max(*b));
-            x.detail = format!("Esperando a temperatura parar de cair: {hot:.0} °C agora.");
+            x.detail = msg::snapshot_cooling(temp(hot));
         });
     }
 }
@@ -344,7 +344,7 @@ fn is_cool(seen: &[(f64, [Option<f64>; 2])]) -> bool {
 }
 
 fn idle(w: &'static W, ctx: &Arc<Ctx>, seconds: u32) -> Res<Option<Idle>> {
-    let _heavy = Heavy::begin("snapshot")?;
+    let _heavy = Heavy::begin(Text::plain("snapshot"))?;
     let _fast = ctx.hub.fast();
     if !cool_down(w, ctx) {
         return Ok(None);
@@ -358,14 +358,14 @@ fn idle(w: &'static W, ctx: &Arc<Ctx>, seconds: u32) -> Res<Option<Idle>> {
         }
         let t = start.elapsed().as_secs_f64();
         let s = ctx.hub.latest();
-        // Os primeiros segundos ainda refletem o clique no botão.
+        // The first seconds still reflect the click on the button.
         if s.ts != last && t > (total * 0.2).min(5.0) {
             out.push(&s);
         }
         last = s.ts;
         w.update(|x| {
             x.progress = (t / total).min(1.0);
-            x.detail = format!("Não use o PC por {}.", span((total - t).max(1.0).ceil()));
+            x.detail = msg::snapshot_hands_off(span((total - t).max(1.0).ceil()));
         });
         if t >= total {
             return Ok(Some(out));
@@ -410,7 +410,7 @@ fn load(w: &'static W, ctx: &Arc<Ctx>, a: &StartArgs, l: LoadArgs) -> Res<stress
         let s = stress::status(ctx, ())?;
         w.update(|x| {
             x.progress = (s.data.elapsed / s.data.seconds.max(1) as f64).min(1.0);
-            x.detail = if s.data.starting { "Abrindo a cena 3D".into() } else { String::new() };
+            x.detail = if s.data.starting { msg::snapshot_scene() } else { Text::EMPTY };
         });
         if !s.running {
             return Ok(s.data);
@@ -428,20 +428,20 @@ mod tests {
     use crate::core::paths::{temp_dir, Paths};
 
     #[test]
-    fn so_mede_depois_de_esfriar() {
+    fn only_measures_after_cooling_down() {
         let at = |t: usize, gpu: f64| (t as f64, [None, Some(gpu)]);
-        // Caindo 1 °C a cada 4 s: ainda não.
+        // Falling 1 °C every 4 s: not yet.
         let falling: Vec<_> = (0..40).map(|t| at(t, 80.0 - t as f64 / 4.0)).collect();
         assert!(!is_cool(&falling));
         let mut stable = falling;
         stable.extend((40..53).map(|t| at(t, 70.2)));
         assert!(is_cool(&stable));
-        // Poucos segundos de leitura não bastam.
+        // A few seconds of readings aren't enough.
         assert!(!is_cool(&stable[45..]));
     }
 
     #[test]
-    fn identificador_nao_sai_da_pasta() {
+    fn the_identifier_does_not_leave_the_folder() {
         let ctx = Ctx::new(Paths::at(temp_dir("snap-id")));
         for id in ["", "..", r"..\config", "1/2", "1a"] {
             assert!(path(&ctx, id).is_err(), "{id}");
@@ -450,12 +450,12 @@ mod tests {
     }
 
     #[test]
-    fn mede_salva_renomeia_e_apaga() {
+    fn measures_saves_renames_and_deletes() {
         let _g = crate::core::heavy::TEST.lock();
         let ctx = Ctx::new(Paths::at(temp_dir("snap")));
         let args = |name: &str| StartArgs {
             name: name.into(),
-            note: " pasta nova ".into(),
+            note: " new paste ".into(),
             idle_seconds: 0,
             load: Some(LoadArgs { cpu: true, gpu: false, seconds: 10 }),
             cpu_limit: 95.0,
@@ -464,7 +464,7 @@ mod tests {
             bench: vec![],
         };
         assert_eq!(start(&ctx, args("  ")).unwrap_err().code, "invalid");
-        start(&ctx, args(" Antes ")).unwrap();
+        start(&ctx, args(" Before ")).unwrap();
         assert_eq!(W.get().steps.len(), 2);
         let t = Instant::now();
         while W.is_running() && t.elapsed() < Duration::from_secs(25) {
@@ -474,23 +474,23 @@ mod tests {
         assert!(s.error.is_none() && !s.stopped, "{s:?}");
         assert!(s.steps.iter().all(|s| s.state == StepState::Done), "{:?}", s.steps);
         let v = list(&ctx, ()).unwrap();
-        assert_eq!((v.len(), v[0].name.as_str(), v[0].note.as_str()), (1, "Antes", "pasta nova"));
+        assert_eq!((v.len(), v[0].name.as_str(), v[0].note.as_str()), (1, "Before", "new paste"));
         assert_eq!(Some(&v[0].id), s.saved.as_ref());
         let end = v[0].facts.iter().find(|f| f.id == "load.cpu.10.end").unwrap();
-        assert_eq!(end.text.as_deref(), Some("Aprovado"));
+        assert_eq!(end.text.as_deref(), Some("Passed"));
         let mut ids: Vec<_> = v[0].facts.iter().map(|f| &f.id).collect();
         ids.sort();
         ids.dedup();
-        assert_eq!(ids.len(), v[0].facts.len(), "identificadores repetidos");
+        assert_eq!(ids.len(), v[0].facts.len(), "repeated identifiers");
 
-        rename(&ctx, RenameArgs { id: v[0].id.clone(), name: "Depois".into(), note: String::new() }).unwrap();
-        assert_eq!(list(&ctx, ()).unwrap()[0].name, "Depois");
+        rename(&ctx, RenameArgs { id: v[0].id.clone(), name: "After".into(), note: String::new() }).unwrap();
+        assert_eq!(list(&ctx, ()).unwrap()[0].name, "After");
         delete(&ctx, IdArgs { id: v[0].id.clone() }).unwrap();
         assert!(list(&ctx, ()).unwrap().is_empty());
     }
 
     #[test]
-    fn cancelar_nao_salva() {
+    fn canceling_does_not_save() {
         let _g = crate::core::heavy::TEST.lock();
         let ctx = Ctx::new(Paths::at(temp_dir("snap-stop")));
         let a = StartArgs {

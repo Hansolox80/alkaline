@@ -1,8 +1,9 @@
-//! Firmware do PC: tipo, Inicialização Segura, TPM e reinício direto na tela de configuração.
+//! PC firmware: type, Secure Boot, TPM and restarting straight into the setup screen.
 
 use crate::core::error::{ApiError, Res};
 use crate::core::reg::{self, Hive};
 use crate::core::win::run_hidden;
+use crate::i18n::{msg, Key};
 use std::time::Duration;
 
 pub fn is_uefi() -> Option<bool> {
@@ -22,26 +23,24 @@ pub fn secure_boot() -> Option<bool> {
         .map(|v| v == 1)
 }
 
-/// Reinicia o Windows abrindo a configuração da BIOS. Exige Admin e firmware UEFI.
+/// Restarts Windows and opens the BIOS setup. Requires Administrator and UEFI firmware.
 pub fn restart_to_setup() -> Res<()> {
     if is_uefi() == Some(false) {
-        return Err(ApiError::unsupported(
-            "Este PC usa BIOS antiga (sem UEFI). Reinicie e aperte a tecla indicada para entrar nela.",
-        ));
+        return Err(ApiError::unsupported(msg::firmware_legacy()));
     }
     run_hidden("shutdown.exe", &["/r", "/fw", "/t", "3"], Duration::from_secs(10))
         .map(|_| ())
-        .map_err(|e| e.context("O Windows não aceitou reiniciar direto na BIOS"))
+        .map_err(|e| e.context(Key::firmware_refused))
 }
 
-/// Tecla que abre a BIOS ao ligar, pelo fabricante do PC ou da placa-mãe.
+/// Key that opens the BIOS at startup, by the manufacturer of the PC or of the motherboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct SetupKey {
     pub key: &'static str,
-    pub how: Option<&'static str>,
+    pub how: Option<Key>,
 }
 
-/// O fabricante do PC decide em notebooks e PCs prontos; em PCs montados, o da placa-mãe.
+/// The PC's manufacturer decides on laptops and prebuilt PCs; on custom PCs, the motherboard's.
 pub fn setup_key(system: Option<&str>, board: Option<&str>, notebook: bool) -> Option<SetupKey> {
     let k = |key, how| Some(SetupKey { key, how });
     let find = |maker: &str| {
@@ -50,19 +49,19 @@ pub fn setup_key(system: Option<&str>, board: Option<&str>, notebook: bool) -> O
         if is(&["dell", "alienware", "samsung", "toshiba", "dynabook", "positivo"]) {
             k("F2", None)
         } else if is(&["hewlett", "hp"]) {
-            k("F10", Some("Em alguns modelos, aperte Esc primeiro e depois F10."))
+            k("F10", Some(Key::setup_key_hp))
         } else if is(&["lenovo"]) && notebook {
-            k("F2", Some("Em alguns modelos, Fn + F2. Em ThinkPad, aperte Enter e depois F1."))
+            k("F2", Some(Key::setup_key_lenovo))
         } else if is(&["lenovo"]) {
             k("F1", None)
         } else if is(&["microsoft"]) {
-            k("Volume +", Some("Segure o botão de aumentar o volume enquanto liga o Surface."))
+            k("Volume +", Some(Key::setup_key_surface))
         } else if is(&["acer"]) {
-            k("F2", Some("Em alguns modelos, Delete."))
+            k("F2", Some(Key::setup_key_or_delete))
         } else if is(&["asus"]) {
-            k(if notebook { "F2" } else { "Delete" }, (!notebook).then_some("F2 também funciona."))
+            k(if notebook { "F2" } else { "Delete" }, (!notebook).then_some(Key::setup_key_or_f2))
         } else if is(&["asrock"]) {
-            k("Delete", Some("F2 também funciona."))
+            k("Delete", Some(Key::setup_key_or_f2))
         } else if is(&["gigabyte", "aorus"]) {
             k(if notebook { "F2" } else { "Delete" }, None)
         } else if is(&["micro-star", "msi", "zotac", "ecs", "elitegroup", "biostar", "colorful"]) {
@@ -79,11 +78,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tecla_por_fabricante() {
+    fn key_by_manufacturer() {
         let key = |s: &str, b: &str, n| setup_key(Some(s), Some(b), n).map(|k| k.key);
         assert_eq!(key("Alienware", "Alienware", true), Some("F2"));
         assert_eq!(key("HP", "HP", true), Some("F10"));
-        // PC montado: o sistema vem como "System manufacturer".
+        // Custom PC: the system comes as "System manufacturer".
         assert_eq!(key("System manufacturer", "ASUSTeK COMPUTER INC.", false), Some("Delete"));
         assert_eq!(key("To Be Filled By O.E.M.", "ASRock", false), Some("Delete"));
         assert_eq!(
@@ -91,6 +90,6 @@ mod tests {
             Some("Delete")
         );
         assert_eq!(key("Lenovo", "Lenovo", true), Some("F2"));
-        assert_eq!(key("Desconhecida", "Outra", false), None);
+        assert_eq!(key("Unknown", "Another", false), None);
     }
 }

@@ -1,4 +1,4 @@
-//! Modos sem janela: linha de comando para diagnóstico e testes, e ponte HTTP de desenvolvimento.
+//! Modes without a window: command line for diagnostics and tests, and the development HTTP bridge.
 
 use crate::core::paths::Paths;
 use crate::core::{errlog, host, ApiError, Ctx, Res};
@@ -10,15 +10,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const HELP: &str = "\
-Uso:
-  alkaline.exe --cli list                        lista os comandos
-  alkaline.exe --cli <comando> [json] [--warm s] executa um comando e mostra o JSON
-  alkaline.exe --cli @passos.json                executa uma sequência no mesmo processo
-  alkaline.exe --cli -                           lê um passo por linha da entrada e responde um JSON por linha
+Usage:
+  alkaline.exe --cli list                        lists the commands
+  alkaline.exe --cli <command> [json] [--warm s] runs one command and shows its JSON
+  alkaline.exe --cli @steps.json                 runs a sequence in the same process
+  alkaline.exe --cli -                           reads one step per input line and answers one JSON per line
 
-Passos: [{\"cmd\": \"app.live\", \"args\": {}, \"wait\": 1000}, ...]; `wait` é a pausa em ms antes do comando.
-`--warm s` espera a telemetria coletar por s segundos antes de executar (padrão: 0 em um comando, 2 em passos).
-No PowerShell, termine com `| Out-Host`: sem isso ele não espera a resposta.";
+Steps: [{\"cmd\": \"app.live\", \"args\": {}, \"wait\": 1000}, ...]; `wait` is the pause in ms before the command.
+`--warm s` lets the telemetry collect for s seconds before running (default: 0 for one command, 2 for steps).
+In PowerShell, end the line with `| Out-Host`: without it, it doesn't wait for the answer.";
 
 #[derive(Deserialize)]
 struct Step {
@@ -29,7 +29,7 @@ struct Step {
     wait: u64,
 }
 
-/// Contexto completo, sem janela, usando a pasta de dados normal do usuário.
+/// Full context, without a window, using the user's normal data folder.
 fn context() -> Arc<Ctx> {
     let paths = Paths::discover();
     errlog::install(&paths.root);
@@ -70,14 +70,14 @@ pub fn run(mut args: Vec<String>) -> i32 {
         }) {
             Ok(s) => s,
             Err(e) => {
-                eprintln!("Não foi possível ler {file}: {e}");
+                eprintln!("Couldn't read {file}: {e}");
                 return 2;
             }
         },
         None => {
             let json = args.get(1).map(String::as_str).unwrap_or("null");
             let Ok(a) = serde_json::from_str(json) else {
-                eprintln!("Argumentos não são JSON válido: {json}");
+                eprintln!("The arguments aren't valid JSON: {json}");
                 return 2;
             };
             vec![Step { cmd, args: a, wait: 0 }]
@@ -106,8 +106,8 @@ pub fn run(mut args: Vec<String>) -> i32 {
     code
 }
 
-/// Conversa com quem abriu o processo, por entrada e saída padrão. Termina quando a entrada fecha.
-/// É como os roteiros testam o modo completo sem abrir uma porta que outro programa possa usar.
+/// Talks with whoever opened the process, through standard input and output. Ends when the input closes. It's how the
+/// scripts test Full Mode without opening a port that another program could use.
 fn piped() -> i32 {
     let ctx = context();
     for step in std::io::stdin().lock().split(b'\n').map_while(Result::ok).filter_map(|l| parse(&l)) {
@@ -121,15 +121,15 @@ fn piped() -> i32 {
     0
 }
 
-/// Passo de uma linha da entrada; `None` se ela está vazia. O PowerShell pode pôr uma marca invisível (BOM) na primeira.
+/// A step from a line of the input; `None` if it's empty. PowerShell may put an invisible mark (BOM) in the first one.
 fn parse(line: &[u8]) -> Option<Res<Step>> {
     let line = line.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(line).trim_ascii();
     (!line.is_empty()).then(|| serde_json::from_slice(line).map_err(|e| ApiError::invalid(e.to_string())))
 }
 
-/// O executável de versão final não tem console; aproveita o do terminal que o chamou.
-/// Ao anexar, o Windows troca a entrada e a saída pelas do console, então o que já ia para um arquivo ou para outro
-/// programa é devolvido ao lugar.
+/// The release executable has no console; it uses the one of the terminal that called it. On attaching, Windows swaps
+/// the input and output for those of the console, so what was already going to a file or to another program is put back
+/// in place.
 fn attach_console() {
     use windows::Win32::Storage::FileSystem::{GetFileType, FILE_TYPE_DISK, FILE_TYPE_PIPE};
     use windows::Win32::System::Console::{
@@ -150,7 +150,7 @@ fn attach_console() {
     }
 }
 
-/// Serve o mesmo `dispatch` por HTTP em 127.0.0.1, para abrir a interface em um navegador comum.
+/// Serves the same `dispatch` over HTTP on 127.0.0.1, to open the interface in an ordinary browser.
 #[cfg(debug_assertions)]
 pub fn devbridge(port: u16) -> i32 {
     use crate::core::httpd::{serve, Reply, Response};
@@ -158,11 +158,11 @@ pub fn devbridge(port: u16) -> i32 {
     let l = match std::net::TcpListener::bind(("127.0.0.1", port)) {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("Porta {port}: {e}");
+            eprintln!("Port {port}: {e}");
             return 1;
         }
     };
-    println!("ponte de desenvolvimento em http://127.0.0.1:{port}");
+    println!("development bridge on http://127.0.0.1:{port}");
     let c = ctx.clone();
     host::on_event(move |e| {
         if e == host::Event::Quit {
@@ -183,13 +183,13 @@ pub fn devbridge(port: u16) -> i32 {
             return cors(Response::text(204, ""));
         }
         let Ok(s) = serde_json::from_slice::<Step>(&r.body) else {
-            return cors(Response::text(400, "json inválido"));
+            return cors(Response::text(400, "invalid json"));
         };
         let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| routes::dispatch(&ctx, &s.cmd, s.args)));
         cors(match out {
             Ok(Ok(j)) => Response::json(j),
             Ok(Err(e)) => Response { status: 400, ..Response::json(serde_json::to_string(&e).unwrap_or_default()) },
-            Err(_) => Response::text(500, "pânico no comando"),
+            Err(_) => Response::text(500, "panic in the command"),
         })
     });
     0
@@ -200,12 +200,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn linhas_da_entrada() {
+    fn lines_of_the_input() {
         let cmd = |l: &[u8]| parse(l).map(|r| r.map(|s| s.cmd).map_err(|e| e.code));
         assert_eq!(cmd(b"{\"cmd\":\"app.info\"}\r"), Some(Ok("app.info".into())));
         assert_eq!(cmd(b"\xEF\xBB\xBF{\"cmd\":\"app.info\"}"), Some(Ok("app.info".into())));
         assert_eq!((cmd(b""), cmd(b" \r"), cmd(b"\xEF\xBB\xBF\r")), (None, None, None));
-        // Acento fora do UTF-8 vira um erro na resposta, não o fim da conversa.
+        // An accent outside UTF-8 becomes an error in the answer, not the end of the conversation.
         assert_eq!(cmd(b"{\"cmd\":\"\xE1\"}"), Some(Err("invalid")));
     }
 }

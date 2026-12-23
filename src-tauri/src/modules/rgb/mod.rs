@@ -1,7 +1,7 @@
-//! Iluminação RGB pelos programas que já falam com o hardware: OpenRGB, Corsair iCUE e Razer Chroma.
+//! RGB lighting through the programs that already talk to the hardware: OpenRGB, Corsair iCUE and Razer Chroma.
 //!
-//! O alkaline não escreve direto nos LEDs. Antes da primeira mudança guarda o estado de cada componente em disco, e
-//! devolver o controle volta a ele e solta a conexão.
+//! alkaline doesn't write straight to the LEDs. Before the first change it stores the state of each component on disk,
+//! and giving control back returns to that state and releases the connection.
 
 mod chroma;
 mod color;
@@ -17,6 +17,7 @@ use crate::core::dialogs::{pick, Pick};
 use crate::core::paths::{read_json, write_json};
 use crate::core::win::{process_path, processes, shell_run, ProcEntry};
 use crate::core::{ip, ApiError, Ctx, Res};
+use crate::i18n::{msg, Key, Text};
 use color::Rgb;
 use effect::{Effect, Look};
 use engine::{LinkState, Plan};
@@ -48,17 +49,17 @@ impl Source {
     }
 }
 
-/// O que o componente aceita.
+/// What the component accepts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ability {
-    /// Uma cor por LED, sem gastar a memória dele.
+    /// One color per LED, without wearing out its memory.
     PerLed,
-    /// Uma cor para o componente inteiro.
+    /// One color for the whole component.
     Single,
-    /// Cada mudança é gravada na memória do componente: sem animações do alkaline.
+    /// Each change is written to the component's memory: no animations from alkaline.
     Slow,
-    /// Só aparece na lista.
+    /// It only shows in the list.
     None,
 }
 
@@ -67,11 +68,11 @@ pub struct PartZone {
     pub name: String,
     #[serde(skip)]
     pub start: usize,
-    /// Quantos LEDs recebem cor própria.
+    /// How many LEDs get their own color.
     #[serde(skip)]
     pub count: usize,
     pub leds: u32,
-    /// Faixa de LEDs que a zona aceita. Iguais = tamanho fixo.
+    /// Range of LEDs that the zone accepts. Equal = fixed size.
     pub min: u32,
     pub max: u32,
 }
@@ -80,37 +81,37 @@ pub struct PartZone {
 pub struct Part {
     pub key: String,
     pub source: Source,
-    pub name: String,
+    pub name: Text,
     pub vendor: String,
     pub kind: &'static str,
     pub zones: Vec<PartZone>,
-    /// Posição horizontal de cada LED, de 0 a 1.
+    /// Horizontal position of each LED, from 0 to 1.
     #[serde(skip)]
     pub pos: Vec<f32>,
     pub ability: Ability,
-    /// Efeitos que o próprio componente sabe fazer.
+    /// Effects that the component itself knows how to do.
     pub native: Vec<Effect>,
-    /// Dados técnicos para o console.
-    pub info: Vec<(&'static str, String)>,
+    /// Technical data for the console.
+    pub info: Vec<(Key, String)>,
 }
 
-/// Programa de iluminação conectado.
+/// A connected lighting program.
 pub trait Link: Send {
     fn source(&self) -> Source;
     fn parts(&self) -> &[Part];
-    /// Envia a cor de cada LED. Erro `unsupported` vale só para o componente; os outros derrubam a conexão.
+    /// Sends the color of each LED. An `unsupported` error is only about the component; the others drop the connection.
     fn paint(&mut self, part: usize, colors: &[Rgb]) -> Res<()>;
-    /// Usa o efeito gravado no componente. `false` = ele não tem esse efeito.
+    /// Uses the effect stored in the component. `false` = it doesn't have that effect.
     fn native(&mut self, part: usize, look: &Look) -> Res<bool>;
-    /// Devolve um componente ao estado em que estava.
+    /// Returns a component to the state it was in.
     fn release(&mut self, part: usize) -> Res<()>;
-    /// Mantém a conexão viva e lê avisos. `true` = a lista de componentes mudou.
+    /// Keeps the connection alive and reads notices. `true` = the list of components changed.
     fn idle(&mut self) -> Res<bool>;
-    /// Intervalo mínimo entre dois quadros.
+    /// Minimum interval between two frames.
     fn pace(&self) -> Duration {
         Duration::from_millis(40)
     }
-    /// Devolve tudo antes de fechar a conexão.
+    /// Gives everything back before closing the connection.
     fn close(&mut self) {
         for i in 0..self.parts().len() {
             if let Err(e) = self.release(i) {
@@ -120,7 +121,7 @@ pub trait Link: Send {
     }
 }
 
-/// Efeito de um componente e das zonas que têm um efeito próprio.
+/// Effect of a component and of the zones that have an effect of their own.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Choice {
@@ -147,7 +148,7 @@ struct Preset {
     looks: Looks,
 }
 
-/// O que valia antes de um perfil de jogo trocar as luzes.
+/// What was in effect before a game profile changed the lights.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Kept {
@@ -191,23 +192,23 @@ impl Store {
 
 static STORE: Mutex<Option<(PathBuf, Store)>> = Mutex::new(None);
 
-/// Lê e altera os dados. Só grava em disco quando algo mudou.
+/// Reads and changes the data. Only writes to disk when something changed.
 fn with<R>(ctx: &Ctx, f: impl FnOnce(&mut Store) -> R) -> Res<R> {
     let path = ctx.paths.file(FILE);
     let mut g = STORE.lock();
     if g.as_ref().is_none_or(|(p, _)| *p != path) {
         *g = Some((path.clone(), read_json(&path).unwrap_or_default()));
     }
-    let s = &mut g.as_mut().expect("preenchido acima").1;
+    let s = &mut g.as_mut().expect("filled in above").1;
     let before = s.clone();
     let r = f(s);
     if *s != before {
-        write_json(&path, s).map_err(|e| ApiError::from(e).context("As luzes não foram salvas"))?;
+        write_json(&path, s).map_err(|e| ApiError::from(e).context(msg::rgb_not_saved()))?;
     }
     Ok(r)
 }
 
-/// Aplica ao motor o que está guardado.
+/// Applies what is stored to the engine.
 fn sync(ctx: &Arc<Ctx>) -> Res<()> {
     let (on, plan) = with(ctx, |s| (s.on, s.plan()))?;
     if on {
@@ -228,7 +229,7 @@ pub fn start(ctx: &Arc<Ctx>) {
     }
 }
 
-/// Ao sair, as luzes voltam ao programa original.
+/// On exit, the lights go back to the original program.
 pub fn stop() {
     engine::stop();
 }
@@ -244,13 +245,13 @@ enum Program {
 #[derive(Serialize)]
 struct SourceInfo {
     id: Source,
-    /// Situação do programa neste PC.
+    /// State of the program on this PC.
     program: Program,
-    /// O servidor dele está respondendo.
+    /// Its server is responding.
     serving: bool,
     state: LinkState,
-    version: Option<String>,
-    error: Option<String>,
+    version: Option<Text>,
+    error: Option<Text>,
 }
 
 #[derive(Serialize)]
@@ -258,9 +259,9 @@ struct Component {
     #[serde(flatten)]
     part: Part,
     choice: Option<Choice>,
-    /// Cor enviada por último.
+    /// Last color sent.
     now: Option<Rgb>,
-    error: Option<String>,
+    error: Option<Text>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -274,11 +275,11 @@ pub struct PresetInfo {
     id: u64,
     name: String,
     components: usize,
-    /// É exatamente o que está valendo.
+    /// It's exactly what is in effect.
     current: bool,
 }
 
-/// Leituras que os efeitos de temperatura usam.
+/// Readings that the temperature effects use.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Readings {
@@ -298,12 +299,12 @@ pub struct Status {
     components: Vec<Component>,
     presets: Vec<PresetInfo>,
     readings: Readings,
-    /// Um perfil de jogo escolheu as luzes; ao fechar o jogo voltam as de antes.
+    /// A game profile chose the lights; when the game closes, the previous ones come back.
     held: bool,
     fps: u32,
 }
 
-/// Caminhos de instalação conhecidos de cada programa.
+/// Known install paths of each program.
 fn installed(source: Source) -> Option<PathBuf> {
     let paths: &[&str] = match source {
         Source::Openrgb => &[r"%ProgramFiles%\OpenRGB\OpenRGB.exe", r"%LOCALAPPDATA%\Programs\OpenRGB\OpenRGB.exe"],
@@ -331,7 +332,7 @@ fn running(source: Source, procs: &[ProcEntry]) -> Option<&ProcEntry> {
     procs.iter().find(|p| names.iter().any(|n| p.name.eq_ignore_ascii_case(n)))
 }
 
-/// Onde está o OpenRGB: o que já está aberto, o escolhido pela pessoa ou o instalado.
+/// Where OpenRGB is: the one already open, the one chosen by the person or the installed one.
 fn openrgb_exe(chosen: &str, procs: &[ProcEntry]) -> Option<PathBuf> {
     running(Source::Openrgb, procs)
         .and_then(|p| process_path(p.pid))
@@ -367,7 +368,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
             error: link.error,
         }
     });
-    // iCUE e Chroma conectados não são concorrentes: é por eles que as cores passam.
+    // A connected iCUE or Chroma isn't a competitor: the colors go through it.
     let connected = |id: Source| sources.iter().any(|x| x.id == id && x.state == LinkState::Connected);
     let rivals = rivals::open_now(&procs)
         .into_iter()
@@ -415,7 +416,7 @@ pub struct EnableArgs {
     on: bool,
 }
 
-/// Desligar devolve o controle ao programa original de cada componente.
+/// Turning off gives control back to the original program of each component.
 pub fn enable(ctx: &Arc<Ctx>, a: EnableArgs) -> Res<Status> {
     with(ctx, |s| {
         s.on = a.on;
@@ -430,17 +431,17 @@ pub fn enable(ctx: &Arc<Ctx>, a: EnableArgs) -> Res<Status> {
 
 #[derive(Deserialize)]
 pub struct SetArgs {
-    /// Ausente = todos os componentes conectados.
+    /// Missing = every connected component.
     #[serde(default)]
     key: Option<String>,
     #[serde(default)]
     zone: Option<usize>,
-    /// Ausente = devolver o componente (ou voltar a zona ao efeito dele).
+    /// Missing = give the component back (or return the zone to the component's effect).
     #[serde(default)]
     look: Option<Look>,
 }
 
-/// O componente aceita este efeito sem gastar a própria memória?
+/// Does the component accept this effect without wearing out its own memory?
 fn accepts(p: &Part, look: &Look) -> bool {
     match p.ability {
         Ability::PerLed | Ability::Single => true,
@@ -464,12 +465,10 @@ pub fn set(ctx: &Arc<Ctx>, a: SetArgs) -> Res<Status> {
         (Some(key), look) => {
             if let (Some(l), Some(p)) = (&look, parts.iter().find(|p| p.key == *key)) {
                 if !accepts(p, l) {
-                    return Err(ApiError::unsupported(
-                        "Este componente grava cada cor na própria memória. Animações o gastariam; use uma cor fixa.",
-                    ));
+                    return Err(ApiError::unsupported(msg::rgb_slow()));
                 }
                 if a.zone.is_some_and(|z| z >= p.zones.len() || p.ability != Ability::PerLed) {
-                    return Err(ApiError::invalid("Esta zona não aceita uma cor separada."));
+                    return Err(ApiError::invalid(msg::rgb_zone_color()));
                 }
             }
             with(ctx, |s| match (a.zone, look) {
@@ -501,7 +500,7 @@ pub struct ConfigArgs {
 
 pub fn config(ctx: &Arc<Ctx>, a: ConfigArgs) -> Res<Status> {
     if a.port.is_some_and(|p| p < 1024) {
-        return Err(ApiError::invalid("Use uma porta de 1024 a 65535."));
+        return Err(ApiError::invalid(msg::remote_bad_port()));
     }
     let plan = with(ctx, |s| {
         s.port = a.port.unwrap_or(s.port);
@@ -518,31 +517,29 @@ pub struct SourceArgs {
     source: Source,
 }
 
-/// Abre o programa de iluminação. O OpenRGB já abre com o servidor ligado e minimizado.
+/// Opens the lighting program. OpenRGB opens with the server already on and minimized.
 pub fn open(ctx: &Arc<Ctx>, a: SourceArgs) -> Res<()> {
     let procs = processes();
-    let missing = || ApiError::new("O programa não foi encontrado neste PC.");
+    let missing = || ApiError::new(msg::rgb_no_program());
     if a.source != Source::Openrgb {
         return shell_run(&installed(a.source).ok_or_else(missing)?.to_string_lossy(), "");
     }
     let (port, chosen) = with(ctx, |s| (s.port, s.openrgb.clone()))?;
     let exe = openrgb_exe(&chosen, &procs).ok_or_else(missing)?;
     if running(Source::Openrgb, &procs).is_some() && !ip::is_listening(port) {
-        return Err(ApiError::new(
-            "O OpenRGB já está aberto sem o servidor. Nele, abra a aba SDK Server e clique em Start Server.",
-        ));
+        return Err(ApiError::new(msg::openrgb_no_server()));
     }
     let port = if port == PORT { String::new() } else { format!(" --server-port {port}") };
     shell_run(&exe.to_string_lossy(), &format!("--server --startminimized{port}"))
 }
 
-/// Para quem usa o OpenRGB sem instalar.
+/// For those who use OpenRGB without installing it.
 pub fn choose(ctx: &Arc<Ctx>, _: ()) -> Res<Option<Status>> {
-    let Some(p) = pick(Pick::Open { label: "OpenRGB".into(), pattern: "OpenRGB*.exe".into() })? else {
+    let Some(p) = pick(Pick::Open { label: Text::plain("OpenRGB"), pattern: "OpenRGB*.exe".into() })? else {
         return Ok(None);
     };
     if !is_openrgb(&p) {
-        return Err(ApiError::invalid("Escolha o arquivo OpenRGB.exe."));
+        return Err(ApiError::invalid(msg::openrgb_choose()));
     }
     with(ctx, |s| s.openrgb = p.to_string_lossy().into_owned())?;
     status(ctx, ()).map(Some)
@@ -553,7 +550,7 @@ fn is_openrgb(p: &Path) -> bool {
     name.starts_with("openrgb") && name.ends_with(".exe")
 }
 
-/// Procura programas e componentes agora, sem esperar a próxima tentativa.
+/// Looks for programs and components now, without waiting for the next attempt.
 pub fn refresh(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     engine::refresh()?;
     status(ctx, ())
@@ -566,7 +563,7 @@ pub struct ResizeArgs {
     leds: u32,
 }
 
-/// Quantos LEDs há em um conector ARGB. O OpenRGB guarda esse número.
+/// How many LEDs there are on an ARGB header. OpenRGB stores this number.
 pub fn resize(ctx: &Arc<Ctx>, a: ResizeArgs) -> Res<Status> {
     engine::resize(a.key, a.zone, a.leds)?;
     status(ctx, ())
@@ -580,11 +577,11 @@ pub struct NameArgs {
 pub fn save_preset(ctx: &Arc<Ctx>, a: NameArgs) -> Res<Status> {
     let name = a.name.trim().to_string();
     if name.is_empty() || name.chars().count() > 40 {
-        return Err(ApiError::invalid("Dê um nome de até 40 letras."));
+        return Err(ApiError::invalid(msg::rgb_preset_name()));
     }
     with(ctx, |s| {
         if s.looks.is_empty() {
-            return Err(ApiError::invalid("Escolha o efeito de pelo menos um componente antes de salvar."));
+            return Err(ApiError::invalid(msg::rgb_preset_empty()));
         }
         let looks = s.looks.clone();
         match s.presets.iter_mut().find(|p| p.name.eq_ignore_ascii_case(&name)) {
@@ -610,7 +607,7 @@ pub fn apply_preset(ctx: &Arc<Ctx>, a: IdArgs) -> Res<Status> {
         s.on = true;
         Some(())
     })?
-    .ok_or_else(|| ApiError::invalid("Esta predefinição não existe mais."))?;
+    .ok_or_else(|| ApiError::invalid(msg::rgb_preset_gone()))?;
     sync(ctx)?;
     engine::settle();
     status(ctx, ())
@@ -630,17 +627,17 @@ pub fn clear_console(_: &Arc<Ctx>, _: ()) -> Res<()> {
     Ok(())
 }
 
-/// Predefinições que um perfil de jogo pode escolher.
+/// Presets that a game profile can choose.
 pub fn preset_names(ctx: &Ctx) -> Vec<PresetName> {
     with(ctx, |s| s.presets.iter().map(|p| PresetName { id: p.id, name: p.name.clone() }).collect()).unwrap_or_default()
 }
 
-/// Troca as luzes durante um jogo e guarda o que valia antes. Devolve o nome da predefinição e quantos componentes
-/// dela estão conectados agora.
+/// Changes the lights during a game and stores what was in effect before. Returns the name of the preset and how many
+/// of its components are connected now.
 pub fn hold(ctx: &Arc<Ctx>, id: u64) -> Res<(String, usize)> {
     let preset = with(ctx, |s| {
         let p = s.presets.iter().find(|p| p.id == id)?.clone();
-        // Se outro perfil não chegou a devolver, vale o estado mais antigo.
+        // If another profile didn't get to give them back, the oldest state is the one that counts.
         if s.kept.is_none() {
             s.kept = Some(Kept { on: s.on, looks: s.looks.clone() });
         }
@@ -648,14 +645,14 @@ pub fn hold(ctx: &Arc<Ctx>, id: u64) -> Res<(String, usize)> {
         s.on = true;
         Some(p)
     })?
-    .ok_or_else(|| ApiError::invalid("a predefinição escolhida não existe mais"))?;
+    .ok_or_else(|| ApiError::invalid(msg::profile_preset_gone()))?;
     sync(ctx)?;
     engine::settle();
     let reached = engine::shared().parts.iter().filter(|p| preset.looks.contains_key(&p.key)).count();
     Ok((preset.name, reached))
 }
 
-/// Volta ao que valia antes de [`hold`]. Devolve `false` quando não havia nada a devolver.
+/// Returns to what was in effect before [`hold`]. Returns `false` when there was nothing to give back.
 pub fn unhold(ctx: &Arc<Ctx>) -> Res<bool> {
     let had = with(ctx, |s| {
         let k = s.kept.take()?;

@@ -1,7 +1,7 @@
-//! Recurso caro que só existe enquanto alguém o consulta.
+//! An expensive resource that only exists while someone asks for it.
 //!
-//! Sessões ETW, coletores PDH e afins são criados na primeira consulta e liberados sozinhos quando a
-//! tela para de perguntar, seja por troca de aba, janela minimizada ou queda da interface.
+//! ETW sessions, PDH collectors and the like are created on the first request and released by themselves when the
+//! screen stops asking, whether because of a tab change, a minimized window or a crash of the interface.
 
 use super::error::Res;
 use parking_lot::Mutex;
@@ -18,7 +18,7 @@ impl<T: Send + Sync + 'static> Leased<T> {
         Self { slot: Mutex::new(None), ttl }
     }
 
-    /// Renova o prazo e devolve o recurso, criando-o se necessário.
+    /// Renews the deadline and returns the resource, creating it if needed.
     pub fn get(&'static self, make: impl FnOnce() -> Res<T>) -> Res<Arc<T>> {
         let mut g = self.slot.lock();
         if let Some((v, t)) = g.as_mut() {
@@ -33,13 +33,13 @@ impl<T: Send + Sync + 'static> Leased<T> {
         Ok(v)
     }
 
-    /// Consulta sem renovar.
+    /// Looks without renewing.
     pub fn peek(&self) -> Option<Arc<T>> {
         self.slot.lock().as_ref().map(|(v, _)| v.clone())
     }
 
     pub fn release(&self) {
-        // Solta fora do bloqueio: encerrar uma sessão pode demorar.
+        // Released outside the lock: ending a session may take a while.
         let old = self.slot.lock().take();
         drop(old);
     }
@@ -57,7 +57,7 @@ impl<T: Send + Sync + 'static> Leased<T> {
                         return;
                     }
                 }
-                // Liberado antes ou substituído por outro, que tem a própria vigilância.
+                // Released earlier, or replaced by another one that has its own watch.
                 _ => return,
             }
         }
@@ -69,7 +69,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn expira_sem_consulta_e_renova_com_consulta() {
+    fn expires_without_requests_and_renews_with_them() {
         static L: Leased<u32> = Leased::new(Duration::from_millis(1000));
         let a = L.get(|| Ok(1)).unwrap();
         for _ in 0..4 {

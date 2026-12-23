@@ -1,7 +1,8 @@
-//! Perfis automáticos: quando um jogo abre, aplica as escolhas dele; quando fecha, devolve tudo.
-//! Módulo agregador: usa o overlay, as curvas de ventoinha e as predefinições de luzes.
+//! Automatic profiles: when a game opens, applies its choices; when it closes, gives everything back. An aggregator
+//! module: it uses the overlay, the fan curves and the lighting presets.
 //!
-//! O que foi alterado fica gravado antes de valer. Se o app fechar no meio, a devolução acontece na próxima abertura.
+//! What is going to change is written down before it takes effect. If the app closes halfway, everything is given back
+//! the next time it opens.
 
 use crate::core::dialogs::{pick, Pick};
 use crate::core::gpuctl::{self, Preset};
@@ -11,6 +12,7 @@ use crate::core::sys::power;
 use crate::core::sys::protected::is_protected;
 use crate::core::win::{now_ms, process_path};
 use crate::core::{apps, procs, ApiError, Ctx, Res};
+use crate::i18n::{msg, Text};
 use crate::modules::{fans, overlay, rgb};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -28,25 +30,25 @@ const LOG: usize = 40;
 pub struct Profile {
     pub id: u64,
     pub name: String,
-    /// Caminho completo ou só o nome do executável.
+    /// Full path, or just the name of the executable.
     pub exe: String,
     pub enabled: bool,
-    /// Plano de energia durante o jogo; ausente = não mexer.
+    /// Power plan during the game; missing = leave it alone.
     pub power: Option<String>,
-    /// Limite da placa de vídeo durante o jogo; ausente = não mexer.
+    /// Graphics card limit during the game; missing = leave it alone.
     pub gpu: Option<Preset>,
-    /// Curva aplicada a todas as ventoinhas controláveis; ausente = não mexer.
+    /// Curve applied to every controllable fan; missing = leave them alone.
     pub fan_curve: Option<u32>,
-    /// Predefinição de luzes durante o jogo; ausente = não mexer.
+    /// Lighting preset during the game; missing = leave it alone.
     pub rgb: Option<u64>,
-    /// Executáveis fechados quando o jogo abre.
+    /// Executables closed when the game opens.
     pub close: Vec<String>,
-    /// Reabre os programas fechados quando o jogo termina.
+    /// Reopens the closed programs when the game ends.
     pub reopen: bool,
     pub overlay: bool,
 }
 
-/// O perfil em vigor e o que precisa ser devolvido.
+/// The profile in effect and what has to be given back.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Active {
@@ -64,7 +66,7 @@ pub struct Active {
 pub struct Event {
     ts: u64,
     profile: String,
-    text: String,
+    text: Text,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -76,11 +78,11 @@ struct Store {
 }
 
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
-/// Aplicar e devolver levam alguns segundos e nunca se cruzam: a vigia e a tela usam a mesma vez.
+/// Applying and giving back take a few seconds and never cross: the watcher and the screen take the same turn.
 static TURN: Mutex<()> = Mutex::new(());
 static STOP: AtomicBool = AtomicBool::new(false);
 
-/// Lê e altera os dados. Só grava em disco quando algo mudou.
+/// Reads and changes the data. Only writes to disk when something changed.
 fn with<R>(ctx: &Ctx, f: impl FnOnce(&mut Store) -> R) -> Res<R> {
     let path = ctx.paths.file(FILE);
     let mut g = STORE.lock();
@@ -88,12 +90,12 @@ fn with<R>(ctx: &Ctx, f: impl FnOnce(&mut Store) -> R) -> Res<R> {
     let before = serde_json::to_vec(s).unwrap_or_default();
     let r = f(s);
     if serde_json::to_vec(s).unwrap_or_default() != before {
-        write_json(&path, s).map_err(|e| ApiError::from(e).context("Não foi possível salvar os perfis"))?;
+        write_json(&path, s).map_err(|e| ApiError::from(e).context(msg::profiles_not_saved()))?;
     }
     Ok(r)
 }
 
-fn note(s: &mut Store, profile: &str, text: String) {
+fn note(s: &mut Store, profile: &str, text: Text) {
     s.log.push(Event { ts: now_ms(), profile: profile.into(), text });
     let extra = s.log.len().saturating_sub(LOG);
     s.log.drain(..extra);
@@ -101,10 +103,10 @@ fn note(s: &mut Store, profile: &str, text: String) {
 
 pub fn start(ctx: &Arc<Ctx>) {
     let ctx = ctx.clone();
-    let _ = std::thread::Builder::new().name("perfis".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("profiles".into()).spawn(move || {
         while !STOP.load(Ordering::Relaxed) {
             tick(&ctx);
-            // Dorme em fatias curtas para encerrar junto com o app.
+            // Sleeps in short slices so that it ends together with the app.
             for _ in 0..STEP.as_millis() / 100 {
                 if STOP.load(Ordering::Relaxed) {
                     return;
@@ -115,11 +117,11 @@ pub fn start(ctx: &Arc<Ctx>) {
     });
 }
 
-/// Ao sair do app, o plano de energia e o limite da placa de vídeo voltam na hora. Os programas fechados voltam
-/// quando o jogo terminar e o alkaline abrir de novo.
+/// When the app exits, the power plan and the graphics card limit go back right away. The closed programs come back
+/// when the game ends and alkaline opens again.
 pub fn stop(ctx: &Ctx) {
     STOP.store(true, Ordering::Relaxed);
-    // O Windows dá poucos segundos para encerrar.
+    // Windows gives only a few seconds to shut down.
     let _turn = TURN.try_lock_for(Duration::from_secs(3));
     ctx.rollback.revert_all(Some(MODULE));
 }
@@ -132,7 +134,7 @@ fn tick(ctx: &Arc<Ctx>) {
     let (active, profiles) = {
         let mut g = STORE.lock();
         let s = g.get_or_insert_with(|| read_json(&ctx.paths.file(FILE)).unwrap_or_default());
-        // Sem perfis ligados, nem olha a lista de processos.
+        // Without enabled profiles, doesn't even look at the list of processes.
         if s.active.is_none() && !s.profiles.iter().any(|p| p.enabled) {
             return;
         }
@@ -150,17 +152,17 @@ fn tick(ctx: &Arc<Ctx>) {
     }
 }
 
-/// O caminho completo só é conferido em processos com o mesmo nome.
+/// The full path is only checked in processes with the same name.
 fn is_open(exe: &str, procs: &[procs::Proc]) -> bool {
     let name = exe.rsplit(['\\', '/']).next().unwrap_or(exe);
     procs.iter().filter(|p| p.name.eq_ignore_ascii_case(name)).any(|p| {
-        // Jogos com anti-cheat não deixam ler o caminho; o nome já basta.
+        // Games with anti-cheat don't let the path be read; the name is enough.
         name == exe || process_path(p.pid).is_none_or(|x| x.eq_ignore_ascii_case(exe))
     })
 }
 
 fn begin(ctx: &Arc<Ctx>, p: &Profile) {
-    let mut done: Vec<String> = vec![];
+    let mut done: Vec<Text> = vec![];
     let mut a = Active {
         profile: p.id,
         name: p.name.clone(),
@@ -169,71 +171,71 @@ fn begin(ctx: &Arc<Ctx>, p: &Profile) {
         reopen: p.reopen,
         ..Default::default()
     };
-    // Grava antes de mexer em qualquer coisa.
+    // Writes before touching anything.
     let _ = with(ctx, |s| s.active = Some(a.clone()));
     if let Some(plan) = &p.power {
-        let title = format!("Plano de energia durante {}", p.name);
+        let title = msg::profile_plan_title(&p.name);
         let r = power::ensure_scheme(plan)
             .and_then(|g| Change::power_scheme(&g))
             .and_then(|c| ctx.rollback.apply(MODULE, &title, c));
         match r {
             Ok(_) => {
                 let name = power::list().into_iter().find(|s| s.active).map(|s| s.name).unwrap_or_default();
-                done.push(format!("plano de energia {name}"));
+                done.push(msg::profile_plan(name));
             }
-            Err(e) => done.push(format!("o plano de energia não mudou ({e})")),
+            Err(e) => done.push(msg::profile_plan_failed(e)),
         }
     }
     if let Some(level) = p.gpu {
         match limit_gpus(ctx, &p.name, level) {
-            Ok(true) => done.push("limite da placa de vídeo ajustado".into()),
+            Ok(true) => done.push(msg::profile_gpu()),
             Ok(false) => {}
-            Err(e) => done.push(format!("o limite da placa de vídeo não mudou ({e})")),
+            Err(e) => done.push(msg::profile_gpu_failed(e)),
         }
     }
     if let Some(curve) = p.fan_curve {
         match fans::set_game(ctx, Some(curve)) {
             Ok(()) => {
                 a.fans = true;
-                done.push("curva de ventoinha trocada".into());
+                done.push(msg::profile_fans());
             }
-            Err(e) => done.push(format!("as ventoinhas não mudaram ({e})")),
+            Err(e) => done.push(msg::profile_fans_failed(e)),
         }
     }
     if let Some(id) = p.rgb {
-        // O módulo de luzes grava em disco o que valia antes.
+        // The lighting module writes to disk what was in effect before.
         done.push(match rgb::hold(ctx, id) {
-            Ok((name, 0)) => format!("luzes na predefinição {name}, à espera de um componente conectado"),
-            Ok((name, _)) => format!("luzes na predefinição {name}"),
-            Err(e) => format!("as luzes não mudaram ({e})"),
+            Ok((name, 0)) => msg::profile_lights_waiting(name),
+            Ok((name, _)) => msg::profile_lights(name),
+            Err(e) => msg::profile_lights_failed(e),
         });
     }
     if p.overlay && !overlay::is_on() {
         overlay::turn_on(ctx);
         a.overlay = true;
-        done.push("overlay ligado".into());
+        done.push(msg::profile_overlay());
     }
     if !p.close.is_empty() {
         let c = apps::close(&p.close);
         if !c.closed.is_empty() {
-            done.push(format!("{} fechado(s)", list(&c.closed)));
+            done.push(msg::profile_closed(list(&c.closed)));
         }
         if !c.kept.is_empty() {
-            done.push(format!("{} continuou aberto, talvez com algo a salvar", list(&c.kept)));
+            done.push(msg::profile_kept(list(&c.kept)));
         }
         a.closed = c.closed;
     }
     let _ = with(ctx, |s| {
-        let text = if done.is_empty() { "nenhum ajuste era necessário".into() } else { done.join("; ") };
-        note(s, &p.name, format!("Jogo aberto: {text}."));
+        let text = if done.is_empty() { msg::profile_nothing() } else { Text::join(&done, "; ") };
+        note(s, &p.name, msg::profile_opened(text));
         s.active = Some(a);
     });
 }
 
-/// Devolve se algo mudou.
+/// Returns whether something changed.
 fn limit_gpus(ctx: &Ctx, name: &str, level: Preset) -> Res<bool> {
-    ctx.require_admin("O limite da placa de vídeo")?;
-    let title = format!("Limite da placa de vídeo durante {name}");
+    ctx.require_admin(msg::profile_gpu_admin())?;
+    let title = msg::profile_gpu_title(name);
     let changed = std::cell::Cell::new(false);
     gpuctl::or_by_clock(|| {
         for c in Change::gpu_limits(|l| level.value(l))? {
@@ -249,19 +251,18 @@ fn list(paths: &[String]) -> String {
     paths.iter().map(|p| p.rsplit('\\').next().unwrap_or(p)).collect::<Vec<_>>().join(", ")
 }
 
-/// Devolve tudo que o perfil mudou.
+/// Gives back everything that the profile changed.
 fn finish(ctx: &Arc<Ctx>) {
     let Some(a) = with(ctx, |s| s.active.clone()).ok().flatten() else { return };
     let mut done = vec![];
-    // Pelo histórico, e não por uma lista própria: vale também para o que ficou no meio de uma queda.
+    // Through the history, and not through a list of its own: this also covers what was left halfway by a crash.
     for e in ctx.rollback.active_of(MODULE) {
-        let what = match e.change {
-            Change::GpuLimit { .. } => "limite da placa de vídeo",
-            _ => "plano de energia",
-        };
+        let gpu = matches!(e.change, Change::GpuLimit { .. });
         let text = match ctx.rollback.revert(e.id) {
-            Ok(()) => format!("{what} anterior de volta"),
-            Err(e) => format!("o {what} não voltou ({e})"),
+            Ok(()) if gpu => msg::profile_gpu_back(),
+            Ok(()) => msg::profile_plan_back(),
+            Err(e) if gpu => msg::profile_gpu_stuck(e),
+            Err(e) => msg::profile_plan_stuck(e),
         };
         if !done.contains(&text) {
             done.push(text);
@@ -269,29 +270,29 @@ fn finish(ctx: &Arc<Ctx>) {
     }
     if a.fans {
         let _ = fans::set_game(ctx, None);
-        done.push("ventoinhas de volta à escolha normal".into());
+        done.push(msg::profile_fans_back());
     }
     match rgb::unhold(ctx) {
-        Ok(true) => done.push("luzes de antes de volta".into()),
+        Ok(true) => done.push(msg::profile_lights_back()),
         Ok(false) => {}
-        Err(e) => done.push(format!("as luzes não voltaram ({e})")),
+        Err(e) => done.push(msg::profile_lights_stuck(e)),
     }
     if a.overlay {
         overlay::turn_off();
-        done.push("overlay desligado".into());
+        done.push(msg::profile_overlay_off());
     }
     if a.reopen && !a.closed.is_empty() {
         let failed = apps::reopen(&a.closed);
         done.push(if failed.is_empty() {
-            format!("{} reaberto(s)", list(&a.closed))
+            msg::profile_reopened(list(&a.closed))
         } else {
-            format!("{} não reabriu", failed.join(", "))
+            msg::profile_not_reopened(failed.join(", "))
         });
     }
     let _ = with(ctx, |s| {
         s.active = None;
-        let text = if done.is_empty() { "nada a devolver".into() } else { done.join("; ") };
-        note(s, &a.name, format!("Jogo encerrado: {text}."));
+        let text = if done.is_empty() { msg::profile_nothing_back() } else { Text::join(&done, "; ") };
+        note(s, &a.name, msg::profile_ended(text));
     });
 }
 
@@ -300,7 +301,7 @@ fn finish(ctx: &Arc<Ctx>) {
 pub struct Status {
     profiles: Vec<Profile>,
     active: Option<Active>,
-    /// Do mais novo ao mais antigo.
+    /// From newest to oldest.
     log: Vec<Event>,
     plans: Vec<power::Scheme>,
     curves: Vec<CurveName>,
@@ -310,20 +311,20 @@ pub struct Status {
 #[derive(Serialize)]
 pub struct CurveName {
     id: u32,
-    name: String,
+    name: Text,
 }
 
 pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     let mut plans = power::list();
-    // Em alguns PCs o Alto Desempenho vem oculto; ele é criado a partir do modelo quando for usado.
+    // On some PCs High performance comes hidden; it's created from the template when it's used.
     let copy = power::copy_of(power::HIGH_PERFORMANCE)?;
     if !plans.iter().any(|p| p.guid == power::HIGH_PERFORMANCE) {
         match plans.iter_mut().find(|p| p.guid == copy) {
-            // Os perfis guardam o código do modelo; a cópia criada pelo alkaline aparece no lugar dele.
+            // The profiles keep the code of the template; the copy created by alkaline appears in its place.
             Some(p) => p.guid = power::HIGH_PERFORMANCE.into(),
             None => plans.push(power::Scheme {
                 guid: power::HIGH_PERFORMANCE.into(),
-                name: "Alto desempenho".into(),
+                name: msg::plan_high().to_string(),
                 active: false,
             }),
         }
@@ -340,15 +341,15 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     })
 }
 
-/// Cria (id 0) ou atualiza um perfil.
+/// Creates (id 0) or updates a profile.
 pub fn save(ctx: &Arc<Ctx>, mut p: Profile) -> Res<Status> {
     p.name = p.name.trim().chars().take(80).collect();
     p.exe = p.exe.trim().trim_matches('"').replace('/', r"\");
     if p.name.is_empty() {
-        return Err(ApiError::invalid("Dê um nome ao perfil."));
+        return Err(ApiError::invalid(msg::profile_no_name()));
     }
     if !p.exe.to_lowercase().ends_with(".exe") {
-        return Err(ApiError::invalid("Escolha o arquivo .exe do jogo."));
+        return Err(ApiError::invalid(msg::profile_no_exe()));
     }
     p.close.retain(|c| !is_protected(c) && !p.exe.to_lowercase().ends_with(&c.to_lowercase()));
     if let Some(g) = &p.power {
@@ -357,7 +358,7 @@ pub fn save(ctx: &Arc<Ctx>, mut p: Profile) -> Res<Status> {
     let off = !p.enabled;
     let current = with(ctx, |s| {
         if s.profiles.iter().any(|o| o.id != p.id && o.exe.eq_ignore_ascii_case(&p.exe)) {
-            return Err(ApiError::invalid("Já existe um perfil para este jogo."));
+            return Err(ApiError::invalid(msg::profile_repeated()));
         }
         let current = s.active.as_ref().is_some_and(|x| x.profile == p.id);
         match s.profiles.iter_mut().find(|o| o.id == p.id && p.id != 0) {
@@ -369,7 +370,7 @@ pub fn save(ctx: &Arc<Ctx>, mut p: Profile) -> Res<Status> {
         }
         Ok(current)
     })??;
-    // Desligar o perfil com o jogo aberto devolve tudo na hora.
+    // Turning the profile off with the game open gives everything back right away.
     if current && off {
         let _turn = TURN.lock();
         finish(ctx);
@@ -382,7 +383,7 @@ pub struct IdArgs {
     id: u64,
 }
 
-/// Apagar o perfil em vigor devolve antes o que ele mudou.
+/// Deleting the profile in effect first gives back what it changed.
 pub fn delete(ctx: &Arc<Ctx>, a: IdArgs) -> Res<Status> {
     let current = with(ctx, |s| {
         s.profiles.retain(|p| p.id != a.id);
@@ -395,14 +396,14 @@ pub fn delete(ctx: &Arc<Ctx>, a: IdArgs) -> Res<Status> {
     status(ctx, ())
 }
 
-/// Programas abertos que podem ser fechados durante o jogo.
+/// Open programs that can be closed during the game.
 pub fn list_apps(_: &Arc<Ctx>, _: ()) -> Res<Vec<apps::App>> {
     Ok(apps::running())
 }
 
-/// Escolhe o executável em uma janela do Windows. `None` = cancelado.
+/// Chooses the executable in a Windows dialog. `None` = canceled.
 pub fn pick_exe(_: &Arc<Ctx>, _: ()) -> Res<Option<String>> {
-    let p = pick(Pick::Open { label: "Programas".into(), pattern: "*.exe".into() })?;
+    let p = pick(Pick::Open { label: msg::dialog_programs(), pattern: "*.exe".into() })?;
     Ok(p.map(|p| p.to_string_lossy().into_owned()))
 }
 
@@ -417,62 +418,65 @@ mod tests {
     }
 
     #[test]
-    fn reconhece_o_jogo_aberto() {
+    fn recognizes_the_open_game() {
         let l = [proc("Hades.exe"), proc("chrome.exe")];
         assert!(is_open("hades.exe", &l));
-        // Sem acesso ao caminho (anti-cheat), vale o nome.
-        assert!(is_open(r"D:\Jogos\Hades\Hades.exe", &l));
+        // Without access to the path (anti-cheat), the name counts.
+        assert!(is_open(r"D:\Games\Hades\Hades.exe", &l));
         assert!(!is_open("Hades2.exe", &l));
-        // Com acesso ao caminho, ele precisa bater.
+        // With access to the path, it has to match.
         let me = procs::list(false).into_iter().find(|p| p.pid == std::process::id()).unwrap();
-        assert!(!is_open(&format!(r"Q:\outro\{}", me.name), std::slice::from_ref(&me)));
+        assert!(!is_open(&format!(r"Q:\other\{}", me.name), std::slice::from_ref(&me)));
         assert!(is_open(&process_path(me.pid).unwrap(), &[me]));
     }
 
     #[test]
-    fn ciclo_completo_com_um_programa_de_verdade() {
-        let ctx = Ctx::new(Paths::at(temp_dir("perfis")));
-        let base = Profile { name: " Jogo ".into(), exe: "x".into(), enabled: true, ..Default::default() };
+    fn full_cycle_with_a_real_program() {
+        let ctx = Ctx::new(Paths::at(temp_dir("profiles")));
+        let base = Profile { name: " Game ".into(), exe: "x".into(), enabled: true, ..Default::default() };
         assert!(save(&ctx, base.clone()).is_err());
         let ok = Profile {
-            exe: "hostname-que-nao-existe.exe".into(),
+            exe: "hostname-that-does-not-exist.exe".into(),
             close: vec!["explorer.exe".into(), "Discord.exe".into()],
             ..base.clone()
         };
         let s = save(&ctx, ok.clone()).unwrap();
-        assert_eq!((s.profiles[0].id, s.profiles[0].name.as_str()), (1, "Jogo"));
+        assert_eq!((s.profiles[0].id, s.profiles[0].name.as_str()), (1, "Game"));
         assert_eq!(s.profiles[0].close, ["Discord.exe"]);
-        assert!(save(&ctx, ok).is_err(), "o mesmo jogo não pode ter dois perfis");
+        assert!(save(&ctx, ok).is_err(), "the same game can't have two profiles");
 
         tick(&ctx);
         assert!(status(&ctx, ()).unwrap().active.is_none());
-        // O próprio teste faz o papel do jogo aberto.
+        // The test itself plays the role of the open game.
         let me = process_path(std::process::id()).unwrap();
-        let p = Profile { id: 1, exe: me, enabled: true, name: "Jogo".into(), rgb: Some(7), ..Default::default() };
+        let p = Profile { id: 1, exe: me, enabled: true, name: "Game".into(), rgb: Some(7), ..Default::default() };
         save(&ctx, p).unwrap();
         tick(&ctx);
         let s = status(&ctx, ()).unwrap();
-        assert_eq!(s.active.as_ref().unwrap().name, "Jogo");
-        assert!(s.log[0].text.starts_with("Jogo aberto: as luzes não mudaram"), "{}", s.log[0].text);
-        // Gravado em disco, para sobreviver a uma queda.
+        assert_eq!(s.active.as_ref().unwrap().name, "Game");
+        let last = s.log[0].text.to_string();
+        assert!(last.starts_with("Game opened: the lights didn't change"), "{last}");
+        // Written to disk, to survive a crash.
         let disk: Store = read_json(&ctx.paths.file(FILE)).unwrap();
         assert!(disk.active.is_some());
-        // Uma alteração que uma queda deixou sem anotar também volta.
-        let key = r"Software\alkaline-test\perfis";
-        let c = Change::registry(Hive::Hkcu, key, "plano", Some(RegValue::Dword(1))).unwrap();
-        ctx.rollback.apply(MODULE, "Plano de energia durante Jogo", c).unwrap();
-        // Desligar o perfil com o jogo aberto devolve tudo.
+        // A change that a crash left unrecorded also goes back.
+        let key = r"Software\alkaline-test\profiles";
+        let c = Change::registry(Hive::Hkcu, key, "plan", Some(RegValue::Dword(1))).unwrap();
+        ctx.rollback.apply(MODULE, Text::plain("Power plan during Game"), c).unwrap();
+        // Turning the profile off with the game open gives everything back.
         let mut p = s.profiles[0].clone();
         p.enabled = false;
         let s = save(&ctx, p.clone()).unwrap();
         assert!(s.active.is_none() && ctx.rollback.active_count() == 0);
-        assert!(s.log[0].text.contains("plano de energia anterior de volta"), "{}", s.log[0].text);
+        let last = s.log[0].text.to_string();
+        assert!(last.contains("previous power plan restored"), "{last}");
         tick(&ctx);
-        assert!(status(&ctx, ()).unwrap().active.is_none(), "desligado não volta sozinho");
+        assert!(status(&ctx, ()).unwrap().active.is_none(), "once off, it doesn't come back by itself");
         p.enabled = true;
         save(&ctx, p).unwrap();
         tick(&ctx);
         let s = delete(&ctx, IdArgs { id: 1 }).unwrap();
-        assert!(s.active.is_none() && s.profiles.is_empty() && s.log[0].text.starts_with("Jogo encerrado"));
+        assert!(s.active.is_none() && s.profiles.is_empty());
+        assert!(s.log[0].text.to_string().starts_with("Game closed"));
     }
 }

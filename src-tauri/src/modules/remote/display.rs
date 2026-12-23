@@ -1,15 +1,16 @@
-//! Envio da linha compacta para um display externo pela porta serial.
+//! Sends the compact line to an external display through the serial port.
 
 use super::data;
 use crate::core::serial::Serial;
 use crate::core::Ctx;
+use crate::i18n::Text;
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Espera entre tentativas quando a porta não abre ou o cabo sai.
+/// Wait between attempts when the port doesn't open or the cable comes out.
 const RETRY: Duration = Duration::from_secs(3);
 
 struct Run {
@@ -22,15 +23,15 @@ struct Run {
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Live {
     connected: bool,
-    error: Option<String>,
-    /// Última linha enviada.
+    error: Option<Text>,
+    /// Last line sent.
     last: Option<String>,
     sent: u64,
 }
 
 static RUN: Mutex<Option<Arc<Run>>> = Mutex::new(None);
 
-/// `None` = desligado.
+/// `None` = off.
 pub fn live() -> Option<Live> {
     RUN.lock().as_ref().map(|r| r.live.lock().clone())
 }
@@ -69,7 +70,7 @@ pub fn stop() {
     }
 }
 
-/// Uma linha por leitura até desligar ou a porta falhar.
+/// One line per reading until it's turned off or the port fails.
 fn send(ctx: &Arc<Ctx>, r: &Run) -> crate::core::Res<()> {
     let port = Serial::open(&r.port, r.baud)?;
     let _steady = ctx.hub.steady();

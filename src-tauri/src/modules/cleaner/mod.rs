@@ -1,4 +1,5 @@
-//! Limpador: mede caches de shaders, temporários e downloads antigos do Windows Update e apaga só após confirmação.
+//! Cleaner: measures shader caches, temporary files and old Windows Update downloads, and deletes only after
+//! confirmation.
 
 mod places;
 
@@ -6,6 +7,7 @@ use crate::core::sys::storage;
 use crate::core::wipe::{self, Freed};
 use crate::core::worker::{Status, Worker};
 use crate::core::{scan, ApiError, Ctx, Res};
+use crate::i18n::{msg, Key};
 use places::{Place, Rule};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::AtomicBool;
@@ -16,14 +18,14 @@ use std::time::Duration;
 #[serde(rename_all = "camelCase")]
 pub struct Item {
     id: &'static str,
-    /// `shaders`, `temp` ou `update`
+    /// `shaders`, `temp` or `update`
     group: &'static str,
-    title: &'static str,
-    detail: &'static str,
+    title: Key,
+    detail: Key,
     paths: Vec<String>,
     bytes: u64,
     files: u64,
-    /// Recentes demais para apagar com segurança; ficam no lugar.
+    /// Too recent to delete safely; they stay in place.
     recent: u64,
     needs_admin: bool,
 }
@@ -31,13 +33,13 @@ pub struct Item {
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Job {
-    /// `scan` ou `clean`
+    /// `scan` or `clean`
     phase: &'static str,
-    current: Option<&'static str>,
-    /// Categorias encontradas neste PC, da maior para a menor.
+    current: Option<Key>,
+    /// Categories found on this PC, from largest to smallest.
     items: Vec<Item>,
     scanned: bool,
-    /// Resultado da última limpeza.
+    /// Result of the last cleanup.
     result: Option<Report>,
 }
 
@@ -46,14 +48,14 @@ pub struct Job {
 pub struct Report {
     freed: Freed,
     items: Vec<Line>,
-    /// Espaço livre na unidade do Windows, antes e depois.
+    /// Free space on the Windows drive, before and after.
     free_before: u64,
     free_after: u64,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Line {
-    title: &'static str,
+    title: Key,
     #[serde(flatten)]
     freed: Freed,
 }
@@ -64,11 +66,11 @@ pub fn status(_: &Arc<Ctx>, _: ()) -> Res<Status<Job>> {
     Ok(JOB.status())
 }
 
-/// Calcula o que dá para recuperar, sem apagar nada.
+/// Works out what can be recovered, without deleting anything.
 pub fn start(ctx: &Arc<Ctx>, _: ()) -> Res<Status<Job>> {
     let result = JOB.get().result;
     let elevated = ctx.elevated;
-    JOB.start("limpador", Job { phase: "scan", result, ..Job::default() }, move |w| {
+    JOB.start("alkaline-cleaner", Job { phase: "scan", result, ..Job::default() }, move |w| {
         measure(elevated, w);
     })?;
     Ok(JOB.status())
@@ -123,18 +125,18 @@ pub struct CleanArgs {
     ids: Vec<String>,
 }
 
-/// Apaga o conteúdo das categorias escolhidas. Arquivos em uso ou recentes ficam.
+/// Deletes the contents of the chosen categories. Files in use or recent stay.
 pub fn clean(ctx: &Arc<Ctx>, a: CleanArgs) -> Res<Status<Job>> {
     let list: Vec<Place> = places::all().into_iter().filter(|p| a.ids.iter().any(|i| i == p.id)).collect();
     if list.is_empty() {
-        return Err(ApiError::invalid("Escolha ao menos um item para limpar."));
+        return Err(ApiError::invalid(msg::cleaner_nothing()));
     }
     if list.iter().any(|p| p.admin) {
-        ctx.require_admin("Limpar os arquivos do Windows")?;
+        ctx.require_admin(msg::cleaner_windows_files())?;
     }
     let elevated = ctx.elevated;
     let old = JOB.get();
-    JOB.start("limpador", Job { phase: "clean", result: None, ..old }, move |w| {
+    JOB.start("alkaline-cleaner", Job { phase: "clean", result: None, ..old }, move |w| {
         let mut r = Report { free_before: free(), ..Report::default() };
         for p in &list {
             if w.cancelled() {
@@ -156,7 +158,7 @@ fn empty(p: &Place, cancel: &AtomicBool) -> Freed {
     use std::sync::atomic::Ordering;
     let mut out = Freed::default();
     for f in &p.found {
-        // Depois de cancelar, o resto conta como mantido pela regra e nada mais é apagado.
+        // After canceling, the rest counts as kept by the rule and nothing else is deleted.
         out.add(wipe::empty_dir(f, &|e| cancel.load(Ordering::Relaxed) || p.rule.keeps(e)));
     }
     out
@@ -187,20 +189,20 @@ mod tests {
     use crate::core::paths::temp_dir;
 
     #[test]
-    fn respeita_a_idade_minima() {
+    fn respects_the_minimum_age() {
         use std::os::windows::fs::OpenOptionsExt;
         let r = temp_dir("cleaner");
         let d = r.join("Temp");
         let age = |p: &str| {
-            // Pastas só abrem com FILE_FLAG_BACKUP_SEMANTICS.
+            // Folders only open with FILE_FLAG_BACKUP_SEMANTICS.
             let f = std::fs::File::options().write(true).custom_flags(0x0200_0000).open(d.join(p)).unwrap();
             f.set_modified(std::time::SystemTime::now() - Duration::from_secs(48 * 3600)).unwrap();
         };
         std::fs::create_dir_all(d.join("instalador")).unwrap();
         std::fs::create_dir_all(d.join("recem-criada")).unwrap();
-        std::fs::write(d.join(r"instalador\velho.tmp"), vec![1u8; 8192]).unwrap();
-        std::fs::write(d.join("novo.tmp"), vec![1u8; 8192]).unwrap();
-        age(r"instalador\velho.tmp");
+        std::fs::write(d.join(r"installer\old.tmp"), vec![1u8; 8192]).unwrap();
+        std::fs::write(d.join("new.tmp"), vec![1u8; 8192]).unwrap();
+        age(r"installer\old.tmp");
         age("instalador");
         let p = Place {
             id: "t",
@@ -215,8 +217,8 @@ mod tests {
         assert_eq!(f.files, 0);
         let f = empty(&p, &AtomicBool::new(false));
         assert_eq!((f.files, f.kept), (1, 0), "{f:?}");
-        assert!(d.join("novo.tmp").exists() && !d.join("instalador").exists());
-        assert!(d.join("recem-criada").exists(), "um programa aberto pode estar prestes a usá-la");
+        assert!(d.join("new.tmp").exists() && !d.join("instalador").exists());
+        assert!(d.join("recem-criada").exists(), "an open program may be about to use it");
         std::fs::remove_dir_all(r).unwrap();
     }
 }

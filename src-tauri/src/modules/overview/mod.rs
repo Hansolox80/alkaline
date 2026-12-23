@@ -1,10 +1,11 @@
-//! Auditoria automática de saúde. Módulo agregador: consulta os outros e aponta para as correções.
+//! Automatic health audit. An aggregator module: it queries the others and points to the fixes.
 
 mod checks;
 
 use crate::core::sys::tweaks::{records_background, Tweak};
 use crate::core::sys::{display, power};
 use crate::core::{rollback::Change, ApiError, Ctx, Res};
+use crate::i18n::{msg, Text};
 use crate::modules::{disks, drivers, gpu, system};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -16,7 +17,7 @@ pub enum Severity {
     Critical,
     Warn,
     Info,
-    /// Sem dados suficientes para julgar. Não altera a pontuação.
+    /// Not enough data to judge. It doesn't change the score.
     Unknown,
     Ok,
 }
@@ -35,8 +36,8 @@ impl Severity {
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Action {
-    pub label: String,
-    /// `fix` (aplica com rollback), `tab` (abre uma aba do app) ou `uri` (abre no Windows).
+    pub label: Text,
+    /// `fix` (applies with rollback), `tab` (opens a tab of the app) or `uri` (opens in Windows).
     pub kind: &'static str,
     pub target: String,
     pub needs_admin: bool,
@@ -44,10 +45,10 @@ pub struct Action {
 }
 
 impl Action {
-    pub fn tab(label: &str, tab: &str) -> Option<Self> {
+    pub fn tab(label: impl Into<Text>, tab: &str) -> Option<Self> {
         Some(Self { label: label.into(), kind: "tab", target: tab.into(), needs_admin: false, needs_reboot: false })
     }
-    pub fn fix(label: &str, target: String) -> Option<Self> {
+    pub fn fix(label: impl Into<Text>, target: String) -> Option<Self> {
         Some(Self { label: label.into(), kind: "fix", target, needs_admin: false, needs_reboot: false })
     }
 }
@@ -56,25 +57,25 @@ impl Action {
 pub struct Finding {
     pub id: String,
     pub severity: Severity,
-    pub title: String,
-    pub summary: String,
-    /// Por que isso importa para desempenho, estabilidade ou vida útil.
-    pub impact: String,
+    pub title: Text,
+    pub summary: Text,
+    /// Why this matters for performance, stability or lifespan.
+    pub impact: Text,
     pub action: Option<Action>,
 }
 
 impl Finding {
-    fn new(id: impl Into<String>, severity: Severity, title: impl Into<String>, summary: impl Into<String>) -> Self {
+    fn new(id: impl Into<String>, severity: Severity, title: impl Into<Text>, summary: impl Into<Text>) -> Self {
         Self {
             id: id.into(),
             severity,
             title: title.into(),
             summary: summary.into(),
-            impact: String::new(),
+            impact: Text::EMPTY,
             action: None,
         }
     }
-    fn why(mut self, s: &str) -> Self {
+    fn why(mut self, s: impl Into<Text>) -> Self {
         self.impact = s.into();
         self
     }
@@ -110,7 +111,7 @@ pub fn audit(ctx: &Arc<Ctx>, a: Args) -> Res<Audit> {
 pub fn run_audit(ctx: &Arc<Ctx>, force: bool) -> Res<Audit> {
     let mut last = LAST.lock();
     if let Some(x) = last.as_ref() {
-        // Reabrir a tela não precisa repetir consultas de alguns segundos atrás.
+        // Reopening the screen doesn't need to repeat queries from a few seconds ago.
         if !force && crate::core::win::now_ms().saturating_sub(x.ts) < 60_000 {
             return Ok(x.clone());
         }
@@ -135,7 +136,7 @@ fn run(ctx: &Arc<Ctx>) -> Audit {
         f.extend(checks::disks(&d.disks));
     }
     for t in [Tweak::GameMode, Tweak::Hags, Tweak::DisableGameDvr] {
-        // A gravação só custa desempenho quando a captura contínua está ligada, não por estar disponível.
+        // Recording only costs performance when continuous capture is on, not for being available.
         let on = if t == Tweak::DisableGameDvr { Ok(!records_background()) } else { t.is_on() };
         f.extend(checks::tweak(t, on));
     }
@@ -144,7 +145,7 @@ fn run(ctx: &Arc<Ctx>) -> Audit {
     f.extend(checks::batteries(&ctx.hub.batteries()));
     f.extend(checks::drivers(&drivers::failing(), &drivers::outdated(ctx)));
     f.extend(checks::ram_pressure(snap.ram.load, snap.ram.total));
-    // Mais graves primeiro; a ordem interna de cada nível é preservada.
+    // Most serious first; the internal order of each level is kept.
     f.sort_by_key(|x| x.severity);
     Audit { ts: crate::core::win::now_ms(), score: score(&f), findings: f }
 }
@@ -161,14 +162,14 @@ pub struct Fixed {
     pub needs_reboot: bool,
 }
 
-/// Aplica uma correção de 1 clique. Todas passam pelo rollback.
+/// Applies a 1-click fix. All of them go through the rollback.
 pub fn fix(ctx: &Arc<Ctx>, a: FixArgs) -> Res<Fixed> {
     apply_fix(ctx, "overview", &a.target)
 }
 
-/// `module` é quem aparece no histórico como autor da alteração.
+/// `module` is who appears in the history as the author of the change.
 pub fn apply_fix(ctx: &Arc<Ctx>, module: &str, target: &str) -> Res<Fixed> {
-    let bad = || ApiError::invalid("Correção desconhecida");
+    let bad = || ApiError::invalid(msg::newpc_bad_fix());
     let (kind, arg) = target.split_once(':').ok_or_else(bad)?;
     let r = match kind {
         "display" => {
@@ -181,7 +182,7 @@ pub fn apply_fix(ctx: &Arc<Ctx>, module: &str, target: &str) -> Res<Fixed> {
         "tweak" => {
             let t: Tweak = serde_json::from_value(arg.into()).map_err(|_| bad())?;
             if t.needs_admin() {
-                ctx.require_admin("Este ajuste")?;
+                ctx.require_admin(msg::audit_this_tweak())?;
             }
             Fixed { changed: t.set(&ctx.rollback, module, true)?, needs_reboot: t.needs_reboot() }
         }
@@ -191,7 +192,7 @@ pub fn apply_fix(ctx: &Arc<Ctx>, module: &str, target: &str) -> Res<Fixed> {
     Ok(r)
 }
 
-/// A próxima auditoria lê tudo de novo.
+/// The next audit reads everything again.
 pub fn forget() {
     *LAST.lock() = None;
 }
@@ -201,15 +202,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pontuacao_soma_pesos_e_nao_fica_negativa() {
-        let f = |s| Finding::new("x", s, "", "");
+    fn the_score_adds_weights_and_is_never_negative() {
+        let f = |s| Finding::new("x", s, Text::EMPTY, Text::EMPTY);
         assert_eq!(score(&[f(Severity::Ok), f(Severity::Unknown)]), 100);
         assert_eq!(score(&[f(Severity::Critical), f(Severity::Warn), f(Severity::Info)]), 70);
         assert_eq!(score(&vec![f(Severity::Critical); 9]), 0);
     }
 
     #[test]
-    fn graves_vem_primeiro() {
+    fn serious_ones_come_first() {
         let mut v = [Severity::Ok, Severity::Unknown, Severity::Info, Severity::Critical, Severity::Warn];
         v.sort();
         assert_eq!(v, [Severity::Critical, Severity::Warn, Severity::Info, Severity::Unknown, Severity::Ok]);

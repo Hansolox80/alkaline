@@ -9,9 +9,9 @@ fn main() {
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     match args.first().map(String::as_str) {
         Some("--cli") => std::process::exit(cli::run(args[1..].to_vec())),
-        // Processo auxiliar do controle de ventoinhas; ver `modules::fans`.
+        // Helper process of the fan control; see `modules::fans`.
         Some("--fan-guard") => alkaline_lib::modules::fans::guard_main(args.get(1).map_or("", String::as_str)),
-        // Usados pelo instalador: fechar a versão aberta e devolver o que o app mudou antes de sair do PC.
+        // Used by the installer: closes the open version, and gives back what the app changed before it leaves the PC.
         Some("--quit") => std::process::exit(!host::quit_running(Duration::from_secs(20)) as i32),
         Some("--webview2") => std::process::exit(!webview2::prepare(args.iter().any(|a| a == "--quiet")) as i32),
         Some("--uninstall") => std::process::exit(uninstall::run(&args[1..])),

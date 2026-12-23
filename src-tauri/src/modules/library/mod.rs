@@ -1,4 +1,4 @@
-//! Jogos instalados em todas as lojas: tamanho real, saves e limpeza de logs e caches.
+//! Games installed in every store: real size, saves, and cleanup of logs and caches.
 
 mod saves;
 mod stores;
@@ -9,6 +9,7 @@ use crate::core::win::{process_path, processes, shell_run};
 use crate::core::wipe::Freed;
 use crate::core::worker::{Status, Worker};
 use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::msg;
 use parking_lot::Mutex;
 use saves::Homes;
 use serde::{Deserialize, Serialize};
@@ -17,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 pub use stores::Game;
 
-/// Última lista montada. Detalhes e limpeza só aceitam jogos que estão nela.
+/// Last list built. Details and cleanup only accept games that are in it.
 static GAMES: Mutex<Vec<Game>> = Mutex::new(Vec::new());
 static SIZES: LazyLock<Worker<Sizes>> = LazyLock::new(Worker::default);
 
@@ -25,15 +26,15 @@ static SIZES: LazyLock<Worker<Sizes>> = LazyLock::new(Worker::default);
 pub struct Size {
     bytes: u64,
     files: u64,
-    /// Parte do total que está na Oficina Steam.
+    /// Part of the total that is in the Steam Workshop.
     workshop: u64,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Sizes {
-    /// Tamanho medido de cada jogo, pelo id.
+    /// Measured size of each game, by id.
     sizes: BTreeMap<String, Size>,
-    /// Jogo sendo medido agora.
+    /// Game being measured now.
     current: Option<String>,
 }
 
@@ -43,7 +44,7 @@ pub fn list(_: &Arc<Ctx>, _: ()) -> Res<Vec<Game>> {
     Ok(l)
 }
 
-/// Lista usada por outros módulos, sem refazer a busca a cada chamada.
+/// List used by other modules, without searching again on every call.
 pub fn games() -> Vec<Game> {
     let mut g = GAMES.lock();
     if g.is_empty() {
@@ -54,12 +55,12 @@ pub fn games() -> Vec<Game> {
 
 #[derive(Deserialize)]
 pub struct MeasureArgs {
-    /// Mede de novo todos os jogos, mesmo os já medidos.
+    /// Measures all the games again, even the ones already measured.
     #[serde(default)]
     force: bool,
 }
 
-/// Mede no disco a pasta de cada jogo que ainda não tem medida.
+/// Measures on disk the folder of each game that has no measurement yet.
 pub fn measure(_: &Arc<Ctx>, a: Option<MeasureArgs>) -> Res<Status<Sizes>> {
     let games = games();
     let mut old = SIZES.get();
@@ -105,7 +106,7 @@ pub struct IdArgs {
 }
 
 fn find(id: &str) -> Res<Game> {
-    games().into_iter().find(|g| g.id == id).ok_or_else(|| ApiError::invalid("Este jogo não está mais instalado."))
+    games().into_iter().find(|g| g.id == id).ok_or_else(|| ApiError::invalid(msg::library_gone()))
 }
 
 #[derive(Serialize)]
@@ -135,30 +136,31 @@ fn is_running(g: &Game) -> bool {
 #[derive(Deserialize)]
 pub struct CleanArgs {
     id: String,
-    /// Itens escolhidos, como vieram em `detail`.
+    /// Chosen items, as they came in `detail`.
     items: Vec<String>,
 }
 
 pub fn clean(_: &Arc<Ctx>, a: CleanArgs) -> Res<Freed> {
     let g = find(&a.id)?;
     if is_running(&g) {
-        return Err(ApiError::new(format!("Feche {} antes de limpar.", g.name)));
+        return Err(ApiError::new(msg::library_running(g.name)));
     }
     let freed = saves::clean(&saves::junk(&g, &Homes::real()), &a.items);
-    // O tamanho mudou: a próxima medição inclui este jogo.
+    // The size changed: the next measurement includes this game.
     SIZES.update(|s| {
         s.sizes.remove(&g.id);
     });
     Ok(freed)
 }
 
-/// Inicia pela loja. Quando ela não informa como, abre o programa do jogo, que chama a loja se precisar.
+/// Starts it through the store. When the store doesn't say how, opens the game's program, which calls the store if it
+/// needs to.
 pub fn launch(_: &Arc<Ctx>, a: IdArgs) -> Res<()> {
     let g = find(&a.id)?;
     let target = g
         .launch
         .clone()
         .or_else(|| saves::executables(&g).first().map(|p| p.to_string_lossy().into_owned()))
-        .ok_or_else(|| ApiError::unsupported("Não achei o programa que inicia este jogo. Abra pela loja."))?;
+        .ok_or_else(|| ApiError::unsupported(msg::library_no_program()))?;
     shell_run(&target, &g.launch_args)
 }

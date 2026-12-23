@@ -1,4 +1,4 @@
-//! Memória: latência por ponteiros encadeados e velocidade de leitura, gravação e cópia.
+//! Memory: latency through chained pointers and read, write and copy speed.
 
 use super::pool::Pool;
 use crate::core::load::has_avx2;
@@ -8,13 +8,13 @@ use std::arch::x86_64::*;
 use std::time::{Duration, Instant};
 
 const PAGE: usize = 4096;
-/// Distância entre dois elos. Duas linhas de cache, para o pré-carregamento de linha vizinha não ajudar.
+/// Distance between two links. Two cache lines, so that the prefetch of the neighboring line doesn't help.
 const STRIDE: usize = 128;
-/// Os elos são sorteados dentro de janelas de 1 MB: o processador não adivinha o próximo endereço e o custo de
-/// traduzir endereços virtuais quase não entra na conta.
+/// The links are drawn at random inside 1 MB windows: the processor doesn't guess the next address and the cost of
+/// translating virtual addresses hardly counts.
 const WINDOW: usize = 1 << 20;
 
-/// Memória alinhada a uma página.
+/// Memory aligned to a page.
 pub struct Buf {
     p: *mut u8,
     len: usize,
@@ -33,7 +33,7 @@ impl Buf {
         Self { p, len }
     }
     fn layout(len: usize) -> Layout {
-        Layout::from_size_align(len.max(PAGE), PAGE).expect("tamanho válido")
+        Layout::from_size_align(len.max(PAGE), PAGE).expect("valid size")
     }
     pub fn len(&self) -> usize {
         self.len
@@ -60,7 +60,7 @@ pub fn splitmix(x: &mut u64) -> u64 {
     z ^ (z >> 31)
 }
 
-/// Encadeia as linhas dos primeiros `bytes` em um ciclo único que passa por todas.
+/// Chains the lines of the first `bytes` into a single cycle that goes through them all.
 fn link(buf: &Buf, bytes: usize, seed: &mut u64) {
     let n = bytes / STRIDE;
     let mut order: Vec<u32> = (0..n as u32).collect();
@@ -71,12 +71,12 @@ fn link(buf: &Buf, bytes: usize, seed: &mut u64) {
     }
     let at = |i: u32| unsafe { buf.p.add(i as usize * STRIDE) as *mut usize };
     for (i, &a) in order.iter().enumerate() {
-        // SAFETY: todo índice é menor que `bytes / STRIDE`.
+        // SAFETY: every index is smaller than `bytes / STRIDE`.
         unsafe { *at(a) = at(order[(i + 1) % n]) as usize };
     }
 }
 
-/// Segue `loads` elos. Cada leitura só começa quando a anterior termina.
+/// Follows `loads` links. Each read only starts when the previous one ends.
 #[inline(never)]
 unsafe fn chase(mut p: *const usize, loads: usize) -> *const usize {
     for _ in 0..loads / 16 {
@@ -87,17 +87,17 @@ unsafe fn chase(mut p: *const usize, loads: usize) -> *const usize {
     std::hint::black_box(p)
 }
 
-/// Tamanhos medidos, em bytes: dois por oitava, de 16 KB até `max`.
+/// Sizes measured, in bytes: two per octave, from 16 KB up to `max`.
 fn sizes(max: usize) -> Vec<usize> {
     (0..).flat_map(|i| [16usize << (10 + i), 24 << (10 + i)]).take_while(|s| *s <= max).collect()
 }
 
-/// Latência em nanossegundos para blocos cada vez maiores. Chama `on` a cada ponto e para se ele devolver `false`.
+/// Latency in nanoseconds for larger and larger blocks. Calls `on` at each point and stops if it returns `false`.
 pub fn latency(max: usize, mut on: impl FnMut(usize, f64, f64) -> bool) {
     let buf = Buf::new(max);
     let mut seed = 0xA1CA_11E5;
     let mut guess = 1.5;
-    // Tira o processador do repouso antes de medir.
+    // Takes the processor out of idle before measuring.
     let t = Instant::now();
     while t.elapsed() < Duration::from_millis(80) {
         std::hint::spin_loop();
@@ -107,7 +107,7 @@ pub fn latency(max: usize, mut on: impl FnMut(usize, f64, f64) -> bool) {
         link(&buf, size, &mut seed);
         let nodes = size / STRIDE;
         let mut best = f64::MAX;
-        // SAFETY: os elos formam um ciclo dentro de `buf`.
+        // SAFETY: the links form a cycle inside `buf`.
         unsafe {
             let mut p = buf.p as *const usize;
             if size <= 64 << 20 {
@@ -150,7 +150,7 @@ macro_rules! kernels {
             out.iter().fold(0, |x, y| x | y)
         }
 
-        /// Gravação direta na RAM, sem ler antes a linha para o cache.
+        /// Direct write to RAM, without first reading the line into the cache.
         #[target_feature(enable = $feature)]
         unsafe fn $write(p: *mut u8, len: usize) {
             let v = $zero();
@@ -198,13 +198,13 @@ pub enum Op {
     Copy,
 }
 
-/// Velocidade em GB/s usando todas as threads e `total` bytes. A cópia conta os bytes lidos e os gravados.
+/// Speed in GB/s using every thread and `total` bytes. The copy counts the bytes read and the bytes written.
 pub fn bandwidth(pool: &Pool, total: usize, op: Op, cancelled: &dyn Fn() -> bool) -> f64 {
-    // Cada metade serve de origem ou destino na cópia.
+    // Each half serves as source or destination in the copy.
     let per = (total / pool.len()).next_multiple_of(2 * PAGE);
     let bufs: Vec<Mutex<Option<Buf>>> = (0..pool.len()).map(|_| Mutex::new(None)).collect();
     pool.run(&|i| {
-        // Quem usa a memória é quem a toca primeiro.
+        // Whoever uses the memory is the one who touches it first.
         let mut b = Buf::new(per);
         b.bytes_mut().fill(1);
         *bufs[i].lock() = Some(b);
@@ -217,8 +217,8 @@ pub fn bandwidth(pool: &Pool, total: usize, op: Op, cancelled: &dyn Fn() -> bool
         let t = Instant::now();
         pool.run(&|i| {
             let g = bufs[i].lock();
-            let b = g.as_ref().expect("memória reservada");
-            // SAFETY: tamanhos múltiplos de 4 KB e alinhados; o suporte a AVX2 foi conferido.
+            let b = g.as_ref().expect("memory reserved");
+            // SAFETY: sizes are multiples of 4 KB and aligned; AVX2 support was checked.
             unsafe {
                 match (op, avx) {
                     (Op::Read, true) => _ = std::hint::black_box(read_avx(b.p, per)),
@@ -240,7 +240,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn o_ciclo_passa_por_todos_os_elos() {
+    fn the_cycle_goes_through_every_link() {
         let bytes = 3 << 19;
         let b = Buf::new(bytes);
         link(&b, bytes, &mut 5);
@@ -249,12 +249,12 @@ mod tests {
         let mut p = start;
         for i in 1..=n {
             p = unsafe { *p as *const usize };
-            assert_eq!(p == start, i == n, "voltou ao início no elo {i} de {n}");
+            assert_eq!(p == start, i == n, "back to the start at link {i} of {n}");
         }
     }
 
     #[test]
-    fn tamanhos_crescentes() {
+    fn growing_sizes() {
         let s = sizes(1 << 20);
         assert_eq!(s[..4], [16 << 10, 24 << 10, 32 << 10, 48 << 10]);
         assert_eq!(*s.last().unwrap(), 1 << 20);
@@ -262,7 +262,7 @@ mod tests {
     }
 
     #[test]
-    fn copia_igual_nas_duas_versoes() {
+    fn the_copy_is_the_same_in_both_versions() {
         let mut a = Buf::new(PAGE);
         a.bytes_mut().iter_mut().enumerate().for_each(|(i, v)| *v = (i * 7) as u8);
         let b = Buf::new(PAGE);
@@ -279,7 +279,7 @@ mod tests {
     }
 
     #[test]
-    fn mede_latencia_e_banda() {
+    fn measures_latency_and_bandwidth() {
         let mut got = vec![];
         latency(256 << 10, |s, ns, p| {
             got.push((s, ns, p));

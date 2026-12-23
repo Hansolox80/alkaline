@@ -1,4 +1,4 @@
-//! Mantém as conexões e desenha os efeitos. Uma thread só, que dorme quando não há animação.
+//! Keeps the connections and draws the effects. A single thread, which sleeps when there is no animation.
 
 use super::chroma::{self, Chroma};
 use super::color::Rgb;
@@ -11,6 +11,7 @@ use crate::core::ip::is_listening;
 use crate::core::telemetry::Steady;
 use crate::core::win::processes;
 use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::{msg, Text};
 use parking_lot::{Condvar, Mutex};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
@@ -22,11 +23,11 @@ const PROBE: Duration = Duration::from_secs(5);
 const RETRY: Duration = Duration::from_secs(30);
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
 
-/// O que a pessoa escolheu, lido pelo motor a cada mudança.
+/// What the person chose, read by the engine at each change.
 #[derive(Clone, Default)]
 pub struct Plan {
     pub port: u16,
-    /// Usa o efeito gravado no componente quando ele existe.
+    /// Uses the effect stored in the component when it exists.
     pub hardware: bool,
     pub looks: BTreeMap<String, Choice>,
 }
@@ -34,7 +35,7 @@ pub struct Plan {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LinkState {
-    /// O programa não está aberto ou o servidor dele está desligado.
+    /// The program isn't open or its server is off.
     #[default]
     Absent,
     Connected,
@@ -44,21 +45,21 @@ pub enum LinkState {
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct LinkInfo {
     pub state: LinkState,
-    pub version: Option<String>,
-    pub error: Option<String>,
+    pub version: Option<Text>,
+    pub error: Option<Text>,
 }
 
-/// Situação publicada para a interface.
+/// State published for the interface.
 #[derive(Clone, Default)]
 pub struct Shared {
-    /// A primeira busca pelos programas terminou.
+    /// The first search for the programs has finished.
     pub probed: bool,
     pub links: HashMap<Source, LinkInfo>,
     pub parts: Vec<Part>,
-    /// Cor média enviada por último a cada componente.
+    /// Average color last sent to each component.
     pub now: HashMap<String, Rgb>,
-    pub errors: HashMap<String, String>,
-    /// Quadros enviados no último segundo.
+    pub errors: HashMap<String, Text>,
+    /// Frames sent in the last second.
     pub fps: u32,
 }
 
@@ -113,7 +114,7 @@ pub fn start(ctx: &Arc<Ctx>, plan: Plan) -> Res<()> {
     Ok(())
 }
 
-/// Espera a primeira busca, para a tela já mostrar o que foi encontrado.
+/// Waits for the first search, so that the screen already shows what was found.
 pub fn settle() {
     let t = Instant::now();
     while is_running() && !shared().probed && t.elapsed() < Duration::from_secs(3) {
@@ -121,7 +122,7 @@ pub fn settle() {
     }
 }
 
-/// Entrega a nova escolha ao motor. Sem motor ligado, não faz nada.
+/// Hands the new choice to the engine. With the engine off, does nothing.
 pub fn update(plan: Plan) {
     let mut c = CONTROL.lock();
     c.plan = plan;
@@ -129,9 +130,9 @@ pub fn update(plan: Plan) {
     WAKE.notify_all();
 }
 
-/// Devolve cada componente ao estado original, fecha as conexões e espera terminar.
+/// Returns each component to its original state, closes the connections and waits until it's done.
 pub fn stop() {
-    // O bloqueio segue até o fim para que ligar de novo espere a devolução terminar.
+    // The lock is held until the end so that turning on again waits for everything to be given back.
     let mut g = THREAD.lock();
     let Some(t) = g.take() else { return };
     CONTROL.lock().stop = true;
@@ -142,24 +143,24 @@ pub fn stop() {
 
 fn ask(job: Job) -> Res<()> {
     if !is_running() {
-        return Err(ApiError::new("Ligue o controle das luzes primeiro."));
+        return Err(ApiError::new(msg::rgb_off()));
     }
     let (tx, rx) = channel();
     CONTROL.lock().jobs.push((job, tx));
     WAKE.notify_all();
-    rx.recv_timeout(Duration::from_secs(12)).map_err(|_| ApiError::new("O programa de iluminação não respondeu."))?
+    rx.recv_timeout(Duration::from_secs(12)).map_err(|_| ApiError::new(msg::rgb_silent()))?
 }
 
 pub fn resize(key: String, zone: usize, leds: u32) -> Res<()> {
     ask(Job::Resize { key, zone, leds })
 }
 
-/// Procura os programas e componentes de novo, agora.
+/// Looks for the programs and components again, now.
 pub fn refresh() -> Res<()> {
     ask(Job::Refresh)
 }
 
-/// Um componente em controle e o que ele recebeu por último.
+/// A component under control and the last thing it received.
 #[derive(Default)]
 struct Held {
     colors: Vec<Rgb>,
@@ -174,7 +175,7 @@ struct Engine {
     icue: Option<Icue>,
     chroma: Option<Chroma>,
     held: HashMap<String, Held>,
-    /// Quando tentar de novo um programa que falhou.
+    /// When to try a program that failed again.
     again: HashMap<Source, Instant>,
     plan: Plan,
     started: Instant,
@@ -221,7 +222,7 @@ fn run(ctx: &Arc<Ctx>) {
                     e.again.clear();
                     probe = Instant::now();
                 }
-                // Uma escolha nova merece outra tentativa no componente que recusou a anterior.
+                // A new choice deserves another try on the component that refused the previous one.
                 e.held.values_mut().for_each(|h| h.failed = None);
             }
             std::mem::take(&mut c.jobs)
@@ -248,7 +249,7 @@ fn run(ctx: &Arc<Ctx>) {
     e.close();
     let left = std::mem::take(&mut CONTROL.lock().jobs);
     for (_, reply) in left {
-        let _ = reply.send(Err(ApiError::new("O controle das luzes foi desligado.")));
+        let _ = reply.send(Err(ApiError::new(msg::rgb_turned_off())));
     }
     publish(|s| *s = Shared::default());
 }
@@ -297,19 +298,19 @@ impl Engine {
             }
             let r = match source {
                 Source::Openrgb => OpenRgb::open(self.plan.port, self.ctx.paths.file("rgb_original.json"))
-                    .map(|l| (format!("protocolo {}", l.version()), self.openrgb = Some(l)).0),
-                Source::Icue => Icue::open().map(|(l, v)| (v, self.icue = Some(l)).0),
-                Source::Chroma => Chroma::open().map(|(l, v)| (v, self.chroma = Some(l)).0),
+                    .map(|l| (msg::rgb_protocol(l.version()), self.openrgb = Some(l)).0),
+                Source::Icue => Icue::open().map(|(l, v)| (Text::Plain(v), self.icue = Some(l)).0),
+                Source::Chroma => Chroma::open().map(|(l, v)| (Text::Plain(v), self.chroma = Some(l)).0),
             };
             if r.is_err() {
-                // Uma tentativa pode demorar segundos: insistir travaria a animação dos outros.
+                // One attempt can take seconds: insisting would freeze the animation of the others.
                 self.again.insert(source, Instant::now() + RETRY);
             }
             self.report(source, r);
         }
     }
 
-    fn report(&mut self, source: Source, r: Res<String>) {
+    fn report(&mut self, source: Source, r: Res<Text>) {
         let info = match r {
             Ok(v) => LinkInfo { state: LinkState::Connected, version: Some(v), error: None },
             Err(e) => {
@@ -330,7 +331,7 @@ impl Engine {
         });
     }
 
-    /// Solta uma conexão. Com erro, ele aparece na tela até a próxima tentativa.
+    /// Drops a connection. With an error, it shows on the screen until the next attempt.
     fn drop_link(&mut self, source: Source, error: Option<ApiError>) {
         let prefix = format!("{}:", source.id());
         self.held.retain(|k, _| !k.starts_with(&prefix));
@@ -339,7 +340,7 @@ impl Engine {
             Source::Icue => self.icue = None,
             Source::Chroma => self.chroma = None,
         }
-        self.report(source, Err(error.unwrap_or_else(|| ApiError::new("Desconectado."))));
+        self.report(source, Err(error.unwrap_or_else(|| ApiError::new(msg::rgb_disconnected()))));
     }
 
     fn keep_alive(&mut self) {
@@ -371,15 +372,15 @@ impl Engine {
     fn job(&mut self, job: Job) -> Res<()> {
         match job {
             Job::Resize { key, zone, leds } => {
-                let l = self.openrgb.as_mut().ok_or_else(|| ApiError::new("O OpenRGB não está conectado."))?;
+                let l = self.openrgb.as_mut().ok_or_else(|| ApiError::new(msg::openrgb_not_connected()))?;
                 let i = l.parts().iter().position(|p| p.key == key);
-                l.resize(i.ok_or_else(|| ApiError::invalid("Este componente não está mais conectado."))?, zone, leds)?;
+                l.resize(i.ok_or_else(|| ApiError::invalid(msg::rgb_part_gone()))?, zone, leds)?;
                 self.held.retain(|k, _| !k.starts_with("openrgb:"));
                 self.list();
                 Ok(())
             }
             Job::Refresh => {
-                // Reabre só o que não está em uso: as conexões atuais continuam valendo.
+                // Reopens only what isn't in use: the current connections are still valid.
                 self.again.clear();
                 self.connect();
                 self.keep_alive();
@@ -388,7 +389,7 @@ impl Engine {
         }
     }
 
-    /// Lê os sensores que algum efeito usa, com transição suave entre as leituras.
+    /// Reads the sensors used by some effect, with a smooth transition between readings.
     fn read(&mut self) {
         let uses = |e: &[Effect]| {
             let all = self.plan.looks.values().flat_map(|c| c.zones.values().chain(std::iter::once(&c.look)));
@@ -402,7 +403,7 @@ impl Engine {
                 self.steady = Some(self.ctx.hub.steady());
             }
             let s = self.ctx.hub.latest();
-            // Chega a 90% do novo valor em cerca de 1,5 s.
+            // Reaches 90% of the new value in about 1.5 s.
             let k = 1.0 - (-self.eased.elapsed().as_secs_f32() / 0.65).exp();
             let i = &mut self.inputs;
             i.cpu_temp = ease(i.cpu_temp, s.cpu.temp.get().map(|v| v as f32), k);
@@ -413,7 +414,7 @@ impl Engine {
         }
         if audio {
             let peak = self.meter.get_or_insert_with(Meter::open).peak().map(loudness);
-            // Sobe na hora e desce em cerca de um quarto de segundo.
+            // Rises right away and falls in about a quarter of a second.
             let fall = 1.0 - (-self.eased.elapsed().as_secs_f32() / 0.12).exp();
             self.inputs.audio = match (self.inputs.audio, peak) {
                 (Some(a), Some(b)) if b < a => ease(Some(a), Some(b), fall),
@@ -425,7 +426,7 @@ impl Engine {
         self.eased = Instant::now();
     }
 
-    /// Envia o que mudou e devolve quando desenhar de novo.
+    /// Sends what changed and returns when to draw again.
     fn step(&mut self) -> Option<Instant> {
         self.read();
         let plan = self.plan.clone();
@@ -456,12 +457,12 @@ impl Engine {
     fn close(&mut self) {
         for l in self.links() {
             l.close();
-            log::add(l.source(), "Controle devolvido e conexão fechada.");
+            log::add(l.source(), msg::rgb_log_released());
         }
     }
 }
 
-/// Calcula as cores de um componente, com a escolha própria de cada zona.
+/// Calculates the colors of a component, with the own choice of each zone.
 fn compose(p: &Part, c: &Choice, now: &Inputs, out: &mut Vec<Rgb>) {
     out.clear();
     if c.zones.is_empty() {
@@ -474,7 +475,7 @@ fn compose(p: &Part, c: &Choice, now: &Inputs, out: &mut Vec<Rgb>) {
     out.resize(p.pos.len(), Rgb::BLACK);
 }
 
-/// Percorre os componentes de um programa. Um erro aqui derruba a conexão; recusas de um componente ficam nele.
+/// Goes through the components of a program. An error here drops the connection; refusals of a component stay with it.
 fn draw(
     link: &mut dyn Link,
     plan: &Plan,
@@ -509,7 +510,7 @@ fn draw(
         } else {
             compose(p, choice, now, buffer);
             h.native = None;
-            // Trocar o modo inteiro a cada quadro pesa mais que mandar só as cores.
+            // Changing the whole mode at each frame costs more than sending just the colors.
             let pace = if p.ability == Ability::Single { Duration::from_millis(100) } else { link.pace() };
             if let Some(period) = choice.period() {
                 let at = Instant::now() + period.max(pace);
@@ -535,9 +536,9 @@ fn draw(
                     s.errors.remove(&key);
                 });
             }
-            // Só este componente recusou.
+            // Only this component refused.
             Err(e) if e.code == "unsupported" => {
-                log::add(link.source(), format!("{}: {}", link.parts()[i].name, e.message));
+                log::add(link.source(), Text::join(&[link.parts()[i].name.clone(), e.message.clone()], ": "));
                 h.failed = Some(Instant::now());
                 publish(|s| drop(s.errors.insert(key.clone(), e.message)));
             }
@@ -552,7 +553,7 @@ mod tests {
     use super::super::PartZone;
     use super::*;
 
-    /// Programa de mentira que anota o que recebeu.
+    /// A pretend program that writes down what it received.
     #[derive(Default)]
     struct Spy {
         parts: Vec<Part>,
@@ -571,7 +572,7 @@ mod tests {
         }
         fn paint(&mut self, part: usize, colors: &[Rgb]) -> Res<()> {
             if self.refuse {
-                return Err(ApiError::unsupported("Não aceito."));
+                return Err(ApiError::unsupported("Not accepted."));
             }
             self.painted.push((part, colors.to_vec()));
             Ok(())
@@ -620,7 +621,7 @@ mod tests {
     }
 
     #[test]
-    fn cor_fixa_vai_uma_vez_e_o_resto_fica_intocado() {
+    fn a_fixed_color_goes_once_and_the_rest_stays_untouched() {
         let mut l = Spy {
             parts: vec![part("a", Ability::PerLed, &[3]), part("b", Ability::PerLed, &[2])],
             ..Default::default()
@@ -630,14 +631,14 @@ mod tests {
         assert!(go(&mut l, &p, &mut held).is_none());
         go(&mut l, &p, &mut held);
         assert_eq!(l.painted, vec![(0, vec![Rgb::new(10, 20, 30); 3])]);
-        // Sem escolha, o componente volta ao original uma única vez.
+        // Without a choice, the component goes back to the original only once.
         go(&mut l, &Plan::default(), &mut held);
         go(&mut l, &Plan::default(), &mut held);
         assert_eq!(l.released, vec![0]);
     }
 
     #[test]
-    fn zona_com_escolha_propria() {
+    fn a_zone_with_its_own_choice() {
         let mut l = Spy { parts: vec![part("a", Ability::PerLed, &[1, 2])], ..Default::default() };
         let mut p = plan("a", Look { color: Rgb::new(255, 0, 0), brightness: 100, ..Default::default() });
         let blue = Look { color: Rgb::new(0, 0, 255), brightness: 100, ..Default::default() };
@@ -648,7 +649,7 @@ mod tests {
     }
 
     #[test]
-    fn efeito_do_componente_quando_a_memoria_grava_sempre() {
+    fn the_component_effect_when_the_memory_always_saves() {
         let mut l = Spy { parts: vec![part("a", Ability::Slow, &[4])], ..Default::default() };
         let mut held = HashMap::new();
         let p = plan("a", Look { effect: Effect::Breathing, ..Default::default() });
@@ -660,22 +661,22 @@ mod tests {
     }
 
     #[test]
-    fn animacao_pede_o_proximo_quadro() {
+    fn an_animation_asks_for_the_next_frame() {
         let mut l = Spy { parts: vec![part("a", Ability::PerLed, &[4])], ..Default::default() };
         let p = plan("a", Look { effect: Effect::Rainbow, ..Default::default() });
-        let next = go(&mut l, &p, &mut HashMap::new()).expect("próximo quadro");
+        let next = go(&mut l, &p, &mut HashMap::new()).expect("next frame");
         let wait = next.saturating_duration_since(Instant::now());
         assert!(wait <= Duration::from_millis(45) && wait >= Duration::from_millis(20), "{wait:?}");
         assert!(l.native.is_empty());
     }
 
     #[test]
-    fn recusa_de_um_componente_nao_derruba_a_conexao() {
+    fn the_refusal_of_one_component_does_not_drop_the_connection() {
         let mut l = Spy { parts: vec![part("recusa", Ability::PerLed, &[1])], refuse: true, ..Default::default() };
         let mut held = HashMap::new();
         let p = plan("recusa", Look::default());
         go(&mut l, &p, &mut held);
-        assert_eq!(shared().errors.get("recusa").map(String::as_str), Some("Não aceito."));
+        assert_eq!(shared().errors.get("recusa").map(String::as_str), Some("Not accepted."));
         assert!(held["recusa"].failed.is_some());
         publish(|s| drop(s.errors.remove("recusa")));
     }

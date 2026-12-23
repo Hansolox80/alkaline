@@ -1,5 +1,5 @@
-//! Leitura direta de mouse e teclado (Raw Input), para medir o que o navegador não enxerga: taxa real de
-//! leitura, cliques duplicados por desgaste e todas as teclas, inclusive as que o Windows reserva.
+//! Direct reading of mouse and keyboard (Raw Input), to measure what the browser can't see: real polling rate, clicks
+//! duplicated by wear, and every key, including the ones that Windows reserves.
 
 mod keyboard;
 mod mouse;
@@ -8,6 +8,7 @@ use crate::core::lease::Leased;
 use crate::core::sys::display::{self, Monitor};
 use crate::core::win::{qpc, qpc_freq};
 use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::msg;
 use parking_lot::{Condvar, Mutex};
 use serde::Deserialize;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -25,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 struct Shared {
     mouse: Mutex<mouse::Meter>,
     keys: Mutex<keyboard::Meter>,
-    /// Avisa quem espera por teclas novas.
+    /// Wakes up whoever is waiting for new keys.
     typed: Condvar,
 }
 
@@ -49,8 +50,7 @@ impl Live {
             let _ = tx.send(open());
             pump(&s, &q);
         })?;
-        rx.recv_timeout(Duration::from_secs(3))
-            .map_err(|_| ApiError::new("O Windows não liberou a leitura direta"))??;
+        rx.recv_timeout(Duration::from_secs(3)).map_err(|_| ApiError::new(msg::raw_input_refused()))??;
         Ok(Self { shared, thread, stop })
     }
 }
@@ -64,7 +64,7 @@ impl Drop for Live {
     }
 }
 
-/// Registra mouse e teclado em uma janela só de mensagens. O fim da thread desfaz o registro.
+/// Registers mouse and keyboard on a message-only window. The end of the thread undoes the registration.
 unsafe fn open() -> Res<()> {
     let inst = GetModuleHandleW(None)?;
     let h: HWND = CreateWindowExW(
@@ -117,7 +117,7 @@ unsafe fn pump(s: &Shared, stop: &AtomicBool) {
             RIM_TYPEKEYBOARD => {
                 let d = &raw.data.keyboard;
                 let has = |f: u32| d.Flags as u32 & f != 0;
-                // E0 marca as teclas estendidas; E1, só a Pause, que de outra forma pareceria o Ctrl.
+                // E0 marks the extended keys; E1, only Pause, which would otherwise look like Ctrl.
                 let prefix = if has(RI_KEY_E0) {
                     0xE000
                 } else if has(RI_KEY_E1) {
@@ -125,7 +125,7 @@ unsafe fn pump(s: &Shared, stop: &AtomicBool) {
                 } else {
                     0
                 };
-                // 0xFF são prefixos que o Windows insere em teclas especiais.
+                // 0xFF are prefixes that Windows inserts in special keys.
                 if d.MakeCode != 0 && d.VKey != 0xFF {
                     s.keys.lock().event(d.MakeCode | prefix, has(RI_KEY_BREAK), ms);
                     s.typed.notify_all();
@@ -133,7 +133,7 @@ unsafe fn pump(s: &Shared, stop: &AtomicBool) {
             }
             _ => {}
         }
-        // Obrigatório para WM_INPUT em primeiro plano liberar o buffer.
+        // Required for a foreground WM_INPUT to release its buffer.
         DefWindowProcW(m.hwnd, m.message, m.wParam, m.lParam);
     }
 }
@@ -159,7 +159,7 @@ pub fn mouse_reset(_: &Arc<Ctx>, _: ()) -> Res<()> {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub struct KeysArgs {
-    /// Último evento recebido. A resposta espera até haver um mais novo (ou 1 s).
+    /// Last event received. The answer waits until there is a newer one (or 1 s).
     since: u64,
     wait: bool,
 }
@@ -189,18 +189,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn abre_e_encerra_a_leitura() {
+    fn opens_and_closes_the_reading() {
         let l = Live::start().unwrap();
         assert_ne!(l.thread.load(Ordering::SeqCst), 0);
         let s = l.shared.clone();
         drop(l);
-        // A thread solta a sua cópia ao terminar.
+        // The thread drops its copy when it ends.
         for _ in 0..100 {
             if Arc::strong_count(&s) == 1 {
                 return;
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        panic!("a thread de leitura não encerrou");
+        panic!("the reading thread didn't end");
     }
 }

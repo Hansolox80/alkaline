@@ -1,4 +1,4 @@
-//! Painel remoto: o celular na mesma rede e um display na porta serial. Os dois nascem desligados.
+//! Remote dashboard: the phone on the same network and a display on the serial port. Both start turned off.
 
 mod data;
 mod display;
@@ -9,6 +9,7 @@ use crate::core::rollback::Change;
 use crate::core::serial::{self, Port};
 use crate::core::sys::firewall::{self, Access};
 use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::msg;
 use parking_lot::Mutex;
 use qrcode::{Color, EcLevel, QrCode};
 use serde::{Deserialize, Serialize};
@@ -17,7 +18,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const MODULE: &str = "remote";
-/// Velocidades aceitas pelos microcontroladores comuns.
+/// Speeds accepted by common microcontrollers.
 const BAUDS: [u32; 7] = [9_600, 19_200, 38_400, 57_600, 115_200, 230_400, 921_600];
 
 pub fn start(ctx: &Arc<Ctx>) {
@@ -35,7 +36,7 @@ pub fn stop() {
     display::stop();
 }
 
-/// Desenho do QR Code: caminho SVG com um quadrado por módulo.
+/// Drawing of the QR code: an SVG path with one square per module.
 #[derive(Serialize)]
 struct Qr {
     size: usize,
@@ -61,16 +62,16 @@ fn qr(text: &str) -> Option<Qr> {
 
 #[derive(Serialize)]
 struct Address {
-    /// Nome da conexão no Windows, como "Wi-Fi".
+    /// Name of the connection in Windows, such as "Wi-Fi".
     name: String,
     kind: &'static str,
     url: String,
     qr: Option<Qr>,
 }
 
-/// A conexão usada para a internet vem primeiro, depois as que têm roteador.
+/// The connection used for the internet comes first, then the ones that have a router.
 fn ranked(mut l: Vec<Adapter>, main: Option<u32>) -> Vec<Adapter> {
-    // 169.254.x.x é o endereço que o Windows inventa quando a rede não respondeu.
+    // 169.254.x.x is the address that Windows makes up when the network didn't respond.
     l.retain(|a| !a.ip.is_link_local());
     l.sort_by_key(|a| (main != Some(a.index), a.gateway.is_none()));
     l
@@ -84,7 +85,7 @@ struct Phone {
     restore_on_start: bool,
     addresses: Vec<Address>,
     clients: Vec<panel::Client>,
-    /// `null` = o Windows não informou.
+    /// `null` = Windows didn't say.
     firewall: Option<Access>,
 }
 
@@ -96,7 +97,7 @@ struct Display {
     restore_on_start: bool,
     ports: Vec<Port>,
     bauds: [u32; 7],
-    /// `null` = desligado.
+    /// `null` = off.
     live: Option<display::Live>,
 }
 
@@ -106,7 +107,7 @@ pub struct Status {
     display: Display,
 }
 
-/// Ler as regras do firewall leva alguns décimos de segundo; o resultado vale por 5 s.
+/// Reading the firewall rules takes a few tenths of a second; the result is valid for 5 s.
 fn firewall_now(port: u16, fresh: bool) -> Option<Access> {
     static LAST: Mutex<Option<(Instant, u16, Option<Access>)>> = Mutex::new(None);
     let mut g = LAST.lock();
@@ -127,7 +128,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
         ranked(ip::adapters(), ip::default_adapter().map(|a| a.index))
             .into_iter()
             .map(|a| {
-                // O código vai depois do #: o navegador não o manda na requisição nem o grava em registros de servidor.
+                // The code goes after the #: the browser doesn't send it in the request or write it to server logs.
                 let url = format!("http://{}:{}/#{}", a.ip, c.remote.port, c.remote.code);
                 Address { name: a.name, kind: a.kind, qr: qr(&url), url }
             })
@@ -160,7 +161,7 @@ pub struct OnArgs {
     on: bool,
 }
 
-/// 128 bits do gerador do Windows. Vale até a pessoa pedir outro.
+/// 128 bits from Windows' generator. Valid until the person asks for another one.
 fn new_code() -> Res<String> {
     let mut b = [0u8; 16];
     crate::core::win::random(&mut b)?;
@@ -193,9 +194,9 @@ pub struct ConfigArgs {
 pub fn config(ctx: &Arc<Ctx>, a: ConfigArgs) -> Res<Status> {
     if let Some(port) = a.port {
         if port < 1024 {
-            return Err(ApiError::invalid("Use uma porta de 1024 a 65535."));
+            return Err(ApiError::invalid(msg::remote_bad_port()));
         }
-        // Com o painel ligado, a porta nova precisa funcionar antes de ser salva.
+        // With the dashboard on, the new port has to work before it's saved.
         if let Some(old) = panel::port().filter(|p| *p != port) {
             if let Err(e) = panel::start(ctx, port) {
                 panel::start(ctx, old)?;
@@ -210,18 +211,18 @@ pub fn config(ctx: &Arc<Ctx>, a: ConfigArgs) -> Res<Status> {
     status(ctx, ())
 }
 
-/// Troca o código: quem tinha o antigo é desconectado e precisa ler o novo QR Code.
+/// Changes the code: whoever had the old one is disconnected and has to scan the new QR code.
 pub fn renew(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     let code = new_code()?;
     ctx.update_config(|c| c.remote.code = code)?;
     status(ctx, ())
 }
 
-/// Cria a regra no Firewall do Windows. Aparece em "Restaurar" e pode ser desfeita.
+/// Creates the rule in Windows Firewall. It shows up in "Restore" and can be undone.
 pub fn allow(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
-    ctx.require_admin("Liberar o painel no Firewall do Windows")?;
+    ctx.require_admin(msg::remote_firewall_admin())?;
     let exe = std::env::current_exe()?.to_string_lossy().into_owned();
-    ctx.rollback.apply(MODULE, "Painel remoto liberado no Firewall do Windows", Change::firewall(&exe)?)?;
+    ctx.rollback.apply(MODULE, msg::remote_firewall(), Change::firewall(&exe)?)?;
     firewall_now(ctx.config().remote.port, true);
     status(ctx, ())
 }
@@ -241,10 +242,10 @@ pub struct DisplayArgs {
 
 pub fn display(ctx: &Arc<Ctx>, a: DisplayArgs) -> Res<Status> {
     if a.port.as_ref().is_some_and(|p| serial::number(p).is_none()) {
-        return Err(ApiError::invalid("Escolha uma porta COM."));
+        return Err(ApiError::invalid(msg::remote_no_com()));
     }
     if a.baud.is_some_and(|b| !BAUDS.contains(&b)) {
-        return Err(ApiError::invalid("Velocidade fora da lista."));
+        return Err(ApiError::invalid(msg::remote_bad_baud()));
     }
     let c = ctx.update_config(|c| {
         c.serial.port = a.port.unwrap_or(std::mem::take(&mut c.serial.port));
@@ -253,7 +254,7 @@ pub fn display(ctx: &Arc<Ctx>, a: DisplayArgs) -> Res<Status> {
     })?;
     if a.on.unwrap_or(display::live().is_some()) {
         if c.serial.port.is_empty() {
-            return Err(ApiError::invalid("Escolha a porta do display antes de ligar."));
+            return Err(ApiError::invalid(msg::remote_no_display()));
         }
         display::start(ctx, &c.serial.port, c.serial.baud);
     } else {

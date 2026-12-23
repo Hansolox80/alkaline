@@ -1,4 +1,4 @@
-//! Operações do Windows que podem ser desfeitas. Usadas pelo motor de rollback e pelos módulos.
+//! Windows operations that can be undone. Used by the rollback engine and by the modules.
 
 pub mod devices;
 pub mod display;
@@ -16,9 +16,10 @@ pub mod wua;
 pub use protected::{is_protected, is_windows_process};
 
 use super::error::{ApiError, Res};
+use crate::i18n::msg;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
-/// Executa código COM em uma thread MTA descartável.
+/// Runs COM code on a disposable MTA thread.
 pub fn with_com<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static) -> Res<T> {
     std::thread::spawn(move || unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
@@ -27,5 +28,5 @@ pub fn with_com<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static) 
         r
     })
     .join()
-    .map_err(|_| ApiError::new("Falha interna ao acessar o COM"))?
+    .map_err(|_| ApiError::new(msg::com_failed()))?
 }

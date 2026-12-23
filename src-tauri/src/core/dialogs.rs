@@ -1,7 +1,8 @@
-//! Diálogos nativos de abrir/salvar. Rodam em thread STA própria para não travar a janela.
+//! Native open and save dialogs. They run on their own STA thread so they don't freeze the window.
 
 use super::error::{ApiError, Res};
 use super::win::{pwstr, wide};
+use crate::i18n::{msg, Text};
 use std::path::PathBuf;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
@@ -16,11 +17,11 @@ use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 pub enum Pick {
     Save { default_name: String, ext: String },
-    Open { label: String, pattern: String },
+    Open { label: Text, pattern: String },
     Folder,
 }
 
-/// `Ok(None)` quando o usuário cancela.
+/// `Ok(None)` when the person cancels.
 pub fn pick(what: Pick) -> Res<Option<PathBuf>> {
     let owner = unsafe { GetForegroundWindow() }.0 as isize;
     std::thread::spawn(move || unsafe {
@@ -30,7 +31,7 @@ pub fn pick(what: Pick) -> Res<Option<PathBuf>> {
         r
     })
     .join()
-    .map_err(|_| ApiError::new("O diálogo de arquivo falhou"))?
+    .map_err(|_| ApiError::new(msg::dialog_failed()))?
 }
 
 unsafe fn show(what: Pick, owner: HWND) -> Res<Option<PathBuf>> {
@@ -40,7 +41,7 @@ unsafe fn show(what: Pick, owner: HWND) -> Res<Option<PathBuf>> {
     };
     let dlg: IFileDialog = CoCreateInstance(clsid, None, CLSCTX_INPROC_SERVER)?;
     let mut opts = dlg.GetOptions()? | FOS_FORCEFILESYSTEM;
-    // As strings precisam viver até o fim do Show.
+    // The strings have to live until Show ends.
     let mut keep: Vec<Vec<u16>> = vec![];
     match &what {
         Pick::Save { default_name, ext } => {
@@ -56,7 +57,7 @@ unsafe fn show(what: Pick, owner: HWND) -> Res<Option<PathBuf>> {
             }])?;
         }
         Pick::Open { label, pattern } => {
-            keep.push(wide(label));
+            keep.push(wide(&label.to_string()));
             keep.push(wide(pattern));
             dlg.SetFileTypes(&[COMDLG_FILTERSPEC {
                 pszName: PCWSTR(keep[0].as_ptr()),

@@ -1,9 +1,10 @@
-//! Porta serial (COM): lista as portas presentes e escreve nelas.
+//! Serial port (COM): lists the ports that are present and writes to them.
 
 use super::error::{ApiError, Res};
 use super::reg::{self, Hive};
 use super::sys::devices;
 use super::win::{wide, Handle};
+use crate::i18n::msg;
 use serde::Serialize;
 use windows::core::PCWSTR;
 use windows::Win32::Devices::Communication::*;
@@ -23,7 +24,7 @@ pub struct Port {
     pub label: Option<String>,
 }
 
-/// Portas presentes agora, em ordem numérica.
+/// Ports present right now, in numeric order.
 pub fn ports() -> Vec<Port> {
     let known: Vec<(u32, String)> = devices::instance_ids(None, Some(&GUID_DEVCLASS_PORTS), true)
         .iter()
@@ -54,8 +55,8 @@ fn clean(label: &str, port: &str) -> String {
     label.replace(&format!("({port})"), "").trim().to_string()
 }
 
-/// Campos de bits do `DCB`. DTR e RTS ficam ligados: placas com USB próprio só leem com DTR, e o ESP32 reinicia quando
-/// só um dos dois está ligado.
+/// Bit fields of the `DCB`. DTR and RTS stay on: boards with native USB only read with DTR, and the ESP32 restarts when
+/// only one of them is on.
 const BINARY: u32 = 1;
 const DTR_ON: u32 = 1 << 4;
 const RTS_ON: u32 = 1 << 12;
@@ -63,9 +64,9 @@ const RTS_ON: u32 = 1 << 12;
 pub struct Serial(Handle);
 
 impl Serial {
-    /// 8 bits, sem paridade, 1 bit de parada.
+    /// 8 bits, no parity, 1 stop bit.
     pub fn open(port: &str, baud: u32) -> Res<Self> {
-        number(port).ok_or_else(|| ApiError::invalid("Escolha uma porta COM."))?;
+        number(port).ok_or_else(|| ApiError::invalid(msg::serial_choose()))?;
         let path = wide(&format!(r"\\.\{port}"));
         unsafe {
             let h = CreateFileW(
@@ -79,11 +80,11 @@ impl Serial {
             )
             .map_err(|e| {
                 if e.code() == ERROR_FILE_NOT_FOUND.to_hresult() {
-                    ApiError::new(format!("A {port} não está conectada."))
+                    ApiError::new(msg::serial_missing(port))
                 } else if e.code() == ERROR_ACCESS_DENIED.to_hresult() {
-                    ApiError::new(format!("Outro programa está usando a {port}."))
+                    ApiError::new(msg::serial_busy(port))
                 } else {
-                    ApiError::from(e).context(&format!("A {port} não abriu"))
+                    ApiError::from(e).context(&msg::serial_not_opened(port))
                 }
             })?;
             let h = Handle(h);
@@ -94,8 +95,7 @@ impl Serial {
             dcb.Parity = NOPARITY;
             dcb.StopBits = ONESTOPBIT;
             dcb._bitfield = BINARY | DTR_ON | RTS_ON;
-            SetCommState(h.0, &dcb)
-                .map_err(|e| ApiError::from(e).context(&format!("A {port} não aceita {baud} bauds")))?;
+            SetCommState(h.0, &dcb).map_err(|e| ApiError::from(e).context(&msg::serial_baud(port, baud)))?;
             let t =
                 COMMTIMEOUTS { ReadIntervalTimeout: u32::MAX, WriteTotalTimeoutConstant: 1000, ..Default::default() };
             SetCommTimeouts(h.0, &t)?;
@@ -107,8 +107,8 @@ impl Serial {
         let mut n = 0;
         match unsafe { WriteFile(self.0.raw(), Some(data), Some(&mut n), None) } {
             Ok(()) if n as usize == data.len() => Ok(()),
-            Err(e) if e.code() != ERROR_SEM_TIMEOUT.to_hresult() => Err(ApiError::new("A porta foi desconectada.")),
-            _ => Err(ApiError::new("O aparelho não recebeu os dados a tempo.")),
+            Err(e) if e.code() != ERROR_SEM_TIMEOUT.to_hresult() => Err(ApiError::new(msg::serial_unplugged())),
+            _ => Err(ApiError::new(msg::serial_timeout())),
         }
     }
 }
@@ -118,7 +118,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nomes_de_porta() {
+    fn port_names() {
         assert_eq!(number("COM3"), Some(3));
         assert_eq!(number("com12"), Some(12));
         assert_eq!(number("COM0"), None);
@@ -129,7 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn porta_ausente_tem_mensagem_clara() {
+    fn a_missing_port_has_a_clear_message() {
         let _ = ports();
         let e = Serial::open("COM213", 115_200).err().unwrap();
         assert!(e.message.contains("COM213"), "{}", e.message);

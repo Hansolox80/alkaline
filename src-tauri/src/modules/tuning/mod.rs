@@ -1,11 +1,13 @@
-//! Limite de energia (ou de clock) da placa de vídeo.
+//! Power (or clock) limit of the graphics card.
 //!
-//! O driver esquece o limite quando o PC reinicia. Com "manter", o alkaline aplica de novo ao abrir em modo completo.
+//! The driver forgets the limit when the PC restarts. With "keep", alkaline applies it again when it opens in Full
+//! Mode.
 
 use crate::core::gpuctl::{self, GpuCtl, Preset, Unit};
 use crate::core::paths::{read_json, write_json};
 use crate::core::rollback::{Change, Entry};
 use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::msg;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -14,17 +16,17 @@ use std::time::Duration;
 
 const MODULE: &str = "tuning";
 const FILE: &str = "tuning.json";
-/// Na inicialização do Windows, o driver da placa pode demorar a responder.
+/// When Windows starts, the card's driver may take a while to respond.
 const SETTLE: Duration = Duration::from_secs(8);
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Store {
-    /// Limites que devem voltar a valer depois de reiniciar, por placa.
+    /// Limits that must be back in effect after a restart, by card.
     keep: BTreeMap<String, Kept>,
 }
 
-/// A unidade acompanha o valor: um driver novo pode passar a recusar watts, e 120 W não podem virar 120 MHz.
+/// The unit goes with the value: a new driver may start refusing watts, and 120 W can't turn into 120 MHz.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 struct Kept {
     value: f64,
@@ -40,7 +42,7 @@ fn store(ctx: &Ctx) -> Store {
 #[derive(Serialize)]
 pub struct Level {
     id: Preset,
-    /// Valor na unidade da placa. No padrão, o próprio valor de fábrica.
+    /// Value in the card's unit. At the default, the factory value itself.
     value: f64,
 }
 
@@ -50,10 +52,10 @@ pub struct Row {
     #[serde(flatten)]
     ctl: GpuCtl,
     levels: Vec<Level>,
-    /// O limite em vigor foi aplicado por esta tela.
+    /// The limit in effect was applied by this screen.
     changed: bool,
     keep: bool,
-    /// Quem controla o limite agora, quando não é esta tela.
+    /// Who controls the limit now, when it isn't this screen.
     held_by: Option<&'static str>,
 }
 
@@ -65,7 +67,7 @@ fn holder(module: &str) -> Option<&'static str> {
     }
 }
 
-/// Alteração mais nova, ainda em vigor, no limite desta placa.
+/// Newest change, still in effect, to the limit of this card.
 fn latest(ctx: &Ctx, key: &str) -> Option<Entry> {
     ctx.rollback
         .list()
@@ -73,7 +75,7 @@ fn latest(ctx: &Ctx, key: &str) -> Option<Entry> {
         .find(|e| e.is_active() && matches!(&e.change, Change::GpuLimit { gpu, .. } if gpu == key))
 }
 
-/// Consulta as placas. Em notebooks híbridos isso acorda a GPU dedicada, por isso só acontece com a tela aberta.
+/// Queries the cards. On hybrid laptops this wakes the dedicated GPU, so it only happens with the screen open.
 pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Row>> {
     let keep = store(ctx).keep;
     Ok(gpuctl::list()?
@@ -86,7 +88,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Row>> {
                     .filter(|p| *p == Preset::Standard || p.value(l).is_some())
                     .map(|id| Level { id, value: id.value(l).unwrap_or(l.default) })
                     .collect();
-                // Em placas com faixa curta, dois níveis podem cair no mesmo valor.
+                // On cards with a short range, two levels may land on the same value.
                 v.dedup_by_key(|x| x.value);
                 v
             });
@@ -104,20 +106,22 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Row>> {
 #[derive(Deserialize)]
 pub struct SetArgs {
     gpu: String,
-    /// `None` devolve o padrão da placa.
+    /// `None` returns to the card's default.
     value: Option<f64>,
-    /// Unidade do limite mostrado na tela.
+    /// Unit of the limit shown on the screen.
     unit: Unit,
-    /// Aplicar de novo depois de reiniciar o PC.
+    /// Apply again after the PC restarts.
     #[serde(default)]
     keep: bool,
 }
 
 pub fn set(ctx: &Arc<Ctx>, a: SetArgs) -> Res<Vec<Row>> {
-    ctx.require_admin("Mudar o limite da placa de vídeo")?;
+    ctx.require_admin(msg::tuning_admin())?;
     let _g = LOCK.lock();
-    if let Some(why) = latest(ctx, &a.gpu).and_then(|e| holder(&e.module)) {
-        return Err(ApiError::invalid(why));
+    match latest(ctx, &a.gpu).and_then(|e| holder(&e.module)) {
+        Some("eco") => return Err(ApiError::invalid(msg::tuning_held_eco())),
+        Some(_) => return Err(ApiError::invalid(msg::tuning_held_profile())),
+        None => {}
     }
     let applied = apply(ctx, &a.gpu, a.value.map(|value| Kept { value, unit: a.unit }))?;
     let mut s = store(ctx);
@@ -129,12 +133,12 @@ pub fn set(ctx: &Arc<Ctx>, a: SetArgs) -> Res<Vec<Row>> {
     status(ctx, ())
 }
 
-/// Troca o limite partindo sempre do original, para o histórico ter uma só linha por placa.
+/// Changes the limit always starting from the original, so that the history has a single line per card.
 fn apply(ctx: &Ctx, key: &str, want: Option<Kept>) -> Res<Option<Kept>> {
     let g = gpuctl::find(key)?;
     let l = g.limit.ok_or_else(|| ApiError::unsupported(g.note.unwrap_or_default()))?;
     if want.is_some_and(|w| w.unit != l.unit) {
-        return Err(ApiError::invalid("O controle desta placa mudou de unidade. Escolha o limite de novo."));
+        return Err(ApiError::invalid(msg::tuning_unit()));
     }
     let v = want.map(|w| l.fit(w.value)).filter(|v| (v - l.default).abs() >= l.step / 2.0);
     let ours = |e: &Entry| e.module == MODULE && matches!(&e.change, Change::GpuLimit { gpu, .. } if gpu == key);
@@ -145,16 +149,16 @@ fn apply(ctx: &Ctx, key: &str, want: Option<Kept>) -> Res<Option<Kept>> {
         return Err(ApiError::new(e));
     }
     let title = match v {
-        Some(v) => format!("{} limitada a {}", g.name, l.show(v)),
-        None => format!("{} no limite de fábrica", g.name),
+        Some(v) => msg::tuning_limited(&g.name, l.unit.show(v)),
+        None => msg::tuning_factory(&g.name),
     };
     ctx.rollback.apply(MODULE, &title, Change::gpu_limit(key, v)?)?;
     Ok(v.map(|value| Kept { value, unit: l.unit }))
 }
 
-/// Reaplica os limites que a pessoa pediu para manter.
+/// Applies again the limits that the person asked to keep.
 pub fn start(ctx: &Arc<Ctx>) {
-    // Do mais antigo para o mais novo: vale o último limite aplicado em cada placa.
+    // From oldest to newest: the last limit applied to each card counts.
     for e in ctx.rollback.list().into_iter().rev().filter(Entry::is_active) {
         if let Change::GpuLimit { gpu, after, unit: Unit::Mhz, .. } = e.change {
             gpuctl::remember_clock(&gpu, after);
@@ -174,7 +178,7 @@ pub fn start(ctx: &Arc<Ctx>) {
                     gpuctl::remember_clock(&gpu, None);
                 }
                 if let Err(e) = apply(&ctx, &gpu, Some(k)) {
-                    eprintln!("alkaline: o limite de {gpu} não voltou: {e}");
+                    eprintln!("alkaline: the limit of {gpu} didn't come back: {e}");
                 }
             }
         }
@@ -187,7 +191,7 @@ mod tests {
     use crate::core::paths::{temp_dir, Paths};
 
     #[test]
-    fn sem_controle_nao_ha_niveis_e_o_ajuste_falha_com_clareza() {
+    fn without_control_there_are_no_levels_and_the_change_fails_clearly() {
         let ctx = Ctx::new(Paths::at(temp_dir("tuning")));
         assert!(status(&ctx, ())
             .unwrap()
@@ -196,6 +200,6 @@ mod tests {
         let args = SetArgs { gpu: "10de:0000@9".into(), value: Some(100.0), unit: Unit::Watts, keep: true };
         let e = set(&ctx, args);
         assert!(e.is_err());
-        assert!(store(&ctx).keep.is_empty(), "uma falha não pode ficar gravada para a próxima abertura");
+        assert!(store(&ctx).keep.is_empty(), "a failure can't stay stored for the next time it opens");
     }
 }

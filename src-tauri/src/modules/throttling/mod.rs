@@ -1,17 +1,18 @@
-//! Raio-X de throttling: quando e por que CPU e GPU reduziram o clock.
+//! Throttling X-ray: when and why the CPU and the GPU reduced their clock.
 
 use crate::core::cpuinfo;
 use crate::core::providers::{HardwareSensorProvider, Limit, ProviderState};
 use crate::core::sys::power;
 use crate::core::telemetry::Snapshot;
 use crate::core::{Ctx, Res, SensorValue};
+use crate::i18n::msg;
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::{Arc, OnceLock};
 
 const WINDOW_MS: u64 = 15 * 60_000;
-/// Um intervalo maior que este entre amostras é pausa (suspensão), não limitação contínua.
+/// An interval longer than this between samples is a pause (sleep), not continuous limiting.
 const MAX_STEP_MS: u64 = 5000;
 const LIMITS: [Limit; 6] =
     [Limit::Thermal, Limit::Power, Limit::Current, Limit::Vrm, Limit::Reliability, Limit::Policy];
@@ -22,7 +23,7 @@ struct Side {
     temp: Option<f32>,
     clock: Option<f32>,
     power: Option<f32>,
-    /// Clock abaixo do base sob carga alta: indício de limitação quando o motivo não é legível.
+    /// Clock below base under high load: a hint of limiting when the reason can't be read.
     below_base: bool,
 }
 
@@ -84,11 +85,11 @@ pub fn start(ctx: &Arc<Ctx>) {
 pub struct Reason {
     limit: Limit,
     active: bool,
-    /// Tempo limitado nos últimos 15 minutos.
+    /// Time limited in the last 15 minutes.
     seconds: f64,
 }
 
-/// Trecho contínuo de limitação, para a linha do tempo.
+/// Continuous stretch of limiting, for the timeline.
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
 pub struct Span {
     limit: Limit,
@@ -100,12 +101,12 @@ pub struct Span {
 #[serde(rename_all = "camelCase")]
 pub struct Part {
     name: String,
-    /// O hardware informa os motivos. Quando falso, `why` explica o que falta.
+    /// The hardware reports the reasons. When false, `why` explains what is missing.
     known: bool,
     why: Option<SensorValue>,
     reasons: Vec<Reason>,
     spans: Vec<Span>,
-    /// Segundos com clock abaixo do base sob carga alta (só CPU).
+    /// Seconds with the clock below base under high load (CPU only).
     below_base_seconds: f64,
     base_mhz: Option<f64>,
     temp: SensorValue,
@@ -132,7 +133,7 @@ pub struct Series {
 pub struct Status {
     cpu: Part,
     gpu: Option<Part>,
-    /// Estado máximo do processador no plano de energia, quando ele está abaixo de 100%.
+    /// Maximum processor state in the power plan, when it's below 100%.
     plan_cap: Option<u32>,
     series: Series,
 }
@@ -215,7 +216,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
         known: g.limits_known,
         why: (!g.limits_known).then(|| {
             if g.asleep {
-                SensorValue::unavailable("a GPU está em repouso")
+                SensorValue::unavailable(msg::throttling_idle())
             } else {
                 SensorValue::Unsupported
             }
@@ -247,10 +248,8 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
 fn cpu_why(s: &ProviderState) -> SensorValue {
     match s {
         ProviderState::RequiresAdmin => SensorValue::RequiresAdmin,
-        ProviderState::MissingComponent => {
-            SensorValue::unavailable("o motivo exato fica em registradores da CPU, que só o driver PawnIO consegue ler")
-        }
-        _ => SensorValue::unavailable("esta CPU não informa o motivo da redução"),
+        ProviderState::MissingComponent => SensorValue::unavailable(msg::throttling_pawnio()),
+        _ => SensorValue::unavailable(msg::throttling_unknown()),
     }
 }
 
@@ -263,7 +262,7 @@ mod tests {
     }
 
     #[test]
-    fn soma_tempo_e_junta_trechos() {
+    fn adds_up_time_and_joins_stretches() {
         let r = VecDeque::from([
             s(0, &[]),
             s(1000, &[Limit::Thermal]),
@@ -280,7 +279,7 @@ mod tests {
     }
 
     #[test]
-    fn suspensao_nao_conta_como_limitacao() {
+    fn sleep_does_not_count_as_limiting() {
         let r = VecDeque::from([s(0, &[Limit::Power]), s(600_000, &[Limit::Power])]);
         let (reasons, spans, _) = analyze(&r, |x| &x.cpu);
         assert_eq!(reasons[1].seconds, 0.0);
@@ -288,7 +287,7 @@ mod tests {
     }
 
     #[test]
-    fn detecta_clock_abaixo_do_base() {
+    fn detects_a_clock_below_base() {
         let mut x = Snapshot::default();
         x.cpu.load = SensorValue::of(95.0);
         x.cpu.clock_avg_mhz = SensorValue::of(1800.0);

@@ -1,4 +1,4 @@
-//! Dispositivos USB e portas COM que já não estão conectados, e números COM que ficaram presos.
+//! USB devices and COM ports that are no longer connected, and COM numbers that got stuck.
 
 mod comdb;
 
@@ -7,27 +7,28 @@ use crate::core::rollback::Change;
 use crate::core::sys::devices;
 use crate::core::worker::{Status, Worker};
 use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::{msg, Text};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, LazyLock};
 
 const MODULE: &str = "usbcom";
 
-/// Um aparelho. O Windows cria várias entradas para cada um (teclado, mouse, volume...).
+/// A device. Windows creates several entries for each one (keyboard, mouse, volume...).
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Group {
     id: String,
-    name: String,
-    /// `serial`, `storage`, `audio`, `camera`, `input`, `phone`, `network`, `printer` ou `other`
+    name: Text,
+    /// `serial`, `storage`, `audio`, `camera`, `input`, `phone`, `network`, `printer` or `other`
     kind: &'static str,
     manufacturer: Option<String>,
     present: bool,
-    /// Pareado por Bluetooth: remover pode exigir parear de novo.
+    /// Paired over Bluetooth: removing it may require pairing again.
     bluetooth: bool,
-    /// Última conexão, em ms desde 1970.
+    /// Last connection, in ms since 1970.
     last_seen: Option<u64>,
-    /// Números COM que o aparelho ocupa.
+    /// COM numbers that the device takes up.
     ports: Vec<u32>,
     parts: Vec<Part>,
 }
@@ -44,20 +45,20 @@ pub struct Part {
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Port {
     number: u32,
-    /// `used` (aparelho conectado), `absent` (aparelho desconectado) ou `stuck` (ninguém usa)
+    /// `used` (device connected), `absent` (device disconnected) or `stuck` (nobody uses it)
     state: &'static str,
-    device: Option<String>,
+    device: Option<Text>,
 }
 
 #[derive(Serialize)]
 pub struct List {
     groups: Vec<Group>,
     ports: Vec<Port>,
-    /// Remoções que ainda podem ser desfeitas.
+    /// Removals that can still be undone.
     undo: usize,
 }
 
-/// Barramentos em que os aparelhos entram e saem.
+/// Buses where devices come and go.
 const BUSES: &[&str] = &["USB", "USBSTOR", "FTDIBUS"];
 
 pub fn list(ctx: &Arc<Ctx>, _: ()) -> Res<List> {
@@ -74,12 +75,12 @@ fn groups() -> Vec<Group> {
         by.entry(key).or_default().push((d, devices::bus_name(dev)));
     }
     let mut out: Vec<Group> = by.into_iter().filter_map(|(id, parts)| group(id, parts)).collect();
-    out.sort_by(|a, b| a.present.cmp(&b.present).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    out.sort_by_cached_key(|g| (g.present, g.name.to_string().to_lowercase()));
     out
 }
 
-/// Peças internas do PC (webcam, luzes do teclado) não têm um código de aparelho próprio: vale o dispositivo USB ligado
-/// direto ao hub, de onde saem as funções dele.
+/// Built-in parts of the PC (webcam, keyboard lights) don't have a device code of their own: the USB device connected
+/// straight to the hub counts, the one its functions come from.
 fn origin(id: &str) -> String {
     let mut at = id.to_string();
     for _ in 0..8 {
@@ -94,7 +95,7 @@ fn origin(id: &str) -> String {
         }
         at = up;
     }
-    // O Windows escreve o mesmo ID ora em maiúsculas, ora em minúsculas.
+    // Windows writes the same ID sometimes in upper case, sometimes in lower case.
     at.to_uppercase()
 }
 
@@ -103,7 +104,7 @@ fn bus(id: &str) -> &str {
 }
 
 fn group(id: String, mut parts: Vec<(devices::Device, Option<String>)>) -> Option<Group> {
-    // Hubs e controladores são do próprio PC.
+    // Hubs and controllers belong to the PC itself.
     let hub = |d: &devices::Device| {
         d.class == "USB" && (d.instance_id.starts_with(r"USB\ROOT_HUB") || d.name.contains("Hub"))
     };
@@ -112,7 +113,7 @@ fn group(id: String, mut parts: Vec<(devices::Device, Option<String>)>) -> Optio
     if !ours {
         return None;
     }
-    // O que está mais fundo na árvore sai primeiro.
+    // What is deepest in the tree leaves first.
     parts.sort_by_key(|(d, _)| std::cmp::Reverse(depth(&d.instance_id)));
     let ports: Vec<u32> = parts.iter().filter_map(|(d, _)| devices::com_port(&d.instance_id)).collect();
     let bluetooth = parts.iter().any(|(d, _)| bus(&d.instance_id).starts_with("BTH"));
@@ -137,13 +138,13 @@ fn manufacturer(parts: &[(devices::Device, Option<String>)]) -> Option<String> {
     by_code.map(String::from).or_else(|| {
         parts.iter().find_map(|(d, _)| {
             let m = d.manufacturer.as_deref()?.trim();
-            // Drivers genéricos trazem o autor do driver, não o fabricante do aparelho.
+            // Generic drivers bring the author of the driver, not the maker of the device.
             (!m.is_empty() && !m.starts_with('(') && m != "Microsoft" && !m.contains("WinUsb")).then(|| m.to_string())
         })
     })
 }
 
-/// Volumes e funções vêm depois do aparelho USB que os criou.
+/// Volumes and functions come after the USB device that created them.
 fn depth(id: &str) -> u8 {
     match bus(id) {
         "USB" if id.contains("&MI_") => 1,
@@ -158,7 +159,7 @@ fn kind(parts: &[(devices::Device, Option<String>)]) -> &'static str {
     if has(&["Ports", "Modem"]) {
         "serial"
     } else if has(&["DiskDrive", "WPD", "Volume", "CDROM"]) {
-        // Celulares só aparecem como dispositivo portátil, sem disco.
+        // Phones only show up as a portable device, without a disk.
         if has(&["DiskDrive", "Volume", "CDROM"]) {
             "storage"
         } else {
@@ -179,30 +180,40 @@ fn kind(parts: &[(devices::Device, Option<String>)]) -> &'static str {
     }
 }
 
-fn name(id: &str, parts: &[(devices::Device, Option<String>)]) -> String {
-    let own = own_name(parts).map(|n| n.split_whitespace().collect::<Vec<_>>().join(" "));
+fn name(id: &str, parts: &[(devices::Device, Option<String>)]) -> Text {
+    let own = own_name(parts).map(|n| Text::Plain(n.split_whitespace().collect::<Vec<_>>().join(" ")));
     own.unwrap_or_else(|| {
-        // Sem nome próprio: diz o que é. Peças internas são agrupadas pelo ID, e as externas por um código do Windows.
-        let place = if id.contains('\\') { " interno" } else { "" };
+        // Without a name of its own: says what it is. Built-in parts are grouped by their ID, and external ones by a
+        // Windows code.
+        let built_in = id.contains('\\');
         let has = |c: &str| parts.iter().any(|(d, _)| d.class == c);
         let usb = parts
             .iter()
             .map(|(d, _)| d.instance_id.as_str())
             .find_map(|i| Some(format!("{:04X}:{:04X}", devices::code(i, "VID_")?, devices::code(i, "PID_")?)));
         if has("Keyboard") {
-            format!("Teclado{place}")
+            if built_in {
+                msg::usb_keyboard_built_in()
+            } else {
+                msg::usb_keyboard()
+            }
         } else if has("Mouse") {
-            format!("Mouse{place}")
+            if built_in {
+                msg::usb_mouse_built_in()
+            } else {
+                msg::usb_mouse()
+            }
         } else {
-            usb.map_or_else(|| "Aparelho sem nome".into(), |u| format!("Aparelho USB {u}"))
+            usb.map_or_else(msg::usb_unnamed, msg::usb_unknown)
         }
     })
 }
 
-/// O nome que o fabricante gravou no aparelho diz mais que "Dispositivo de entrada USB".
+/// The name that the maker stored in the device says more than "USB Input Device".
 fn own_name(parts: &[(devices::Device, Option<String>)]) -> Option<String> {
     let by_class = |l: &[&str]| parts.iter().find(|(d, _)| l.contains(&d.class.as_str())).map(|(d, _)| d.name.clone());
-    // Por Bluetooth a porta se chama "Serial Padrão por link Bluetooth (COM4)"; o nome do fone fica em outra entrada.
+    // Over Bluetooth the port is called "Standard Serial over Bluetooth link (COM4)"; the name of the headset is in
+    // another entry.
     let paired = |d: &devices::Device| {
         let i = d.instance_id.as_str();
         i.starts_with(r"BTHENUM\DEV_") || i.starts_with(r"BTHLE\DEV_")
@@ -212,7 +223,7 @@ fn own_name(parts: &[(devices::Device, Option<String>)]) -> Option<String> {
             parts.iter().filter_map(|(p, _)| devices::com_port(&p.instance_id)).map(|n| format!("COM{n}")).collect();
         return Some(if ports.is_empty() { d.name.clone() } else { format!("{} ({})", d.name, ports.join(", ")) });
     }
-    // "USB-SERIAL CH340 (COM3)" já traz o número da porta.
+    // "USB-SERIAL CH340 (COM3)" already brings the number of the port.
     if let Some(n) = by_class(&["Ports"]) {
         return Some(n);
     }
@@ -228,7 +239,7 @@ fn own_name(parts: &[(devices::Device, Option<String>)]) -> Option<String> {
         .or(reported)
         .or_else(|| by_class(&["WPD", "Camera", "Image", "MEDIA", "Printer", "Net", "AudioEndpoint"]))
         .or_else(|| {
-            // Um nome vindo de driver genérico ("(Dispositivos padrão)") não identifica o aparelho.
+            // A name from a generic driver ("(Standard disk drives)") doesn't identify the device.
             let own = |d: &devices::Device| d.manufacturer.as_deref().is_some_and(|m| !m.starts_with('('));
             parts.last().filter(|(d, _)| own(d) || d.problem != 0).map(|(d, _)| d.name.clone())
         })
@@ -246,7 +257,7 @@ fn ports(groups: &[Group]) -> Vec<Port> {
         for n in &g.ports {
             let state = if g.present { "used" } else { "absent" };
             let p = by.entry(*n).or_insert(Port { number: *n, state, device: Some(g.name.clone()) });
-            // Dois aparelhos podem ter o mesmo número; vale o que está conectado.
+            // Two devices may have the same number; the connected one counts.
             if g.present && p.state != "used" {
                 *p = Port { number: *n, state, device: Some(g.name.clone()) };
             }
@@ -267,7 +278,7 @@ fn reserved() -> Vec<u32> {
     }
 }
 
-/// Números usados por qualquer entrada do sistema, inclusive portas virtuais e modems fora dos barramentos USB.
+/// Numbers used by any entry of the system, including virtual ports and modems outside the USB buses.
 fn known_ports() -> Vec<u32> {
     const ENUM: &str = r"SYSTEM\CurrentControlSet\Enum";
     let number = |s: &str| s.strip_prefix("COM").and_then(|n| n.parse().ok());
@@ -285,14 +296,14 @@ fn known_ports() -> Vec<u32> {
     out
 }
 
-/* ───────────── Remover, liberar e desfazer ───────────── */
+/* ───────────── Removing, freeing and undoing ───────────── */
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Job {
     done: usize,
     total: usize,
-    current: Option<String>,
-    failed: Vec<String>,
+    current: Option<Text>,
+    failed: Vec<Text>,
 }
 
 static JOB: LazyLock<Worker<Job>> = LazyLock::new(Worker::default);
@@ -306,17 +317,17 @@ pub struct RemoveArgs {
     ids: Vec<String>,
 }
 
-/// Remove aparelhos desconectados. Cada entrada é copiada para um arquivo antes, para poder voltar.
+/// Removes disconnected devices. Each entry is first copied to a file, so that it can come back.
 pub fn remove(ctx: &Arc<Ctx>, a: RemoveArgs) -> Res<Status<Job>> {
-    ctx.require_admin("Remover dispositivos")?;
+    ctx.require_admin(msg::usb_remove_admin())?;
     let targets: Vec<Group> = groups().into_iter().filter(|g| !g.present && a.ids.contains(&g.id)).collect();
     if targets.is_empty() {
-        return Err(ApiError::invalid("Nenhum dos escolhidos está desconectado. Atualize a lista."));
+        return Err(ApiError::invalid(msg::usb_none_gone()));
     }
     let ctx = ctx.clone();
     let total = targets.iter().map(|g| g.parts.len()).sum();
     JOB.start("usbcom", Job { total, ..Job::default() }, move |w| {
-        let dir = ctx.paths.dir("dispositivos");
+        let dir = ctx.paths.dir("devices");
         let mut freed = vec![];
         for g in targets {
             w.update(|s| s.current = Some(g.name.clone()));
@@ -327,9 +338,9 @@ pub fn remove(ctx: &Arc<Ctx>, a: RemoveArgs) -> Res<Status<Job>> {
                 }
                 let file = dir.join(format!("{}.hiv", safe(&p.instance_id)));
                 let change = Change::Device { instance_id: p.instance_id.clone(), name: p.name.clone(), backup: file };
-                if let Err(e) = ctx.rollback.apply(MODULE, &format!("{} removido", g.name), change) {
+                if let Err(e) = ctx.rollback.apply(MODULE, msg::usb_removed(&g.name), change) {
                     ok = false;
-                    w.update(|s| s.failed.push(format!("{}: {}", p.name, e.message)));
+                    w.update(|s| s.failed.push(Text::join(&[Text::plain(&p.name), e.message], ": ")));
                 }
                 w.update(|s| s.done += 1);
             }
@@ -337,7 +348,7 @@ pub fn remove(ctx: &Arc<Ctx>, a: RemoveArgs) -> Res<Status<Job>> {
                 freed.extend(g.ports);
             }
         }
-        // O Windows costuma soltar o número junto com a porta; o que sobrou é liberado aqui.
+        // Windows usually releases the number together with the port; what is left is freed here.
         if let Err(e) = release(&ctx, &freed) {
             w.update(|s| s.failed.push(e.message));
         }
@@ -346,7 +357,7 @@ pub fn remove(ctx: &Arc<Ctx>, a: RemoveArgs) -> Res<Status<Job>> {
     Ok(JOB.status())
 }
 
-/// Nome de arquivo estável e único para o código do dispositivo.
+/// Stable and unique file name for the code of the device.
 fn safe(id: &str) -> String {
     let clean: String = id.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).take(80).collect();
     let hash = id.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
@@ -358,12 +369,12 @@ pub struct FreeArgs {
     ports: Vec<u32>,
 }
 
-/// Libera números COM que nenhum dispositivo usa mais.
+/// Frees COM numbers that no device uses anymore.
 pub fn free(ctx: &Arc<Ctx>, a: FreeArgs) -> Res<List> {
-    ctx.require_admin("Liberar números COM")?;
+    ctx.require_admin(msg::usb_free_admin())?;
     let known = known_ports();
     if a.ports.iter().any(|p| known.contains(p)) {
-        return Err(ApiError::invalid("Uma das portas voltou a ser usada. Atualize a lista."));
+        return Err(ApiError::invalid(msg::usb_port_back()));
     }
     release(ctx, &a.ports)?;
     list(ctx, ())
@@ -379,16 +390,16 @@ fn release(ctx: &Ctx, ports: &[u32]) -> Res<()> {
     l.sort_unstable();
     let names: Vec<String> = l.iter().map(|n| format!("COM{n}")).collect();
     let change = Change::registry(Hive::Hklm, comdb::KEY, comdb::VALUE, Some(RegValue::Binary(after)))?;
-    ctx.rollback.apply(MODULE, &format!("{} liberada", names.join(", ")), change)?;
+    ctx.rollback.apply(MODULE, msg::usb_freed(names.join(", ")), change)?;
     Ok(())
 }
 
-/// Devolve tudo que foi removido ou liberado por aqui.
+/// Gives back everything that was removed or freed here.
 pub fn undo(ctx: &Arc<Ctx>, _: ()) -> Res<Status<Job>> {
-    ctx.require_admin("Desfazer a remoção")?;
+    ctx.require_admin(msg::usb_undo_admin())?;
     let entries = ctx.rollback.active_of(MODULE);
     if entries.is_empty() {
-        return Err(ApiError::invalid("Não há remoção para desfazer."));
+        return Err(ApiError::invalid(msg::usb_nothing()));
     }
     let ctx = ctx.clone();
     JOB.start("usbcom", Job { total: entries.len(), ..Job::default() }, move |w| {
@@ -398,7 +409,7 @@ pub fn undo(ctx: &Arc<Ctx>, _: ()) -> Res<Status<Job>> {
             }
             w.update(|s| s.current = Some(e.title.clone()));
             if let Err(x) = ctx.rollback.revert(e.id) {
-                w.update(|s| s.failed.push(format!("{}: {}", e.title, x.message)));
+                w.update(|s| s.failed.push(Text::join(&[e.title.clone(), x.message], ": ")));
             }
             w.update(|s| s.done += 1);
         }
@@ -421,7 +432,7 @@ mod tests {
                 instance_id: id.into(),
                 name: name.into(),
                 class: class.into(),
-                manufacturer: Some("(Dispositivos padrão)".into()),
+                manufacturer: Some("(Standard disk drives)".into()),
                 present,
                 problem: 0,
                 driver_version: None,
@@ -433,17 +444,11 @@ mod tests {
     }
 
     #[test]
-    fn junta_as_partes_de_um_aparelho() {
+    fn joins_the_parts_of_a_device() {
         let g = group(
             "c1".into(),
             vec![
-                dev(
-                    r"USB\VID_0951&PID_1666\A1",
-                    "USB",
-                    "Dispositivo de armazenamento USB",
-                    false,
-                    Some("DataTraveler 3.0"),
-                ),
+                dev(r"USB\VID_0951&PID_1666\A1", "USB", "USB Mass Storage Device", false, Some("DataTraveler 3.0")),
                 dev(
                     r"USBSTOR\DISK&VEN_KINGSTON\A1&0",
                     "DiskDrive",
@@ -456,44 +461,46 @@ mod tests {
         )
         .unwrap();
         assert_eq!((g.name.as_str(), g.kind, g.present), ("Kingston DataTraveler 3.0", "storage", false));
-        // Os filhos saem antes do aparelho.
+        // The children leave before the device.
         assert!(g.parts[0].instance_id.starts_with("STORAGE") && g.parts[2].instance_id.starts_with(r"USB\VID"));
         assert_eq!(g.manufacturer.as_deref(), Some("Kingston"));
 
         let mouse = vec![
-            dev(r"USB\VID_1&PID_2\5&1", "USB", "Dispositivo composto USB", true, Some("Gaming Mouse G502")),
-            dev(r"HID\VID_1&PID_2\7&1", "Mouse", "Mouse compatível com HID", true, None),
+            dev(r"USB\VID_1&PID_2\5&1", "USB", "USB Composite Device", true, Some("Gaming Mouse G502")),
+            dev(r"HID\VID_1&PID_2\7&1", "Mouse", "HID-compliant mouse", true, None),
         ];
         let g = group("c2".into(), mouse).unwrap();
         assert_eq!((g.name.as_str(), g.kind, g.present), ("Gaming Mouse G502", "input", true));
         let inside = vec![
             dev(r"USB\VID_0D62&PID_3740\5&2A83CFE&0&8", "USB", "USB Composite Device", true, None),
-            dev(r"USB\VID_0D62&PID_3740&MI_01\6&1", "HIDClass", "Dispositivo de Entrada USB", true, None),
-            dev(r"HID\VID_0D62&PID_3740&MI_01&COL01\7&1", "Keyboard", "Dispositivo de teclado HID", true, None),
+            dev(r"USB\VID_0D62&PID_3740&MI_01\6&1", "HIDClass", "USB Input Device", true, None),
+            dev(r"HID\VID_0D62&PID_3740&MI_01&COL01\7&1", "Keyboard", "HID Keyboard Device", true, None),
         ];
         let g = group(r"USB\VID_0D62&PID_3740\5&2A83CFE&0&8".into(), inside).unwrap();
-        assert_eq!((g.name.as_str(), g.manufacturer.as_deref()), ("Teclado interno", Some("Darfon")));
+        assert_eq!((g.name.as_str(), g.manufacturer.as_deref()), ("Built-in keyboard", Some("Darfon")));
         let plain = vec![dev(r"USB\VID_1D57&PID_FA60\5&1", "USB", "USB Composite Device", false, None)];
-        assert_eq!(group("c6".into(), plain).unwrap().name, "Aparelho USB 1D57:FA60");
+        assert_eq!(group("c6".into(), plain).unwrap().name, "USB device 1D57:FA60");
         let phone = vec![
-            dev(r"BTHENUM\{00001101-0000}\7&1", "Ports", "Serial Padrão por link Bluetooth", true, None),
+            dev(r"BTHENUM\{00001101-0000}\7&1", "Ports", "Standard Serial over Bluetooth link", true, None),
             dev(r"BTHENUM\DEV_001122334455\7&1", "Bluetooth", "Galaxy Buds2", true, None),
         ];
         let g = group("c5".into(), phone).unwrap();
         assert_eq!((g.name.as_str(), g.kind, g.bluetooth), ("Galaxy Buds2", "serial", true));
-        assert!(group("c3".into(), vec![dev(r"USB\ROOT_HUB30\4&1", "USB", "Hub Raiz USB 3.0", true, None)]).is_none());
+        assert!(
+            group("c3".into(), vec![dev(r"USB\ROOT_HUB30\4&1", "USB", "USB Root Hub (USB 3.0)", true, None)]).is_none()
+        );
         assert!(group("c4".into(), vec![dev(r"PCI\VEN_8086\3&1", "Display", "GPU", true, None)]).is_none());
         assert_eq!(kind(&[dev(r"SWD\WPDBUSENUM\1", "WPD", "Galaxy", false, None)]), "phone");
     }
 
     #[test]
-    fn nomes_de_arquivo_unicos() {
+    fn unique_file_names() {
         assert_ne!(safe(r"USB\A&B"), safe(r"USB\A_B"));
         assert!(safe(r"USB\VID_1&PID_2\7&1").starts_with("USB_VID_1_PID_2_7_1-"));
     }
 
     #[test]
-    fn mesma_porta_em_dois_aparelhos_fica_com_o_conectado() {
+    fn the_same_port_on_two_devices_stays_with_the_connected_one() {
         let g = |present, name: &str| Group {
             id: name.into(),
             name: name.into(),

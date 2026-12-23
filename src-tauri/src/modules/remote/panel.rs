@@ -1,12 +1,14 @@
-//! Servidor do painel no celular. Só mostra: nenhuma rota altera algo neste PC.
+//! Server of the dashboard on the phone. It only shows: no route changes anything on this PC.
 //!
-//! A página não traz dados. As leituras saem por WebSocket, só para quem tem o código do QR Code e está na mesma rede.
+//! The page brings no data. The readings go out through a WebSocket, only to whoever has the code from the QR code and
+//! is on the same network.
 
 use super::data::{self, Live};
 use crate::core::httpd::{self, Reply, Request, Response};
 use crate::core::ip::{self, Adapter};
 use crate::core::win::now_ms;
 use crate::core::{cpuinfo, fps, ApiError, Ctx, Res};
+use crate::i18n::{msg, Text};
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::json;
@@ -22,11 +24,11 @@ use tungstenite::{Error, Message, WebSocket};
 
 const PAGE: &str = include_str!("page.html");
 const ICON: &[u8] = include_bytes!("../../../icons/icon.png");
-/// Só o próprio endereço, sem imagens, estilos ou programas de fora.
+/// Only its own address, without images, styles or programs from outside.
 const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' ws:; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-/// O código não vale mais. A página pede para ler o QR Code de novo.
+/// The code is no longer valid. The page asks for the QR code to be scanned again.
 const EXPIRED: u16 = 4001;
-/// O painel foi desligado no PC.
+/// The dashboard was turned off on the PC.
 const OFF: u16 = 4002;
 
 struct Server {
@@ -38,12 +40,12 @@ struct Server {
 static RUN: Mutex<Option<Server>> = Mutex::new(None);
 static CLIENTS: Mutex<Vec<Client>> = Mutex::new(Vec::new());
 
-/// Um aparelho acompanhando o painel agora.
+/// A device following the dashboard now.
 #[derive(Clone, Debug, Serialize)]
 pub struct Client {
     id: u64,
     ip: String,
-    device: &'static str,
+    device: Text,
     since: u64,
 }
 
@@ -51,7 +53,7 @@ pub fn clients() -> Vec<Client> {
     CLIENTS.lock().clone()
 }
 
-/// Porta em uso, se o painel estiver ligado.
+/// Port in use, if the dashboard is on.
 pub fn port() -> Option<u16> {
     RUN.lock().as_ref().map(|s| s.port)
 }
@@ -67,7 +69,7 @@ pub fn start(ctx: &Arc<Ctx>, port: u16) -> Res<()> {
     let (ctx, s) = (ctx.clone(), stop.clone());
     let thread = std::thread::Builder::new().name("painel-remoto".into()).spawn(move || {
         let end = s.clone();
-        // Nenhuma rota recebe dados: o corpo das requisições é recusado.
+        // No route receives data: the body of the requests is refused.
         httpd::serve(l, s, 0, move |r, s| answer(&ctx, &r, s, &end));
     })?;
     *run = Some(Server { port, stop, thread });
@@ -78,7 +80,7 @@ pub fn stop() {
     halt(RUN.lock().take());
 }
 
-/// Espera a porta ser liberada, para poder ligar de novo na mesma.
+/// Waits for the port to be released, so that it can be turned on again on the same one.
 fn halt(s: Option<Server>) {
     if let Some(s) = s {
         s.stop.store(true, Ordering::Relaxed);
@@ -89,17 +91,15 @@ fn halt(s: Option<Server>) {
 fn busy(port: u16, e: std::io::Error) -> ApiError {
     let owner = ip::listener(port).and_then(fps::process_name);
     match (e.kind(), owner) {
-        (_, Some(p)) => ApiError::new(format!("A porta {port} já está em uso por {p}. Escolha outra.")),
-        (ErrorKind::AddrInUse, None) => ApiError::new(format!("A porta {port} já está em uso. Escolha outra.")),
-        // Hyper-V e WSL reservam faixas inteiras de portas.
-        (ErrorKind::PermissionDenied, None) => {
-            ApiError::new(format!("O Windows reservou a porta {port}. Escolha outra."))
-        }
-        _ => ApiError::from(e).context(&format!("A porta {port} não abriu")),
+        (_, Some(p)) => ApiError::new(msg::remote_port_used_by(port, p)),
+        (ErrorKind::AddrInUse, None) => ApiError::new(msg::remote_port_used(port)),
+        // Hyper-V and WSL reserve whole ranges of ports.
+        (ErrorKind::PermissionDenied, None) => ApiError::new(msg::remote_port_reserved(port)),
+        _ => ApiError::from(e).context(&msg::remote_port_failed(port)),
     }
 }
 
-/// O endereço pertence a este PC ou a uma das redes em que ele está?
+/// Does the address belong to this PC or to one of the networks it's on?
 fn is_neighbor(peer: IpAddr, adapters: &[Adapter]) -> bool {
     let IpAddr::V4(p) = peer else { return false };
     p.is_loopback()
@@ -109,7 +109,7 @@ fn is_neighbor(peer: IpAddr, adapters: &[Adapter]) -> bool {
         })
 }
 
-/// Compara sem parar no primeiro caractere diferente.
+/// Compares without stopping at the first different character.
 fn same_code(a: &str, b: &str) -> bool {
     !a.is_empty() && a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |x, (a, b)| x | (a ^ b)) == 0
 }
@@ -121,10 +121,10 @@ fn answer(ctx: &Arc<Ctx>, r: &Request, s: &TcpStream, stop: &AtomicBool) -> Repl
         Reply::Http(x)
     };
     let Ok(peer) = s.peer_addr() else {
-        return http(Response::text(400, "Requisição inválida"));
+        return http(Response::text(400, "Invalid request"));
     };
     if !is_neighbor(peer.ip(), &ip::adapters()) {
-        return http(Response::text(403, "O painel só atende a rede local."));
+        return http(Response::text(403, "The dashboard only serves the local network."));
     }
     match (r.method.as_str(), r.path.as_str()) {
         ("GET", "/") => http(Response::html(PAGE)),
@@ -136,31 +136,31 @@ fn answer(ctx: &Arc<Ctx>, r: &Request, s: &TcpStream, stop: &AtomicBool) -> Repl
                 let _ = follow(ctx, ws, stop, &code, peer.ip(), device);
                 Reply::Taken
             }
-            None => http(Response::text(400, "Esperado um WebSocket")),
+            None => http(Response::text(400, "Expected a WebSocket")),
         },
-        _ => http(Response::text(404, "Não encontrado")),
+        _ => http(Response::text(404, "Not found")),
     }
 }
 
-fn device(agent: &str) -> &'static str {
+fn device(agent: &str) -> Text {
     [
-        ("iPhone", "iPhone"),
-        ("iPad", "iPad"),
-        ("Android", "Android"),
-        ("Windows", "PC com Windows"),
-        ("Macintosh", "Mac"),
-        ("Linux", "PC com Linux"),
+        ("iPhone", Text::plain("iPhone")),
+        ("iPad", Text::plain("iPad")),
+        ("Android", Text::plain("Android")),
+        ("Windows", msg::remote_windows()),
+        ("Macintosh", Text::plain("Mac")),
+        ("Linux", msg::remote_linux()),
     ]
     .into_iter()
     .find(|(k, _)| agent.contains(k))
-    .map_or("Navegador", |(_, v)| v)
+    .map_or_else(msg::remote_browser, |(_, v)| v)
 }
 
-/// Sai da lista de aparelhos quando a conexão termina, qualquer que seja o motivo.
+/// Leaves the list of devices when the connection ends, whatever the reason.
 struct Listed(u64);
 
 impl Listed {
-    fn new(ip: IpAddr, device: &'static str) -> Self {
+    fn new(ip: IpAddr, device: Text) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         CLIENTS.lock().push(Client { id, ip: ip.to_string(), device, since: now_ms() });
@@ -179,14 +179,14 @@ fn close(ws: &mut WebSocket<TcpStream>, code: u16) -> Result<(), Error> {
     ws.flush()
 }
 
-/// Envia uma leitura por segundo até o celular sair, o painel ser desligado ou o código mudar.
+/// Sends one reading per second until the phone leaves, the dashboard is turned off or the code changes.
 fn follow(
     ctx: &Arc<Ctx>,
     mut ws: WebSocket<TcpStream>,
     stop: &AtomicBool,
     code: &str,
     ip: IpAddr,
-    device: &'static str,
+    device: Text,
 ) -> Result<(), Error> {
     let valid = || same_code(code, &ctx.config().remote.code);
     if !valid() {
@@ -208,7 +208,7 @@ fn follow(
         if let Some(s) = feed.next(&mut seen, Duration::from_millis(500)) {
             ws.send(Message::text(serde_json::to_string(&Live::of(&s)).unwrap_or_default()))?;
         }
-        // Recebe o que chegou (fechamento ou ping) sem esperar.
+        // Receives what arrived (a close or a ping) without waiting.
         ws.get_ref().set_nonblocking(true)?;
         let got = ws.read();
         ws.get_ref().set_nonblocking(false)?;
@@ -220,7 +220,7 @@ fn follow(
     }
 }
 
-/// Nome das peças e os dois últimos minutos, para os gráficos já nascerem preenchidos.
+/// Names of the parts and the last two minutes, so that the charts start out filled in.
 fn hello(ctx: &Ctx) -> String {
     let s = ctx.hub.latest();
     let history = ctx.hub.history();
@@ -254,25 +254,25 @@ mod tests {
     }
 
     #[test]
-    fn so_a_rede_local_entra() {
+    fn only_the_local_network_gets_in() {
         let l = [adapter("192.168.0.10", 24), adapter("10.5.0.2", 32)];
         let ok = |ip: &str| is_neighbor(ip.parse().unwrap(), &l);
         assert!(ok("192.168.0.77") && ok("127.0.0.1"));
         assert!(!ok("192.168.1.77") && !ok("8.8.8.8") && !ok("::1") && !ok("10.5.0.3"));
-        // Máscara zero não libera a internet inteira.
+        // A zero mask doesn't open it to the whole internet.
         assert!(!is_neighbor("8.8.8.8".parse().unwrap(), &[adapter("192.168.0.10", 0)]));
     }
 
     #[test]
-    fn codigo_vazio_nunca_vale() {
+    fn an_empty_code_is_never_valid() {
         assert!(same_code("abc", "abc"));
         assert!(!same_code("abc", "abd") && !same_code("abc", "abcd") && !same_code("", ""));
     }
 
     #[test]
-    fn reconhece_o_aparelho() {
+    fn recognizes_the_device() {
         assert_eq!(device("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X)"), "iPhone");
         assert_eq!(device("Mozilla/5.0 (Linux; Android 15; Pixel 9)"), "Android");
-        assert_eq!(device("curl/8"), "Navegador");
+        assert_eq!(device("curl/8"), "Browser");
     }
 }

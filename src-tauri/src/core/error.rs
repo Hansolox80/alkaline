@@ -1,43 +1,44 @@
+use crate::i18n::{msg, Text};
 use serde::Serialize;
 use std::fmt;
 
-/// Erro devolvido à interface. `code` é estável e permite reações específicas
-/// (por exemplo, `requires_admin` exibe o banner de elevação).
+/// Error returned to the interface. `code` is stable and allows specific reactions (`requires_admin`, for example,
+/// shows the elevation banner).
 #[derive(Clone, Debug, Serialize)]
 pub struct ApiError {
     pub code: &'static str,
-    pub message: String,
+    pub message: Text,
 }
 
 pub type Res<T> = Result<T, ApiError>;
 
 impl ApiError {
-    pub fn new(message: impl Into<String>) -> Self {
+    pub fn new(message: impl Into<Text>) -> Self {
         Self { code: "error", message: message.into() }
     }
-    pub fn admin(what: &str) -> Self {
-        Self { code: "requires_admin", message: format!("{what} exige o modo completo (Administrador).") }
+    pub fn admin(what: impl Into<Text>) -> Self {
+        Self { code: "requires_admin", message: msg::error_admin(what.into()) }
     }
-    /// Acesso negado pelo Windows ou pelo driver.
-    pub fn denied(what: &str) -> Self {
+    /// Access denied by Windows or by the driver.
+    pub fn denied(what: impl Into<Text>) -> Self {
         match denied_code() {
             "requires_admin" => Self::admin(what),
-            code => Self { code, message: format!("{what}: o Windows negou o acesso, mesmo no modo completo.") },
+            code => Self { code, message: msg::error_denied(what.into()) },
         }
     }
-    pub fn unsupported(message: impl Into<String>) -> Self {
+    pub fn unsupported(message: impl Into<Text>) -> Self {
         Self { code: "unsupported", message: message.into() }
     }
-    pub fn invalid(message: impl Into<String>) -> Self {
+    pub fn invalid(message: impl Into<Text>) -> Self {
         Self { code: "invalid", message: message.into() }
     }
-    /// Acrescenta contexto ("o que estávamos fazendo") à mensagem original.
-    pub fn context(self, what: &str) -> Self {
-        Self { code: self.code, message: format!("{what}: {}", self.message) }
+    /// Adds context ("what we were doing") to the original message.
+    pub fn context(self, what: impl Into<Text>) -> Self {
+        Self { code: self.code, message: msg::error_context(what.into(), self.message) }
     }
 }
 
-/// Já em modo completo, pedir Admin de novo não resolveria nada: vira um erro comum.
+/// Already in Full Mode, asking for Administrator again wouldn't help: it becomes an ordinary error.
 pub fn denied_code() -> &'static str {
     if super::elevation::is_elevated() {
         "error"
@@ -48,7 +49,7 @@ pub fn denied_code() -> &'static str {
 
 impl fmt::Display for ApiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message)
+        self.message.fmt(f)
     }
 }
 
@@ -56,7 +57,7 @@ impl std::error::Error for ApiError {}
 
 impl From<windows::core::Error> for ApiError {
     fn from(e: windows::core::Error) -> Self {
-        // E_ACCESSDENIED e ERROR_ACCESS_DENIED / ERROR_ELEVATION_REQUIRED
+        // E_ACCESSDENIED and ERROR_ACCESS_DENIED / ERROR_ELEVATION_REQUIRED
         let hr = e.code().0 as u32;
         let code = match hr {
             0x8007_0005 | 0x8007_02E4 | 0x8004_1003 => denied_code(),
@@ -67,12 +68,12 @@ impl From<windows::core::Error> for ApiError {
         Self {
             code,
             message: if hr == 0 {
-                // A API falhou sem registrar um código de erro.
-                "O Windows não informou o motivo".into()
+                // The API failed without setting an error code.
+                msg::error_no_reason()
             } else if text.is_empty() {
-                format!("Erro do Windows 0x{hr:08X}")
+                msg::error_windows(format!("{hr:08X}"))
             } else {
-                format!("{text} (0x{hr:08X})")
+                Text::plain(format!("{text} (0x{hr:08X})"))
             },
         }
     }
@@ -81,12 +82,12 @@ impl From<windows::core::Error> for ApiError {
 impl From<std::io::Error> for ApiError {
     fn from(e: std::io::Error) -> Self {
         let code = if e.kind() == std::io::ErrorKind::PermissionDenied { denied_code() } else { "error" };
-        Self { code, message: e.to_string() }
+        Self { code, message: Text::plain(e.to_string()) }
     }
 }
 
 impl From<serde_json::Error> for ApiError {
     fn from(e: serde_json::Error) -> Self {
-        Self::invalid(format!("dados inválidos: {e}"))
+        Self::invalid(msg::error_bad_data(e.to_string()))
     }
 }

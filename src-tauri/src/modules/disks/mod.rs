@@ -1,4 +1,4 @@
-//! Discos físicos com S.M.A.R.T. e volumes.
+//! Physical drives with S.M.A.R.T. and volumes.
 
 use crate::core::sys::storage::{self, PhysicalDisk, Smart, Volume};
 use crate::core::{Ctx, Res};
@@ -22,11 +22,11 @@ pub struct Disks {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct Args {
-    /// Ignora o cache de 20 s.
+    /// Ignores the 20 s cache.
     force: bool,
 }
 
-/// S.M.A.R.T. muda devagar e consultar um disco em repouso o acorda, daí o cache.
+/// S.M.A.R.T. changes slowly and querying an idle disk wakes it up, hence the cache.
 static CACHE: Mutex<Option<(Instant, Disks)>> = Mutex::new(None);
 const TTL: Duration = Duration::from_secs(20);
 

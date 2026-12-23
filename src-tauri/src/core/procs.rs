@@ -1,4 +1,4 @@
-//! Fotografia de todos os processos em uma única chamada ao kernel, sem precisar abrir nenhum deles.
+//! Snapshot of every process in a single kernel call, without having to open any of them.
 
 use super::win::read_pod;
 use std::collections::HashMap;
@@ -8,7 +8,7 @@ use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SYSTEM_I
 use windows::Win32::Foundation::STATUS_INFO_LENGTH_MISMATCH;
 
 const PROCESS_INFORMATION: i32 = 5;
-/// Exige Admin e acrescenta os contadores reais de disco.
+/// Requires Administrator and adds the real disk counters.
 const FULL_PROCESS_INFORMATION: i32 = 148;
 const HEADER: usize = 256;
 
@@ -18,14 +18,14 @@ pub struct Proc {
     pub parent: u32,
     pub name: String,
     pub session: u32,
-    /// Instante de criação em unidades de 100 ns. Junto com o PID, identifica o processo.
+    /// Creation time in units of 100 ns. Together with the PID, it identifies the process.
     pub created: u64,
     pub cpu_100ns: u64,
-    /// Memória física usada só por este processo, como mostra o Gerenciador de Tarefas.
+    /// Physical memory used only by this process, as Task Manager shows it.
     pub memory: u64,
-    /// Bytes lidos e gravados em arquivos, rede e dispositivos.
+    /// Bytes read and written on files, network and devices.
     pub io: [u64; 2],
-    /// Bytes lidos e gravados de fato no disco. Só com Admin.
+    /// Bytes really read from and written to the drive. Only with Administrator.
     pub disk: Option<[u64; 2]>,
 }
 
@@ -51,7 +51,7 @@ fn query(class: i32) -> Option<Vec<u8>> {
             )
         };
         if r == STATUS_INFO_LENGTH_MISMATCH {
-            // Folga para processos criados entre uma chamada e outra.
+            // Room for processes created between one call and the next.
             buf.resize((n as usize).max(buf.len()) + (256 << 10), 0);
             continue;
         }
@@ -72,14 +72,14 @@ fn parse(b: &[u8], full: bool) -> Vec<Proc> {
         let next = u32_at(0) as usize;
         let pid = u64_at(80) as u32;
         let len = read_pod::<u16>(b, o + 56).unwrap_or(0) as usize;
-        // O nome fica no próprio buffer; o endereço é absoluto.
+        // The name is in the buffer itself; the address is absolute.
         let at = (u64_at(64) as usize).wrapping_sub(b.as_ptr() as usize);
         let name = b.get(at..at.wrapping_add(len)).filter(|_| len > 0).map(|n| {
             let w: Vec<u16> = n.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
             String::from_utf16_lossy(&w)
         });
         let disk = full.then(|| {
-            // Cada thread ocupa 136 bytes nesta classe; os contadores de disco vêm logo depois.
+            // Each thread takes 136 bytes in this class; the disk counters come right after them.
             let e = HEADER + u32_at(4) as usize * 136;
             [u64_at(e), u64_at(e + 8)]
         });
@@ -104,7 +104,7 @@ fn parse(b: &[u8], full: bool) -> Vec<Proc> {
     out
 }
 
-/// Tempo de CPU de cada thread do programa: (id, unidades de 100 ns).
+/// CPU time of each thread of the program: (id, units of 100 ns).
 fn threads(b: &[u8], pid: u32) -> Vec<(u32, u64)> {
     /// SYSTEM_THREAD_INFORMATION
     const SIZE: usize = 80;
@@ -124,8 +124,8 @@ fn threads(b: &[u8], pid: u32) -> Vec<(u32, u64)> {
     vec![]
 }
 
-/// Acompanha a thread mais ocupada de um programa. Um jogo preso em uma única thread está no limite da CPU mesmo
-/// que o Windows a reveze entre núcleos e nenhum deles pareça cheio.
+/// Follows the busiest thread of a program. A game stuck on a single thread is at the limit of the CPU even if Windows
+/// moves that thread between cores and none of them looks full.
 #[derive(Default)]
 pub struct ThreadSampler {
     pid: u32,
@@ -134,7 +134,7 @@ pub struct ThreadSampler {
 }
 
 impl ThreadSampler {
-    /// Ocupação da thread mais ocupada, em % de um núcleo. `None` na primeira leitura de cada programa.
+    /// How busy the busiest thread is, in % of one core. `None` on the first reading of each program.
     pub fn sample(&mut self, pid: u32) -> Option<f64> {
         let now: HashMap<u32, u64> = threads(&query(PROCESS_INFORMATION)?, pid).into_iter().collect();
         let at = Instant::now();
@@ -158,14 +158,14 @@ fn busiest(prev: &HashMap<u32, u64>, now: &HashMap<u32, u64>, dt: f64) -> Option
 #[derive(Clone, Debug)]
 pub struct Usage {
     pub proc: Proc,
-    /// % da CPU inteira.
+    /// % of the whole CPU.
     pub cpu: f64,
-    /// Bytes/s lidos e gravados.
+    /// Bytes/s read and written.
     pub read: f64,
     pub write: f64,
 }
 
-/// Transforma contadores acumulados em taxas por processo.
+/// Turns accumulated counters into rates per process.
 #[derive(Default)]
 pub struct Sampler {
     prev: HashMap<(u32, u64), Proc>,
@@ -173,7 +173,7 @@ pub struct Sampler {
 }
 
 impl Sampler {
-    /// Na primeira chamada as taxas são zero.
+    /// On the first call the rates are zero.
     pub fn sample(&mut self, elevated: bool) -> Vec<Usage> {
         let list = list(elevated);
         let now = Instant::now();
@@ -206,17 +206,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn encontra_o_proprio_processo() {
+    fn finds_its_own_process() {
         let me = std::process::id();
         let l = list(false);
-        let p = l.iter().find(|p| p.pid == me).expect("processo atual");
+        let p = l.iter().find(|p| p.pid == me).expect("current process");
         assert!(p.name.to_lowercase().ends_with(".exe"), "{}", p.name);
         assert!(p.created > 0);
     }
 
     #[test]
-    fn acha_a_thread_mais_ocupada() {
-        // 0,9 s de CPU em 1 s
+    fn finds_the_busiest_thread() {
+        // 0.9 s of CPU in 1 s
         let prev = HashMap::from([(1, 0), (2, 5_000_000)]);
         let now = HashMap::from([(1, 1_000_000), (2, 14_000_000), (3, 90_000_000)]);
         assert_eq!(busiest(&prev, &now, 1.0), Some(90.0));
@@ -227,8 +227,8 @@ mod tests {
         let t = std::thread::spawn(move || while !s.load(std::sync::atomic::Ordering::Relaxed) {});
         let mut m = ThreadSampler::default();
         assert_eq!(m.sample(std::process::id()), None);
-        // Os outros testes disputam os núcleos e a thread pode esperar a vez: basta ela aparecer com uso claro em uma das
-        // leituras. A conta está conferida acima.
+        // The other tests compete for the cores and the thread may have to wait: showing up with clear use in one of
+        // the readings is enough. The math is checked above.
         let v = (0..10)
             .map(|_| {
                 std::thread::sleep(std::time::Duration::from_millis(400));
@@ -241,17 +241,17 @@ mod tests {
     }
 
     #[test]
-    fn calcula_taxas_e_ignora_pid_reaproveitado() {
+    fn computes_rates_and_ignores_a_reused_pid() {
         let p = |created, cpu, r| Proc { pid: 7, created, cpu_100ns: cpu, io: [r, 0], ..Default::default() };
         let prev = HashMap::from([((7, 1), p(1, 0, 1000))]);
-        // 1 s de CPU em 1 s, com 4 núcleos = 25%
+        // 1 s of CPU in 1 s, with 4 cores = 25%
         let u = &rates(&prev, &[p(1, 10_000_000, 3000)], 1.0, 4.0)[0];
         assert_eq!((u.cpu, u.read), (25.0, 2000.0));
         assert_eq!(rates(&prev, &[p(2, 10_000_000, 3000)], 1.0, 4.0)[0].cpu, 0.0);
     }
 
     #[test]
-    fn le_contadores_de_disco_apos_as_threads() {
+    fn reads_the_disk_counters_after_the_threads() {
         let mut b = vec![0u8; HEADER + 2 * 136 + 16];
         b[4..8].copy_from_slice(&2u32.to_le_bytes());
         b[80..88].copy_from_slice(&42u64.to_le_bytes());

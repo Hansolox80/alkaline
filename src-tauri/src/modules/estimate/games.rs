@@ -1,23 +1,27 @@
-//! Base de jogos para a estimativa de FPS.
+//! Game database for the FPS estimate.
 //!
-//! Os valores são médias aproximadas de comparativos públicos, no preset mais alto do jogo, sem ray tracing
-//! opcional, sem upscaling e sem geração de quadros:
-//! * `gpu`: FPS de uma RTX 3060 de 12 GB (índice 100) quando só a GPU limita, em 1080p, 1440p e 4K;
-//! * `cpu`: FPS que um Ryzen 5 5600 (índice 100) entrega quando só a CPU limita;
-//! * `scale`: quanto o FPS de GPU sobe nos presets Baixo, Médio e Alto em relação ao Ultra;
-//! * `vram`: memória de vídeo que o Ultra pede, em GB, nas três resoluções.
+//! The values are approximate averages of public comparisons, on the game's highest preset, without optional ray
+//! tracing, without upscaling and without frame generation:
+//!
+//! * `gpu`: FPS of a 12 GB RTX 3060 (index 100) when only the GPU limits, at 1080p, 1440p and 4K;
+//!
+//! * `cpu`: FPS that a Ryzen 5 5600 (index 100) delivers when only the CPU limits;
+//!
+//! * `scale`: how much the GPU FPS goes up on the Low, Medium and High presets compared to Ultra;
+//!
+//! * `vram`: video memory that Ultra asks for, in GB, at the three resolutions.
 
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Genre {
-    /// Competitivos e luta.
+    /// Competitive and fighting.
     Competitive,
     Aaa,
-    /// Mundo aberto e sobrevivência.
+    /// Open world and survival.
     Open,
-    /// Corrida e simulação.
+    /// Racing and simulation.
     Sim,
 }
 
@@ -29,7 +33,7 @@ pub struct Game {
     pub cpu: f32,
     pub scale: [f32; 3],
     pub vram: [f32; 3],
-    /// Limite de FPS imposto pelo próprio jogo.
+    /// FPS cap imposed by the game itself.
     pub lock: Option<u16>,
 }
 
@@ -110,7 +114,7 @@ const OPEN: &[Spec] = &[
     ("hfw", "Horizon Forbidden West", [60., 45., 26.], 110., [1.6, 1.4, 1.15], HEAVY, None),
     ("kcd2", "Kingdom Come: Deliverance II", [48., 34., 19.5], 110., [2.2, 1.7, 1.3], MEDIUM, None),
     ("spiderman2", "Marvel's Spider-Man 2", [62., 47., 27.], 100., [1.4, 1.3, 1.1], HEAVY, None),
-    ("minecraft", "Minecraft (Java, sem shaders)", [260., 190., 110.], 260., [1.4, 1.25, 1.1], LIGHT, None),
+    ("minecraft", "Minecraft (Java, no shaders)", [260., 190., 110.], 260., [1.4, 1.25, 1.1], LIGHT, None),
     ("nms", "No Man's Sky", [95., 68., 36.], 130., [1.5, 1.3, 1.1], MEDIUM, None),
     ("palworld", "Palworld", [65., 45., 23.], 100., [1.8, 1.5, 1.2], MEDIUM, None),
     ("rdr2", "Red Dead Redemption 2", [66., 50., 30.], 130., [2.0, 1.6, 1.3], MEDIUM, None),
@@ -162,12 +166,12 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn base_coerente() {
+    fn consistent_database() {
         let list: Vec<_> = all().collect();
         assert!(list.len() >= 80, "{}", list.len());
         assert_eq!(list.iter().map(|g| g.id).collect::<HashSet<_>>().len(), list.len());
         for g in &list {
-            // Mais pixels, menos FPS; preset menor, mais FPS.
+            // More pixels, less FPS; lower preset, more FPS.
             assert!(g.gpu[0] > g.gpu[1] && g.gpu[1] > g.gpu[2] && g.gpu[2] > 0.0, "{}", g.id);
             assert!(g.scale[0] > g.scale[1] && g.scale[1] > g.scale[2] && g.scale[2] > 1.0, "{}", g.id);
             assert!(g.cpu > 0.0);

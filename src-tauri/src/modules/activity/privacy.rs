@@ -1,4 +1,4 @@
-//! Quem usa (ou usou por último) o microfone e a câmera, segundo o registro de privacidade do Windows.
+//! Who is using (or was the last to use) the microphone and the camera, according to Windows' privacy log.
 
 use crate::core::reg::{self, Hive, RegValue};
 use crate::core::win::file_info;
@@ -10,7 +10,7 @@ const STORE: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccess
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Access {
-    /// "microphone" ou "webcam"
+    /// "microphone" or "webcam"
     device: &'static str,
     app: String,
     in_use: bool,
@@ -18,7 +18,7 @@ pub struct Access {
     stopped: Option<u64>,
 }
 
-/// FILETIME (100 ns desde 1601) → ms desde 1970.
+/// FILETIME (100 ns since 1601) → ms since 1970.
 fn ms(ft: u64) -> u64 {
     (ft / 10_000).saturating_sub(11_644_473_600_000)
 }
@@ -30,7 +30,7 @@ fn qword(hive: Hive, key: &str, name: &str) -> Option<u64> {
     }
 }
 
-/// "C:#Program Files#App#app.exe" → descrição do arquivo ou o nome do executável.
+/// "C:#Program Files#App#app.exe" → description of the file, or the name of the executable.
 fn desktop_name(key: &str) -> String {
     use parking_lot::Mutex;
     static CACHE: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
@@ -53,7 +53,7 @@ fn package_name(key: &str) -> String {
 pub fn list() -> Vec<Access> {
     let mut out = vec![];
     for device in ["microphone", "webcam"] {
-        // Serviços do sistema usam HKLM; programas da pessoa usam HKCU.
+        // System services use HKLM; the person's programs use HKCU.
         for hive in [Hive::Hkcu, Hive::Hklm] {
             let root = format!(r"{STORE}\{device}");
             let packed = reg::subkeys(hive, &root).into_iter().filter(|k| k != "NonPackaged");
@@ -84,7 +84,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nomes_e_datas() {
+    fn names_and_dates() {
         assert_eq!(package_name("Microsoft.WindowsCamera_8wekyb3d8bbwe"), "WindowsCamera");
         assert_eq!(desktop_name("C:#nao#existe#discord.exe"), "discord.exe");
         assert_eq!(ms(133_444_736_000_000_000), 1_700_000_000_000);

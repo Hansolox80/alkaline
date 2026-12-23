@@ -1,7 +1,7 @@
-//! Leitura de minidumps do kernel (`C:\Windows\Minidump`), sem símbolos nem internet.
+//! Reads kernel minidumps (`C:\Windows\Minidump`), without symbols or internet.
 //!
-//! O arquivo traz o código da falha, a lista de drivers carregados e a pilha da thread que caiu. Isso basta
-//! para apontar os drivers envolvidos, como fazem as ferramentas clássicas de análise de tela azul.
+//! The file brings the crash code, the list of loaded drivers and the stack of the thread that crashed. That's enough
+//! to point out the drivers involved, as the classic blue screen analysis tools do.
 
 use crate::core::win::read_pod;
 use serde::Serialize;
@@ -21,9 +21,9 @@ pub struct DumpDriver {
 pub struct Dump {
     pub code: u32,
     pub params: [u64; 4],
-    /// Driver apontado pelo próprio Windows ou pelo endereço da falha.
+    /// Driver pointed out by Windows itself or by the address of the failure.
     pub culprit: Option<String>,
-    /// Drivers de terceiros encontrados na pilha, do mais próximo da falha ao mais distante.
+    /// Third-party drivers found on the stack, from the closest to the failure to the farthest.
     pub stack: Vec<String>,
 }
 
@@ -34,7 +34,7 @@ pub fn parse(b: &[u8]) -> Option<Dump> {
     let code: u32 = read_pod(b, 0x38)?;
     let params: [u64; 4] = read_pod(b, 0x40)?;
     let mut d = Dump { code, params, culprit: None, stack: vec![] };
-    // Só o minidump (tipo 4) tem a seção de triagem; os demais já entregam o código da falha.
+    // Only the minidump (type 4) has the triage section; the others already give the crash code.
     let u = |off: usize| read_pod::<u32>(b, TRIAGE + off).map(|v| v as usize);
     let (Some(list), Some(count), Some(pool), Some(pool_size)) = (u(0x30), u(0x34), u(0x38), u(0x3C)) else {
         return Some(d);
@@ -49,7 +49,7 @@ pub fn parse(b: &[u8]) -> Option<Dump> {
         .and_then(|o| pool_string(b, o))
         .filter(|n| n.contains('.'))
         .or_else(|| {
-            // Endereço da instrução ou da estrutura que o código da falha coloca nos parâmetros.
+            // Address of the instruction or structure that the crash code puts in its parameters.
             fault_params(code).iter().filter_map(|i| find(params[*i])).map(|m| m.name.clone()).find(|n| !is_kernel(n))
         });
     if let (Some(at), Some(size)) = (u(0x28), u(0x2C)) {
@@ -65,7 +65,7 @@ pub fn parse(b: &[u8]) -> Option<Dump> {
     Some(d)
 }
 
-/// Índices dos parâmetros que carregam um endereço de código ou de driver em cada falha.
+/// Indexes of the parameters that carry a code or driver address in each crash.
 fn fault_params(code: u32) -> &'static [usize] {
     match code {
         0x0A | 0xD1 | 0xC4 | 0xC9 => &[3],
@@ -77,7 +77,7 @@ fn fault_params(code: u32) -> &'static [usize] {
     }
 }
 
-/// Componentes centrais do Windows aparecem em toda pilha e raramente são a causa.
+/// Core Windows components show up in every stack and are rarely the cause.
 pub fn is_kernel(n: &str) -> bool {
     const CORE: &[&str] = &[
         "ntoskrnl",
@@ -110,7 +110,7 @@ fn drivers(b: &[u8], list: usize, count: usize, pool: usize, pool_size: usize) -
     if count == 0 || count > 2000 || list == 0 {
         return vec![];
     }
-    // O tamanho de cada entrada mudou entre versões do Windows: fica o que faz todas as entradas terem sentido.
+    // The size of each entry changed between Windows versions: the one that makes every entry make sense is kept.
     let read = |stride: usize| -> Vec<DumpDriver> {
         (0..count)
             .filter_map(|i| {
@@ -135,7 +135,7 @@ fn drivers(b: &[u8], list: usize, count: usize, pool: usize, pool_size: usize) -
         .unwrap_or_default()
 }
 
-/// `DUMP_STRING`: tamanho em caracteres (u32) seguido do texto UTF-16.
+/// `DUMP_STRING`: length in characters (u32) followed by the UTF-16 text.
 fn pool_string(b: &[u8], at: usize) -> Option<String> {
     let len = read_pod::<u32>(b, at)? as usize;
     if len == 0 || len > 260 {
@@ -152,7 +152,7 @@ fn pool_string(b: &[u8], at: usize) -> Option<String> {
 pub mod tests {
     use super::*;
 
-    /// Monta um minidump mínimo com a lista de drivers e uma pilha.
+    /// Builds a minimal minidump with the list of drivers and a stack.
     pub fn fake(code: u32, params: [u64; 4], stride: usize, drivers: &[(&str, u64)], stack: &[u64]) -> Vec<u8> {
         let mut b = vec![0u8; 0x2000 + 0x200];
         b[..8].copy_from_slice(b"PAGEDU64");
@@ -198,7 +198,7 @@ pub mod tests {
     const NET: u64 = 0xFFFF_F800_3000_0000;
 
     #[test]
-    fn aponta_driver_pelo_parametro_e_pela_pilha() {
+    fn points_out_the_driver_by_parameter_and_by_stack() {
         let list = [("ntoskrnl.exe", NT), ("nvlddmkm.sys", NV), ("Netwtw10.sys", NET)];
         for stride in [0x90, 0xA8] {
             let b = fake(0xD1, [8, 2, 0, NV + 0x123], stride, &list, &[NT + 5, 0, NET + 9, NV + 0x123, NET + 1]);
@@ -210,14 +210,14 @@ pub mod tests {
     }
 
     #[test]
-    fn nucleo_do_windows_nao_vira_culpado() {
+    fn the_windows_kernel_is_not_blamed() {
         let b = fake(0x0A, [0, 2, 0, NT + 0x10], 0x90, &[("ntoskrnl.exe", NT)], &[NT + 1]);
         let d = parse(&b).unwrap();
         assert_eq!((d.culprit, d.stack.len()), (None, 0));
     }
 
     #[test]
-    fn arquivo_truncado_ou_de_outro_tipo() {
+    fn truncated_file_or_of_another_type() {
         assert!(parse(b"MDMP").is_none());
         assert!(parse(b"PAGEDU64").is_none());
         let mut b = fake(0x133, [1, 2, 3, 4], 0x90, &[("a.sys", NV)], &[]);

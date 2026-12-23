@@ -1,11 +1,12 @@
-//! Overlay: um painel por cima do jogo com FPS, temperaturas e uso. Não injeta nada no jogo.
+//! Overlay: a panel on top of the game with FPS, temperatures and usage. It doesn't inject anything into the game.
 
 use crate::core::config::OverlayConfig;
-use crate::core::fmt::{num, size};
+use crate::core::fmt::{degree, degrees, num, size};
 use crate::core::host::{self, Event};
 use crate::core::hud::{self, Cell, Item, Painter, Place, Spec, Tone};
 use crate::core::telemetry::{Fps, Snapshot};
 use crate::core::{elevation, fps, win, ApiError, Ctx, Res, SensorValue};
+use crate::i18n::msg;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,19 +17,19 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_CONTROL, MOD_NOREPEAT, MOD
 const PANEL: &str = "overlay";
 const HOTKEY: i32 = 1;
 const TICK: Duration = Duration::from_millis(250);
-/// Sem Admin, o medidor de FPS falha sempre. Não vale insistir a cada quadro.
+/// Without Admin, the FPS meter always fails. There is no point in insisting on every frame.
 const RETRY: Duration = Duration::from_secs(20);
 
 static RUN: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 static FPS_ERROR: Mutex<Option<ApiError>> = Mutex::new(None);
-/// O Windows recusou o atalho porque outro programa já o usa.
+/// Windows refused the shortcut because another program already uses it.
 static TAKEN: AtomicBool = AtomicBool::new(false);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     on: bool,
-    /// Por que o FPS não aparece. Vazio enquanto o overlay está desligado.
+    /// Why the FPS doesn't show up. Empty while the overlay is off.
     fps_error: Option<ApiError>,
     hotkey_taken: bool,
     fps: Option<Fps>,
@@ -57,7 +58,7 @@ pub fn set(ctx: &Arc<Ctx>, a: OnArgs) -> Res<Status> {
     status(ctx, ())
 }
 
-/// Liga ou desliga o atalho Ctrl + Shift + O.
+/// Turns the Ctrl + Shift + O shortcut on or off.
 pub fn hotkey(ctx: &Arc<Ctx>, a: OnArgs) -> Res<Status> {
     ctx.update_config(|c| c.overlay.hotkey = a.on)?;
     bind_hotkey(a.on);
@@ -130,7 +131,7 @@ fn draw(ctx: &Arc<Ctx>, stop: &AtomicBool) {
                 }
             }
         }
-        // Números a cada 0,5 s, para dar tempo de ler; o gráfico anda a cada 0,25 s.
+        // Numbers every 0.5 s, to give time to read; the chart moves every 0.25 s.
         if last.0 % 2 == 0 || last.1 != cfg {
             let fps = ctx.hub.fps.read().clone();
             rows = items(&cfg, &ctx.hub.latest(), fps.as_ref(), failed.is_none());
@@ -139,7 +140,7 @@ fn draw(ctx: &Arc<Ctx>, stop: &AtomicBool) {
         if let Some(Item::Graph(g)) = rows.iter_mut().find(|i| matches!(i, Item::Graph(_))) {
             *g = frames;
         }
-        // Desligado neste meio-tempo: não traz o painel de volta.
+        // Turned off in the meantime: doesn't bring the panel back.
         let run = RUN.lock();
         if stop.load(Ordering::Relaxed) {
             break;
@@ -148,7 +149,7 @@ fn draw(ctx: &Arc<Ctx>, stop: &AtomicBool) {
         drop(run);
         std::thread::sleep(TICK);
     }
-    // Outro ciclo pode já ter começado; nesse caso, o painel é dele.
+    // Another cycle may have already started; in that case, the panel is its own.
     let run = RUN.lock();
     if run.is_none() {
         hud::hide(PANEL);
@@ -165,12 +166,12 @@ fn spec(cfg: &OverlayConfig, items: Vec<Item>) -> Spec {
     Spec { items, px, opacity: cfg.opacity as f32, place: Place::Corner(cfg.corner.clone()) }
 }
 
-/// O painel como ficaria na tela agora, para a página de ajustes.
+/// The panel as it would look on the screen now, for the settings page.
 pub fn preview(ctx: &Arc<Ctx>) -> Vec<u8> {
     let cfg = ctx.config().overlay;
     let fps = ctx.hub.fps.read().clone();
     let s = spec(&cfg, items(&cfg, &ctx.hub.latest(), fps.as_ref(), elevation::is_elevated()));
-    // O dobro do tamanho, para ficar nítido em telas com escala.
+    // Twice the size, so that it's sharp on scaled displays.
     Painter::default().paint(&s.items, (s.px * 2.0) as i32, s.opacity).map(|i| i.bytes()).unwrap_or_default()
 }
 
@@ -178,35 +179,41 @@ fn wants_fps(c: &OverlayConfig) -> bool {
     ["fps", "frametime", "low1", "graph"].iter().any(|m| c.shows(m))
 }
 
-/// `measured` = o medidor de FPS está funcionando.
+/// `measured` = the FPS meter is working.
 fn items(c: &OverlayConfig, s: &Snapshot, fps: Option<&Fps>, measured: bool) -> Vec<Item> {
     let mut out = vec![];
     let row = |label: &str, cells: Vec<Option<Cell>>| Item::Row { label: label.into(), cells };
     let text = |v: Option<f64>, digits, unit| match v {
-        Some(v) => Cell::new(num(v, digits), unit, Tone::Text),
+        Some(v) => Cell::new(num(v, digits).to_string(), unit, Tone::Text),
         None => Cell::new("—".into(), "", Tone::Dim),
     };
-    // Sem leitura, a célula fica vazia. A página de ajustes diz o motivo de cada uma.
+    let field = |f: &str| c.fields.iter().any(|x| x == f);
+    // Without a reading, the cell stays empty. The settings page gives the reason for each one.
     let cell = |on: bool, v: &SensorValue, unit, tone: Option<(f64, f64)>| {
         let v = v.get().filter(|_| on)?;
-        Cell::new(num(v, 0), unit, tone.map_or(Tone::Text, |(a, b)| Tone::at(v, a, b)))
+        Cell::new(num(v, 0).to_string(), unit, tone.map_or(Tone::Text, |(a, b)| Tone::at(v, a, b)))
     };
-    let field = |f: &str| c.fields.iter().any(|x| x == f);
+    let heat = |v: &SensorValue, warn, critical| {
+        let v = v.get().filter(|_| field("temp"))?;
+        Cell::new(num(degrees(v), 0).to_string(), degree(), Tone::at(v, warn, critical))
+    };
 
     if !measured && wants_fps(c) {
-        out.push(Item::Note("FPS só com Admin".into()));
+        out.push(Item::Note(msg::overlay_fps_admin().to_string()));
     } else {
         match (c.shows("fps"), c.shows("frametime")) {
             (true, ft) => {
                 let ms = ft.then(|| text(fps.map(|f| f.frametime_ms), 1, "ms")).flatten();
                 out.push(row("FPS", vec![text(fps.map(|f| f.fps), 0, ""), ms]));
             }
-            (false, true) => out.push(row("Quadro", vec![None, text(fps.map(|f| f.frametime_ms), 1, "ms")])),
+            (false, true) => {
+                out.push(row(&msg::overlay_frame().to_string(), vec![None, text(fps.map(|f| f.frametime_ms), 1, "ms")]))
+            }
             _ => {}
         }
         if c.shows("low1") {
             out.push(row("1% low", vec![text(fps.and_then(|f| f.low1), 0, "")]));
-            out.push(row("0,1% low", vec![text(fps.and_then(|f| f.low01), 0, "")]));
+            out.push(row(&format!("{}% low", num(0.1, 1)), vec![text(fps.and_then(|f| f.low01), 0, "")]));
         }
         if c.shows("graph") {
             out.push(Item::Graph(vec![]));
@@ -217,7 +224,7 @@ fn items(c: &OverlayConfig, s: &Snapshot, fps: Option<&Fps>, measured: bool) -> 
             "GPU",
             vec![
                 cell(field("load"), &g.load, "%", None),
-                cell(field("temp"), &g.temp, "°C", Some((82.0, 88.0))),
+                heat(&g.temp, 82.0, 88.0),
                 cell(field("power"), &g.power_w, "W", None),
                 cell(field("clock"), &g.core_mhz, "MHz", None),
             ],
@@ -228,7 +235,7 @@ fn items(c: &OverlayConfig, s: &Snapshot, fps: Option<&Fps>, measured: bool) -> 
             "CPU",
             vec![
                 cell(field("load"), &s.cpu.load, "%", None),
-                cell(field("temp"), &s.cpu.temp, "°C", Some((88.0, 95.0))),
+                heat(&s.cpu.temp, 88.0, 95.0),
                 cell(field("power"), &s.cpu.power_w, "W", None),
                 cell(field("clock"), &s.cpu.clock_mhz, "MHz", None),
             ],
@@ -236,12 +243,15 @@ fn items(c: &OverlayConfig, s: &Snapshot, fps: Option<&Fps>, measured: bool) -> 
     }
     let gb = |label: &str, used: f64, total: f64, warn: (f64, f64)| {
         let p = used / total * 100.0;
-        let (v, unit) = match size(used as u64).rsplit_once(' ') {
+        let (v, unit) = match size(used as u64).to_string().rsplit_once(' ') {
             Some((v, "GB")) => (v.to_string(), "GB"),
             Some((v, _)) => (v.to_string(), "MB"),
             None => (String::new(), ""),
         };
-        row(label, vec![Cell::new(num(p, 0), "%", Tone::at(p, warn.0, warn.1)), Cell::new(v, unit, Tone::Text)])
+        row(
+            label,
+            vec![Cell::new(num(p, 0).to_string(), "%", Tone::at(p, warn.0, warn.1)), Cell::new(v, unit, Tone::Text)],
+        )
     };
     if let (true, Some(g)) = (c.shows("vram"), s.gpu()) {
         if let (Some(u), Some(t)) = (g.vram_used.get(), g.vram_total.get().filter(|t| *t > 0.0)) {
@@ -251,7 +261,7 @@ fn items(c: &OverlayConfig, s: &Snapshot, fps: Option<&Fps>, measured: bool) -> 
     if c.shows("ram") && s.ram.total > 0.0 {
         out.push(gb("RAM", s.ram.used, s.ram.total, (90.0, 96.0)));
     }
-    // Uma linha só com o nome não informa nada.
+    // A line with only the name says nothing.
     out.retain(|i| !matches!(i, Item::Row { cells, .. } if cells.iter().all(Option::is_none)));
     out
 }
@@ -291,42 +301,42 @@ mod tests {
                     let c = cells.iter().map(|c| c.as_ref().map_or("·".into(), |c| format!("{}{}", c.value, c.unit)));
                     format!("{label}: {}", c.collect::<Vec<_>>().join(" "))
                 }
-                Item::Graph(_) => "gráfico".into(),
+                Item::Graph(_) => "chart".into(),
                 Item::Note(t) => t.clone(),
-                Item::Bar { .. } | Item::Loose { .. } => unreachable!("só no mini-widget"),
+                Item::Bar { .. } | Item::Loose { .. } => unreachable!("only in the mini-widget"),
             })
             .collect()
     }
 
     #[test]
-    fn monta_as_linhas_com_dados_reais() {
+    fn builds_the_lines_with_real_data() {
         let f =
-            Fps { process: "jogo.exe".into(), pid: 1, fps: 142.6, frametime_ms: 7.01, low1: Some(98.0), low01: None };
+            Fps { process: "game.exe".into(), pid: 1, fps: 142.6, frametime_ms: 7.01, low1: Some(98.0), low01: None };
         let c = OverlayConfig::default();
         assert_eq!(
             show(&items(&c, &snap(), Some(&f), true)),
             [
-                "FPS: 143 7,0ms",
+                "FPS: 143 7.0ms",
                 "1% low: 98",
-                "0,1% low: —",
-                "gráfico",
+                "0.1% low: —",
+                "chart",
                 "GPU: 97% 90°C · ·",
-                "CPU: 48% · · 4.250MHz",
-                "VRAM: 85% 5,1GB",
-                "RAM: 78% 12,4GB",
+                "CPU: 48% · · 4,250MHz",
+                "VRAM: 85% 5.1GB",
+                "RAM: 78% 12.4GB",
             ]
         );
     }
 
     #[test]
-    fn respeita_a_escolha_e_avisa_sem_admin() {
+    fn respects_the_choice_and_warns_without_admin() {
         let c = OverlayConfig {
             metrics: ["fps", "gpu"].map(String::from).to_vec(),
             fields: vec!["temp".into()],
             ..Default::default()
         };
         let i = items(&c, &snap(), None, false);
-        assert_eq!(show(&i), ["FPS só com Admin", "GPU: · 90°C · ·"]);
+        assert_eq!(show(&i), ["FPS needs Admin", "GPU: · 90°C · ·"]);
         let Item::Row { cells, .. } = &i[1] else { panic!() };
         assert_eq!(cells[1].as_ref().unwrap().tone, Tone::Crit);
         assert!(!wants_fps(&OverlayConfig { metrics: vec!["cpu".into()], ..Default::default() }));

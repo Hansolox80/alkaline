@@ -1,4 +1,4 @@
-//! Volume que está saindo na caixa ou no fone padrão. Lê só o medidor do Windows, sem gravar som.
+//! Volume going out through the default speaker or headphones. It only reads the Windows meter and never records sound.
 
 use super::error::Res;
 use std::time::{Duration, Instant};
@@ -8,10 +8,10 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
 };
 
-/// De quanto em quanto tempo confere se a saída padrão mudou (fone conectado, por exemplo).
+/// How often it checks whether the default output changed (headphones plugged in, for example).
 const RECHECK: Duration = Duration::from_secs(3);
 
-/// Usa COM na thread em que foi criado; não pode ser movido para outra.
+/// Uses COM on the thread where it was created; it can't be moved to another.
 pub struct Meter {
     meter: Option<IAudioMeterInformation>,
     checked: Instant,
@@ -24,7 +24,7 @@ impl Meter {
         Self { meter: endpoint().ok(), checked: Instant::now(), com }
     }
 
-    /// Pico do momento, de 0 a 1. Ausente = nenhuma saída de som.
+    /// Peak right now, from 0 to 1. Missing = no sound output.
     pub fn peak(&mut self) -> Option<f32> {
         if self.checked.elapsed() > RECHECK {
             self.checked = Instant::now();
@@ -54,7 +54,7 @@ fn endpoint() -> Res<IAudioMeterInformation> {
     }
 }
 
-/// O ouvido percebe volume em escala logarítmica: de -45 dB (silêncio) a 0 dB (máximo).
+/// The ear perceives volume on a logarithmic scale: from -45 dB (silence) to 0 dB (maximum).
 pub fn loudness(peak: f32) -> f32 {
     if peak <= 0.0 {
         return 0.0;
@@ -67,7 +67,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn escala_de_volume() {
+    fn volume_scale() {
         assert_eq!(loudness(0.0), 0.0);
         assert_eq!(loudness(1.0), 1.0);
         assert!(loudness(0.1) > 0.5 && loudness(0.1) < 0.6);
@@ -75,7 +75,7 @@ mod tests {
     }
 
     #[test]
-    fn medidor_abre_e_fecha_sem_saida_de_som() {
+    fn meter_opens_and_closes_without_a_sound_output() {
         let mut m = Meter::open();
         if let Some(v) = m.peak() {
             assert!((0.0..=1.0).contains(&v));

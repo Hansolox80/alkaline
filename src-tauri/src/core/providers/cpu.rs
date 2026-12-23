@@ -1,9 +1,10 @@
-//! CPU: carga por núcleo, clock efetivo, consumo (RAPL via Energy Meter) e zonas térmicas ACPI.
+//! CPU: load per core, effective clock, power draw (RAPL through Energy Meter) and ACPI thermal zones.
 
 use super::Limit;
 use crate::core::pdh::{Counter, Query};
 use crate::core::reg::{self, Hive};
 use crate::core::value::{SensorValue, WARMING_UP};
+use crate::i18n::{msg, Text};
 use serde::Serialize;
 use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessorPerformanceInformation};
 use windows::Win32::System::WindowsProgramming::SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION as Perf;
@@ -16,21 +17,21 @@ pub struct CpuLive {
     pub name: String,
     pub load: SensorValue,
     pub cores: Vec<f32>,
-    /// Núcleo lógico mais carregado.
+    /// Busiest logical core.
     pub top_core: usize,
-    /// Clock do núcleo mais rápido no intervalo.
+    /// Clock of the fastest core in the interval.
     pub clock_mhz: SensorValue,
     pub clock_avg_mhz: SensorValue,
     pub core_clocks: Vec<f32>,
     pub power_w: SensorValue,
     pub temp: SensorValue,
-    pub temp_source: Option<String>,
+    pub temp_source: Option<Text>,
     pub limits: Vec<Limit>,
-    /// `false` quando nenhuma fonte informa os motivos de limitação.
+    /// `false` when no source reports the throttling reasons.
     pub limits_known: bool,
-    /// % do desempenho máximo permitido pelo Windows/firmware (100 = sem limite).
+    /// % of the maximum performance allowed by Windows/firmware (100 = no limit).
     pub perf_limit: SensorValue,
-    /// % do tempo gasto em DPCs e interrupções.
+    /// % of the time spent on DPCs and interrupts.
     pub dpc: f32,
     pub isr: f32,
 }
@@ -60,7 +61,7 @@ impl Default for CpuLive {
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Times {
     pub idle: i64,
-    /// Inclui o tempo ocioso, como o Windows entrega.
+    /// Includes the idle time, as Windows delivers it.
     pub kernel: i64,
     pub user: i64,
     pub dpc: i64,
@@ -94,7 +95,7 @@ pub fn read_times() -> Vec<Times> {
         .collect()
 }
 
-/// (carga %, DPC %, ISR %) entre duas leituras do mesmo núcleo.
+/// (load %, DPC %, ISR %) between two readings of the same core.
 pub fn usage(a: &Times, b: &Times) -> (f64, f64, f64) {
     let total = (b.kernel - a.kernel) + (b.user - a.user);
     if total <= 0 {
@@ -152,7 +153,7 @@ impl CpuSampler {
         self.prev = now;
 
         let Some(q) = self.pdh.as_mut() else {
-            let e = SensorValue::unavailable("contadores de desempenho do Windows desativados");
+            let e = SensorValue::unavailable(msg::cpu_no_counters());
             c.clock_mhz = e.clone();
             c.clock_avg_mhz = e.clone();
             c.power_w = e.clone();
@@ -164,7 +165,7 @@ impl CpuSampler {
         }
         let perf = core_values(&q.array(self.perf));
         if perf.is_empty() || self.base_mhz <= 0.0 {
-            c.clock_mhz = SensorValue::unavailable("o Windows não informa o clock efetivo");
+            c.clock_mhz = SensorValue::unavailable(msg::cpu_no_clock());
             c.clock_avg_mhz = c.clock_mhz.clone();
         } else {
             let mhz: Vec<f64> = perf.iter().map(|p| p / 100.0 * self.base_mhz).collect();
@@ -174,12 +175,12 @@ impl CpuSampler {
         }
         c.power_w = match package_power(&q.array(self.energy)) {
             Some(w) => SensorValue::of(w),
-            None => SensorValue::unavailable("o Windows não expõe o medidor de energia desta CPU"),
+            None => SensorValue::unavailable(msg::cpu_no_power()),
         };
         if let Some(l) = q.value(self.limit) {
             c.perf_limit = SensorValue::of(l);
         }
-        // O Windows só informa *que* há limite; o motivo exato vem dos MSRs, pelo sidecar.
+        // Windows only tells *that* there is a limit; the exact reason comes from the MSRs, through the sidecar.
         if c.perf_limit.get().is_some_and(|l| l < 99.0) {
             c.limits.push(Limit::Policy);
         }
@@ -187,14 +188,14 @@ impl CpuSampler {
         match hottest_zone(&zones) {
             Some((name, t)) => {
                 c.temp = SensorValue::of(t);
-                c.temp_source = Some(format!("Zona térmica ACPI ({name})"));
+                c.temp_source = Some(msg::cpu_acpi_zone(name));
             }
             None => c.temp = SensorValue::Unsupported,
         }
         c
     }
 
-    /// Medidores de energia do Windows: `(nome, watts)`.
+    /// Energy meters of Windows: `(name, watts)`.
     pub fn energy_rails(&self) -> Vec<(String, f64)> {
         self.pdh
             .as_ref()
@@ -232,20 +233,20 @@ pub fn clean_cpu_name(raw: &str) -> String {
     if let Some(i) = s.find("Gen Intel") {
         s = s[i + 4..].to_string();
     }
-    // "AMD Ryzen 7 7800X3D 8-Core" → sem o sufixo de núcleos
+    // "AMD Ryzen 7 7800X3D 8-Core" → without the suffix with the cores
     if let Some((head, tail)) = s.rsplit_once(' ') {
         if tail.ends_with("-Core") {
             s = head.to_string();
         }
     }
     if s.is_empty() {
-        "Processador não identificado".into()
+        msg::cpu_unknown().to_string()
     } else {
         s
     }
 }
 
-/// Descarta totais ("0,_Total", "_Total") e ordena por grupo e núcleo.
+/// Drops the totals ("0,_Total", "_Total") and sorts by group and core.
 fn core_values(items: &[(String, f64)]) -> Vec<f64> {
     let mut v: Vec<((u32, u32), f64)> = items
         .iter()
@@ -258,14 +259,14 @@ fn core_values(items: &[(String, f64)]) -> Vec<f64> {
     v.into_iter().map(|x| x.1).collect()
 }
 
-/// Soma os pacotes RAPL ("RAPL_Package0_PKG"). O contador vem em miliwatts.
+/// Adds up the RAPL packages ("RAPL_Package0_PKG"). The counter comes in milliwatts.
 fn package_power(items: &[(String, f64)]) -> Option<f64> {
     let pkg: Vec<f64> =
         items.iter().filter(|(n, v)| n.to_uppercase().ends_with("_PKG") && *v > 0.0).map(|x| x.1).collect();
     (!pkg.is_empty()).then(|| pkg.iter().sum::<f64>() / 1000.0)
 }
 
-/// Décimos de Kelvin → °C, descartando zonas sem leitura real.
+/// Tenths of a kelvin → °C, dropping zones without a real reading.
 fn zone_celsius(dk: f64) -> Option<f64> {
     let c = dk / 10.0 - 273.15;
     (5.0..125.0).contains(&c).then_some(c)
@@ -283,7 +284,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn carga_desconta_ocioso_do_kernel() {
+    fn the_load_subtracts_idle_from_kernel_time() {
         let a = Times::default();
         let b = Times { idle: 60, kernel: 70, user: 30, dpc: 2, isr: 1 };
         assert_eq!(usage(&a, &b), (40.0, 2.0, 1.0));
@@ -291,15 +292,15 @@ mod tests {
     }
 
     #[test]
-    fn nomes_de_cpu() {
+    fn cpu_names() {
         assert_eq!(clean_cpu_name("11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz"), "Intel Core i7-11800H");
         assert_eq!(clean_cpu_name("AMD Ryzen 7 7800X3D 8-Core Processor            "), "AMD Ryzen 7 7800X3D");
         assert_eq!(clean_cpu_name("Intel(R) Core(TM) i7-14700K"), "Intel Core i7-14700K");
-        assert_eq!(clean_cpu_name(""), "Processador não identificado");
+        assert_eq!(clean_cpu_name(""), "Unknown processor");
     }
 
     #[test]
-    fn instancias_pdh() {
+    fn pdh_instances() {
         let v = [("0,1", 90.0), ("0,_Total", 5.0), ("_Total", 5.0), ("0,0", 120.0), ("0,10", 70.0)]
             .map(|(n, x)| (n.to_string(), x));
         assert_eq!(core_values(&v), vec![120.0, 90.0, 70.0]);
@@ -310,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn zonas_termicas_invalidas_sao_ignoradas() {
+    fn invalid_thermal_zones_are_ignored() {
         let z = [(r"\_TZ.THM0", 3231.5), (r"\_TZ.BAD", 0.0), (r"\_TZ.HOT", 9999.0)].map(|(n, x)| (n.to_string(), x));
         let (n, t) = hottest_zone(&z).unwrap();
         assert_eq!(n, "THM0");
@@ -319,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn leitura_real_de_tempos() {
+    fn real_reading_of_times() {
         assert!(!read_times().is_empty());
     }
 }

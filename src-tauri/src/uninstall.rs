@@ -1,41 +1,42 @@
-//! Preparo para a remoção do app, chamado pelo desinstalador (`installer/alkaline.nsi`).
+//! Preparation for removing the app, called by the uninstaller (`installer/alkaline.nsi`).
 //!
-//! O que depende do alkaline sempre é desfeito: abrir com o Windows, regra do firewall, perfis de jogo, Modo Eco e
-//! limite da GPU. Os ajustes que a pessoa fez no Windows voltam ao original só se ela pedir.
+//! What depends on alkaline is always undone: starting with Windows, the firewall rule, game profiles, Eco Mode and the
+//! GPU limit. The settings that the person changed in Windows go back to the original only if they ask for it.
 
 use crate::core::elevation::{is_elevated, run_as_admin};
 use crate::core::paths::Paths;
 use crate::core::rollback::{Entry, Rollback};
 use crate::core::win::wide;
 use crate::core::{autostart, errlog};
+use crate::i18n::{msg, Text};
 use std::path::PathBuf;
 use windows::core::PCWSTR;
 use windows::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO,
 };
 
-/// Pode remover.
+/// It can be removed.
 const DONE: i32 = 0;
-/// Pode remover, mas alguma coisa não voltou ao original: o histórico precisa ficar.
+/// It can be removed, but something didn't go back to the original: the history has to stay.
 const KEEP_DATA: i32 = 1;
-/// A pessoa preferiu não remover.
+/// The person chose not to remove it.
 const CANCEL: i32 = 2;
 
 const OURS: [&str; 5] = ["autostart", "remote", "profiles", "eco", "tuning"];
 
-/// Trazer de volta aparelhos fantasmas e números COM presos (`usbcom`) não ajudaria ninguém.
+/// Bringing back phantom devices and stuck COM numbers (`usbcom`) wouldn't help anyone.
 fn undoes(module: &str, restore: bool) -> bool {
     OURS.contains(&module) || (restore && module != "usbcom")
 }
 
-/// Desfaz o que for possível e devolve o que continuou valendo.
-fn pass(paths: &Paths, restore: bool) -> Vec<String> {
+/// Undoes whatever is possible and returns what is still in effect.
+fn pass(paths: &Paths, restore: bool) -> Vec<Text> {
     let rb = Rollback::load(paths);
     let ours = |e: &Entry| undoes(&e.module, restore);
     rb.revert_where(ours);
-    let mut left: Vec<String> = rb.list().into_iter().filter(|e| e.is_active() && ours(e)).map(|e| e.title).collect();
+    let mut left: Vec<Text> = rb.list().into_iter().filter(|e| e.is_active() && ours(e)).map(|e| e.title).collect();
     if autostart::forget().is_err() {
-        left.push("Abrir o alkaline com o Windows".into());
+        left.push(msg::autostart_title());
     }
     left.dedup();
     left
@@ -44,7 +45,8 @@ fn pass(paths: &Paths, restore: bool) -> Vec<String> {
 pub fn run(args: &[String]) -> i32 {
     let has = |name: &str| args.iter().any(|a| a == name);
     let (restore, quiet) = (has("--restore"), has("--quiet"));
-    // A conta que confirma o modo Administrador pode ser outra: a pasta de dados vem de quem está removendo.
+    // The account that confirms the Administrator mode may be another one: the data folder comes from whoever is
+    // removing the app.
     let data = args.iter().position(|a| a == "--data").and_then(|i| args.get(i + 1));
     let paths = data.map_or_else(Paths::discover, |d| Paths::at(PathBuf::from(d)));
     errlog::install(&paths.root);
@@ -66,16 +68,13 @@ pub fn run(args: &[String]) -> i32 {
     }
 }
 
-fn go_on(left: &[String]) -> bool {
-    let mut list = left.iter().take(8).map(|t| format!("•  {t}")).collect::<Vec<_>>().join("\n");
+fn go_on(left: &[Text]) -> bool {
+    let mut list = left.iter().take(8).map(|t| format!("•  {t}")).collect::<Vec<_>>();
     if left.len() > 8 {
-        list += &format!("\n•  e mais {}", left.len() - 8);
+        list.push(format!("•  {}", msg::uninstall_more(left.len() - 8)));
     }
-    let text = wide(&format!(
-        "Estes ajustes não voltaram ao valor original:\n\n{list}\n\n\
-         Remover o alkaline mesmo assim? O histórico com os valores originais continua guardado neste PC."
-    ));
-    let title = wide("Remover o alkaline");
+    let text = wide(&msg::uninstall_left(list.join("\n")).to_string());
+    let title = wide(&msg::uninstall_title().to_string());
     let style = MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING | MB_SETFOREGROUND;
     unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), style) == IDYES }
 }
@@ -88,7 +87,7 @@ mod tests {
     use crate::core::rollback::Change;
 
     #[test]
-    fn desfaz_o_que_depende_do_app_e_o_resto_so_se_pedirem() {
+    fn undoes_what_depends_on_the_app_and_the_rest_only_when_asked() {
         const K: &str = r"Software\alkaline-test\uninstall";
         let read = |n: &str| reg::read_u32(Hive::Hkcu, K, n);
         let dir = temp_dir("uninstall");

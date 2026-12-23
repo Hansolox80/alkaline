@@ -1,28 +1,40 @@
 use super::paths::{read_json, write_json, Paths};
-use serde::{Deserialize, Serialize};
+use crate::i18n::{self, Currency, Lang, TempUnit};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
-    /// "dark" | "light"
+    /// "en" or "pt-BR". Missing = the language of Windows.
+    #[serde(deserialize_with = "language")]
+    pub language: Lang,
+    /// The first-run setup was finished or skipped.
+    #[serde(rename = "onboarding_completed")]
+    pub onboarding_completed: bool,
+    /// "dark" or "light"
     pub theme: String,
     pub sidebar_collapsed: bool,
-    /// Intervalo da telemetria contínua, em ms.
+    /// Interval of the continuous telemetry, in ms.
     pub interval_ms: u64,
-    /// Botão fechar minimiza para a bandeja em vez de encerrar.
+    /// The close button minimizes to the tray instead of exiting.
     pub close_to_tray: bool,
     pub start_minimized: bool,
     pub blackbox_enabled: bool,
-    /// R$ por kWh.
+    #[serde(deserialize_with = "temperature_unit")]
+    pub temperature_unit: TempUnit,
+    #[serde(deserialize_with = "currency")]
+    pub currency: Currency,
+    /// Price of one kWh, in `currency`.
     pub kwh_price: f64,
-    /// Eficiência da fonte, em %.
+    /// Efficiency of the power supply, in %.
     pub psu_efficiency: f64,
-    /// Horas de uso por dia, para a estimativa mensal.
+    /// Hours of use per day, for the monthly estimate.
     pub hours_per_day: f64,
-    /// Consumo do restante do PC (placa-mãe, RAM, discos, tela do notebook) em W; não há sensor para isso.
-    /// Ausente = valor automático conforme o tipo de PC.
+    /// Draw of the rest of the PC (motherboard, RAM, drives, laptop display) in W; there is no sensor for it. Missing =
+    /// automatic value for the type of PC.
     pub other_watts: Option<f64>,
-    /// Permite consultar a GPU dedicada mesmo quando ela está em repouso (notebooks híbridos).
+    /// Allows querying the dedicated GPU even while it sleeps (hybrid laptops).
     pub wake_dgpu: bool,
     pub ping_targets: Vec<PingTarget>,
     pub overlay: OverlayConfig,
@@ -31,13 +43,25 @@ pub struct Config {
     pub serial: SerialConfig,
     pub howmanyfps_key: String,
     pub howmanyfps_url: String,
-    /// Como a chave é enviada: "bearer" | "x-api-key".
+    /// How the key is sent: "bearer" or "x-api-key".
     pub howmanyfps_auth: String,
     pub last_tab: String,
     pub window: Option<WindowBounds>,
 }
 
-/// Posição e tamanho da janela, em pixels físicos.
+fn language<'de, D: Deserializer<'de>>(d: D) -> Result<Lang, D::Error> {
+    i18n::or_default(d, Lang::of_windows())
+}
+
+fn temperature_unit<'de, D: Deserializer<'de>>(d: D) -> Result<TempUnit, D::Error> {
+    i18n::or_default(d, TempUnit::C)
+}
+
+fn currency<'de, D: Deserializer<'de>>(d: D) -> Result<Currency, D::Error> {
+    i18n::or_default(d, Lang::of_windows().currency())
+}
+
+/// Position and size of the window, in physical pixels.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowBounds {
@@ -62,13 +86,13 @@ pub struct OverlayConfig {
     pub corner: String,
     /// "small" | "medium" | "large"
     pub size: String,
-    /// 0.2 a 1.0
+    /// 0.2 to 1.0
     pub opacity: f64,
-    /// Linhas do painel: fps, frametime, low1, graph, cpu, gpu, ram, vram.
+    /// Rows of the panel: fps, frametime, low1, graph, cpu, gpu, ram, vram.
     pub metrics: Vec<String>,
-    /// Colunas de CPU e GPU: load, temp, power, clock.
+    /// CPU and GPU columns: load, temp, power, clock.
     pub fields: Vec<String>,
-    /// Atalho Ctrl + Shift + O.
+    /// Ctrl + Shift + O shortcut.
     pub hotkey: bool,
 }
 
@@ -84,7 +108,7 @@ pub struct WidgetConfig {
     /// "small" | "medium" | "large"
     pub size: String,
     pub opacity: f64,
-    /// Canto superior esquerdo, em pixels físicos. Ausente = canto inferior direito da tela principal.
+    /// Top left corner, in physical pixels. Missing = bottom right corner of the main display.
     pub x: Option<i32>,
     pub y: Option<i32>,
     pub always_on_top: bool,
@@ -95,7 +119,7 @@ pub struct WidgetConfig {
 #[serde(default, rename_all = "camelCase")]
 pub struct RemoteConfig {
     pub port: u16,
-    /// Vai no QR Code. Sem ele, o painel não entrega nenhuma leitura.
+    /// Goes in the QR code. Without it, the dashboard hands over no reading.
     pub code: String,
     pub restore_on_start: bool,
 }
@@ -110,19 +134,24 @@ pub struct SerialConfig {
 
 impl Default for Config {
     fn default() -> Self {
+        let language = Lang::of_windows();
         Self {
+            language,
+            onboarding_completed: false,
             theme: "dark".into(),
             sidebar_collapsed: false,
             interval_ms: 1000,
             close_to_tray: true,
             start_minimized: false,
             blackbox_enabled: true,
-            kwh_price: 0.85,
-            psu_efficiency: 88.0,
+            temperature_unit: TempUnit::C,
+            currency: language.currency(),
+            kwh_price: language.currency().kwh_price(),
+            psu_efficiency: PSU_EFFICIENCY,
             hours_per_day: 8.0,
             other_watts: None,
             wake_dgpu: false,
-            ping_targets: default_targets(),
+            ping_targets: default_targets(language),
             overlay: OverlayConfig::default(),
             widget: WidgetConfig::default(),
             remote: RemoteConfig::default(),
@@ -136,16 +165,18 @@ impl Default for Config {
     }
 }
 
-/// Servidores públicos feitos para teste de latência, mais dois DNS que respondem a ping.
-fn default_targets() -> Vec<PingTarget> {
-    [
-        ("São Paulo", "sao-br-ping.vultr.com"),
-        ("Miami", "fl-us-ping.vultr.com"),
-        ("Cloudflare", "1.1.1.1"),
-        ("Google", "8.8.8.8"),
-    ]
-    .map(|(name, host)| PingTarget { name: name.into(), host: host.into() })
-    .to_vec()
+/// A power supply with the 80 Plus Gold seal.
+const PSU_EFFICIENCY: f64 = 90.0;
+
+/// Public servers made for latency tests, plus two DNS servers that answer to ping.
+fn default_targets(lang: Lang) -> Vec<PingTarget> {
+    let [near, far] = match lang {
+        Lang::En => [("New Jersey", "nj-us-ping.vultr.com"), ("Frankfurt", "fra-de-ping.vultr.com")],
+        Lang::PtBr => [("São Paulo", "sao-br-ping.vultr.com"), ("Miami", "fl-us-ping.vultr.com")],
+    };
+    [near, far, ("Cloudflare", "1.1.1.1"), ("Google", "8.8.8.8")]
+        .map(|(name, host)| PingTarget { name: name.into(), host: host.into() })
+        .to_vec()
 }
 
 impl Default for OverlayConfig {
@@ -180,7 +211,7 @@ impl Default for SerialConfig {
 }
 
 impl Config {
-    /// Valor típico quando a pessoa não informou o seu: desktop com ventoinhas ou notebook com a tela ligada.
+    /// Typical value when the person didn't give theirs: a desktop with fans, or a laptop with the display on.
     pub fn base_watts(&self) -> f64 {
         static AUTO: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
         self.other_watts
@@ -188,19 +219,43 @@ impl Config {
     }
 
     pub fn load(paths: &Paths) -> Self {
-        read_json::<Config>(&paths.file("config.json")).unwrap_or_default().sanitized()
+        read_json::<Value>(&paths.file("config.json")).map(Self::read).unwrap_or_default().sanitized()
+    }
+
+    fn read(mut v: Value) -> Self {
+        // Before there was a choice of currency, the price was in reais.
+        if v.get("kwhPrice").is_some() && v.get("currency").is_none() {
+            v["currency"] = "BRL".into();
+        }
+        serde_json::from_value(v).unwrap_or_default()
+    }
+
+    /// Values that nobody has touched follow a change of currency and, during the first setup, a change of language.
+    pub fn following(mut self, old: &Self) -> Self {
+        if !old.onboarding_completed && self.language != old.language {
+            if self.currency == old.currency && old.currency == old.language.currency() {
+                self.currency = self.language.currency();
+            }
+            if self.ping_targets == default_targets(old.language) {
+                self.ping_targets = default_targets(self.language);
+            }
+        }
+        if self.currency != old.currency && self.kwh_price == old.currency.kwh_price() {
+            self.kwh_price = self.currency.kwh_price();
+        }
+        self
     }
 
     pub fn save(&self, paths: &Paths) -> std::io::Result<()> {
         write_json(&paths.file("config.json"), self)
     }
 
-    /// Mantém valores editados à mão (ou vindos da UI) dentro de faixas seguras.
+    /// Keeps values edited by hand (or coming from the interface) inside safe ranges.
     pub fn sanitized(mut self) -> Self {
         let clamp = |v: f64, lo: f64, hi: f64, d: f64| if v.is_finite() { v.clamp(lo, hi) } else { d };
         self.interval_ms = self.interval_ms.clamp(500, 10_000);
-        self.kwh_price = clamp(self.kwh_price, 0.0, 20.0, 0.85);
-        self.psu_efficiency = clamp(self.psu_efficiency, 50.0, 100.0, 88.0);
+        self.kwh_price = clamp(self.kwh_price, 0.0, 20.0, self.currency.kwh_price());
+        self.psu_efficiency = clamp(self.psu_efficiency, 50.0, 100.0, PSU_EFFICIENCY);
         self.hours_per_day = clamp(self.hours_per_day, 0.0, 24.0, 8.0);
         self.other_watts = self.other_watts.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 500.0));
         self.overlay.opacity = clamp(self.overlay.opacity, 0.2, 1.0, 0.8);
@@ -217,9 +272,9 @@ impl Config {
                 && t.host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
         });
         self.ping_targets.truncate(6);
-        // Lista vazia significa "voltar aos padrões".
+        // An empty list means "back to the defaults".
         if self.ping_targets.is_empty() {
-            self.ping_targets = default_targets();
+            self.ping_targets = default_targets(self.language);
         }
         self
     }
@@ -229,16 +284,62 @@ impl Config {
 mod tests {
     use super::*;
 
-    #[test]
-    fn config_parcial_recebe_padroes() {
-        let c: Config = serde_json::from_str(r#"{"kwhPrice": 1.1}"#).unwrap();
-        assert_eq!(c.kwh_price, 1.1);
-        assert_eq!(c.interval_ms, 1000);
-        assert_eq!(c.overlay.corner, "tl");
+    fn read(json: &str) -> Config {
+        Config::read(serde_json::from_str(json).unwrap())
     }
 
     #[test]
-    fn valores_absurdos_sao_contidos() {
+    fn a_partial_config_gets_the_defaults() {
+        let c = read(r#"{"intervalMs": 2000}"#);
+        assert_eq!((c.interval_ms, c.kwh_price, c.currency), (2000, 0.19, Currency::Usd));
+        assert_eq!((c.language, c.temperature_unit), (Lang::En, TempUnit::C));
+        assert!(!c.onboarding_completed && c.blackbox_enabled && c.overlay.corner == "tl");
+    }
+
+    #[test]
+    fn the_names_that_other_programs_read_stay_the_same() {
+        let c = Config { language: Lang::PtBr, onboarding_completed: true, ..Default::default() };
+        let v = serde_json::to_value(&c).unwrap();
+        assert_eq!((&v["language"], &v["onboarding_completed"]), (&"pt-BR".into(), &true.into()));
+        assert_eq!((&v["temperatureUnit"], &v["currency"]), (&"c".into(), &"USD".into()));
+        assert_eq!(serde_json::from_value::<Config>(v).unwrap(), c);
+    }
+
+    #[test]
+    fn an_unknown_language_does_not_lose_the_rest() {
+        let c = read(r#"{"language": "tlh", "temperatureUnit": "k", "currency": 7, "theme": "light"}"#);
+        assert_eq!((c.language, c.temperature_unit, c.currency), (Lang::En, TempUnit::C, Currency::Usd));
+        assert_eq!(c.theme, "light");
+    }
+
+    #[test]
+    fn a_price_without_a_currency_is_in_reais() {
+        let c = read(r#"{"kwhPrice": 1.1}"#);
+        assert_eq!((c.kwh_price, c.currency), (1.1, Currency::Brl));
+    }
+
+    #[test]
+    fn untouched_values_follow_the_language_only_in_the_first_setup() {
+        let old = Config::default();
+        let pt = Config { language: Lang::PtBr, ..old.clone() }.following(&old);
+        assert_eq!((pt.currency, pt.kwh_price), (Currency::Brl, 0.85));
+        assert_eq!(pt.ping_targets, default_targets(Lang::PtBr));
+        // Going back returns to the first suggestion.
+        assert_eq!(Config { language: Lang::En, ..pt.clone() }.following(&pt), old);
+        // A price that the person typed stays.
+        let typed = Config { kwh_price: 0.42, ..old.clone() };
+        let c = Config { language: Lang::PtBr, ..typed.clone() }.following(&typed);
+        assert_eq!((c.currency, c.kwh_price), (Currency::Brl, 0.42));
+        // After the setup, the language is only the language.
+        let done = Config { onboarding_completed: true, ..old };
+        let c = Config { language: Lang::PtBr, ..done.clone() }.following(&done);
+        assert_eq!((c.currency, c.kwh_price, &c.ping_targets), (Currency::Usd, 0.19, &done.ping_targets));
+        let c = Config { currency: Currency::Eur, ..done.clone() }.following(&done);
+        assert_eq!(c.kwh_price, 0.28);
+    }
+
+    #[test]
+    fn absurd_values_are_contained() {
         let c = Config {
             interval_ms: 1,
             kwh_price: f64::NAN,
@@ -248,18 +349,18 @@ mod tests {
         }
         .sanitized();
         assert_eq!(c.interval_ms, 500);
-        assert_eq!(c.kwh_price, 0.85);
+        assert_eq!(c.kwh_price, 0.19);
         assert_eq!(c.psu_efficiency, 100.0);
         assert_eq!(c.theme, "dark");
     }
 
     #[test]
-    fn servidores_de_ping_invalidos_saem_e_lista_vazia_volta_ao_padrao() {
+    fn invalid_ping_servers_leave_and_an_empty_list_goes_back_to_the_default() {
         let t = |host: &str| PingTarget { name: "x".into(), host: host.into() };
         let c =
-            Config { ping_targets: vec![t("a b"), t("http://x"), t("um.exemplo")], ..Default::default() }.sanitized();
+            Config { ping_targets: vec![t("a b"), t("http://x"), t("an.example")], ..Default::default() }.sanitized();
         assert_eq!(c.ping_targets.len(), 1);
-        assert_eq!(c.ping_targets[0].host, "um.exemplo");
+        assert_eq!(c.ping_targets[0].host, "an.example");
         let c = Config { ping_targets: vec![], ..Default::default() }.sanitized();
         assert_eq!(c.ping_targets.len(), 4);
     }

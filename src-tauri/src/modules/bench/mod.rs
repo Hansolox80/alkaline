@@ -1,4 +1,5 @@
-//! Seis benchmarks com histórico local. Um roda por vez, em uma thread própria, e a tela só consulta o andamento.
+//! Six benchmarks with a local history. One runs at a time, in a thread of its own, and the screen only asks for the
+//! progress.
 
 mod ai;
 mod disk;
@@ -15,6 +16,7 @@ use crate::core::heavy::Heavy;
 use crate::core::sys::storage;
 use crate::core::worker::{Status, Worker};
 use crate::core::{cpuinfo, frames, load, win, ApiError, Ctx, Res};
+use crate::i18n::{msg, Key, Text};
 pub use history::{Bench, Entry, Metric};
 use memory::Op;
 use parking_lot::Mutex;
@@ -71,26 +73,26 @@ impl Job {
 #[serde(rename_all = "camelCase")]
 pub struct State {
     id: Option<Bench>,
-    /// Etapa atual, em texto.
-    pub phase: String,
-    /// De 0 a 1.
+    /// Current step, as text.
+    pub phase: Text,
+    /// From 0 to 1.
     pub progress: f64,
     live: Vec<Metric>,
     curve: Vec<(f64, f64)>,
-    /// Muda quando há uma imagem nova para buscar.
+    /// Changes when there is a new image to fetch.
     frame: u32,
     pub result: Option<Entry>,
-    /// Interrompido pela pessoa: nada foi salvo.
+    /// Stopped by the person: nothing was saved.
     stopped: bool,
-    pub error: Option<String>,
+    pub error: Option<Text>,
 }
 
 static W: LazyLock<Worker<State>> = LazyLock::new(Default::default);
 
 pub fn start(ctx: &Arc<Ctx>, job: Job) -> Res<()> {
-    let heavy = Heavy::begin("benchmark")?;
+    let heavy = Heavy::begin(Text::plain("benchmark"))?;
     frames::clear();
-    let first = State { id: Some(job.bench()), phase: "Preparando".into(), ..Default::default() };
+    let first = State { id: Some(job.bench()), phase: msg::bench_preparing(), ..Default::default() };
     let c = ctx.clone();
     W.start("benchmark", first, move |w| {
         let _heavy = heavy;
@@ -147,13 +149,13 @@ pub struct Drive {
     system: bool,
 }
 
-/// O que as opções dos benchmarks precisam saber sobre o PC.
+/// What the benchmark options need to know about the PC.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Setup {
     drives: Vec<Drive>,
     threads: usize,
-    /// GPU usada no teste de IA.
+    /// GPU used in the AI test.
     gpu: Option<String>,
 }
 
@@ -178,25 +180,21 @@ pub fn setup(ctx: &Arc<Ctx>, _: ()) -> Res<Setup> {
     Ok(Setup { drives, threads: win::processors().len(), gpu })
 }
 
-/// Placa dedicada com mais memória.
+/// Dedicated card with the most memory.
 fn dedicated(ctx: &Ctx) -> Option<crate::core::providers::gpu::Adapter> {
     let g = ctx.hub.gpus.lock();
     g.adapters.iter().filter(|a| !a.integrated).max_by_key(|a| a.dedicated_bytes).cloned()
 }
 
-/// Acesso ao andamento durante a execução.
+/// Access to the progress while it runs.
 #[derive(Clone, Copy)]
 struct Stage(&'static Worker<State>);
 
 impl Stage {
-    fn phase(&self, text: &str) {
-        self.0.update(|s| {
-            if s.phase != text {
-                s.phase = text.into();
-            }
-        });
+    fn phase(&self, text: impl Into<Text>) {
+        self.0.update(|s| s.phase = text.into());
     }
-    /// Atualiza o andamento. Devolve `false` se a pessoa pediu para parar.
+    /// Updates the progress. Returns `false` if the person asked to stop.
     fn progress(&self, p: f64) -> bool {
         self.0.update(|s| s.progress = p.clamp(0.0, 1.0));
         !self.0.cancelled()
@@ -213,10 +211,10 @@ impl Stage {
     }
 }
 
-/// Resultado de um teste antes de receber data e identificação do PC.
+/// Result of a test before it gets a date and the identification of the PC.
 #[derive(Default)]
 struct Outcome {
-    config: String,
+    config: Text,
     key: String,
     score: Option<f64>,
     metrics: Vec<Metric>,
@@ -236,7 +234,7 @@ fn run(s: Stage, ctx: &Arc<Ctx>, job: &Job) -> Res<Option<Entry>> {
             run_scene(s, ctx, (*width, *height), *quality, (*seconds).clamp(10, 120))?
         }
     };
-    // Três casas bastam para qualquer medida e são lidas de volta do arquivo sem diferença.
+    // Three decimal places are enough for any measurement and are read back from the file without a difference.
     let short = |v: f64| (v * 1000.0).round() / 1000.0;
     Ok(out.map(|o| Entry {
         ts: win::now_ms(),
@@ -256,7 +254,7 @@ fn time_label(s: u32) -> String {
     crate::core::outcome::span(s as f64)
 }
 
-// ---------------------------------------------------------------- Render CPU
+// ---------------------------------------------------------------- CPU render
 
 struct Cell {
     sum: Vec<[f32; 3]>,
@@ -264,17 +262,17 @@ struct Cell {
 }
 
 fn run_render(s: Stage, mode: Mode, seconds: u32) -> Option<Outcome> {
-    s.phase("Montando a cena");
+    s.phase(Key::bench_building);
     let scene = render::Scene::default();
     let both = mode == Mode::Both;
     let (mut multi, mut single) = (None, None);
     if mode != Mode::Single {
-        s.phase("Todos os núcleos");
+        s.phase(Key::bench_all_cores);
         let part = if both { (0.0, 0.5) } else { (0.0, 1.0) };
         multi = Some(render_for(s, &scene, &Pool::new(usize::MAX), seconds, part, None)?);
     }
     if mode != Mode::Multi {
-        s.phase("Um núcleo");
+        s.phase(Key::bench_one_core);
         let part = if both { (0.5, 0.5) } else { (0.0, 1.0) };
         let (g, b) = cpuinfo::best_cpu();
         load::pin(g, b);
@@ -282,15 +280,15 @@ fn run_render(s: Stage, mode: Mode, seconds: u32) -> Option<Outcome> {
     }
     let mut metrics = render_metrics(multi, single);
     if let (Some(m), Some(x)) = (multi, single) {
-        metrics.push(Metric::new("ratio", "Ganho com todos os núcleos", m / x, "×"));
+        metrics.push(Metric::new("ratio", Key::bench_ratio, m / x, "×"));
     }
     let (name, key) = match mode {
-        Mode::Multi => ("Todos os núcleos", "multi"),
-        Mode::Single => ("Um núcleo", "single"),
-        Mode::Both => ("Todos e um núcleo", "both"),
+        Mode::Multi => (Key::bench_all_cores, "multi"),
+        Mode::Single => (Key::bench_one_core, "single"),
+        Mode::Both => (Key::bench_both, "both"),
     };
     Some(Outcome {
-        config: format!("{name} · {}", time_label(seconds)),
+        config: msg::bench_with_time(name, time_label(seconds)),
         key: format!("render|{key}|{seconds}"),
         score: multi.or(single),
         metrics,
@@ -301,15 +299,15 @@ fn run_render(s: Stage, mode: Mode, seconds: u32) -> Option<Outcome> {
 fn render_metrics(multi: Option<f64>, single: Option<f64>) -> Vec<Metric> {
     let mut v = vec![];
     if let Some(m) = multi {
-        v.push(Metric::new("multi", "Multi-core", m, "pts"));
+        v.push(Metric::new("multi", Key::bench_multi, m, "pts"));
     }
     if let Some(m) = single {
-        v.push(Metric::new("single", "Single-core", m, "pts"));
+        v.push(Metric::new("single", Key::bench_single, m, "pts"));
     }
     v
 }
 
-/// Renderiza por um tempo fixo. Devolve a pontuação: centenas de raios por microssegundo.
+/// Renders for a fixed time. Returns the score: hundreds of rays per microsecond.
 fn render_for(
     s: Stage,
     scene: &render::Scene,
@@ -328,7 +326,7 @@ fn render_for(
     let score = |t: f64| rays.load(Relaxed) as f64 / t / 1e6 * 100.0;
     let show = |image: &mut Vec<u8>| {
         for (i, t) in tiles.iter().enumerate() {
-            // Um bloco em uso mantém a imagem anterior: a tela nunca atrasa o teste.
+            // A block in use keeps the previous image: the screen never delays the test.
             if let Some(c) = t.try_lock() {
                 render::paint(i, &c.sum, c.samples, image);
             }
@@ -367,7 +365,7 @@ fn render_for(
     (!s.cancelled()).then_some(score)
 }
 
-// ---------------------------------------------------------------- Física CPU
+// ---------------------------------------------------------------- CPU physics
 
 fn run_physics(s: Stage, grains: u32) -> Option<Outcome> {
     let (n, steps) = match grains {
@@ -377,12 +375,12 @@ fn run_physics(s: Stage, grains: u32) -> Option<Outcome> {
     };
     let pool = Pool::new(usize::MAX);
     let mut world = physics::World::new(n);
-    s.phase("Simulando");
+    s.phase(Key::bench_simulating);
     let metrics = |i: u32, spent: Duration| {
         let t = spent.as_secs_f64().max(1e-9);
         vec![
-            Metric::new("score", "Pontuação", n as f64 * i as f64 / t / 1e6 * 100.0, "pts"),
-            Metric::new("steps", "Passos por segundo", i as f64 / t, "/s"),
+            Metric::new("score", Key::fact_score, n as f64 * i as f64 / t / 1e6 * 100.0, "pts"),
+            Metric::new("steps", Key::bench_steps, i as f64 / t, "/s"),
         ]
     };
     let (mut spent, mut shown) = (Duration::ZERO, Instant::now());
@@ -390,7 +388,7 @@ fn run_physics(s: Stage, grains: u32) -> Option<Outcome> {
         let t = Instant::now();
         world.step(&pool);
         spent += t.elapsed();
-        // Desenhar não conta no tempo do teste.
+        // Drawing doesn't count in the time of the test.
         if shown.elapsed() > Duration::from_millis(160) || i == steps {
             s.image(physics::VIEW, world.view(&pool));
             s.live(metrics(i, spent));
@@ -401,9 +399,8 @@ fn run_physics(s: Stage, grains: u32) -> Option<Outcome> {
         }
     }
     let mut metrics = metrics(steps, spent);
-    metrics.push(Metric::lower("time", "Tempo de cálculo", spent.as_secs_f64(), "s"));
-    let label =
-        if n == 1_000_000 { "1 milhão de partículas".into() } else { format!("{} mil partículas", n / 1000) };
+    metrics.push(Metric::lower("time", Key::bench_time, spent.as_secs_f64(), "s"));
+    let label = if n == 1_000_000 { msg::bench_million() } else { msg::bench_grains(n / 1000) };
     Some(Outcome {
         config: label,
         key: format!("physics|{n}"),
@@ -413,13 +410,13 @@ fn run_physics(s: Stage, grains: u32) -> Option<Outcome> {
     })
 }
 
-// ---------------------------------------------------------------- Memória e carregamento
+// ---------------------------------------------------------------- Memory and loading
 
 fn run_memory(s: Stage, drive: &str) -> Res<Option<Outcome>> {
     let (group, bit) = cpuinfo::best_cpu();
     let [l1, l2, l3] = cpuinfo::caches_of(group, bit);
     let l3_all = cpuinfo::topology().l3.max(l3);
-    // Quatro vezes o L3, para a leitura vir mesmo da RAM, sem passar de um terço da memória livre.
+    // Four times the L3, so that the reads really come from RAM, without going past a third of the free memory.
     let (_, free) = win::memory();
     let mut max = 256 * MB;
     while max < 4 * l3_all && max < 1024 * MB {
@@ -428,7 +425,7 @@ fn run_memory(s: Stage, drive: &str) -> Res<Option<Outcome>> {
     while max > free / 3 && max > 64 * MB {
         max /= 2;
     }
-    s.phase("Latência dos caches e da RAM");
+    s.phase(Key::bench_latency);
     load::pin(group, bit);
     let mut curve: Vec<(f64, f64)> = vec![];
     memory::latency(max as usize, |size, ns, p| {
@@ -445,20 +442,23 @@ fn run_memory(s: Stage, drive: &str) -> Res<Option<Outcome>> {
     };
     let mut metrics = vec![];
     for (id, label, ns) in [
-        ("l1", "Cache L1", level(l1, 0)),
-        ("l2", "Cache L2", level(l2, 2 * l1)),
-        ("l3", "Cache L3", level(l3, 2 * l2)),
-        ("ram", "RAM", curve.last().map(|p| p.1)),
+        ("l1", Key::bench_l1, level(l1, 0)),
+        ("l2", Key::bench_l2, level(l2, 2 * l1)),
+        ("l3", Key::bench_l3, level(l3, 2 * l2)),
+        ("ram", Key::bench_ram_label, curve.last().map(|p| p.1)),
     ] {
         metrics.extend(ns.map(|ns| Metric::lower(id, label, ns, "ns")));
     }
     let pool = Pool::new(usize::MAX);
-    for (i, (id, label, op)) in
-        [("read", "Leitura", Op::Read), ("write", "Gravação", Op::Write), ("copy", "Cópia", Op::Copy)]
-            .into_iter()
-            .enumerate()
+    for (i, (id, label, op)) in [
+        ("read", Key::bench_read, Op::Read),
+        ("write", Key::bench_write, Op::Write),
+        ("copy", Key::bench_copy, Op::Copy),
+    ]
+    .into_iter()
+    .enumerate()
     {
-        s.phase(&format!("Velocidade da RAM: {}", label.to_lowercase()));
+        s.phase(msg::bench_ram_speed(label));
         s.live(metrics.clone());
         if !s.progress(0.3 + 0.1 * i as f64 / 3.0) {
             return Ok(None);
@@ -472,14 +472,14 @@ fn run_memory(s: Stage, drive: &str) -> Res<Option<Outcome>> {
     })?;
     let Some(r) = r else { return Ok(None) };
     metrics.extend([
-        Metric::lower("load", "Tempo total", r.pack_s + r.files_s, "s"),
-        Metric::new("pack", "Leitura", r.packed as f64 / r.pack_s / 1e9, "GB/s"),
-        Metric::new("unpack", "Descompactação", r.unpack_gbps, "GB/s"),
-        Metric::new("files", "Arquivos pequenos", loading::FILES as f64 / r.files_s, "/s"),
+        Metric::lower("load", Key::bench_load, r.pack_s + r.files_s, "s"),
+        Metric::new("pack", Key::bench_read, r.packed as f64 / r.pack_s / 1e9, "GB/s"),
+        Metric::new("unpack", Key::bench_unpack, r.unpack_gbps, "GB/s"),
+        Metric::new("files", Key::bench_files, loading::FILES as f64 / r.files_s, "/s"),
     ]);
     let model = drive_model(drive);
     Ok(Some(Outcome {
-        config: format!("Carregamento em {}", drive_label(drive, model.as_deref())),
+        config: msg::bench_loading(drive_label(drive, model.as_deref())),
         key: format!("memory|{}", model.as_deref().unwrap_or(drive)),
         metrics,
         curve,
@@ -499,14 +499,14 @@ fn drive_label(letter: &str, model: Option<&str>) -> String {
     }
 }
 
-// ---------------------------------------------------------------- Disco
+// ---------------------------------------------------------------- Drive
 
 fn run_disk(s: Stage, drive: &str, size_mb: u32) -> Res<Option<Outcome>> {
     const PREPARE: f64 = 0.15;
     let size = size_mb.clamp(256, 4096) as u64 * MB;
     let dir = disk::Scratch::new(drive, size)?;
-    s.phase("Criando o arquivo de teste");
-    let Some(target) = disk::Target::create(&dir.path("disco.bin"), size, &mut |p| s.progress(p * PREPARE))? else {
+    s.phase(Key::bench_creating);
+    let Some(target) = disk::Target::create(&dir.path("disk.bin"), size, &mut |p| s.progress(p * PREPARE))? else {
         return Ok(None);
     };
     let mut metrics: Vec<Metric> = vec![];
@@ -524,28 +524,28 @@ fn run_disk(s: Stage, drive: &str, size_mb: u32) -> Res<Option<Outcome>> {
         metrics.push(Metric::new(t.id, t.label, r.mbps, "MB/s"));
         if t.random && t.queue == 1 {
             let (avg, p99) = (format!("{}.avg", t.id), format!("{}.p99", t.id));
-            metrics.push(Metric::lower(&avg, "Tempo médio de resposta", r.avg_us, "µs"));
-            metrics.push(Metric::lower(&p99, "99% das respostas até", r.p99_us, "µs"));
+            metrics.push(Metric::lower(&avg, Key::bench_avg, r.avg_us, "µs"));
+            metrics.push(Metric::lower(&p99, Key::bench_p99, r.p99_us, "µs"));
         }
     }
     let model = drive_model(drive);
     let label = if size_mb >= 1024 { format!("{} GB", size_mb / 1024) } else { format!("{size_mb} MB") };
     Ok(Some(Outcome {
-        config: format!("{} · {label}", drive_label(drive, model.as_deref())),
+        config: Text::plain(format!("{} · {label}", drive_label(drive, model.as_deref()))),
         key: format!("disk|{}|{size_mb}", model.as_deref().unwrap_or(drive)),
         metrics,
         ..Default::default()
     }))
 }
 
-// ---------------------------------------------------------------- IA Local
+// ---------------------------------------------------------------- Local AI
 
 fn run_ai(s: Stage, ctx: &Arc<Ctx>) -> Res<Option<Outcome>> {
-    s.phase("Velocidade da RAM");
+    s.phase(Key::bench_ram);
     let (installed, free) = win::memory();
     let total = (free / 4).clamp(64 * MB, 512 * MB);
     let ram = memory::bandwidth(&Pool::new(usize::MAX), total as usize, Op::Read, &|| s.cancelled());
-    let mut metrics = vec![Metric::new("ram", "Leitura da RAM", ram, "GB/s")];
+    let mut metrics = vec![Metric::new("ram", Key::bench_ram_read, ram, "GB/s")];
     s.live(metrics.clone());
     if !s.progress(0.2) {
         return Ok(None);
@@ -553,19 +553,19 @@ fn run_ai(s: Stage, ctx: &Arc<Ctx>) -> Res<Option<Outcome>> {
     let gpu = dedicated(ctx);
     let mut room = None;
     if let Some(a) = &gpu {
-        s.phase("Velocidade da memória de vídeo");
+        s.phase(Key::bench_vram_speed);
         let r = ai::vram(a, &mut |now, p| {
-            s.live(vec![metrics[0].clone(), Metric::new("vram", "Memória de vídeo", now, "GB/s")]);
+            s.live(vec![metrics[0].clone(), Metric::new("vram", Key::bench_vram, now, "GB/s")]);
             s.progress(0.2 + 0.8 * p)
         })?;
         let Some(v) = r else { return Ok(None) };
-        metrics.push(Metric::new("vram", "Memória de vídeo", v.gbps, "GB/s"));
-        metrics.push(Metric::new("budget", "Memória de vídeo livre para uso", v.budget as f64 / 1e9, "GB"));
+        metrics.push(Metric::new("vram", Key::bench_vram, v.gbps, "GB/s"));
+        metrics.push(Metric::new("budget", Key::bench_budget, v.budget as f64 / 1e9, "GB"));
         room = Some(ai::Room { bytes: v.budget as f64, gbps: v.gbps });
     }
     let name = gpu.map(|g| g.name);
     Ok(Some(Outcome {
-        config: name.clone().unwrap_or_else(|| "Só RAM".into()),
+        config: name.clone().map_or_else(msg::bench_ram_only, Text::plain),
         key: format!("ai|{}", name.as_deref().unwrap_or("ram")),
         models: ai::estimate(room, installed as f64, ram),
         metrics,
@@ -574,7 +574,7 @@ fn run_ai(s: Stage, ctx: &Arc<Ctx>) -> Res<Option<Outcome>> {
     }))
 }
 
-// ---------------------------------------------------------------- Cena 3D
+// ---------------------------------------------------------------- 3D scene
 
 const SCENE_OPEN: Duration = Duration::from_secs(20);
 const SCENE_COMPILE: Duration = Duration::from_secs(90);
@@ -591,19 +591,19 @@ static BEAT: Mutex<Option<Beat>> = Mutex::new(None);
 pub struct BeatArgs {
     #[serde(default)]
     renderer: String,
-    /// Zero enquanto a cena é preparada.
+    /// Zero while the scene is being prepared.
     #[serde(default)]
     fps: f64,
     #[serde(default)]
     progress: f64,
-    /// Duração de cada quadro, em ms, enviada no fim.
+    /// Duration of each frame, in ms, sent at the end.
     #[serde(default)]
     frames: Vec<f32>,
     #[serde(default)]
     error: Option<String>,
 }
 
-/// Sinal de vida da janela 3D. Devolve `false` quando ela deve parar.
+/// Sign of life from the 3D window. Returns `false` when it should stop.
 pub fn beat(_: &Arc<Ctx>, args: BeatArgs) -> Res<bool> {
     *BEAT.lock() = Some(Beat { at: Instant::now(), args });
     Ok(W.is_running() && !W.cancelled())
@@ -618,7 +618,7 @@ pub fn scene_closed() {
 fn run_scene(s: Stage, ctx: &Arc<Ctx>, size: (u32, u32), quality: Quality, seconds: u32) -> Res<Option<Outcome>> {
     let size = (size.0.clamp(640, 7680), size.1.clamp(360, 4320));
     *BEAT.lock() = None;
-    s.phase("Abrindo a cena 3D");
+    s.phase(Key::bench_opening);
     let options = serde_json::json!({ "width": size.0, "height": size.1, "quality": quality, "seconds": seconds });
     let _scene = app::Scene::open(ctx, "bench", options)?;
     let opened = Instant::now();
@@ -628,14 +628,14 @@ fn run_scene(s: Stage, ctx: &Arc<Ctx>, size: (u32, u32), quality: Quality, secon
         }
         let Some((age, b)) = BEAT.lock().as_ref().map(|b| (b.at.elapsed(), b.args.clone())) else {
             if opened.elapsed() > SCENE_OPEN {
-                return Err(ApiError::new("A janela 3D não respondeu. Atualize o driver de vídeo e tente de novo."));
+                return Err(ApiError::new(msg::scene_silent()));
             }
             continue;
         };
         match b.error.as_deref() {
             Some("closed") => return Ok(None),
-            Some("lost") => return Err(ApiError::new("O driver de vídeo reiniciou durante o teste.")),
-            Some(_) => return Err(ApiError::new("Esta placa de vídeo ou o driver não conseguiu desenhar a cena.")),
+            Some("lost") => return Err(ApiError::new(msg::scene_restarted())),
+            Some(_) => return Err(ApiError::new(msg::scene_cant_draw())),
             None => {}
         }
         if !b.frames.is_empty() {
@@ -643,34 +643,34 @@ fn run_scene(s: Stage, ctx: &Arc<Ctx>, size: (u32, u32), quality: Quality, secon
         }
         if b.fps > 0.0 {
             if age > SCENE_LOST {
-                return Err(ApiError::new("A janela 3D parou de responder."));
+                return Err(ApiError::new(msg::scene_window_frozen()));
             }
-            s.phase("Desenhando");
-            s.live(vec![Metric::new("fps", "FPS agora", b.fps, "FPS")]);
+            s.phase(Key::bench_drawing);
+            s.live(vec![Metric::new("fps", Key::bench_fps_now, b.fps, "FPS")]);
             s.progress(b.progress);
         } else if opened.elapsed() > SCENE_COMPILE {
-            return Err(ApiError::new("O driver de vídeo não conseguiu preparar a cena 3D."));
+            return Err(ApiError::new(msg::scene_not_ready()));
         } else {
-            s.phase("Preparando os shaders");
+            s.phase(Key::bench_shaders);
         }
     };
-    let f = smoothness(&times).ok_or_else(|| ApiError::new("A cena terminou com poucos quadros para medir."))?;
+    let f = smoothness(&times).ok_or_else(|| ApiError::new(msg::scene_few_frames()))?;
     let mpx = size.0 as f64 * size.1 as f64 / 1e6;
-    let name = match quality {
-        Quality::Low => "Baixo",
-        Quality::Medium => "Médio",
-        Quality::High => "Alto",
-        Quality::Ultra => "Ultra",
+    let (name, id) = match quality {
+        Quality::Low => (Key::quality_low, "low"),
+        Quality::Medium => (Key::quality_medium, "medium"),
+        Quality::High => (Key::quality_high, "high"),
+        Quality::Ultra => (Key::quality_ultra, "ultra"),
     };
     let gpu = app::clean_renderer(&renderer);
     Ok(Some(Outcome {
-        config: format!("{}×{} · {name} · {}", size.0, size.1, time_label(seconds)),
-        key: format!("scene|{}x{}|{name}", size.0, size.1),
+        config: msg::bench_scene_config(size.0, size.1, name, time_label(seconds)),
+        key: format!("scene|{}x{}|{id}", size.0, size.1),
         score: Some(f.avg * mpx),
         metrics: vec![
-            Metric::new("score", "Pontuação", f.avg * mpx, "pts"),
-            Metric::new("fps", "FPS médio", f.avg, "FPS"),
-            Metric::new("low1", "1% low", f.low1, "FPS"),
+            Metric::new("score", Key::fact_score, f.avg * mpx, "pts"),
+            Metric::new("fps", Key::bench_fps, f.avg, "FPS"),
+            Metric::new("low1", Key::bench_low1, f.low1, "FPS"),
         ],
         gpu: Some(gpu),
         ..Default::default()
@@ -691,7 +691,7 @@ mod tests {
     }
 
     #[test]
-    fn opcoes_vindas_da_interface() {
+    fn options_from_the_interface() {
         let j = |v: &str| serde_json::from_str::<Job>(v).unwrap();
         assert!(matches!(j(r#"{"id":"render","mode":"both","seconds":15}"#), Job::Render { mode: Mode::Both, .. }));
         assert!(matches!(j(r#"{"id":"disk","drive":"C:","sizeMb":1024}"#), Job::Disk { size_mb: 1024, .. }));
@@ -701,7 +701,7 @@ mod tests {
     }
 
     #[test]
-    fn render_publica_imagem_e_salva_o_resultado() {
+    fn render_publishes_an_image_and_saves_the_result() {
         let _g = crate::core::heavy::TEST.lock();
         let ctx = Ctx::new(Paths::at(temp_dir("bench")));
         start(&ctx, Job::Render { mode: Mode::Both, seconds: 5 }).unwrap();

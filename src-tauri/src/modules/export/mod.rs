@@ -1,9 +1,10 @@
-//! Relatório completo. O backend reúne (e anonimiza) os dados; a interface monta o HTML e o cartão PNG.
+//! Complete report. The backend gathers (and anonymizes) the data; the interface builds the HTML and the PNG card.
 
 use crate::core::anonymize::{self, Identity};
 use crate::core::dialogs::{pick, Pick};
 use crate::core::win::now_ms;
 use crate::core::{b64, ApiError, Ctx, Res};
+use crate::i18n::msg;
 use crate::modules::{disks, energy, gpu, overview, sensors, system};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -36,7 +37,7 @@ pub fn report(ctx: &Arc<Ctx>, a: ReportArgs) -> Res<Value> {
     Ok(v)
 }
 
-/// Uma seção que falha vira a explicação do erro, sem derrubar o relatório inteiro.
+/// A section that fails becomes the explanation of the error, without bringing the whole report down.
 fn part<T: Serialize>(r: Res<T>) -> Value {
     match r {
         Ok(v) => serde_json::to_value(v).unwrap_or(Value::Null),
@@ -46,25 +47,25 @@ fn part<T: Serialize>(r: Res<T>) -> Value {
 
 #[derive(Deserialize)]
 pub struct SaveArgs {
-    /// "html", "json", "png", "csv" ou "txt"
+    /// "html", "json", "png", "csv" or "txt"
     ext: String,
     name: String,
-    /// Texto, ou base64 quando `ext` é "png".
+    /// Text, or base64 when `ext` is "png".
     data: String,
 }
 
 #[derive(Serialize)]
 pub struct Saved {
-    /// `None` quando a pessoa cancela o diálogo.
+    /// `None` when the person cancels the dialog.
     path: Option<String>,
 }
 
 pub fn save(_: &Arc<Ctx>, a: SaveArgs) -> Res<Saved> {
     if !["html", "json", "png", "csv", "txt"].contains(&a.ext.as_str()) {
-        return Err(ApiError::invalid("Formato não suportado"));
+        return Err(ApiError::invalid(msg::export_bad_format()));
     }
     let bytes = if a.ext == "png" {
-        b64::decode(&a.data).ok_or_else(|| ApiError::invalid("Imagem inválida"))?
+        b64::decode(&a.data).ok_or_else(|| ApiError::invalid(msg::export_bad_image()))?
     } else {
         a.data.into_bytes()
     };

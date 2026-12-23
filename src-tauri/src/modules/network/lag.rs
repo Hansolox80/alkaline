@@ -1,9 +1,11 @@
-//! Origem do lag: mede ao mesmo tempo o roteador, o provedor e a internet para saber em qual trecho está o problema.
+//! Lag source: measures the router, the provider and the internet at the same time to find out in which stretch the
+//! problem is.
 
 use super::Stats;
 use crate::core::ip::{self, Echo, Pinger};
 use crate::core::worker::{Status, Worker};
 use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::{msg, Key, Text};
 use serde::Serialize;
 use std::net::Ipv4Addr;
 use std::sync::{Arc, LazyLock};
@@ -25,7 +27,7 @@ pub enum Part {
 #[derive(Clone, Debug, Serialize)]
 pub struct Leg {
     part: Part,
-    /// Endereço do equipamento medido. `null` = ninguém respondeu neste trecho.
+    /// Address of the device measured. `null` = nobody answered in this stretch.
     host: Option<String>,
     samples: Vec<Option<f64>>,
     stats: Stats,
@@ -44,9 +46,9 @@ pub enum Origin {
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Verdict {
     origin: Origin,
-    title: String,
-    text: String,
-    tips: Vec<&'static str>,
+    title: Key,
+    text: Key,
+    tips: Vec<Key>,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -56,7 +58,7 @@ pub struct State {
     adapter: Option<String>,
     legs: Vec<Leg>,
     verdict: Option<Verdict>,
-    error: Option<String>,
+    error: Option<Text>,
 }
 
 static W: LazyLock<Worker<State>> = LazyLock::new(Default::default);
@@ -78,8 +80,8 @@ pub fn lag_stop(_: &Arc<Ctx>, _: ()) -> Res<()> {
     Ok(())
 }
 
-/// Primeiro equipamento fora de casa que responde. Endereços privados depois do roteador são outros roteadores
-/// da própria casa; a faixa 100.64.0.0/10 (CGNAT) já é do provedor.
+/// First device outside the home that answers. Private addresses after the router are other routers of the home itself;
+/// the 100.64.0.0/10 range (CGNAT) already belongs to the provider.
 fn provider_hop(p: &Pinger, gateway: Option<Ipv4Addr>) -> Option<(u8, Ipv4Addr)> {
     (2..=6).find_map(|ttl| {
         (0..2).find_map(|_| match p.ping(TARGET, ttl, 700) {
@@ -90,13 +92,13 @@ fn provider_hop(p: &Pinger, gateway: Option<Ipv4Addr>) -> Option<(u8, Ipv4Addr)>
 }
 
 fn run(w: &'static Worker<State>) -> Res<()> {
-    let a = ip::default_adapter().ok_or_else(|| ApiError::new("Este PC está sem conexão de rede."))?;
+    let a = ip::default_adapter().ok_or_else(|| ApiError::new(msg::net_offline()))?;
     w.update(|s| {
         s.wifi = a.kind == "wifi";
         s.adapter = Some(a.name.clone());
     });
     let hop = provider_hop(&Pinger::new()?, a.gateway);
-    // Trechos: (parte, destino, saltos). O provedor é medido limitando os saltos, como faz o tracert.
+    // Stretches: (part, target, hops). The provider is measured by limiting the hops, as tracert does.
     let legs = [
         (Part::Router, a.gateway.map(|g| (g, 64))),
         (Part::Provider, hop.map(|(ttl, _)| (TARGET, ttl))),
@@ -148,7 +150,7 @@ fn run(w: &'static Worker<State>) -> Res<()> {
     Ok(())
 }
 
-/// Um trecho está ruim se perde pacotes ou oscila. Os limites consideram jogos online.
+/// A stretch is bad if it loses packets or varies too much. The limits consider online games.
 fn bad(s: &Stats, avg_max: f64, jitter_max: f64) -> bool {
     s.loss_pct >= 2.0 || s.avg.is_some_and(|a| a > avg_max) || s.jitter.is_some_and(|j| j > jitter_max)
 }
@@ -157,84 +159,48 @@ fn judge(legs: &[Leg], wifi: bool) -> Verdict {
     let get = |p: Part| legs.iter().find(|l| l.part == p).map(|l| l.stats).unwrap_or_default();
     let (r, p, i) = (get(Part::Router), get(Part::Provider), get(Part::Internet));
     let answered = |s: &Stats| s.avg.is_some();
-    let v = |origin, title: &str, text: &str, tips: &[&'static str]| Verdict {
-        origin,
-        title: title.into(),
-        text: text.into(),
-        tips: tips.to_vec(),
-    };
+    let v = |origin, title, text, tips: &[Key]| Verdict { origin, title, text, tips: tips.to_vec() };
     if !answered(&i) && !answered(&p) {
         return if answered(&r) {
-            v(
-                Origin::Offline,
-                "O roteador responde, mas a internet não",
-                "A rede da casa funciona. A conexão com o provedor está fora do ar ou bloqueia ping.",
-                &["Reinicie o modem e o roteador", "Se continuar, fale com o provedor"],
-            )
+            v(Origin::Offline, Key::lag_offline, Key::lag_offline_text, &[Key::lag_tip_restart, Key::lag_tip_provider])
         } else {
-            v(
-                Origin::Offline,
-                "Sem resposta da rede",
-                "Nem o roteador nem a internet responderam. Alguns roteadores e firewalls bloqueiam ping.",
-                &["Confira o cabo ou o Wi-Fi", "Desative a VPN para testar"],
-            )
+            v(Origin::Offline, Key::lag_silent, Key::lag_silent_text, &[Key::lag_tip_cable, Key::lag_tip_vpn])
         };
     }
     if answered(&r) && bad(&r, 15.0, 6.0) {
         return if wifi {
             v(
                 Origin::Local,
-                "O problema está no Wi-Fi",
-                "A resposta do próprio roteador já é instável. Nada depois dele corrige isso.",
-                &[
-                    "Use cabo de rede para jogar",
-                    "Prefira a rede de 5 ou 6 GHz e fique perto do roteador",
-                    "Troque o canal do Wi-Fi nas configurações do roteador",
-                ],
+                Key::lag_wifi,
+                Key::lag_wifi_text,
+                &[Key::lag_tip_wired, Key::lag_tip_band, Key::lag_tip_channel],
             )
         } else {
             v(
                 Origin::Local,
-                "O problema está na rede da sua casa",
-                "A resposta do próprio roteador já é instável, mesmo no cabo.",
-                &[
-                    "Troque o cabo e a porta do roteador",
-                    "Veja em Uso da rede se algum programa está baixando algo",
-                    "Reinicie o roteador e atualize o firmware dele",
-                ],
+                Key::lag_home,
+                Key::lag_home_text,
+                &[Key::lag_tip_port, Key::lag_tip_usage, Key::lag_tip_router],
             )
         };
     }
     if answered(&p) && bad(&p, 40.0, 10.0) && bad(&i, 60.0, 10.0) {
         return v(
             Origin::Provider,
-            "O problema está no provedor",
-            "O roteador responde bem, mas o primeiro equipamento do provedor já perde pacotes ou oscila.",
-            &[
-                "Repita o teste em outro horário para ver se é congestionamento",
-                "Reinicie o modem",
-                "Envie estes números ao suporte do provedor",
-            ],
+            Key::lag_provider,
+            Key::lag_provider_text,
+            &[Key::lag_tip_time, Key::lag_tip_modem, Key::lag_tip_support],
         );
     }
     if bad(&i, 80.0, 12.0) {
         return v(
             Origin::Internet,
-            "O problema está fora da sua rede",
-            "A sua casa e o início do provedor respondem bem. A perda aparece mais adiante no caminho.",
-            &[
-                "Escolha um servidor de jogo mais próximo",
-                "Teste outro horário",
-                "Uma VPN de jogos pode usar uma rota melhor",
-            ],
+            Key::lag_outside,
+            Key::lag_outside_text,
+            &[Key::lag_tip_server, Key::lag_tip_other_time, Key::lag_tip_route],
         );
     }
-    v(
-        Origin::None,
-        "Nenhum problema agora",
-        "Roteador, provedor e internet responderam de forma estável durante o teste.",
-        &["Se o lag vai e volta, repita o teste no momento em que ele acontecer", "Faça também o teste de Bufferbloat"],
-    )
+    v(Origin::None, Key::lag_none, Key::lag_none_text, &[Key::lag_tip_repeat, Key::lag_tip_bloat])
 }
 
 #[cfg(test)]
@@ -248,7 +214,7 @@ mod tests {
     const BAD: [Option<f64>; 4] = [Some(10.0), Some(90.0), None, Some(12.0)];
 
     #[test]
-    fn aponta_o_trecho_certo() {
+    fn points_out_the_right_stretch() {
         let run = |r: &[_], p: &[_], i: &[_], wifi| {
             judge(&[leg(Part::Router, r), leg(Part::Provider, p), leg(Part::Internet, i)], wifi).origin
         };
@@ -256,15 +222,15 @@ mod tests {
         assert_eq!(run(&BAD, &BAD, &BAD, true), Origin::Local);
         assert_eq!(run(&GOOD, &BAD, &BAD, false), Origin::Provider);
         assert_eq!(run(&GOOD, &GOOD, &BAD, false), Origin::Internet);
-        // Salto do provedor que limita respostas, com a internet estável, não é problema.
+        // A provider hop that limits its answers, with a stable internet, isn't a problem.
         assert_eq!(run(&GOOD, &BAD, &GOOD, false), Origin::None);
         assert_eq!(run(&GOOD, &[], &[None, None], false), Origin::Offline);
     }
 
     #[test]
-    fn wifi_muda_a_orientacao() {
+    fn wifi_changes_the_guidance() {
         let l = [leg(Part::Router, &BAD), leg(Part::Internet, &BAD)];
-        assert!(judge(&l, true).title.contains("Wi-Fi"));
-        assert!(judge(&l, false).title.contains("casa"));
+        assert_eq!(judge(&l, true).title, Key::lag_wifi);
+        assert_eq!(judge(&l, false).title, Key::lag_home);
     }
 }

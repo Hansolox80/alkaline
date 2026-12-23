@@ -1,11 +1,12 @@
-//! IA Local: mede a velocidade real da memória e estima quais modelos de linguagem rodam bem neste PC.
+//! Local AI: measures the real speed of the memory and estimates which language models run well on this PC.
 //!
-//! Gerar um token exige ler o modelo inteiro da memória uma vez. Por isso a velocidade máxima é a banda dividida
-//! pelo tamanho do modelo, e programas reais alcançam de 55% a 85% desse valor.
+//! Generating a token requires reading the whole model from memory once. That's why the highest speed is the bandwidth
+//! divided by the size of the model, and real programs reach 55% to 85% of that value.
 
 use crate::core::providers::gpu::Adapter;
 use crate::core::win::system_dll;
 use crate::core::{ApiError, Res};
+use crate::i18n::{msg, Key};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use windows::core::Interface;
@@ -15,13 +16,13 @@ use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::*;
 
 const GB: f64 = 1e9;
-/// Parte da banda que programas como o llama.cpp aproveitam na prática.
+/// Part of the bandwidth that programs like llama.cpp use in practice.
 const EFFICIENCY: (f64, f64) = (0.55, 0.85);
-/// Contexto considerado: cerca de 12 páginas de texto.
+/// Context considered: about 12 pages of text.
 pub const CONTEXT: u64 = 8192;
-/// Memória de trabalho do programa, fora o modelo.
+/// Working memory of the program, besides the model.
 const OVERHEAD: f64 = 0.6 * GB;
-/// RAM que fica para o Windows e os outros programas.
+/// RAM left for Windows and the other programs.
 const SYSTEM: f64 = 4.0 * GB;
 
 struct Model {
@@ -31,7 +32,7 @@ struct Model {
     layers: u64,
 }
 
-/// Tamanhos dos arquivos GGUF oficiais do Qwen3, que existe nas quatro medidas mais comuns.
+/// Sizes of the official GGUF files of Qwen3, which exists in the four most common sizes.
 const MODELS: [Model; 8] = [
     Model { size: "4B", quant: "Q4", bytes: 2_497_280_256, layers: 36 },
     Model { size: "4B", quant: "Q8", bytes: 4_280_404_704, layers: 36 },
@@ -44,7 +45,7 @@ const MODELS: [Model; 8] = [
 ];
 
 impl Model {
-    /// Memória da conversa: chave e valor de 8 cabeças com 128 números de 16 bits, por camada e por token.
+    /// Memory of the conversation: key and value of 8 heads with 128 numbers of 16 bits, per layer and per token.
     fn context(&self) -> f64 {
         (self.layers * 2 * 8 * 128 * 2 * CONTEXT) as f64
     }
@@ -53,11 +54,11 @@ impl Model {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Fit {
-    /// Cabe inteiro na VRAM.
+    /// Fits entirely in VRAM.
     Gpu,
-    /// Parte na VRAM, parte na RAM.
+    /// Part in VRAM, part in RAM.
     Split,
-    /// Só na RAM, calculado pela CPU ou pela GPU integrada.
+    /// Only in RAM, calculated by the CPU or by the integrated GPU.
     Ram,
     No,
 }
@@ -67,18 +68,18 @@ pub enum Fit {
 pub struct Row {
     pub size: String,
     pub quant: String,
-    /// Arquivo do modelo, em bytes.
+    /// Model file, in bytes.
     pub bytes: u64,
-    /// Modelo, contexto e memória de trabalho.
+    /// Model, context and working memory.
     pub need: u64,
     pub fit: Fit,
-    /// Parte do modelo que fica na VRAM, de 0 a 1.
+    /// Part of the model that stays in VRAM, from 0 to 1.
     pub on_gpu: f64,
-    /// Faixa estimada de tokens por segundo.
+    /// Estimated range of tokens per second.
     pub tokens: Option<(f64, f64)>,
 }
 
-/// Memória disponível, em bytes, e banda, em GB/s.
+/// Available memory, in bytes, and bandwidth, in GB/s.
 #[derive(Clone, Copy, Debug)]
 pub struct Room {
     pub bytes: f64,
@@ -123,27 +124,27 @@ type CreateDevice = unsafe extern "system" fn(
 ) -> windows::core::HRESULT;
 
 pub struct Vram {
-    /// GB/s copiando dentro da própria memória de vídeo, contando leitura e gravação.
+    /// GB/s copying within the video memory itself, counting reads and writes.
     pub gbps: f64,
-    /// Quanto o Windows reserva hoje para um programa novo, em bytes.
+    /// How much Windows sets aside today for a new program, in bytes.
     pub budget: u64,
 }
 
-/// Mede a banda da VRAM copiando blocos grandes. `on` recebe a banda parcial e o andamento, e cancela com `false`.
+/// Measures the VRAM bandwidth by copying large blocks. `on` receives the partial bandwidth and the progress, and
+/// cancels with `false`.
 pub fn vram(a: &Adapter, on: &mut dyn FnMut(f64, f64) -> bool) -> Res<Option<Vram>> {
-    let err = |what: &'static str| move |e: windows::core::Error| ApiError::from(e).context(what);
+    let err = |what: Key| move |e: windows::core::Error| ApiError::from(e).context(what);
     unsafe {
-        let f = CreateDXGIFactory1::<IDXGIFactory1>().map_err(err("O DirectX não respondeu"))?;
+        let f = CreateDXGIFactory1::<IDXGIFactory1>().map_err(err(Key::ai_no_directx))?;
         let adapter = (0..)
             .map_while(|i| f.EnumAdapters1(i).ok())
             .find(|x| {
                 x.GetDesc1()
                     .is_ok_and(|d| (d.AdapterLuid.LowPart, d.AdapterLuid.HighPart) == (a.luid.LowPart, a.luid.HighPart))
             })
-            .ok_or_else(|| ApiError::new("A placa de vídeo não está mais disponível."))?;
-        // Carregada só aqui: o app não gasta memória com o Direct3D fora deste teste.
-        let lib =
-            system_dll("d3d11.dll").ok_or_else(|| ApiError::unsupported("Este Windows não tem o Direct3D 11."))?;
+            .ok_or_else(|| ApiError::new(msg::gpu_unavailable()))?;
+        // Loaded only here: the app doesn't spend memory on Direct3D outside this test.
+        let lib = system_dll("d3d11.dll").ok_or_else(|| ApiError::unsupported(msg::ai_no_d3d11()))?;
         let create: libloading::os::windows::Symbol<CreateDevice> =
             lib.get(b"D3D11CreateDevice\0").map_err(|e| ApiError::unsupported(e.to_string()))?;
         let (mut dev, mut ctx) = (std::ptr::null_mut(), std::ptr::null_mut());
@@ -160,7 +161,7 @@ pub fn vram(a: &Adapter, on: &mut dyn FnMut(f64, f64) -> bool) -> Res<Option<Vra
             &mut ctx,
         )
         .ok()
-        .map_err(err("O driver de vídeo recusou o teste"))?;
+        .map_err(err(Key::ai_refused))?;
         let (dev, ctx) = (ID3D11Device::from_raw(dev), ID3D11DeviceContext::from_raw(ctx));
         let budget = adapter
             .cast::<IDXGIAdapter3>()
@@ -185,13 +186,13 @@ pub fn vram(a: &Adapter, on: &mut dyn FnMut(f64, f64) -> bool) -> Res<Option<Vra
         let (size, x, y) = [256u32, 128, 64]
             .iter()
             .find_map(|mb| Some((mb << 20, make(mb << 20).ok()?, make(mb << 20).ok()?)))
-            .ok_or_else(|| ApiError::new("Não há memória de vídeo livre para o teste."))?;
+            .ok_or_else(|| ApiError::new(msg::ai_no_vram()))?;
         let mut done = None;
         dev.CreateQuery(&D3D11_QUERY_DESC { Query: D3D11_QUERY_EVENT, MiscFlags: 0 }, Some(&mut done))
-            .map_err(err("O driver de vídeo recusou o teste"))?;
-        let done = done.ok_or_else(|| ApiError::new("O driver de vídeo recusou o teste."))?;
+            .map_err(err(Key::ai_refused))?;
+        let done = done.ok_or_else(|| ApiError::new(msg::ai_refused_end()))?;
 
-        // Cópias em lotes curtos: o driver não acusa travamento e a tela continua respondendo.
+        // Copies in short batches: the driver doesn't report a hang and the screen keeps responding.
         let batch = |copies: u32| -> Res<f64> {
             let t = Instant::now();
             for i in 0..copies {
@@ -205,13 +206,12 @@ pub fn vram(a: &Adapter, on: &mut dyn FnMut(f64, f64) -> bool) -> Res<Option<Vra
             ctx.Flush();
             loop {
                 let mut ok = windows::core::BOOL(0);
-                ctx.GetData(&done, Some(&mut ok as *mut _ as *mut _), 4, 0)
-                    .map_err(err("A placa de vídeo parou de responder"))?;
+                ctx.GetData(&done, Some(&mut ok as *mut _ as *mut _), 4, 0).map_err(err(Key::ai_stopped))?;
                 if ok.as_bool() {
                     break;
                 }
                 if t.elapsed() > Duration::from_secs(10) {
-                    return Err(ApiError::new("A placa de vídeo demorou demais para responder."));
+                    return Err(ApiError::new(msg::ai_too_slow()));
                 }
                 if t.elapsed() > Duration::from_millis(2) {
                     std::thread::sleep(Duration::from_millis(1));
@@ -221,7 +221,7 @@ pub fn vram(a: &Adapter, on: &mut dyn FnMut(f64, f64) -> bool) -> Res<Option<Vra
         };
         let first = batch(2)?.max(1e-5);
         let copies = ((0.06 / first * 2.0) as u32).clamp(2, 4000);
-        // O clock da memória leva cerca de um segundo para subir.
+        // The memory clock takes about one second to rise.
         let (warm, total) = (1.5, 4.5);
         let start = Instant::now();
         let mut all = vec![];
@@ -250,13 +250,13 @@ mod tests {
     }
 
     #[test]
-    fn notebook_com_6_gb_de_vram() {
+    fn laptop_with_6_gb_of_vram() {
         let r = estimate(Some(Room { bytes: 5.2 * GB, gbps: 280.0 }), 16.0 * GB, 42.0);
         let a = of(&r, "4B", "Q4");
         assert_eq!(a.fit, Fit::Gpu);
         let t = a.tokens.unwrap();
         assert!((60.0..65.0).contains(&t.0) && (93.0..98.0).contains(&t.1), "{t:?}");
-        // 8B Q4 com contexto precisa de 6,8 GB: transborda para a RAM e fica bem mais lento.
+        // 8B Q4 with context needs 6.8 GB: it spills over into RAM and gets much slower.
         let b = of(&r, "8B", "Q4");
         assert_eq!(b.fit, Fit::Split);
         assert!(b.on_gpu > 0.6 && b.on_gpu < 0.9 && b.tokens.unwrap().1 < 25.0, "{b:?}");
@@ -265,7 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn sem_placa_dedicada_usa_a_ram() {
+    fn without_a_dedicated_card_it_uses_ram() {
         let r = estimate(None, 32.0 * GB, 60.0);
         assert!(r.iter().all(|x| matches!(x.fit, Fit::Ram | Fit::No)));
         assert_eq!(of(&r, "32B", "Q4").fit, Fit::Ram);

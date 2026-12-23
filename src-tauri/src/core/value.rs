@@ -1,9 +1,10 @@
+use crate::i18n::{msg, Key, Text};
 use serde::{Deserialize, Serialize};
 
-/// Motivo usado enquanto um contador de taxa ainda não tem duas amostras.
-pub const WARMING_UP: &str = "aguardando a primeira leitura";
+/// Reason used while a rate counter doesn't have two samples yet.
+pub const WARMING_UP: Key = Key::sensor_warming_up;
 
-/// Resultado de qualquer leitura de sensor. A interface é obrigada a tratar os quatro estados.
+/// Result of any sensor reading. The interface has to deal with all four states.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(tag = "state", content = "value", rename_all = "snake_case")]
 pub enum SensorValue {
@@ -11,20 +12,20 @@ pub enum SensorValue {
     RequiresAdmin,
     #[default]
     Unsupported,
-    Unavailable(String),
+    Unavailable(Text),
 }
 
 impl SensorValue {
-    /// Valores não finitos viram `Unavailable` em vez de chegarem à UI como `null`.
+    /// Values that aren't finite become `Unavailable` instead of reaching the interface as `null`.
     pub fn of(v: f64) -> Self {
         if v.is_finite() {
             Self::Available(v)
         } else {
-            Self::Unavailable("leitura inválida".into())
+            Self::Unavailable(msg::sensor_invalid())
         }
     }
 
-    pub fn unavailable(why: impl Into<String>) -> Self {
+    pub fn unavailable(why: impl Into<Text>) -> Self {
         Self::Unavailable(why.into())
     }
 
@@ -50,7 +51,7 @@ impl SensorValue {
         }
     }
 
-    /// Usa `self` se houver leitura; senão tenta `other`; se nenhum tiver, preserva o motivo mais útil.
+    /// Uses `self` if there is a reading; otherwise tries `other`; if neither has one, keeps the most useful reason.
     pub fn or(self, other: SensorValue) -> SensorValue {
         if self.is_available() {
             return self;
@@ -68,22 +69,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn serializa_no_formato_do_contrato() {
+    fn serializes_in_the_format_of_the_contract() {
         let j = |v: SensorValue| serde_json::to_string(&v).unwrap();
         assert_eq!(j(SensorValue::of(54.0)), r#"{"state":"available","value":54.0}"#);
         assert_eq!(j(SensorValue::RequiresAdmin), r#"{"state":"requires_admin"}"#);
         assert_eq!(j(SensorValue::Unsupported), r#"{"state":"unsupported"}"#);
-        assert_eq!(j(SensorValue::unavailable("x")), r#"{"state":"unavailable","value":"x"}"#);
+        assert_eq!(j(SensorValue::unavailable(Text::plain("x"))), r#"{"state":"unavailable","value":"x"}"#);
     }
 
     #[test]
-    fn nan_nao_vira_numero() {
+    fn nan_never_becomes_a_number() {
         assert!(!SensorValue::of(f64::NAN).is_available());
         assert!(!SensorValue::of(1.0).map(|v| v / 0.0).is_available());
     }
 
     #[test]
-    fn or_prefere_leitura_e_motivo_util() {
+    fn or_prefers_a_reading_and_a_useful_reason() {
         let a = SensorValue::RequiresAdmin;
         assert_eq!(a.clone().or(SensorValue::of(1.0)), SensorValue::of(1.0));
         assert_eq!(SensorValue::Unsupported.or(a.clone()), a);

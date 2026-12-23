@@ -1,4 +1,4 @@
-//! Leitura do Visualizador de Eventos. O log "System" e "Application" dispensam Admin.
+//! Reads Event Viewer. The "System" and "Application" logs don't need Administrator.
 
 use super::error::Res;
 use super::win::wide;
@@ -15,7 +15,7 @@ pub struct Event {
     pub provider: String,
     pub id: u32,
     pub level: u8,
-    /// Campos nomeados; os anônimos entram como "0", "1"...
+    /// Named fields; the unnamed ones go in as "0", "1"...
     pub data: BTreeMap<String, String>,
 }
 
@@ -28,7 +28,7 @@ impl Drop for Evt {
     }
 }
 
-/// Eventos mais recentes primeiro. `xpath` segue a sintaxe do Visualizador de Eventos.
+/// Most recent events first. `xpath` follows the syntax of Event Viewer.
 pub fn query(channel: &str, xpath: &str, max: usize) -> Res<Vec<Event>> {
     let (c, x) = (wide(channel), wide(xpath));
     let mut out = vec![];
@@ -98,7 +98,7 @@ pub fn parse(xml: &str) -> Option<Event> {
     })
 }
 
-/// "2024-05-01T12:34:56.1234567Z" → ms desde 1970 (UTC)
+/// "2024-05-01T12:34:56.1234567Z" → ms since 1970 (UTC)
 pub fn iso_to_ms(s: &str) -> Option<u64> {
     let n = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();
     let (y, m, d) = (n(0..4)?, n(5..7)?, n(8..10)?);
@@ -109,7 +109,7 @@ pub fn iso_to_ms(s: &str) -> Option<u64> {
         .filter(|f| !f.is_empty())
         .map(|f| format!("{f:0<3}").parse().unwrap_or(0))
         .unwrap_or(0);
-    // Algoritmo de dias civis (Howard Hinnant).
+    // Civil days algorithm (Howard Hinnant).
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y.rem_euclid(400);
@@ -119,12 +119,12 @@ pub fn iso_to_ms(s: &str) -> Option<u64> {
     u64::try_from(((days * 24 + h) * 60 + mi) * 60_000 + se * 1000 + ms).ok()
 }
 
-/// Filtro XPath para provedores nos últimos `days` dias.
+/// XPath filter for providers in the last `days` days.
 pub fn xpath(providers: &[(&str, &[u32])], days: u32) -> String {
     xpath_ms(providers, days as u64 * 86_400_000)
 }
 
-/// Filtro XPath para provedores e janela de tempo em ms.
+/// XPath filter for providers and a time window in ms.
 pub fn xpath_ms(providers: &[(&str, &[u32])], ms: u64) -> String {
     let p: Vec<String> = providers
         .iter()
@@ -145,14 +145,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn datas_iso() {
+    fn iso_dates() {
         assert_eq!(iso_to_ms("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(iso_to_ms("2020-02-29T12:00:00.5000000Z"), Some(1_582_977_600_500));
         assert_eq!(iso_to_ms("lixo"), None);
     }
 
     #[test]
-    fn interpreta_evento() {
+    fn reads_an_event() {
         let x = r#"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Kernel-Power' Guid='{x}'/><EventID>41</EventID><Level>1</Level><TimeCreated SystemTime='2024-05-01T12:34:56.1234567Z'/><EventRecordID>99</EventRecordID></System><EventData><Data Name='BugcheckCode'>159</Data><Data>solto</Data></EventData></Event>"#;
         let e = parse(x).unwrap();
         assert_eq!((e.id, e.level, e.record), (41, 1, 99));
@@ -162,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn monta_xpath() {
+    fn builds_the_xpath() {
         let x = xpath(&[("A", &[1, 2]), ("B", &[])], 1);
         assert_eq!(
             x,

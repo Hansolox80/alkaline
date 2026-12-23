@@ -1,6 +1,6 @@
-//! Painéis nativos por cima de tudo: o overlay dentro do jogo e o mini-widget.
+//! Native panels on top of everything: the overlay inside the game and the mini-widget.
 //!
-//! O texto usa a GDI e o resto é pintado aqui mesmo: não carrega Direct2D nem acorda a GPU.
+//! GDI draws the text and the rest is painted right here: no Direct2D is loaded and the GPU stays asleep.
 
 use super::host;
 use std::cell::{self, RefCell};
@@ -37,7 +37,7 @@ impl Tone {
         }
     }
 
-    /// Preenchimento de uma barra. Só ganha cor quando o valor merece atenção.
+    /// Fill of a bar. It only gets a color when the value deserves attention.
     fn fill(self) -> u32 {
         match self {
             Tone::Text | Tone::Dim => LINE,
@@ -45,7 +45,7 @@ impl Tone {
         }
     }
 
-    /// Tom conforme dois limites, como `toneFor` na interface.
+    /// Tone from two limits, like `toneFor` in the interface.
     pub fn at(v: f64, warn: f64, crit: f64) -> Self {
         if v >= crit {
             Tone::Crit
@@ -72,19 +72,19 @@ impl Cell {
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Item {
-    /// Uma linha da grade. As colunas ficam alinhadas entre as linhas.
+    /// A row of the grid. The columns line up between rows.
     Row { label: String, cells: Vec<Option<Cell>> },
-    /// Linha com uma barra de 0 a 1 entre o nome e as colunas. `None` = sem leitura.
+    /// Row with a bar from 0 to 1 between the name and the columns. `None` = no reading.
     Bar { label: String, part: Option<f32>, tone: Tone, cells: Vec<Option<Cell>> },
-    /// Nome e valores encostados à direita, fora da grade.
+    /// Name and values aligned to the right, outside the grid.
     Loose { label: String, cells: Vec<Cell> },
-    /// Duração dos quadros em ms, do mais antigo ao mais novo.
+    /// Duration of the frames in ms, from oldest to newest.
     Graph(Vec<f32>),
-    /// Aviso que ocupa a linha inteira.
+    /// Notice that takes the whole row.
     Note(String),
 }
 
-/// Imagem com cor já multiplicada pela transparência, como o Windows pede (0xAARRGGBB).
+/// Image whose color is already multiplied by the transparency, as Windows asks for (0xAARRGGBB).
 pub struct Image {
     pub w: i32,
     pub h: i32,
@@ -102,7 +102,7 @@ impl Image {
         *d = mix(255, 24) | mix(rgb >> 16 & 255, 16) | mix(rgb >> 8 & 255, 8) | mix(rgb & 255, 0);
     }
 
-    /// Largura e altura (u32, little-endian) seguidas dos pixels RGBA comuns, para a interface.
+    /// Width and height (u32, little-endian) followed by plain RGBA pixels, for the interface.
     pub fn bytes(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.px.len() * 4 + 8);
         out.extend((self.w as u32).to_le_bytes());
@@ -117,7 +117,7 @@ impl Image {
     }
 }
 
-/// Bitmap de 32 bits com DC próprio.
+/// 32-bit bitmap with its own DC.
 struct Dib {
     dc: HDC,
     bmp: HBITMAP,
@@ -160,7 +160,7 @@ impl Dib {
         }
     }
     fn pixels(&mut self) -> &mut [u32] {
-        // SAFETY: a seção tem exatamente w × h pixels de 32 bits e vive enquanto o bitmap existir.
+        // SAFETY: the section has exactly w × h pixels of 32 bits and lives as long as the bitmap.
         unsafe { std::slice::from_raw_parts_mut(self.bits, (self.w * self.h) as usize) }
     }
 }
@@ -214,26 +214,26 @@ struct Fonts {
     label: Font,
     value: Font,
     unit: Font,
-    /// Da linha de base ao topo e ao pé da fonte principal.
+    /// From the baseline to the top and to the bottom of the main font.
     ascent: i32,
     height: i32,
 }
 
-/// Desenha a grade. Guarda a largura das colunas para o painel não tremer quando os números mudam.
+/// Draws the grid. Remembers the width of the columns so that the panel doesn't jitter when the numbers change.
 #[derive(Default)]
 pub struct Painter {
     px: i32,
     fonts: Option<Fonts>,
     glyphs: Option<Dib>,
     label: i32,
-    /// Largura do valor e da unidade em cada coluna.
+    /// Width of the value and of the unit in each column.
     cols: Vec<(i32, i32)>,
-    /// Maior linha fora da grade.
+    /// Longest row outside the grid.
     loose: i32,
 }
 
 impl Painter {
-    /// `px` é a altura da fonte principal em pixels; `opacity` vale só para o fundo.
+    /// `px` is the height of the main font in pixels; `opacity` applies only to the background.
     pub fn paint(&mut self, items: &[Item], px: i32, opacity: f32) -> Option<Image> {
         let px = px.clamp(8, 96);
         if self.glyphs.is_none() {
@@ -299,12 +299,12 @@ impl Painter {
                 }
             }
         }
-        // Coluna sem nada não ocupa espaço.
+        // An empty column takes no space.
         let col_w = |c: &(i32, i32)| if c.0 == 0 { 0 } else { gap + c.0 + c.1 };
         let grid: i32 = self.cols.iter().map(col_w).sum();
         let bar = if bars { gap + f(5.0) } else { 0 };
         let inner = (self.label + bar + grid).max(f(12.0)).max(note).max(self.loose);
-        // Com barras, as colunas encostam à direita e a barra ocupa o que sobra.
+        // With bars, the columns go to the right and the bar takes what is left.
         let cols_x = if bars { pad_x + inner - grid } else { pad_x + self.label };
         let height: i32 = items.iter().map(|i| if matches!(i, Item::Graph(_)) { graph_h } else { row_h }).sum();
         let (w, h) = (inner + pad_x * 2, height + pad_y * 2);
@@ -338,7 +338,7 @@ impl Painter {
                         let (x0, h) = (pad_x + self.label + gap, f(0.32).max(3));
                         let full = (x0, y + (row_h - h) / 2, cols_x - x0, h);
                         capsule(text.img, full, 0xFFFFFF, 0.12);
-                        // Uma ponta redonda precisa de pelo menos a própria altura.
+                        // A rounded end needs at least its own height.
                         let w = (full.2 as f32 * part.unwrap_or(0.0).clamp(0.0, 1.0)).round() as i32;
                         if w > 0 {
                             capsule(text.img, (full.0, full.1, w.max(h), h), tone.fill(), 1.0);
@@ -388,12 +388,12 @@ fn measure(dc: HDC, font: &Font, s: &str) -> i32 {
 struct Text<'a> {
     glyphs: &'a mut Dib,
     img: &'a mut Image,
-    /// Força do contorno escuro que mantém o texto legível sobre um fundo quase transparente.
+    /// Strength of the dark outline that keeps the text readable over an almost transparent background.
     halo: f32,
 }
 
 impl Text<'_> {
-    /// A GDI não escreve transparência. O texto é desenhado em branco sobre preto, e o brilho vira cobertura.
+    /// GDI doesn't write transparency. The text is drawn in white on black, and the brightness becomes coverage.
     fn draw(&mut self, x: i32, base: i32, s: &str, font: &Font, rgb: u32) {
         let t: Vec<u16> = s.encode_utf16().collect();
         if t.is_empty() {
@@ -455,14 +455,14 @@ impl Text<'_> {
     }
 }
 
-/// Fundo com cantos arredondados e uma borda discreta.
+/// Background with rounded corners and a subtle border.
 fn panel(img: &mut Image, r: f32, opacity: f32) {
     let (hw, hh) = (img.w as f32 / 2.0, img.h as f32 / 2.0);
     for y in 0..img.h {
         for x in 0..img.w {
             let dx = (x as f32 + 0.5 - hw).abs() - (hw - r);
             let dy = (y as f32 + 0.5 - hh).abs() - (hh - r);
-            // Distância até a borda; negativa do lado de dentro.
+            // Distance to the edge; negative on the inside.
             let d = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - r;
             let cover = |d: f32| (0.5 - d).clamp(0.0, 1.0);
             img.blend(x, y, PANEL, cover(d) * opacity);
@@ -471,7 +471,7 @@ fn panel(img: &mut Image, r: f32, opacity: f32) {
     }
 }
 
-/// Barra de pontas redondas.
+/// Bar with rounded ends.
 fn capsule(img: &mut Image, (x0, y0, w, h): (i32, i32, i32, i32), rgb: u32, a: f32) {
     let r = h as f32 / 2.0;
     for y in 0..h {
@@ -483,14 +483,14 @@ fn capsule(img: &mut Image, (x0, y0, w, h): (i32, i32, i32, i32), rgb: u32, a: f
     }
 }
 
-/// Linha do tempo dos quadros. Cada coluna mostra o quadro mais lento do trecho, para nenhum engasgo sumir.
+/// Timeline of the frames. Each column shows the slowest frame of its stretch, so that no stutter disappears.
 fn graph(img: &mut Image, (x0, y0, w, h): (i32, i32, i32, i32), ms: &[f32], thick: f32) {
     let cols = w as usize;
     let mut v = vec![0f32; cols];
     let total: f64 = ms.iter().map(|m| *m as f64).sum();
     if ms.len() >= 2 && total > 0.0 {
         let span = total.max(GRAPH_S * 1000.0);
-        // Alinhado à direita: o quadro mais novo fica na borda.
+        // Aligned to the right: the newest frame stays at the edge.
         let mut t = span - total;
         for m in ms {
             let a = (t / span * cols as f64) as usize;
@@ -514,35 +514,35 @@ fn graph(img: &mut Image, (x0, y0, w, h): (i32, i32, i32, i32), ms: &[f32], thic
         let (a, b) = (y_of(v[x - 1]), y_of(v[x]));
         let (lo, hi) = (a.min(b) - t, a.max(b) + t);
         for y in lo.floor() as i32..=hi.ceil() as i32 {
-            // Parte do pixel coberta pela linha.
+            // Part of the pixel covered by the line.
             let c = (hi.min(y as f32 + 0.5) - lo.max(y as f32 - 0.5)).clamp(0.0, 1.0);
             img.blend(x0 + x as i32, y0 + y, LINE, c);
         }
     }
 }
 
-/// Trecho mostrado no gráfico, em segundos.
+/// Stretch shown in the graph, in seconds.
 pub const GRAPH_S: f64 = 8.0;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Spec {
     pub items: Vec<Item>,
-    /// Altura da fonte a 100% de escala.
+    /// Height of the font at 100% scaling.
     pub px: f32,
     pub opacity: f32,
     pub place: Place,
 }
 
-/// Onde o painel fica.
+/// Where the panel sits.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Place {
-    /// "tl" | "tr" | "bl" | "br", no monitor da janela em uso. Os cliques passam para o jogo.
+    /// "tl", "tr", "bl" or "br", on the monitor of the window in use. Clicks go through to the game.
     Corner(String),
-    /// Solto na área de trabalho, para a pessoa arrastar. Sem posição, nasce no canto inferior direito.
+    /// Loose on the desktop, for the person to drag. Without a position, it starts in the bottom right corner.
     Free { at: Option<(i32, i32)>, on_top: bool },
 }
 
-/// O que a pessoa fez com o painel solto.
+/// What the person did with the loose panel.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
     Moved(i32, i32),
@@ -554,7 +554,7 @@ pub enum Act {
 type OnAct = Box<dyn Fn(Act) + Send + Sync>;
 static ON_ACT: OnceLock<OnAct> = OnceLock::new();
 
-/// Quem cuida do painel solto. Chamado na thread nativa.
+/// Who takes care of the loose panel. Called on the native thread.
 pub fn on_act(f: impl Fn(Act) + Send + Sync + 'static) {
     let _ = ON_ACT.set(Box::new(f));
 }
@@ -566,12 +566,13 @@ fn act(a: Act) {
 }
 
 thread_local! {
-    /// Distância do ponteiro ao canto da janela enquanto ela é arrastada.
+    /// Distance from the pointer to the corner of the window while it's being dragged.
     static GRAB: cell::Cell<Option<(i32, i32)>> = const { cell::Cell::new(None) };
     static ON_TOP: cell::Cell<bool> = const { cell::Cell::new(false) };
 }
 
-/// Janela do painel solto. Não usa a movimentação do Windows: em janelas que não recebem foco ela só anda ao soltar.
+/// Window of the loose panel. It doesn't use Windows' own moving: windows that don't take focus only move when
+/// released.
 unsafe extern "system" fn free_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match m {
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
@@ -612,7 +613,7 @@ unsafe fn menu(h: HWND) {
     let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
     let _ = AppendMenuW(m, MF_STRING, 3, w!("Fechar mini-widget"));
     let p = cursor();
-    // Sem o primeiro plano, o menu não fecha ao clicar fora dele.
+    // Without the foreground, the menu doesn't close when the person clicks outside it.
     let _ = SetForegroundWindow(h);
     let id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, None, h, None);
     let _ = DestroyMenu(m);
@@ -625,7 +626,7 @@ unsafe fn menu(h: HWND) {
 }
 
 fn cursor() -> POINT {
-    // Os testes não mexem no cursor de quem está usando o PC.
+    // The tests don't move the cursor of whoever is using the PC.
     #[cfg(test)]
     if let Some((x, y)) = *tests::CURSOR.lock() {
         return POINT { x, y };
@@ -641,7 +642,7 @@ fn bounds(h: HWND) -> RECT {
     r
 }
 
-/// Um monitor: área inteira, área sem a barra de tarefas e escala.
+/// A monitor: whole area, area without the taskbar and scaling.
 struct Screen {
     id: HMONITOR,
     full: RECT,
@@ -659,7 +660,7 @@ impl Screen {
         }
         Self { id, full: i.rcMonitor, work: i.rcWork, scale: dx as f32 / 96.0 }
     }
-    /// O monitor mais perto deste ponto. Vale também para um monitor que foi desligado.
+    /// The monitor closest to this point. It also works for a monitor that was turned off.
     fn at(p: POINT) -> Self {
         Self::new(unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST) })
     }
@@ -673,7 +674,7 @@ impl Screen {
         let (r, s) = (bounds(h), &self.full);
         r.left <= s.left && r.top <= s.top && r.right >= s.right && r.bottom >= s.bottom
     }
-    /// Um jogo ou vídeo em tela cheia está na frente? A área de trabalho e uma janela maximizada não contam.
+    /// Is a game or a video in full screen in front? The desktop and a maximized window don't count.
     fn is_busy(&self) -> bool {
         unsafe {
             let front = GetForegroundWindow();
@@ -688,7 +689,7 @@ impl Screen {
     }
 }
 
-/// Encosta na margem quando o painel passa perto dela.
+/// Snaps to the margin when the panel gets close to it.
 fn snap((x, y): (i32, i32), (w, h): (i32, i32), s: &Screen) -> (i32, i32) {
     let (m, r) = (s.margin(), &s.work);
     let near = |v: i32, a: i32, b: i32| {
@@ -703,7 +704,7 @@ fn snap((x, y): (i32, i32), (w, h): (i32, i32), s: &Screen) -> (i32, i32) {
     (near(x, r.left + m, r.right - m - w), near(y, r.top + m, r.bottom - m - h))
 }
 
-/// Mantém o painel inteiro dentro do monitor.
+/// Keeps the whole panel inside the monitor.
 fn fit((x, y): (i32, i32), (w, h): (i32, i32), s: &Screen) -> (i32, i32) {
     let r = &s.work;
     (x.min(r.right - w).max(r.left), y.min(r.bottom - h).max(r.top))
@@ -712,7 +713,7 @@ fn fit((x, y): (i32, i32), (w, h): (i32, i32), s: &Screen) -> (i32, i32) {
 struct Panel {
     hwnd: HWND,
     painter: Painter,
-    /// O que está na tela: conteúdo, altura da fonte e tamanho.
+    /// What is on the screen: content, font height and size.
     shown: Option<(Spec, i32, (i32, i32))>,
     raised: Instant,
 }
@@ -728,10 +729,10 @@ impl Panel {
             let (class, title, ex) = if free {
                 (w!("alkaline-widget"), w!("alkaline mini-widget"), base)
             } else {
-                // Transparente aos cliques: o jogo recebe o mouse como se o painel não existisse.
+                // Transparent to clicks: the game gets the mouse as if the panel weren't there.
                 (w!("alkaline-painel"), w!("alkaline overlay"), base | WS_EX_TRANSPARENT | WS_EX_TOPMOST)
             };
-            // Registrar de novo falha sem consequência.
+            // Registering again fails without consequences.
             RegisterClassW(&WNDCLASSW {
                 style: CS_DBLCLKS,
                 lpfnWndProc: Some(if free { free_proc } else { proc }),
@@ -762,7 +763,7 @@ impl Panel {
             (Some((_, _, z)), true) => *z,
             _ => {
                 if self.shown.as_ref().is_some_and(|(s, ..)| s.items.len() != spec.items.len()) {
-                    // Outras métricas: as larguras antigas não valem mais.
+                    // Other metrics: the old widths no longer apply.
                     self.painter = Painter::default();
                 }
                 let Some(img) = self.painter.paint(&spec.items, px, spec.opacity) else { return };
@@ -780,12 +781,12 @@ impl Panel {
     }
 
     fn pin(&mut self, corner: &str, size: (i32, i32), screen: &Screen) {
-        // Um jogo em tela cheia cobre a barra de tarefas; fora dele, o painel fica acima dela.
+        // A game in full screen covers the taskbar; otherwise, the panel stays above it.
         let full = screen.is_covered_by(unsafe { GetForegroundWindow() });
         let (area, m) = (if full { screen.full } else { screen.work }, screen.margin());
         let x = if corner.ends_with('r') { area.right - m - size.0 } else { area.left + m };
         let y = if corner.starts_with('b') { area.bottom - m - size.1 } else { area.top + m };
-        // Alguns jogos se põem por cima de tudo de novo; o painel volta ao topo a cada 2 s.
+        // Some games put themselves on top of everything again; the panel goes back to the top every 2 s.
         let mut flags = SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
         if self.shown.is_some() && self.raised.elapsed() < Duration::from_secs(2) {
             flags |= SWP_NOZORDER;
@@ -798,7 +799,7 @@ impl Panel {
     }
 
     fn float(&mut self, at: Option<(i32, i32)>, on_top: bool, size: (i32, i32), screen: &Screen) {
-        // Quem está arrastando manda na posição.
+        // Whoever is dragging decides the position.
         if GRAB.get().is_some() {
             return;
         }
@@ -808,7 +809,7 @@ impl Panel {
         });
         let r = bounds(self.hwnd);
         let place = match was {
-            // Continua onde a pessoa deixou, a não ser que a posição salva tenha mudado por outro caminho.
+            // Stays where the person left it, unless the saved position changed some other way.
             Some((old, _)) if old == at => (r.left, r.top),
             _ => at.unwrap_or_else(|| {
                 let (w, m) = (&screen.work, screen.margin());
@@ -864,11 +865,11 @@ fn upload(hwnd: HWND, img: &Image) -> bool {
 }
 
 thread_local! {
-    /// Só existem na thread nativa, dona das janelas.
+    /// They only exist on the native thread, which owns the windows.
     static PANELS: RefCell<HashMap<&'static str, Panel>> = RefCell::default();
 }
 
-/// Mostra o painel com este conteúdo, criando a janela se preciso.
+/// Shows the panel with this content, creating the window if needed.
 pub fn show(id: &'static str, spec: Spec) {
     host::post(move || {
         PANELS.with_borrow_mut(|p| {
@@ -886,7 +887,7 @@ pub fn show(id: &'static str, spec: Spec) {
 
 pub fn hide(id: &'static str) {
     host::post(move || {
-        // Solta fora do empréstimo: destruir a janela pode enviar mensagens a esta mesma thread.
+        // Dropped outside the borrow: destroying the window may send messages to this same thread.
         let old = PANELS.with_borrow_mut(|p| p.remove(id));
         drop(old);
     });
@@ -897,7 +898,7 @@ mod tests {
     use super::*;
     use crate::core::until;
 
-    /// Onde o cursor "está" enquanto um teste arrasta o painel.
+    /// Where the cursor "is" while a test drags the panel.
     pub static CURSOR: parking_lot::Mutex<Option<(i32, i32)>> = parking_lot::Mutex::new(None);
 
     fn row(label: &str, cells: &[(&str, &'static str)]) -> Item {
@@ -908,11 +909,11 @@ mod tests {
     }
 
     #[test]
-    fn mistura_respeita_transparencia() {
+    fn blending_respects_transparency() {
         let mut i = Image { w: 1, h: 1, px: vec![0] };
         i.blend(0, 0, 0xFF0000, 0.5);
         assert_eq!(i.px[0], 0x80800000);
-        // De volta ao formato comum, a cor não escurece.
+        // Back in the plain format, the color doesn't get darker.
         assert_eq!(i.bytes()[8..], [255, 0, 0, 128]);
         i.blend(0, 0, 0x00FF00, 1.0);
         assert_eq!(i.px[0], 0xFF00FF00);
@@ -920,19 +921,19 @@ mod tests {
     }
 
     #[test]
-    fn colunas_nao_encolhem() {
+    fn columns_do_not_shrink() {
         let mut p = Painter::default();
         let wide = p.paint(&[row("GPU", &[("100", "%"), ("1.890", "MHz")])], 14, 0.8).unwrap();
         let narrow = p.paint(&[row("GPU", &[("9", "%"), ("300", "MHz")])], 14, 0.8).unwrap();
         assert_eq!((wide.w, wide.h), (narrow.w, narrow.h));
         let big = p.paint(&[row("GPU", &[("9", "%"), ("300", "MHz")])], 28, 0.8).unwrap();
         assert!(big.h > narrow.h * 3 / 2);
-        // O texto aparece: há pixels claros e opacos.
+        // The text shows up: there are light, opaque pixels.
         assert!(wide.px.iter().any(|p| p >> 24 > 240 && p & 255 > 200));
     }
 
     #[test]
-    fn engasgo_aparece_no_grafico() {
+    fn a_stutter_shows_in_the_graph() {
         let mut ms = vec![7f32; 800];
         ms[400] = 80.0;
         let (w, h) = (200, 40);
@@ -941,27 +942,27 @@ mod tests {
         let bright = |rows: std::ops::Range<i32>| {
             rows.flat_map(|y| (0..w).map(move |x| (y * w + x) as usize)).any(|k| i.px[k] >> 24 > 128)
         };
-        assert!(bright(0..4), "o pico precisa chegar ao topo");
+        assert!(bright(0..4), "the peak has to reach the top");
         assert!(bright(30..38));
-        // Sem quadros, só a linha de base.
+        // Without frames, only the baseline.
         let mut i = Image { w, h, px: vec![0; (w * h) as usize] };
         graph(&mut i, (0, 0, w, h), &[], 1.0);
         assert!(i.px[..(w * (h - 1)) as usize].iter().all(|p| *p == 0));
     }
 
     #[test]
-    fn encosta_na_margem_e_nunca_sai_da_tela() {
+    fn snaps_to_the_margin_and_never_leaves_the_screen() {
         let full = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
         let s = Screen { id: HMONITOR::default(), full, work: RECT { bottom: 1040, ..full }, scale: 1.0 };
         let size = (200, 100);
         assert_eq!(snap((20, 930), size, &s), (14, 926));
         assert_eq!(snap((500, 500), size, &s), (500, 500));
-        // Um monitor que sumiu ou uma resolução menor não deixam o painel fora do alcance.
+        // A monitor that disappeared or a lower resolution never leaves the panel out of reach.
         assert_eq!(fit((3000, -400), size, &s), (1720, 0));
     }
 
     #[test]
-    fn painel_solto_pode_ser_arrastado() {
+    fn a_loose_panel_can_be_dragged() {
         static MOVED: parking_lot::Mutex<Option<Act>> = parking_lot::Mutex::new(None);
         host::start();
         on_act(|a| *MOVED.lock() = Some(a));
@@ -969,7 +970,7 @@ mod tests {
             items: vec![
                 Item::Bar { label: "CPU".into(), part: Some(0.5), tone: Tone::Text, cells: vec![] },
                 Item::Loose {
-                    label: "Rede".into(),
+                    label: "Network".into(),
                     cells: Cell::new(value.into(), "KB/s", Tone::Text).into_iter().collect(),
                 },
             ],
@@ -978,7 +979,7 @@ mod tests {
             place: Place::Free { at: Some((300, 200)), on_top: true },
         };
         show("teste", spec("1"));
-        // Só a janela deste processo: um alkaline aberto ao lado também pode ter a sua.
+        // Only the window of this process: an alkaline running next to it may have its own too.
         let find = || unsafe {
             let mut h = None;
             loop {
@@ -990,7 +991,7 @@ mod tests {
                 }
             }
         };
-        assert!(until(20, || find().is_some_and(|h| bounds(h).left == 300)), "a janela aparece onde foi salva");
+        assert!(until(20, || find().is_some_and(|h| bounds(h).left == 300)), "the window shows up where it was saved");
         let h = find().unwrap();
         let send = |m: u32, x: i32, y: i32| {
             *CURSOR.lock() = Some((x, y));
@@ -998,19 +999,19 @@ mod tests {
         };
         send(WM_LBUTTONDOWN, 310, 215);
         send(WM_MOUSEMOVE, 710, 515);
-        // Uma leitura nova durante o arrasto não puxa o painel de volta.
+        // A new reading during the drag doesn't pull the panel back.
         show("teste", spec("2"));
         send(WM_MOUSEMOVE, 730, 535);
         send(WM_LBUTTONUP, 730, 535);
         assert!(until(20, || MOVED.lock().is_some()));
         assert_eq!(*MOVED.lock(), Some(Act::Moved(720, 520)));
-        // A posição antiga ainda pode chegar antes de a nova ser salva.
+        // The old position may still arrive before the new one is saved.
         show("teste", spec("3"));
         let (seen, wait) = std::sync::mpsc::channel();
         host::post(move || {
             let _ = seen.send(());
         });
-        wait.recv_timeout(Duration::from_secs(20)).expect("a leitura acima já foi desenhada");
+        wait.recv_timeout(Duration::from_secs(20)).expect("the reading above has already been drawn");
         assert_eq!((bounds(h).left, bounds(h).top), (720, 520));
         hide("teste");
         assert!(until(20, || find().is_none()));

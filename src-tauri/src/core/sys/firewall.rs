@@ -1,7 +1,8 @@
-//! Firewall do Windows: se outro aparelho da rede consegue chegar a um programa, e a regra que permite isso.
+//! Windows Firewall: whether another device on the network can reach a program, and the rule that allows it.
 
 use crate::core::cmdline::expand;
 use crate::core::error::{ApiError, Res};
+use crate::i18n::Key;
 use serde::Serialize;
 use windows::core::{Interface, BSTR};
 use windows::Win32::Foundation::{VARIANT_FALSE, VARIANT_TRUE};
@@ -10,23 +11,23 @@ use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::Ole::IEnumVARIANT;
 use windows::Win32::System::Variant::VARIANT;
 
-/// Nome da regra criada pelo alkaline.
-const NAME: &str = "alkaline: painel remoto";
+/// Name of the rule that alkaline creates. Always in English: the name is how the rule is found again.
+const NAME: &str = "alkaline: remote dashboard";
 const ANY: i32 = NET_FW_IP_PROTOCOL_ANY.0;
 const TCP: i32 = NET_FW_IP_PROTOCOL_TCP.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Access {
-    /// Uma regra permite, ou o firewall deste tipo de rede está desligado.
+    /// A rule allows it, or the firewall of this type of network is off.
     Open,
-    /// Uma regra bloqueia. É o que sobra quando a pessoa cancela a pergunta do Windows.
+    /// A rule blocks it. That is what is left when the person cancels the Windows prompt.
     Blocked,
-    /// Nenhuma regra. O Windows pergunta quando o programa começa a escutar.
+    /// No rule. Windows asks when the program starts listening.
     Ask,
 }
 
-/// Regra de entrada ligada.
+/// Enabled incoming rule.
 #[derive(Clone, Debug, Default)]
 struct Rule {
     app: String,
@@ -45,14 +46,14 @@ impl Rule {
         });
         let any = ports.is_empty() || ports == "*";
         let mine = self.app.eq_ignore_ascii_case(exe);
-        // Sem programa, a regra só conta quando cita a porta; muitas regras do Windows vêm sem os dois.
+        // Without a program, the rule only counts when it mentions the port; many Windows rules come without either.
         (mine && (any || listed) || self.app.is_empty() && listed)
             && self.profiles & profile != 0
             && (self.protocol == TCP || self.protocol == ANY)
     }
 }
 
-/// No Windows, bloquear sempre vence permitir.
+/// In Windows, blocking always wins over allowing.
 fn decide(rules: &[Rule], exe: &str, port: u16, profile: i32) -> Access {
     let found: Vec<bool> = rules.iter().filter(|r| r.covers(exe, port, profile)).map(|r| r.allow).collect();
     match found.as_slice() {
@@ -66,7 +67,7 @@ unsafe fn policy() -> Res<INetFwPolicy2> {
     Ok(CoCreateInstance(&NetFwPolicy2, None, CLSCTX_INPROC_SERVER)?)
 }
 
-/// Percorre as regras de entrada que citam `exe` ou nenhum programa.
+/// Goes through the incoming rules that mention `exe` or no program at all.
 unsafe fn each(p: &INetFwPolicy2, exe: &str, mut f: impl FnMut(&INetFwRule, String) -> Res<()>) -> Res<()> {
     let e: IEnumVARIANT = p.Rules()?._NewEnum()?.cast()?;
     let mut buf: [VARIANT; 32] = Default::default();
@@ -90,12 +91,12 @@ unsafe fn each(p: &INetFwPolicy2, exe: &str, mut f: impl FnMut(&INetFwRule, Stri
     }
 }
 
-/// Outro aparelho da rede consegue chegar a `exe` na porta `port`?
+/// Can another device on the network reach `exe` on port `port`?
 pub fn access(exe: &str, port: u16) -> Res<Access> {
     let exe = exe.to_string();
     super::with_com(move || unsafe {
         let p = policy()?;
-        // Com mais de uma rede ligada vale o tipo mais restrito: pública, depois particular, depois domínio.
+        // With more than one network connected, the most restricted type counts: public, then private, then domain.
         let now = p.CurrentProfileTypes()?;
         let kind = [NET_FW_PROFILE2_PUBLIC, NET_FW_PROFILE2_PRIVATE, NET_FW_PROFILE2_DOMAIN]
             .into_iter()
@@ -127,7 +128,7 @@ pub fn access(exe: &str, port: u16) -> Res<Access> {
     })
 }
 
-/// Liga ou desliga as regras de bloqueio de `exe`. Devolve quantas mudaram.
+/// Turns the rules that block `exe` on or off. Returns how many changed.
 unsafe fn set_blocks(p: &INetFwPolicy2, exe: &str, on: bool) -> Res<usize> {
     let want = if on { VARIANT_TRUE } else { VARIANT_FALSE };
     let mut n = 0;
@@ -141,7 +142,7 @@ unsafe fn set_blocks(p: &INetFwPolicy2, exe: &str, on: bool) -> Res<usize> {
     Ok(n)
 }
 
-/// Há regras ligadas que bloqueiam `exe`?
+/// Are there enabled rules blocking `exe`?
 pub fn has_blocks(exe: &str) -> Res<bool> {
     let exe = exe.to_string();
     super::with_com(move || unsafe {
@@ -154,7 +155,7 @@ pub fn has_blocks(exe: &str) -> Res<bool> {
     })
 }
 
-/// Permite conexões TCP para `exe`, só da rede local. Exige Admin.
+/// Allows TCP connections to `exe`, only from the local network. Requires Administrator.
 pub fn allow(exe: &str) -> Res<()> {
     let exe = exe.to_string();
     super::with_com(move || unsafe {
@@ -162,7 +163,7 @@ pub fn allow(exe: &str) -> Res<()> {
         set_blocks(&p, &exe, false)?;
         let r: INetFwRule = CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER)?;
         r.SetName(&BSTR::from(NAME))?;
-        r.SetDescription(&BSTR::from("Deixa o celular abrir o painel do alkaline na mesma rede."))?;
+        r.SetDescription(&BSTR::from("Lets your phone open alkaline's dashboard on the same network."))?;
         r.SetApplicationName(&BSTR::from(exe))?;
         r.SetProtocol(TCP)?;
         r.SetDirection(NET_FW_RULE_DIR_IN)?;
@@ -175,10 +176,10 @@ pub fn allow(exe: &str) -> Res<()> {
         rules.Add(&r)?;
         Ok(())
     })
-    .map_err(|e: ApiError| e.context("O Firewall do Windows não aceitou a regra"))
+    .map_err(|e: ApiError| e.context(Key::firewall_refused))
 }
 
-/// Desfaz [`allow`]. `blocked` = havia bloqueios ligados antes.
+/// Undoes [`allow`]. `blocked` = there were enabled blocking rules before.
 pub fn disallow(exe: &str, blocked: bool) -> Res<()> {
     let exe = exe.to_string();
     super::with_com(move || unsafe {
@@ -202,19 +203,19 @@ mod tests {
     }
 
     #[test]
-    fn regras_do_firewall() {
+    fn firewall_rules() {
         let (public, private) = (NET_FW_PROFILE2_PUBLIC.0, NET_FW_PROFILE2_PRIVATE.0);
         let see = |r: &[Rule], profile| decide(r, EXE, 7070, profile);
         assert_eq!(see(&[], public), Access::Ask);
         let mine = rule(r"c:\apps\ALKALINE.exe", true, TCP, "*");
         assert_eq!(see(std::slice::from_ref(&mine), public), Access::Open);
-        // Bloquear vence permitir.
+        // Blocking wins over allowing.
         assert_eq!(see(&[mine.clone(), rule(EXE, false, TCP, "*")], public), Access::Blocked);
-        // Liberada só para a rede particular: na pública, o Windows ainda bloqueia.
+        // Allowed only on the private network: on a public one, Windows still blocks it.
         let home = Rule { profiles: private, ..mine };
         assert_eq!(see(std::slice::from_ref(&home), private), Access::Open);
         assert_eq!(see(&[home], public), Access::Ask);
-        // UDP, outro programa e outra porta não contam.
+        // UDP, another program and another port don't count.
         assert_eq!(see(&[rule(EXE, true, 17, "*"), rule(r"C:\x.exe", true, TCP, "*")], public), Access::Ask);
         assert_eq!(see(&[rule("", true, TCP, "80,443")], public), Access::Ask);
         assert_eq!(see(&[rule("", true, TCP, "80,7000-7100")], public), Access::Open);

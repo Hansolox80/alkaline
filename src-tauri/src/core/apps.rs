@@ -1,4 +1,4 @@
-//! Programas em segundo plano: listar, fechar com segurança e reabrir.
+//! Background programs: listing, closing them safely and opening them again.
 
 use super::sys::protected::is_protected;
 use super::win::{file_info, kill_process, process_path, shell_open};
@@ -12,21 +12,21 @@ use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Programa aberto que pode ser fechado sem afetar o Windows.
+/// An open program that can be closed without affecting Windows.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct App {
-    /// Nome do executável.
+    /// Name of the executable.
     pub exe: String,
     pub title: String,
     pub path: String,
     pub memory: u64,
     pub processes: u32,
-    /// Tem janela aberta agora.
+    /// Has a window open right now.
     pub window: bool,
 }
 
-/// Processos da sessão atual, sem os do Windows, os protegidos e os próprios do alkaline.
+/// Processes of the current session, without the ones from Windows, the protected ones and alkaline's own.
 fn mine() -> Vec<procs::Proc> {
     let l = procs::list(false);
     let me = std::process::id();
@@ -34,7 +34,7 @@ fn mine() -> Vec<procs::Proc> {
     l.into_iter().filter(|p| Some(p.session) == session && p.pid != me && !is_protected(&p.name)).collect()
 }
 
-/// Nome para mostrar. A lista se atualiza a cada poucos segundos, e o nome de um arquivo não muda.
+/// Name to show. The list refreshes every few seconds, and the name of a file doesn't change.
 fn title(path: &str, exe: &str) -> String {
     static KNOWN: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
     let mut g = KNOWN.lock();
@@ -48,10 +48,10 @@ fn title(path: &str, exe: &str) -> String {
     t
 }
 
-/// Peças do Windows instaladas fora da pasta dele e ferramentas de linha de comando.
+/// Parts of Windows installed outside its folder, and command-line tools.
 fn is_system(path: &str) -> bool {
     let p = path.to_lowercase();
-    // Sem o GameInput e o serviço do Xbox, jogos deixam de receber os comandos do controle.
+    // Without GameInput and the Xbox service, games stop receiving the controller's input.
     let parts = [
         r"\windows defender\",
         r"\windowsapps\microsoftwindows.",
@@ -85,7 +85,7 @@ pub fn running() -> Vec<App> {
     }
     let mut out: Vec<App> = by
         .into_values()
-        // Sem caminho não dá para reabrir; dentro da pasta do Windows é parte do sistema.
+        // Without a path it can't be opened again; inside the Windows folder it belongs to the system.
         .filter(|a| !a.path.is_empty() && !a.path.to_lowercase().starts_with(&win) && !is_system(&a.path))
         .map(|a| App { title: title(&a.path, &a.exe), ..a })
         .collect();
@@ -93,7 +93,7 @@ pub fn running() -> Vec<App> {
     out
 }
 
-/// Janelas visíveis com título, por processo.
+/// Visible windows with a title, by process.
 fn visible_windows() -> HashMap<u32, Vec<isize>> {
     unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
         let out = &mut *(l.0 as *mut HashMap<u32, Vec<isize>>);
@@ -113,13 +113,13 @@ fn visible_windows() -> HashMap<u32, Vec<isize>> {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Closed {
-    /// Caminhos dos programas que fecharam, para reabrir depois.
+    /// Paths of the programs that closed, to open them again later.
     pub closed: Vec<String>,
-    /// Programas que continuaram abertos, provavelmente com algo a salvar.
+    /// Programs that stayed open, probably with something to save.
     pub kept: Vec<String>,
 }
 
-/// Pede para cada programa fechar. Quem mantém uma janela aberta depois do pedido pode ter algo não salvo e fica.
+/// Asks each program to close. One that keeps a window open after the request may have unsaved work, and stays.
 pub fn close(names: &[String]) -> Closed {
     let wanted: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
     let targets: Vec<procs::Proc> = mine().into_iter().filter(|p| wanted.contains(&p.name.to_lowercase())).collect();
@@ -169,7 +169,7 @@ pub fn close(names: &[String]) -> Closed {
     out
 }
 
-/// Reabre os que ainda não voltaram sozinhos. Devolve os que não abriram.
+/// Opens the ones that haven't come back by themselves. Returns the ones that didn't open.
 pub fn reopen(paths: &[String]) -> Vec<String> {
     let now: Vec<String> = procs::list(false).into_iter().map(|p| p.name.to_lowercase()).collect();
     let mut failed = vec![];
@@ -182,7 +182,7 @@ pub fn reopen(paths: &[String]) -> Vec<String> {
     failed
 }
 
-/// Quando o alkaline roda como Admin, o Explorer abre o programa com os direitos comuns da pessoa.
+/// When alkaline runs as Administrator, Explorer opens the program with the person's normal rights.
 fn open_as_user(path: &str) -> Res<()> {
     if elevation::is_elevated() {
         std::process::Command::new("explorer.exe").raw_arg(format!("\"{path}\"")).spawn()?;
@@ -196,7 +196,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn partes_do_windows_ficam_de_fora() {
+    fn parts_of_windows_stay_out() {
         assert!(is_system(r"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18\x.exe"));
         assert!(is_system(r"C:\Program Files\WindowsApps\MicrosoftWindows.Client.WebExperience_1_x64__c\Widgets.exe"));
         assert!(is_system(r"C:\Program Files\XboxService\x64\XboxService.exe"));
@@ -205,15 +205,16 @@ mod tests {
     }
 
     #[test]
-    fn fecha_so_o_que_foi_pedido() {
-        // `ping` com muitas tentativas serve de programa sem janela. Um da pessoa, já aberto, seria fechado junto.
+    fn closes_only_what_was_asked() {
+        // `ping` with many attempts makes a program without a window. One that the person already had open would be
+        // closed too.
         if procs::list(false).iter().any(|p| p.name.eq_ignore_ascii_case("ping.exe")) {
-            return eprintln!("há um ping aberto neste PC: teste pulado");
+            return eprintln!("there is a ping running on this PC: test skipped");
         }
         let mut p = std::process::Command::new("ping.exe").args(["-n", "60", "127.0.0.1"]).spawn().unwrap();
         std::thread::sleep(Duration::from_millis(500));
-        assert_eq!(close(&["nao-existe.exe".into()]), Closed::default());
-        // Protegidos nunca entram na lista.
+        assert_eq!(close(&["does-not-exist.exe".into()]), Closed::default());
+        // Protected ones never make the list.
         assert_eq!(close(&["explorer.exe".into(), "services.exe".into()]), Closed::default());
         let c = close(&["PING.EXE".into()]);
         assert_eq!((c.closed.len(), c.kept.len()), (1, 0), "{c:?}");

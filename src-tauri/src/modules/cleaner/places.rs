@@ -1,29 +1,30 @@
-//! Lista fechada de pastas que podem ser esvaziadas. Nada fora dela é apagado.
+//! Closed list of folders that can be emptied. Nothing outside it is deleted.
 
 use crate::core::folders;
 use crate::core::reg::{self, Hive};
+use crate::i18n::Key;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Rule {
-    /// Cache recriado pelo driver ou pelo jogo: tudo pode sair.
+    /// Cache rebuilt by the driver or by the game: everything can go.
     All,
-    /// Só o que não muda há tantas horas: programas abertos usam os arquivos novos.
+    /// Only what hasn't changed for this many hours: open programs use the new files.
     OlderThan(u64),
 }
 
 pub struct Place {
     pub id: &'static str,
     pub group: &'static str,
-    pub title: &'static str,
-    pub detail: &'static str,
+    pub title: Key,
+    pub detail: Key,
     pub admin: bool,
     pub rule: Rule,
-    /// Pastas desta categoria que existem neste PC.
+    /// Folders of this category that exist on this PC.
     pub found: Vec<PathBuf>,
 }
 
-/// Raízes usadas para montar os caminhos. Separadas para os testes.
+/// Roots used to build the paths. Kept apart for the tests.
 #[derive(Default)]
 pub struct Roots {
     pub local: Option<PathBuf>,
@@ -51,12 +52,12 @@ fn build(r: &Roots) -> Vec<Place> {
     let local = |l: &[&str]| -> Vec<PathBuf> { l.iter().filter_map(|p| Some(r.local.as_ref()?.join(p))).collect() };
     let low = |l: &[&str]| -> Vec<PathBuf> { l.iter().filter_map(|p| Some(r.local_low.as_ref()?.join(p))).collect() };
     let win = |p: &str| -> Vec<PathBuf> { r.windows.iter().map(|w| w.join(p)).collect() };
-    let shaders = "Os shaders são recompilados no próximo uso. A primeira partida de cada jogo pode engasgar um pouco.";
+    let shaders = Key::clean_shaders;
     let list = [
         Place {
             id: "nvidia",
             group: "shaders",
-            title: "Shaders NVIDIA (DXCache e GLCache)",
+            title: Key::clean_nvidia,
             detail: shaders,
             admin: false,
             rule: Rule::All,
@@ -69,7 +70,7 @@ fn build(r: &Roots) -> Vec<Place> {
         Place {
             id: "amd",
             group: "shaders",
-            title: "Shaders AMD",
+            title: Key::clean_amd,
             detail: shaders,
             admin: false,
             rule: Rule::All,
@@ -89,7 +90,7 @@ fn build(r: &Roots) -> Vec<Place> {
         Place {
             id: "intel",
             group: "shaders",
-            title: "Shaders Intel",
+            title: Key::clean_intel,
             detail: shaders,
             admin: false,
             rule: Rule::All,
@@ -98,7 +99,7 @@ fn build(r: &Roots) -> Vec<Place> {
         Place {
             id: "directx",
             group: "shaders",
-            title: "Cache de shaders do DirectX",
+            title: Key::clean_directx,
             detail: shaders,
             admin: false,
             rule: Rule::All,
@@ -107,8 +108,8 @@ fn build(r: &Roots) -> Vec<Place> {
         Place {
             id: "steam",
             group: "shaders",
-            title: "Cache de shaders da Steam",
-            detail: "A Steam baixa ou recria o cache de cada jogo quando ele é aberto.",
+            title: Key::clean_steam,
+            detail: Key::clean_steam_detail,
             admin: false,
             rule: Rule::All,
             found: r.steam.iter().map(|l| l.join(r"steamapps\shadercache")).collect(),
@@ -116,8 +117,8 @@ fn build(r: &Roots) -> Vec<Place> {
         Place {
             id: "temp",
             group: "temp",
-            title: "Temporários do usuário",
-            detail: "Restos de instaladores e programas. O que mudou nas últimas 24 horas fica no lugar.",
+            title: Key::clean_temp,
+            detail: Key::clean_temp_detail,
             admin: false,
             rule: Rule::OlderThan(24),
             found: local(&["Temp"]),
@@ -125,8 +126,8 @@ fn build(r: &Roots) -> Vec<Place> {
         Place {
             id: "wintemp",
             group: "temp",
-            title: "Temporários do Windows",
-            detail: "Restos de instaladores e serviços. O que mudou nas últimas 24 horas fica no lugar.",
+            title: Key::clean_wintemp,
+            detail: Key::clean_wintemp_detail,
             admin: true,
             rule: Rule::OlderThan(24),
             found: win("Temp"),
@@ -134,8 +135,8 @@ fn build(r: &Roots) -> Vec<Place> {
         Place {
             id: "update",
             group: "update",
-            title: "Downloads antigos do Windows Update",
-            detail: "Pacotes parados há mais de 10 dias. O Windows baixa de novo se ainda precisar de algum.",
+            title: Key::clean_update,
+            detail: Key::clean_update_detail,
             admin: true,
             rule: Rule::OlderThan(24 * 10),
             found: win(r"SoftwareDistribution\Download"),
@@ -147,7 +148,7 @@ fn build(r: &Roots) -> Vec<Place> {
         .collect()
 }
 
-/// Bibliotecas da Steam em qualquer unidade.
+/// Steam libraries on any drive.
 fn steam_libraries() -> Vec<PathBuf> {
     let root =
         reg::read_str(Hive::Hkcu, r"Software\Valve\Steam", "SteamPath").map(|p| PathBuf::from(p.replace('/', r"\")));
@@ -162,7 +163,7 @@ fn steam_libraries() -> Vec<PathBuf> {
     out
 }
 
-/// Só as linhas `"path"  "D:\\SteamLibrary"` interessam aqui.
+/// Only the lines `"path"  "D:\\SteamLibrary"` matter here.
 fn libraries(vdf: &str) -> Vec<PathBuf> {
     vdf.lines()
         .filter_map(|l| {
@@ -179,7 +180,7 @@ mod tests {
     use crate::core::paths::temp_dir;
 
     #[test]
-    fn so_mostra_o_que_existe() {
+    fn only_shows_what_exists() {
         let r = temp_dir("places");
         let d = |p: &str| r.join(p);
         for p in
@@ -196,14 +197,14 @@ mod tests {
         let l = build(&roots);
         assert_eq!(l.iter().map(|p| p.id).collect::<Vec<_>>(), ["nvidia", "steam", "temp"]);
         assert_eq!((l[0].found.len(), l[1].found.len()), (2, 1));
-        // Nada que pertença ao sistema sai sem Admin.
+        // Nothing that belongs to the system goes without Admin.
         assert!(build(&Roots { windows: folders::windows(), ..Roots::default() }).iter().all(|p| p.admin));
         std::fs::remove_dir_all(r).unwrap();
     }
 
     #[test]
-    fn bibliotecas_da_steam() {
-        let t = "\"libraryfolders\"\n{\n \"0\"\n {\n  \"path\"\t\t\"C:\\\\Steam\"\n  \"label\"\t\"\"\n }\n \"1\" { \n \"path\" \"D:\\\\Jogos\" \n }\n}";
+    fn steam_libraries_from_the_file() {
+        let t = "\"libraryfolders\"\n{\n \"0\"\n {\n  \"path\"\t\t\"C:\\\\Steam\"\n  \"label\"\t\"\"\n }\n \"1\" { \n \"path\" \"D:\\\\Games\" \n }\n}";
         assert_eq!(libraries(t), [PathBuf::from(r"C:\Steam"), PathBuf::from(r"D:\Jogos")]);
     }
 }

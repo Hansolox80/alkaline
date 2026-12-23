@@ -1,7 +1,8 @@
-//! Verificação de privilégios e relançamento como Administrador.
+//! Checks privileges and restarts the app as Administrator.
 
 use super::error::{ApiError, Res};
 use super::win::{from_wide, pwstr, wide, Handle};
+use crate::i18n::msg;
 use serde::Serialize;
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{ERROR_CANCELLED, HANDLE, LUID};
@@ -38,15 +39,15 @@ pub fn is_elevated() -> bool {
     }
 }
 
-/// As duas contas em jogo quando o app roda com uma e a pessoa usa o PC com outra.
+/// The two accounts involved when the app runs under one and the person uses the PC with another.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Accounts {
     pub app: String,
     pub person: String,
 }
 
-/// Em uma conta comum, o Windows pede a senha de um administrador e o app passa a rodar com a conta dele. Os ajustes
-/// pessoais e o histórico são então os dessa conta. `None` = é a mesma.
+/// On a standard account, Windows asks for an administrator's password and the app then runs under that account. The
+/// personal settings and the history are the ones of that account. `None` = it's the same one.
 pub fn other_account() -> Option<Accounts> {
     let app = unsafe {
         let mut name = [0u16; 257];
@@ -67,7 +68,7 @@ fn differ(app: String, person: String) -> Option<Accounts> {
     (!person.is_empty() && app.to_lowercase() != person.to_lowercase()).then_some(Accounts { app, person })
 }
 
-/// Habilita um privilégio já concedido ao token elevado (ex.: `SeDebugPrivilege`).
+/// Enables a privilege already granted to the elevated token (such as `SeDebugPrivilege`).
 pub fn enable_privilege(name: &str) -> bool {
     unsafe {
         let mut token = HANDLE::default();
@@ -89,13 +90,13 @@ pub fn enable_privilege(name: &str) -> bool {
     }
 }
 
-/// Abre uma nova instância elevada na mesma aba. Quem chama deve encerrar o processo atual em seguida.
+/// Opens a new elevated instance on the same tab. The caller must close the current process right after.
 pub fn relaunch_as_admin(tab: &str) -> Res<()> {
     let tab: String = tab.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/')).collect();
     run_as_admin(&format!("--tab \"{tab}\" --wait-pid {}", std::process::id()), false)
 }
 
-/// Roda este mesmo programa como Administrador, com a pergunta do Windows. Com `wait`, só volta quando ele terminar.
+/// Runs this same program as Administrator, with the Windows prompt. With `wait`, it only returns when that one ends.
 pub fn run_as_admin(params: &str, wait: bool) -> Res<()> {
     let exe = std::env::current_exe()?;
     let file = wide(&exe.to_string_lossy());
@@ -118,9 +119,7 @@ pub fn run_as_admin(params: &str, wait: bool) -> Res<()> {
             }
             Ok(())
         }
-        Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => {
-            Err(ApiError::new("A solicitação de Administrador foi cancelada."))
-        }
+        Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => Err(ApiError::new(msg::elevation_cancelled())),
         Err(e) => Err(e.into()),
     }
 }
@@ -130,13 +129,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn conta_diferente_da_pessoa() {
+    fn account_other_than_the_persons() {
         let d = |a: &str, p: &str| differ(a.into(), p.into());
         assert_eq!(d("Ana", "ANA"), None);
-        // Sem resposta do Windows, nada a avisar.
+        // Without an answer from Windows, there is nothing to warn about.
         assert_eq!(d("Ana", ""), None);
-        assert_eq!(d("Pai", "Ana"), Some(Accounts { app: "Pai".into(), person: "Ana".into() }));
-        // Os testes rodam com a conta de quem está no PC.
+        assert_eq!(d("Dad", "Ana"), Some(Accounts { app: "Dad".into(), person: "Ana".into() }));
+        // The tests run under the account of whoever is at the PC.
         assert_eq!(other_account(), None);
     }
 }

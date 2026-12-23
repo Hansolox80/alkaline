@@ -1,10 +1,11 @@
-//! Ajustes do Windows relacionados a jogos: leitura do estado real e a alteração reversível de cada um.
+//! Windows tweaks related to games: reading the real state and the reversible change of each one.
 
 use super::{mouse, power};
 use crate::core::error::{ApiError, Res};
 use crate::core::providers::d3dkmt;
 use crate::core::reg::{self, Hive, RegValue};
 use crate::core::rollback::{Change, Entry, Rollback};
+use crate::i18n::{msg, Key, Text};
 use serde::{Deserialize, Serialize};
 
 const GAMEBAR: &str = r"Software\Microsoft\GameBar";
@@ -35,34 +36,24 @@ pub const ALL: [Tweak; 6] = [
 ];
 
 impl Tweak {
-    pub fn title(self) -> &'static str {
+    pub fn title(self) -> Key {
         match self {
-            Self::HighPerformance => "Plano Alto Desempenho",
-            Self::GameMode => "Modo de Jogo",
-            Self::DisableGameDvr => "Captura da Game Bar desativada (Game DVR)",
-            Self::Hags => "Agendamento de GPU acelerado por hardware (HAGS)",
-            Self::WindowedOptimizations => "Otimizações para jogos em janela",
-            Self::DisableMouseAccel => "Aceleração do mouse desativada",
+            Self::HighPerformance => Key::tweak_high_performance,
+            Self::GameMode => Key::tweak_game_mode,
+            Self::DisableGameDvr => Key::tweak_game_dvr,
+            Self::Hags => Key::tweak_hags,
+            Self::WindowedOptimizations => Key::tweak_windowed,
+            Self::DisableMouseAccel => Key::tweak_mouse,
         }
     }
-    pub fn detail(self) -> &'static str {
+    pub fn detail(self) -> Key {
         match self {
-            Self::HighPerformance => {
-                "Mantém a CPU pronta para subir o clock sem atraso. Aumenta o consumo em repouso; em notebooks, use na tomada."
-            }
-            Self::GameMode => "Prioriza o jogo em primeiro plano e adia tarefas do Windows Update durante a partida.",
-            Self::DisableGameDvr => {
-                "Desliga a gravação de jogos do Windows, que reserva GPU e disco. Win + Alt + R deixa de gravar."
-            }
-            Self::Hags => {
-                "Passa o agendamento da fila de quadros para a própria GPU. É requisito do DLSS Frame Generation."
-            }
-            Self::WindowedOptimizations => {
-                "Usa o modelo de apresentação moderno em jogos DirectX 10/11 em janela, com menos latência."
-            }
-            Self::DisableMouseAccel => {
-                "O cursor passa a seguir a distância real do movimento, sem variar com a velocidade."
-            }
+            Self::HighPerformance => Key::tweak_high_performance_about,
+            Self::GameMode => Key::tweak_game_mode_about,
+            Self::DisableGameDvr => Key::tweak_game_dvr_about,
+            Self::Hags => Key::tweak_hags_about,
+            Self::WindowedOptimizations => Key::tweak_windowed_about,
+            Self::DisableMouseAccel => Key::tweak_mouse_about,
         }
     }
     pub fn needs_admin(self) -> bool {
@@ -72,7 +63,7 @@ impl Tweak {
         matches!(self, Self::Hags)
     }
 
-    /// `Ok(true)` = ajuste recomendado já está ativo.
+    /// `Ok(true)` = the recommended setting is already in effect.
     pub fn is_on(self) -> Res<bool> {
         let u = |h, k, n| reg::read_u32(h, k, n);
         Ok(match self {
@@ -80,7 +71,7 @@ impl Tweak {
                 let a = power::active()?;
                 a == power::HIGH_PERFORMANCE || a == power::ULTIMATE || is_performance_copy(&a)
             }
-            // Ausente significa ligado: é o padrão desde o Windows 10 1809.
+            // Missing means on: that is the default since Windows 10 1809.
             Self::GameMode => u(Hive::Hkcu, GAMEBAR, "AutoGameModeEnabled").unwrap_or(1) != 0,
             Self::DisableGameDvr => {
                 u(Hive::Hkcu, GAME_STORE, "GameDVR_Enabled").unwrap_or(1) == 0
@@ -89,9 +80,10 @@ impl Tweak {
             Self::Hags => {
                 let now = d3dkmt::hw_sched_any();
                 if !now.supported {
-                    return Err(ApiError::unsupported("O driver ou a GPU não oferece HAGS neste PC."));
+                    return Err(ApiError::unsupported(msg::tweak_no_hags()));
                 }
-                // O registro guarda a escolha, que só vale depois de reiniciar. Ausente = padrão do driver.
+                // The registry holds the choice, which only takes effect after a restart. Missing = the driver's
+                // default.
                 u(Hive::Hklm, GFX, "HwSchMode").map_or(now.enabled, |v| v == 2)
             }
             Self::WindowedOptimizations => {
@@ -102,7 +94,7 @@ impl Tweak {
         })
     }
 
-    /// Alterações necessárias para ligar (`on`) ou desligar o ajuste recomendado.
+    /// Changes needed to turn the recommended setting on (`on`) or off.
     pub fn changes(self, on: bool) -> Res<Vec<Change>> {
         let dw = |v: u32| Some(RegValue::Dword(v));
         Ok(match self {
@@ -132,16 +124,16 @@ impl Tweak {
 }
 
 impl Tweak {
-    /// O que o alkaline alterou neste ajuste e ainda vale. Mudanças temporárias dos perfis não contam.
+    /// What alkaline changed in this setting and is still in effect. Temporary changes from the profiles don't count.
     pub fn active(self, rb: &Rollback) -> Vec<Entry> {
-        let targets: Vec<String> = self.changes(false).unwrap_or_default().iter().map(|c| c.target()).collect();
+        let targets: Vec<Text> = self.changes(false).unwrap_or_default().iter().map(|c| c.target()).collect();
         rb.list()
             .into_iter()
             .filter(|e| e.is_active() && e.module != "profiles" && targets.contains(&e.target))
             .collect()
     }
 
-    /// Volta ao que era antes do alkaline. Devolve quantas alterações foram desfeitas.
+    /// Goes back to what it was before alkaline. Returns how many changes were undone.
     pub fn undo(self, rb: &Rollback) -> Res<usize> {
         let ids: Vec<u64> = self.active(rb).iter().map(|e| e.id).collect();
         for id in &ids {
@@ -150,7 +142,7 @@ impl Tweak {
         Ok(ids.len())
     }
 
-    /// Liga ou desliga. Quando o estado pedido é o original, desfaz em vez de empilhar outra alteração.
+    /// Turns it on or off. When the requested state is the original one, undoes the change instead of stacking another.
     pub fn set(self, rb: &Rollback, module: &str, on: bool) -> Res<usize> {
         if self.is_on()? == on {
             return Ok(0);
@@ -164,19 +156,20 @@ impl Tweak {
         Ok(n)
     }
 
-    /// A escolha já foi feita, mas o Windows só a aplica depois de reiniciar.
+    /// The choice was already made, but Windows only applies it after a restart.
     pub fn pending(self) -> bool {
         self == Self::Hags && self.is_on().is_ok_and(|on| on != d3dkmt::hw_sched_any().enabled)
     }
 }
 
-/// A captura contínua ("gravar o que aconteceu") está ligada. Vem desligada de fábrica.
+/// Continuous capture ("record what happened") is on. It comes off from the factory.
 pub fn records_background() -> bool {
     reg::read_u32(Hive::Hkcu, GAME_DVR, "HistoricalCaptureEnabled").unwrap_or(0) != 0
         && Tweak::DisableGameDvr.is_on().is_ok_and(|off| !off)
 }
 
-/// Cópias do Alto Desempenho criadas por `powercfg -duplicatescheme` têm outro GUID e o mesmo nome.
+/// Copies of High Performance made by `powercfg -duplicatescheme` have another GUID and the same name. The names are
+/// the ones that Windows uses in each language.
 fn is_performance_copy(guid: &str) -> bool {
     power::list().iter().any(|s| {
         s.guid == guid && {
@@ -189,7 +182,7 @@ fn is_performance_copy(guid: &str) -> bool {
     })
 }
 
-/// O valor é uma lista "Chave=Valor;" compartilhada com outros ajustes gráficos.
+/// The value is a "Key=Value;" list shared with other graphics settings.
 fn get_pair(s: &str, key: &str) -> Option<String> {
     s.split(';')
         .filter_map(|p| p.split_once('='))
@@ -208,7 +201,7 @@ fn set_pair(s: &str, key: &str, value: &str) -> String {
     out
 }
 
-/// Os testes que mexem nos ajustes reais do usuário não podem correr juntos.
+/// The tests that touch the user's real settings can't run together.
 #[cfg(test)]
 pub static TEST: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
@@ -218,7 +211,7 @@ mod tests {
     use crate::core::paths::{temp_dir, Paths};
 
     #[test]
-    fn lista_de_preferencias_preserva_as_outras() {
+    fn the_preference_list_keeps_the_others() {
         let s = "VRROptimizeEnable=1;SwapEffectUpgradeEnable=0;";
         assert_eq!(get_pair(s, "swapeffectupgradeenable").as_deref(), Some("0"));
         assert_eq!(set_pair(s, "SwapEffectUpgradeEnable", "1"), "VRROptimizeEnable=1;SwapEffectUpgradeEnable=1;");
@@ -226,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn liga_e_desfaz_ajustes_do_usuario() {
+    fn turns_user_tweaks_on_and_undoes_them() {
         let _one = TEST.lock();
         let rb = Rollback::load(&Paths::at(temp_dir("tweaks")));
         for t in [Tweak::GameMode, Tweak::DisableGameDvr, Tweak::WindowedOptimizations] {
@@ -242,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn interruptor_volta_ao_original_sem_empilhar() {
+    fn the_switch_returns_to_the_original_without_stacking() {
         let _one = TEST.lock();
         let rb = Rollback::load(&Paths::at(temp_dir("tweaks-set")));
         let t = Tweak::DisableGameDvr;

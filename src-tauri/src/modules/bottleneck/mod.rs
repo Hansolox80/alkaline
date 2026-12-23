@@ -1,4 +1,4 @@
-//! Detector de Gargalo: o que limita o FPS agora e ao longo de uma partida.
+//! Bottleneck detector: what limits the FPS now and throughout a match.
 
 mod verdict;
 
@@ -14,6 +14,7 @@ use crate::core::telemetry::{Fps, Snapshot};
 use crate::core::win::{self, now_ms};
 use crate::core::worker::{Status as JobStatus, Worker};
 use crate::core::{fps, ApiError, Ctx, Res, SensorValue};
+use crate::i18n::{msg, Key, Text};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, LazyLock};
@@ -22,12 +23,12 @@ use verdict::{explain, judge, tips, Reading, Verdict};
 
 const FILE: &str = "bottleneck.json";
 const KEEP: usize = 30;
-/// Tempo para a pessoa abrir ou voltar ao jogo depois de clicar em iniciar.
+/// Time for the person to open or go back to the game after clicking start.
 const WAIT: Duration = Duration::from_secs(180);
-/// Menos leituras que isto não sustentam uma conclusão.
+/// Fewer readings than this don't support a conclusion.
 const MIN_SAMPLES: usize = 10;
 
-/// Guarda o último programa usado e as threads dele entre uma consulta e outra.
+/// Remembers the last program used and its threads between one request and the next.
 #[derive(Default)]
 struct Watch {
     pid: Option<u32>,
@@ -50,7 +51,7 @@ impl Watch {
             }
         }
         self.thread = self.pid.and_then(|p| self.threads.sample(p));
-        // O programa fechou: sem nome, não há o que analisar.
+        // The program closed: without a name, there is nothing to analyze.
         if self.pid.is_some_and(|p| fps::process_name(p).is_none_or(|n| n != self.name)) {
             *self = Self { at: self.at, ..Default::default() };
         }
@@ -63,16 +64,16 @@ static JOB: LazyLock<Worker<Session>> = LazyLock::new(Worker::default);
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Now {
-    /// Programa em primeiro plano, ou o último que esteve, enquanto continuar aberto.
+    /// Program in the foreground, or the last one that was, while it stays open.
     process: Option<String>,
     fps: Option<Fps>,
     fps_error: Option<ApiError>,
-    /// Thread mais ocupada do programa, em % de um núcleo.
+    /// Busiest thread of the program, in % of one core.
     thread: Option<f64>,
     monitor_hz: Option<u32>,
     verdict: Verdict,
-    text: String,
-    tips: &'static [&'static str],
+    text: Text,
+    tips: &'static [Key],
 }
 
 fn load(v: &SensorValue) -> Option<f64> {
@@ -126,18 +127,18 @@ pub struct StartArgs {
 #[serde(rename_all = "camelCase")]
 pub struct Session {
     seconds: u32,
-    /// "waiting" enquanto o jogo não está em primeiro plano; depois "measuring".
+    /// "waiting" while the game isn't in the foreground; then "measuring".
     phase: &'static str,
     process: Option<String>,
     elapsed: f64,
-    /// A sessão roda, mas sem FPS.
+    /// The session runs, but without FPS.
     fps_error: Option<ApiError>,
-    /// Relatório pronto, também salvo no histórico.
+    /// Finished report, also saved in the history.
     done: Option<u64>,
-    error: Option<String>,
+    error: Option<Text>,
 }
 
-/// Média e pico de uma medida ao longo da sessão.
+/// Average and peak of a measurement throughout the session.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Stat {
     avg: f64,
@@ -151,12 +152,12 @@ pub struct Report {
     process: String,
     seconds: f64,
     verdict: Verdict,
-    /// O limite mudou bastante ao longo da partida.
+    /// The limit changed a lot during the match.
     mixed: bool,
-    title: String,
-    text: String,
-    tips: Vec<String>,
-    /// % do tempo em cada situação.
+    title: Text,
+    text: Text,
+    tips: Vec<Text>,
+    /// % of the time in each situation.
     shares: Vec<(Verdict, f64)>,
     fps: Option<Smoothness>,
     cpu: Option<Stat>,
@@ -173,17 +174,19 @@ struct Sample {
     r: Reading,
     cpu_temp: Option<f64>,
     gpu_temp: Option<f64>,
-    /// CPU e GPU reduzindo o clock por temperatura.
+    /// CPU and GPU lowering their clock because of temperature.
     hot: (bool, bool),
 }
 
 pub fn start(ctx: &Arc<Ctx>, a: StartArgs) -> Res<JobStatus<Session>> {
     if !(10..=1800).contains(&a.seconds) {
-        return Err(ApiError::invalid("Escolha uma duração entre 10 s e 30 min."));
+        return Err(ApiError::invalid(msg::bottleneck_bad_duration()));
     }
     let c = ctx.clone();
-    JOB.start("gargalo", Session { seconds: a.seconds, phase: "waiting", ..Default::default() }, move |w| {
-        match run(&c, w, a.seconds) {
+    JOB.start(
+        "bottleneck",
+        Session { seconds: a.seconds, phase: "waiting", ..Default::default() },
+        move |w| match run(&c, w, a.seconds) {
             Ok(Some(r)) => {
                 let id = r.id;
                 match save(&c, |l| l.push(r)) {
@@ -193,8 +196,8 @@ pub fn start(ctx: &Arc<Ctx>, a: StartArgs) -> Res<JobStatus<Session>> {
             }
             Ok(None) => {}
             Err(e) => w.update(|s| s.error = Some(e.message)),
-        }
-    })?;
+        },
+    )?;
     status(ctx, ())
 }
 
@@ -211,14 +214,14 @@ pub fn shutdown() {
     JOB.stop();
 }
 
-/// `None` = interrompida antes de ter dados suficientes.
+/// `None` = interrupted before there was enough data.
 fn run(ctx: &Arc<Ctx>, w: &'static Worker<Session>, seconds: u32) -> Res<Option<Report>> {
     let _fast = ctx.hub.fast();
     let error = fps::watch(&ctx.hub).err();
     let measured = error.is_none();
     w.update(|s| s.fps_error = error);
 
-    // Espera um programa em primeiro plano. Com o medidor de FPS, exige que ele esteja desenhando.
+    // Waits for a program in the foreground. With the FPS meter, requires that it's drawing.
     let t = Instant::now();
     let (pid, name) = loop {
         if measured {
@@ -231,7 +234,7 @@ fn run(ctx: &Arc<Ctx>, w: &'static Worker<Session>, seconds: u32) -> Res<Option<
             }
         }
         if t.elapsed() > WAIT {
-            return Err(ApiError::new("Nenhum jogo apareceu em primeiro plano. Inicie a sessão e volte ao jogo."));
+            return Err(ApiError::new(msg::bottleneck_no_game()));
         }
         if !w.sleep(Duration::from_millis(300)) {
             return Ok(None);
@@ -254,7 +257,7 @@ fn run(ctx: &Arc<Ctx>, w: &'static Worker<Session>, seconds: u32) -> Res<Option<
             break;
         }
         if fps::process_name(pid).as_deref() != Some(&name) {
-            break; // O jogo fechou.
+            break; // The game closed.
         }
         if measured {
             if let Ok(m) = fps::watch(&ctx.hub) {
@@ -266,7 +269,7 @@ fn run(ctx: &Arc<Ctx>, w: &'static Worker<Session>, seconds: u32) -> Res<Option<
             }
         }
         let thread = threads.sample(pid);
-        // Fora do jogo (Alt+Tab), as leituras não dizem nada sobre ele.
+        // Away from the game (Alt+Tab), the readings say nothing about it.
         if fps::foreground() == Some(pid) {
             let s = ctx.hub.latest();
             let f = ctx.hub.fps.read().as_ref().filter(|f| f.pid == pid).map(|f| f.fps);
@@ -283,11 +286,7 @@ fn run(ctx: &Arc<Ctx>, w: &'static Worker<Session>, seconds: u32) -> Res<Option<
         w.update(|s| s.elapsed = t.elapsed().as_secs_f64());
     }
     if samples.len() < MIN_SAMPLES {
-        return if stopped {
-            Ok(None)
-        } else {
-            Err(ApiError::new("O jogo ficou pouco tempo em primeiro plano para uma conclusão."))
-        };
+        return if stopped { Ok(None) } else { Err(ApiError::new(msg::bottleneck_too_short())) };
     }
     Ok(Some(report(&name, t.elapsed().as_secs_f64(), &samples, &ms, monitor_hz())))
 }
@@ -321,40 +320,32 @@ fn report(process: &str, seconds: f64, samples: &[Sample], ms: &[f32], hz: Optio
         fps: fps.map(|f| f.avg),
     };
     let title = match (mixed, verdict) {
-        (true, _) => "O limite variou durante a partida",
-        (_, Verdict::Cpu) => "A CPU limitou o jogo",
-        (_, Verdict::Gpu) => "A GPU limitou o jogo",
-        (_, Verdict::Vram) => "A memória de vídeo limitou o jogo",
-        (_, Verdict::None) => "Nada chegou ao limite",
-        (_, Verdict::Unknown) => "Sem leitura da GPU",
+        (true, _) => Key::bottleneck_mixed,
+        (_, Verdict::Cpu) => Key::bottleneck_cpu,
+        (_, Verdict::Gpu) => Key::bottleneck_gpu,
+        (_, Verdict::Vram) => Key::bottleneck_vram,
+        (_, Verdict::None) => Key::bottleneck_none,
+        (_, Verdict::Unknown) => Key::bottleneck_unknown,
     };
     let mut text = explain(verdict, &avg, hz);
     if mixed {
-        text = format!("{} foi o mais frequente, em {}% do tempo. {text}", name_of(verdict), num(share, 0));
+        text = msg::bottleneck_often(name_of(verdict), num(share, 0), text);
     } else if verdict != Verdict::Unknown {
-        text = format!("Em {}% de {}: {}", num(share, 0), span(seconds), lower(&text));
+        text = msg::bottleneck_share(name_of(verdict), num(share, 0), span(seconds), text);
     }
-    let mut list: Vec<String> = vec![];
+    let mut list: Vec<Text> = vec![];
     let hot = |f: fn(&Sample) -> bool| samples.iter().filter(|s| f(s)).count() as f64 / n * 100.0;
     let (cpu_hot, gpu_hot) = (hot(|s| s.hot.0), hot(|s| s.hot.1));
     if cpu_hot >= 5.0 {
-        list.push(format!(
-            "A CPU reduziu a velocidade por temperatura em {}% do tempo. Limpe o cooler e confira a pasta térmica.",
-            num(cpu_hot, 0)
-        ));
+        list.push(msg::bottleneck_cpu_hot(num(cpu_hot, 0)));
     }
     if gpu_hot >= 5.0 {
-        list.push(format!(
-            "A GPU reduziu a velocidade por temperatura em {}% do tempo. Melhore a ventilação do gabinete.",
-            num(gpu_hot, 0)
-        ));
+        list.push(msg::bottleneck_gpu_hot(num(gpu_hot, 0)));
     }
     if avg.ram.is_some_and(|r| r >= verdict::RAM_HIGH) {
-        list.push(
-            "A memória RAM ficou quase cheia. Feche programas em segundo plano ou considere mais memória.".into(),
-        );
+        list.push(msg::bottleneck_ram());
     }
-    list.extend(tips(verdict, avg.fps.is_some()).iter().map(|t| t.to_string()));
+    list.extend(tips(verdict, avg.fps.is_some()).iter().map(|t| Text::from(*t)));
     Report {
         id: now_ms(),
         process: process.into(),
@@ -377,24 +368,13 @@ fn report(process: &str, seconds: f64, samples: &[Sample], ms: &[f32], hz: Optio
     }
 }
 
-fn name_of(v: Verdict) -> &'static str {
+fn name_of(v: Verdict) -> Key {
     match v {
-        Verdict::Cpu => "CPU no limite",
-        Verdict::Gpu => "GPU no limite",
-        Verdict::Vram => "Memória de vídeo no limite",
-        Verdict::None => "Nada no limite",
-        Verdict::Unknown => "Sem leitura da GPU",
-    }
-}
-
-fn lower(s: &str) -> String {
-    // Siglas e "O FPS" continuam como estão.
-    let mut c = s.chars();
-    match (c.next(), c.next()) {
-        (Some(a), Some(b)) if a.is_uppercase() && !b.is_uppercase() => {
-            a.to_lowercase().chain(s.chars().skip(1)).collect()
-        }
-        _ => s.into(),
+        Verdict::Cpu => Key::bottleneck_at_cpu,
+        Verdict::Gpu => Key::bottleneck_at_gpu,
+        Verdict::Vram => Key::bottleneck_at_vram,
+        Verdict::None => Key::bottleneck_at_none,
+        Verdict::Unknown => Key::bottleneck_unknown,
     }
 }
 
@@ -406,7 +386,7 @@ fn save(ctx: &Ctx, f: impl FnOnce(&mut Vec<Report>)) -> Res<()> {
     f(&mut l);
     let extra = l.len().saturating_sub(KEEP);
     l.drain(..extra);
-    write_json(&path, &l).map_err(|e| ApiError::from(e).context("Não foi possível salvar o relatório"))
+    write_json(&path, &l).map_err(|e| ApiError::from(e).context(Key::bottleneck_not_saved))
 }
 
 pub fn history(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Report>> {
@@ -448,31 +428,31 @@ mod tests {
     }
 
     #[test]
-    fn resume_a_partida() {
+    fn sums_up_the_match() {
         let s: Vec<Sample> = (0..100).map(|i| if i < 80 { sample(98.0, 50.0) } else { sample(60.0, 97.0) }).collect();
-        let r = report("jogo.exe", 60.0, &s, &[11.1; 500], Some(165));
+        let r = report("game.exe", 60.0, &s, &[11.1; 500], Some(165));
         assert_eq!((r.verdict, r.mixed), (Verdict::Gpu, false));
         assert_eq!(r.shares, [(Verdict::Gpu, 80.0), (Verdict::Cpu, 20.0)]);
-        assert!(r.text.starts_with("Em 80% de 1 min: a placa de vídeo"), "{}", r.text);
-        assert!(r.tips[0].contains("temperatura em 100%") && r.tips[1].contains("RAM"));
+        assert!(r.text.starts_with("GPU at its limit during 80% of 1 min. The graphics card"), "{}", r.text);
+        assert!(r.tips[0].contains("temperature 100%") && r.tips[1].contains("RAM"));
         assert!((r.fps.unwrap().avg - 90.09).abs() < 0.1);
         assert_eq!(r.gpu, Some(Stat { avg: 90.4, max: 98.0 }));
         assert_eq!(r.gpu_temp, None);
     }
 
     #[test]
-    fn limite_variavel_e_dito_como_tal() {
+    fn a_changing_limit_is_described_as_such() {
         let s: Vec<Sample> =
             (0..100).map(|i| if i % 2 == 0 { sample(98.0, 50.0) } else { sample(60.0, 97.0) }).collect();
-        let r = report("jogo.exe", 60.0, &s, &[], None);
-        assert!(r.mixed && r.text.contains("50% do tempo") && r.fps.is_none());
+        let r = report("game.exe", 60.0, &s, &[], None);
+        assert!(r.mixed && r.text.contains("50% of the time") && r.fps.is_none());
     }
 
     #[test]
-    fn historico_guarda_os_ultimos() {
+    fn the_history_keeps_the_latest() {
         let ctx = Ctx::new(Paths::at(temp_dir("gargalo")));
         for i in 0..KEEP + 3 {
-            let mut r = report("jogo.exe", 30.0, &[sample(98.0, 1.0)], &[], None);
+            let mut r = report("game.exe", 30.0, &[sample(98.0, 1.0)], &[], None);
             r.id = i as u64;
             save(&ctx, |l| l.push(r)).unwrap();
         }

@@ -1,14 +1,14 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// Tudo que o alkaline persiste fica em `%APPDATA%\alkaline\`.
+/// Everything alkaline saves lives in `%APPDATA%\alkaline\`.
 #[derive(Clone, Debug)]
 pub struct Paths {
     pub root: PathBuf,
 }
 
-/// Arquivo que acompanha o app: ao lado do executável (portátil e instalado). Só em desenvolvimento vale também a pasta
-/// do código: em um PC qualquer, outra pessoa poderia criar esse caminho e o app elevado rodaria o que estivesse nele.
+/// A file that ships with the app: next to the executable (portable and installed). Only in development does the source
+/// folder count too: on any other PC, someone could create that path and the elevated app would run whatever was in it.
 pub fn beside_exe(name: &str) -> Option<PathBuf> {
     let near = std::env::current_exe().ok()?.parent()?.join(name);
     let dev = || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join(name);
@@ -40,11 +40,11 @@ impl Paths {
     }
 }
 
-/// Um antivírus ou um backup pode segurar o arquivo por instantes. Insiste por até um segundo antes de desistir.
+/// An antivirus or a backup may hold the file for an instant. Insists for up to a second before giving up.
 pub fn insist<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
     for _ in 0..20 {
         match f() {
-            // Acesso negado, compartilhamento e bloqueio.
+            // Access denied, sharing violation and lock violation.
             Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => {
                 std::thread::sleep(std::time::Duration::from_millis(50))
             }
@@ -54,9 +54,9 @@ pub fn insist<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T
     f()
 }
 
-/// Grava em arquivo temporário, sincroniza e renomeia: uma queda de energia nunca deixa o arquivo pela metade.
+/// Writes to a temporary file, flushes and renames: a power cut never leaves half a file behind.
 pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    // Dois pedidos para o mesmo arquivo usariam o mesmo temporário, e um levaria o do outro.
+    // Two requests for the same file would use the same temporary one, and one would take the other's.
     static TURN: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
     let _turn = TURN.lock();
     if let Some(dir) = path.parent() {
@@ -71,18 +71,19 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     insist(|| std::fs::rename(&tmp, path))
 }
 
+/// Texts are saved as messages, so that they can be shown later in another language.
 pub fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
-    let data = serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?;
+    let data = crate::i18n::saving(|| serde_json::to_vec_pretty(value)).map_err(std::io::Error::other)?;
     write_atomic(path, &data)
 }
 
-/// Lê JSON; se o arquivo existir mas estiver corrompido, guarda uma cópia `.corrompido` e devolve `None`.
+/// Reads JSON. If the file exists but is damaged, keeps a `.corrupt` copy and returns `None`.
 pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     let data = insist(|| std::fs::read(path)).ok()?;
     match serde_json::from_slice(&data) {
         Ok(v) => Some(v),
         Err(_) => {
-            let _ = std::fs::copy(path, path.with_extension("corrompido"));
+            let _ = std::fs::copy(path, path.with_extension("corrupt"));
             None
         }
     }
@@ -101,8 +102,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gravacoes_ao_mesmo_tempo_nao_se_atropelam() {
-        let f = temp_dir("juntas").join("a.json");
+    fn simultaneous_writes_do_not_trample_each_other() {
+        let f = temp_dir("together").join("a.json");
         std::thread::scope(|s| {
             for n in 0..6u32 {
                 let f = &f;
@@ -114,7 +115,7 @@ mod tests {
     }
 
     #[test]
-    fn escrita_atomica_substitui_e_nao_deixa_tmp() {
+    fn atomic_write_replaces_and_leaves_no_tmp() {
         let d = temp_dir("atomic");
         let f = d.join("a.json");
         write_json(&f, &vec![1, 2]).unwrap();
@@ -124,11 +125,11 @@ mod tests {
     }
 
     #[test]
-    fn json_corrompido_e_preservado() {
+    fn damaged_json_is_preserved() {
         let d = temp_dir("corrupt");
         let f = d.join("a.json");
         std::fs::write(&f, b"{oops").unwrap();
         assert_eq!(read_json::<Vec<i32>>(&f), None);
-        assert!(f.with_extension("corrompido").exists());
+        assert!(f.with_extension("corrupt").exists());
     }
 }

@@ -1,11 +1,12 @@
-//! Carregamento de jogo: lê um pacote compactado e centenas de arquivos pequenos, sem o cache do Windows, e
-//! descompacta em paralelo, como fazem os motores atuais.
+//! Loading a game: reads a compressed package and hundreds of small files, without Windows' cache, and decompresses in
+//! parallel, as today's engines do.
 
 use super::disk::{open_raw, read_at, Scratch, GB};
 use super::memory::{splitmix, Buf};
 use super::pool::Pool;
 use crate::core::win::Handle;
 use crate::core::{ApiError, Res};
+use crate::i18n::{msg, Key};
 use parking_lot::Mutex;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
@@ -15,22 +16,22 @@ use windows::Win32::System::IO::OVERLAPPED;
 
 const PAGE: usize = 4096;
 const BLOCK: usize = 1 << 20;
-/// Blocos diferentes; o pacote os repete em outra ordem.
+/// Different blocks; the package repeats them in another order.
 const UNIQUE: usize = 48;
-/// O pacote tem 1 GB de dados depois de descompactado.
+/// The package has 1 GB of data after decompression.
 pub const BLOCKS: usize = 1024;
 pub const FILES: usize = 800;
 
 pub struct Loading {
     pub pack_s: f64,
     pub files_s: f64,
-    /// Dados compactados lidos do disco.
+    /// Compressed data read from the drive.
     pub packed: u64,
-    /// Bytes descompactados por segundo se a CPU não esperasse o disco.
+    /// Bytes decompressed per second if the CPU didn't wait for the drive.
     pub unpack_gbps: f64,
 }
 
-/// Dados com repetição parecida com a de texturas e malhas: cerca de metade some na compactação.
+/// Data with repetition similar to that of textures and meshes: about half goes away in compression.
 fn sample(index: usize) -> Vec<u8> {
     let mut seed = 0x7E97 + index as u64;
     let mut v = Vec::with_capacity(BLOCK + 64);
@@ -51,7 +52,7 @@ fn sample(index: usize) -> Vec<u8> {
 
 struct Pack {
     path: PathBuf,
-    /// Posição e tamanho de cada bloco no arquivo.
+    /// Position and size of each block in the file.
     table: Vec<(u64, usize)>,
     files: Vec<(PathBuf, usize)>,
     packed: u64,
@@ -62,7 +63,7 @@ fn write_at(h: &Handle, offset: u64, data: &[u8]) -> Res<()> {
     ov.Anonymous.Anonymous.Offset = offset as u32;
     ov.Anonymous.Anonymous.OffsetHigh = (offset >> 32) as u32;
     unsafe { WriteFile(h.0, Some(data), None, Some(&mut ov)) }
-        .map_err(|e| ApiError::from(e).context("Falha ao gravar o arquivo de teste"))
+        .map_err(|e| ApiError::from(e).context(msg::disk_not_written()))
 }
 
 fn prepare(pool: &Pool, dir: &Scratch, on: &mut dyn FnMut(f64) -> bool) -> Res<Option<Pack>> {
@@ -94,7 +95,7 @@ fn prepare(pool: &Pool, dir: &Scratch, on: &mut dyn FnMut(f64) -> bool) -> Res<O
     let mut files = Vec::with_capacity(FILES);
     for i in 0..FILES {
         let len = PAGE << (splitmix(&mut seed) % 5);
-        // Cem arquivos por pasta, como em jogos com muitos recursos soltos.
+        // One hundred files per folder, as in games with many loose resources.
         let sub = dir.path(&format!("{:02}", i / 100));
         std::fs::create_dir_all(&sub)?;
         let p = sub.join(format!("recurso-{i:04}.dat"));
@@ -107,25 +108,25 @@ fn prepare(pool: &Pool, dir: &Scratch, on: &mut dyn FnMut(f64) -> bool) -> Res<O
     Ok(Some(Pack { path, table, files, packed }))
 }
 
-/// Mede o carregamento. `on` recebe a etapa e o andamento, e cancela ao devolver `false`.
+/// Measures the loading. `on` receives the step and the progress, and cancels by returning `false`.
 pub fn run(
     pool: &Pool,
     drive: &str,
     cancelled: &(dyn Fn() -> bool + Sync),
-    on: &mut dyn FnMut(&str, f64) -> bool,
+    on: &mut dyn FnMut(Key, f64) -> bool,
 ) -> Res<Option<Loading>> {
     let dir = Scratch::new(drive, GB)?;
-    let Some(p) = prepare(pool, &dir, &mut |x| on("Preparando os arquivos de teste", x * 0.7))? else {
+    let Some(p) = prepare(pool, &dir, &mut |x| on(Key::loading_preparing, x * 0.7))? else {
         return Ok(None);
     };
-    if !on("Carregando o pacote de 1 GB", 0.7) {
+    if !on(Key::loading_package, 0.7) {
         return Ok(None);
     }
     let (next, busy) = (AtomicUsize::new(0), AtomicU64::new(0));
     let error: Mutex<Option<ApiError>> = Mutex::new(None);
     let t = Instant::now();
     pool.run(&|_| {
-        // Cada thread tem o próprio acesso ao arquivo: o Windows enfileira pedidos feitos pelo mesmo.
+        // Each thread has its own access to the file: Windows queues requests made through the same one.
         let r = (|| -> Res<()> {
             let h = open_raw(&p.path, false, false)?;
             let mut raw = Buf::new(2 * BLOCK);
@@ -138,7 +139,7 @@ pub fn run(
                 let got = lz4_flex::block::decompress_into(&raw.bytes()[..len.min(n)], &mut out);
                 let index = u64::from_le_bytes(out[..8].try_into().expect("8 bytes"));
                 if got.ok() != Some(BLOCK) || index >= UNIQUE as u64 {
-                    return Err(ApiError::new("O disco devolveu dados diferentes dos gravados."));
+                    return Err(ApiError::new(msg::loading_different()));
                 }
                 busy.fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
             }
@@ -152,7 +153,7 @@ pub fn run(
     if let Some(e) = error.into_inner() {
         return Err(e);
     }
-    if cancelled() || !on("Carregando 800 arquivos pequenos", 0.85) {
+    if cancelled() || !on(Key::loading_small, 0.85) {
         return Ok(None);
     }
     let mut buf = Buf::new(16 * PAGE);
@@ -161,11 +162,11 @@ pub fn run(
     for (i, (path, len)) in p.files.iter().enumerate() {
         let h = open_raw(path, false, false)?;
         if read_at(&h, 0, &mut buf.bytes_mut()[..*len])? != *len {
-            return Err(ApiError::new("O disco devolveu um arquivo incompleto."));
+            return Err(ApiError::new(msg::loading_incomplete()));
         }
         if told.elapsed() > Duration::from_millis(200) {
             told = Instant::now();
-            if !on("Carregando 800 arquivos pequenos", 0.85 + 0.15 * i as f64 / FILES as f64) {
+            if !on(Key::loading_small, 0.85 + 0.15 * i as f64 / FILES as f64) {
                 return Ok(None);
             }
         }
@@ -180,7 +181,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn amostra_compacta_cerca_da_metade() {
+    fn the_sample_compresses_to_about_half() {
         for i in [0, 1, UNIQUE - 1] {
             let v = sample(i);
             assert_eq!(v.len(), BLOCK);

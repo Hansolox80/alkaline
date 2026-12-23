@@ -1,4 +1,4 @@
-//! Tráfego total de rede das interfaces físicas.
+//! Total network traffic of the physical interfaces.
 
 use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_ROW2, MIB_IF_TABLE2};
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
@@ -17,7 +17,7 @@ pub fn if_rows() -> Vec<MIB_IF_ROW2> {
     }
 }
 
-/// Interfaces de hardware em funcionamento (sem filtros, túneis e loopback).
+/// Hardware interfaces that are working (without filters, tunnels and loopback).
 pub fn is_physical_up(r: &MIB_IF_ROW2) -> bool {
     let flags = r.InterfaceAndOperStatusFlags._bitfield;
     let hardware = flags & 1 != 0;
@@ -25,12 +25,12 @@ pub fn is_physical_up(r: &MIB_IF_ROW2) -> bool {
     hardware && !filter && r.OperStatus == IfOperStatusUp
 }
 
-/// (bytes recebidos, bytes enviados) desde a inicialização.
+/// (bytes received, bytes sent) since startup.
 pub fn totals() -> (u64, u64) {
     if_rows().iter().filter(|r| is_physical_up(r)).fold((0, 0), |a, r| (a.0 + r.InOctets, a.1 + r.OutOctets))
 }
 
-/// Converte totais cumulativos em taxa, tolerando reinício de contador.
+/// Turns cumulative totals into a rate, tolerating a counter that starts over.
 #[derive(Default)]
 pub struct Rate {
     prev: Option<(u64, u64, std::time::Instant)>,
@@ -53,7 +53,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn taxa_ignora_contador_reiniciado() {
+    fn the_rate_ignores_a_counter_that_started_over() {
         let mut r = Rate::default();
         assert!(r.update(100, 100).is_none());
         std::thread::sleep(std::time::Duration::from_millis(80));

@@ -1,9 +1,14 @@
-//! Programa de teste para conferir medições no PC real.
-//!   cargo run --release --example quadros -- [FPS] [segundos]
-//! Uma janela com ritmo de quadros conhecido, para o medidor de FPS. Um quadro a cada 50 demora quatro vezes mais, para
-//! o 1% low também ter um valor conhecido. No fim, escreve em JSON o que entregou, calculado como o medidor calcula.
-//!   cargo run --release --example quadros -- carga [segundos]
-//! Ocupa por inteiro a placa com mais memória própria, sem janela, para conferir o limite de clock.
+//! Test program to check measurements on a real PC.
+//!
+//! cargo run --release --example frames -- [FPS] [seconds]
+//!
+//! A window with a known frame rate, for the FPS meter. One frame in every 50 takes four times longer, so that the 1%
+//! low also has a known value. At the end, it writes in JSON what it delivered, calculated the way the meter
+//! calculates.
+//!
+//! cargo run --release --example frames -- load [seconds]
+//!
+//! Fully occupies the card with the most memory of its own, without a window, to check the clock limit.
 
 use alkaline_lib::core::frametimes::smoothness;
 use std::time::{Duration, Instant};
@@ -30,7 +35,7 @@ unsafe extern "system" fn window(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESU
     DefWindowProcW(h, m, w, l)
 }
 
-/// Espera precisa: dorme até perto da hora e gira no fim.
+/// Precise wait: sleeps until close to the time and spins at the end.
 fn wait_until(t: Instant) {
     if let Some(d) = t.checked_duration_since(Instant::now()).and_then(|d| d.checked_sub(Duration::from_millis(2))) {
         std::thread::sleep(d);
@@ -40,7 +45,8 @@ fn wait_until(t: Instant) {
     }
 }
 
-/// Reduz uma textura grande várias vezes seguidas: trabalho gráfico comum, do início ao fim do tempo pedido.
+/// Shrinks a large texture several times in a row: ordinary graphics work, from the start to the end of the requested
+/// time.
 unsafe fn load(seconds: f64) -> Result<()> {
     let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
     let adapters = (0..).map_while(|i| factory.EnumAdapters1(i).ok());
@@ -79,7 +85,7 @@ unsafe fn load(seconds: f64) -> Result<()> {
     while start.elapsed().as_secs_f64() < seconds {
         (0..16).for_each(|_| gpu.GenerateMips(&view));
         gpu.End(&done);
-        // Espera a placa terminar, para a fila não crescer sem limite.
+        // Waits for the card to finish, so that the queue doesn't grow without limit.
         let mut ready = BOOL(0);
         while !ready.as_bool() {
             gpu.GetData(&done, Some((&raw mut ready).cast()), size_of::<BOOL>() as u32, 0)?;
@@ -107,7 +113,7 @@ fn main() -> Result<()> {
             ..Default::default()
         };
         RegisterClassW(&c);
-        let title = w!("alkaline: teste do medidor de FPS");
+        let title = w!("alkaline: FPS meter test");
         let style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
         let h = CreateWindowExW(
             WINDOW_EX_STYLE(0),

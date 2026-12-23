@@ -1,4 +1,4 @@
-//! Estatísticas de fluidez a partir da duração de cada quadro.
+//! Smoothness statistics from the duration of each frame.
 
 use serde::{Deserialize, Serialize};
 
@@ -6,13 +6,13 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct Smoothness {
     pub avg: f64,
-    /// FPS médio dos 1% de quadros mais lentos.
+    /// Average FPS of the slowest 1% of frames.
     pub low1: f64,
-    /// FPS médio dos 0,1% de quadros mais lentos.
+    /// Average FPS of the slowest 0.1% of frames.
     pub low01: f64,
 }
 
-/// `None` com menos de 10 quadros: não há o que concluir.
+/// `None` with fewer than 10 frames: there is nothing to conclude.
 pub fn smoothness(ms: &[f32]) -> Option<Smoothness> {
     let mut v: Vec<f64> = ms.iter().map(|m| *m as f64).filter(|m| *m > 0.0).collect();
     if v.len() < 10 {
@@ -29,7 +29,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn engasgos_aparecem_no_1_por_cento() {
+    fn stutters_show_up_in_the_1_percent() {
         assert_eq!(smoothness(&[16.0; 9]), None);
         let s = smoothness(&[10.0; 1000]).unwrap();
         assert!((s.avg - 100.0).abs() < 1e-9 && (s.low1 - 100.0).abs() < 1e-9);

@@ -1,4 +1,4 @@
-//! Atalhos (.lnk): para onde apontam e com quais argumentos.
+//! Shortcuts (.lnk): where they point to and with which arguments.
 
 use super::with_com;
 use crate::core::win::{from_wide, wide};
@@ -13,7 +13,7 @@ pub struct Link {
     pub args: String,
 }
 
-/// Lê vários atalhos de uma vez. Um arquivo que não é atalho, ou sem programa, vira `None`.
+/// Reads several shortcuts at once. A file that isn't a shortcut, or has no program, becomes `None`.
 pub fn resolve(files: Vec<PathBuf>) -> Vec<Option<Link>> {
     let n = files.len();
     with_com(move || Ok(files.iter().map(|f| unsafe { read(&f.to_string_lossy()) }).collect()))
@@ -37,24 +37,24 @@ mod tests {
     use crate::core::paths::temp_dir;
 
     #[test]
-    fn le_um_atalho() {
+    fn reads_a_shortcut() {
         let r = temp_dir("lnk");
-        let lnk = r.join("Programa.lnk");
+        let lnk = r.join("Program.lnk");
         let file = lnk.to_string_lossy().into_owned();
         with_com(move || unsafe {
             let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
-            let (t, a, f) = (wide(r"C:\windows\notepad.exe"), wide("/fundo"), wide(&file));
+            let (t, a, f) = (wide(r"C:\windows\notepad.exe"), wide("/background"), wide(&file));
             l.SetPath(PCWSTR(t.as_ptr()))?;
             l.SetArguments(PCWSTR(a.as_ptr()))?;
             l.cast::<IPersistFile>()?.Save(PCWSTR(f.as_ptr()), true)?;
             Ok(())
         })
         .unwrap();
-        std::fs::write(r.join("texto.lnk"), "não é atalho").unwrap();
-        let l = resolve(vec![lnk, r.join("texto.lnk"), r.join("nada.lnk")]);
+        std::fs::write(r.join("text.lnk"), "not a shortcut").unwrap();
+        let l = resolve(vec![lnk, r.join("text.lnk"), r.join("nothing.lnk")]);
         let first = l[0].as_ref().unwrap();
         assert!(first.target.eq_ignore_ascii_case(r"C:\windows\notepad.exe"), "{first:?}");
-        assert_eq!(first.args, "/fundo");
+        assert_eq!(first.args, "/background");
         assert_eq!((&l[1], &l[2]), (&None, &None));
         std::fs::remove_dir_all(r).unwrap();
     }

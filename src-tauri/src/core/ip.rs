@@ -1,7 +1,8 @@
-//! Consultas de rede de baixo nível: adaptadores, rota padrão, ping, ARP e nomes na rede local.
+//! Low-level network queries: adapters, default route, ping, ARP and names on the local network.
 
 use super::error::{ApiError, Res};
 use super::win::{pwstr, qpc, qpc_freq};
+use crate::i18n::msg;
 use serde::Serialize;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
 use std::time::Duration;
@@ -15,7 +16,7 @@ use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN, SOCKADDR_INET, S
 pub struct Adapter {
     pub name: String,
     pub description: String,
-    /// "wifi", "ethernet", "mobile", "vpn" ou "other"
+    /// "wifi", "ethernet", "mobile", "vpn" or "other"
     pub kind: &'static str,
     pub index: u32,
     pub ip: Ipv4Addr,
@@ -35,7 +36,7 @@ unsafe fn ipv4(a: &SOCKET_ADDRESS) -> Option<Ipv4Addr> {
         .then(|| Ipv4Addr::from((*(a.lpSockaddr as *const SOCKADDR_IN)).sin_addr.S_un.S_addr.to_ne_bytes()))
 }
 
-/// Adaptadores ligados com IPv4, exceto o loopback.
+/// Connected adapters with IPv4, except loopback.
 pub fn adapters() -> Vec<Adapter> {
     let mut size = 32 << 10;
     let mut buf: Vec<u64> = vec![];
@@ -83,7 +84,7 @@ pub fn adapters() -> Vec<Adapter> {
     out
 }
 
-/// Adaptador que o Windows usa para chegar à internet.
+/// Adapter that Windows uses to reach the internet.
 pub fn default_adapter() -> Option<Adapter> {
     let list = adapters();
     let index = unsafe {
@@ -98,7 +99,7 @@ pub fn default_adapter() -> Option<Adapter> {
         .or_else(|| list.into_iter().find(|a| a.gateway.is_some()))
 }
 
-/// Resolve um nome com prazo. O resolvedor do Windows pode travar por muitos segundos sem rede.
+/// Resolves a name with a deadline. The Windows resolver may hang for many seconds without a network.
 pub fn resolve(host: &str) -> Res<Ipv4Addr> {
     if let Ok(ip) = host.parse() {
         return Ok(ip);
@@ -114,16 +115,13 @@ pub fn resolve(host: &str) -> Res<Ipv4Addr> {
         });
         let _ = tx.send(r);
     });
-    rx.recv_timeout(Duration::from_secs(5))
-        .ok()
-        .flatten()
-        .ok_or_else(|| ApiError::new(format!("O endereço {host} não foi encontrado. Confira se está escrito certo.")))
+    rx.recv_timeout(Duration::from_secs(5)).ok().flatten().ok_or_else(|| ApiError::new(msg::ip_not_found(host)))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Echo {
     Reply(f64),
-    /// Um roteador do caminho respondeu porque o pacote atingiu o limite de saltos.
+    /// A router on the way answered because the packet reached its hop limit.
     Hop(Ipv4Addr, f64),
     Lost,
 }
@@ -137,10 +135,10 @@ impl Echo {
     }
 }
 
-/// Ping ICMP pela API do Windows, que não exige Admin.
+/// ICMP ping through the Windows API, which doesn't need Administrator.
 pub struct Pinger(HANDLE);
 
-// SAFETY: o handle só é usado pela thread dona do Pinger.
+// SAFETY: only the thread that owns the Pinger uses the handle.
 unsafe impl Send for Pinger {}
 
 impl Pinger {
@@ -151,7 +149,7 @@ impl Pinger {
     pub fn ping(&self, to: Ipv4Addr, ttl: u8, timeout_ms: u32) -> Echo {
         let data = [0x61u8; 32];
         let opt = IP_OPTION_INFORMATION { Ttl: ttl, ..Default::default() };
-        // u64 garante o alinhamento de ICMP_ECHO_REPLY.
+        // u64 guarantees the alignment of ICMP_ECHO_REPLY.
         let mut buf = [0u64; 32];
         let dest = u32::from_ne_bytes(to.octets());
         unsafe {
@@ -171,7 +169,7 @@ impl Pinger {
                 return Echo::Lost;
             }
             let r = &*(buf.as_ptr() as *const ICMP_ECHO_REPLY);
-            // O Windows arredonda para milissegundos inteiros; o relógio próprio dá as frações.
+            // Windows rounds to whole milliseconds; our own clock gives the fractions.
             let whole = r.RoundTripTime as f64;
             let ms = if (measured - whole).abs() <= 2.0 { measured } else { whole };
             match r.Status {
@@ -192,12 +190,12 @@ impl Drop for Pinger {
     }
 }
 
-/// Tempo do aperto de mão TCP, para servidores que ignoram ping.
+/// Time of the TCP handshake, for servers that ignore ping.
 pub fn tcp_ping(to: Ipv4Addr, port: u16, timeout: Duration) -> Echo {
     let t = qpc();
     match TcpStream::connect_timeout(&SocketAddr::from((to, port)), timeout) {
         Ok(_) => Echo::Reply((qpc() - t) as f64 * 1000.0 / qpc_freq() as f64),
-        // Porta fechada também é uma resposta do servidor.
+        // A closed port is an answer from the server too.
         Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
             Echo::Reply((qpc() - t) as f64 * 1000.0 / qpc_freq() as f64)
         }
@@ -205,7 +203,7 @@ pub fn tcp_ping(to: Ipv4Addr, port: u16, timeout: Duration) -> Echo {
     }
 }
 
-/// Endereço físico de um vizinho da rede local. Bloqueia cerca de 3 s quando ninguém responde.
+/// Physical address of a neighbor on the local network. Blocks for about 3 s when nobody answers.
 pub fn arp(ip: Ipv4Addr, src: Ipv4Addr) -> Option<[u8; 6]> {
     let mut mac = [0u8; 8];
     let mut len = 8u32;
@@ -226,7 +224,7 @@ fn dns_name(name: &str) -> Vec<u8> {
     v
 }
 
-/// Lê um nome DNS com ponteiros de compressão. Devolve o nome e onde ele termina.
+/// Reads a DNS name with compression pointers. Returns the name and where it ends.
 fn read_name(b: &[u8], mut o: usize) -> Option<(String, usize)> {
     let (mut out, mut end, mut jumps) = (vec![], None, 0);
     loop {
@@ -252,16 +250,16 @@ fn arpa(ip: Ipv4Addr) -> String {
     format!("{d}.{c}.{b}.{a}.in-addr.arpa")
 }
 
-/// Pergunta mDNS "qual é o nome deste IP?", com resposta direta para quem perguntou.
+/// The mDNS question "what is the name of this IP?", with a direct answer to whoever asked.
 fn mdns_query(ip: Ipv4Addr) -> Vec<u8> {
     let mut q = vec![0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
     q.extend(dns_name(&arpa(ip)));
-    // PTR, classe IN com o bit de resposta unicast
+    // PTR, class IN with the unicast response bit
     q.extend([0, 12, 0x80, 1]);
     q
 }
 
-/// Nome contido em uma resposta PTR.
+/// Name inside a PTR answer.
 fn parse_ptr(b: &[u8]) -> Option<(Ipv4Addr, String)> {
     let be = |o: usize| Some(u16::from_be_bytes([*b.get(o)?, *b.get(o + 1)?]) as usize);
     let (qd, an) = (be(4)?, be(6)?);
@@ -283,7 +281,7 @@ fn parse_ptr(b: &[u8]) -> Option<(Ipv4Addr, String)> {
     None
 }
 
-/// Consulta de estado do nó NetBIOS, respondida por PCs Windows, NAS e impressoras.
+/// NetBIOS node status query, answered by Windows PCs, NAS and printers.
 fn netbios_query() -> Vec<u8> {
     let mut q = vec![0x61, 0x6C, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x20, b'C', b'K'];
     q.extend([b'A'; 30]);
@@ -306,7 +304,7 @@ fn parse_netbios(b: &[u8]) -> Option<String> {
     None
 }
 
-/// Pergunta os nomes de vários aparelhos ao mesmo tempo por mDNS e NetBIOS.
+/// Asks many devices for their names at the same time through mDNS and NetBIOS.
 pub fn local_names(ips: &[Ipv4Addr], from: Ipv4Addr, wait: Duration, mut found: impl FnMut(Ipv4Addr, String)) {
     let Ok(s) = UdpSocket::bind((from, 0)) else { return };
     let _ = s.set_read_timeout(Some(Duration::from_millis(100)));
@@ -337,7 +335,7 @@ pub fn local_names(ips: &[Ipv4Addr], from: Ipv4Addr, wait: Duration, mut found: 
     }
 }
 
-/// Nome registrado no servidor DNS da rede (em geral, o roteador).
+/// Name registered in the network's DNS server (usually the router).
 pub fn dns_reverse(ip: Ipv4Addr) -> Option<String> {
     use windows::Win32::Networking::WinSock::{GetNameInfoW, NI_NAMEREQD, SOCKADDR};
     let mut a = SOCKADDR_IN { sin_family: AF_INET, ..Default::default() };
@@ -356,9 +354,9 @@ pub fn dns_reverse(ip: Ipv4Addr) -> Option<String> {
     (r == 0 && !s.is_empty()).then_some(s)
 }
 
-/// Percorre a tabela TCP (IPv4 e IPv6): porta local, estado e processo de cada linha.
+/// Walks through the TCP table (IPv4 and IPv6): local port, state and process of each row.
 fn tcp_rows(class: TCP_TABLE_CLASS, mut each: impl FnMut(u16, u32, u32)) {
-    // (família, tamanho da linha, posição do estado, da porta local e do PID)
+    // (family, row size, position of the state, of the local port and of the PID)
     for (af, row, state, port, pid) in [(2u32, 24usize, 0usize, 8usize, 20usize), (23, 56, 48, 20, 52)] {
         let mut size = 64u32 << 10;
         let mut buf = vec![];
@@ -384,7 +382,7 @@ fn tcp_rows(class: TCP_TABLE_CLASS, mut each: impl FnMut(u16, u32, u32)) {
     }
 }
 
-/// Conexões TCP estabelecidas por processo.
+/// Established TCP connections by process.
 pub fn tcp_owners() -> std::collections::HashMap<u32, u32> {
     let mut out = std::collections::HashMap::new();
     tcp_rows(TCP_TABLE_OWNER_PID_CONNECTIONS, |_, state, pid| {
@@ -396,7 +394,7 @@ pub fn tcp_owners() -> std::collections::HashMap<u32, u32> {
     out
 }
 
-/// O processo deste PC que espera conexões nesta porta.
+/// The process on this PC that waits for connections on this port.
 pub fn listener(port: u16) -> Option<u32> {
     let mut found = None;
     tcp_rows(TCP_TABLE_OWNER_PID_LISTENER, |p, _, pid| {
@@ -407,7 +405,7 @@ pub fn listener(port: u16) -> Option<u32> {
     found
 }
 
-/// Tentar conectar em uma porta fechada custa mais de um segundo no Windows; pergunte aqui antes.
+/// Trying to connect to a closed port takes over a second on Windows; ask here first.
 pub fn is_listening(port: u16) -> bool {
     listener(port).is_some()
 }
@@ -417,7 +415,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn porta_com_servidor() {
+    fn a_port_with_a_server() {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         assert!(is_listening(port));
@@ -426,45 +424,45 @@ mod tests {
     }
 
     #[test]
-    fn resolve_endereco_literal() {
+    fn resolves_a_literal_address() {
         assert_eq!(resolve("8.8.8.8").unwrap(), Ipv4Addr::new(8, 8, 8, 8));
     }
 
     #[test]
-    fn monta_e_le_resposta_mdns() {
+    fn builds_and_reads_an_mdns_answer() {
         let ip = Ipv4Addr::new(192, 168, 0, 7);
         let q = mdns_query(ip);
-        // Resposta: cabeçalho com 1 resposta, dono, PTR, IN, TTL, tamanho e nome.
+        // Answer: header with 1 answer, owner, PTR, IN, TTL, size and name.
         let mut r = vec![0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0];
         r.extend(dns_name("7.0.168.192.in-addr.arpa"));
-        let name = dns_name("Celular-da-Ana.local");
+        let name = dns_name("Anas-Phone.local");
         r.extend([0, 12, 0, 1, 0, 0, 0, 120, 0, name.len() as u8]);
         r.extend(&name);
-        assert_eq!(parse_ptr(&r), Some((ip, "Celular-da-Ana".into())));
+        assert_eq!(parse_ptr(&r), Some((ip, "Anas-Phone".into())));
         assert_eq!(parse_ptr(&q), None);
         assert_eq!(parse_ptr(&r[..20]), None);
     }
 
     #[test]
-    fn nome_com_ponteiro_em_laco_nao_trava() {
+    fn a_name_with_a_looping_pointer_does_not_hang() {
         let mut b = vec![0u8; 12];
         b.extend([0xC0, 12]);
         assert!(read_name(&b, 12).is_none());
     }
 
     #[test]
-    fn le_nome_netbios() {
+    fn reads_a_netbios_name() {
         let mut r = vec![0u8; 12];
         r.extend(&netbios_query()[12..46]);
         r.extend([0, 0x21, 0, 1, 0, 0, 0, 0, 0, 40, 2]);
-        r.extend(b"CASA           \x00\x80\x00");
-        r.extend(b"NOTEBOOK       \x00\x04\x00");
+        r.extend(b"HOME           \x00\x80\x00");
+        r.extend(b"LAPTOP         \x00\x04\x00");
         assert_eq!(parse_netbios(&r).as_deref(), Some("NOTEBOOK"));
         assert_eq!(parse_netbios(&r[..30]), None);
     }
 
     #[test]
-    fn consultas_nao_falham_sem_rede() {
+    fn queries_do_not_fail_without_a_network() {
         let _ = adapters();
         let _ = default_adapter();
         let _ = tcp_owners();

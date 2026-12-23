@@ -1,24 +1,25 @@
-//! Padrões de bits. As gravações não passam pelo cache; as leituras vêm da RAM porque a área testada é muito
-//! maior que ele.
+//! Bit patterns. The writes don't go through the cache; the reads come from RAM because the tested area is much larger
+//! than it.
 
+use crate::i18n::Key;
 use std::arch::x86_64::*;
 
-/// Recebe (posição, valor esperado, valor lido).
+/// Receives (position, expected value, value read).
 pub type OnFault<'a> = &'a mut dyn FnMut(usize, u64, u64);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pattern {
-    /// Cada posição guarda o próprio endereço: acha linhas de endereço trocadas.
+    /// Each position keeps its own address: finds swapped address lines.
     Address,
-    /// Tudo zero e tudo um: acha bits presos.
+    /// All zeros and all ones: finds stuck bits.
     Solid,
-    /// 0101 e 1010: máxima interferência entre bits vizinhos.
+    /// 0101 and 1010: maximum interference between neighboring bits.
     Checker,
-    /// Um único bit ligado que muda de lugar a cada posição.
+    /// A single bit on that changes place at each position.
     Walking,
-    /// Valores pseudoaleatórios, diferentes a cada passada.
+    /// Pseudorandom values, different at each pass.
     Random,
-    /// Copia blocos de lugar e confere: exercita leitura e gravação juntas.
+    /// Copies blocks to another place and checks: exercises reading and writing together.
     Move,
 }
 
@@ -32,36 +33,37 @@ fn mix(mut z: u64) -> u64 {
 }
 
 impl Pattern {
-    pub fn name(self) -> &'static str {
+    pub fn name(self) -> Key {
         match self {
-            Self::Address => "Endereço próprio",
-            Self::Solid => "Zeros e uns",
-            Self::Checker => "Xadrez de bits",
-            Self::Walking => "Bit caminhante",
-            Self::Random => "Aleatório",
-            Self::Move => "Cópia de blocos",
+            Self::Address => Key::pattern_address,
+            Self::Solid => Key::pattern_solid,
+            Self::Checker => Key::pattern_checker,
+            Self::Walking => Key::pattern_walking,
+            Self::Random => Key::pattern_random,
+            Self::Move => Key::pattern_move,
         }
     }
 
-    /// Etapas: gravar, conferir e gravar o inverso (subindo), conferir (descendo).
+    /// Steps: write, check and write the inverse (going up), check (going down).
     pub fn steps(self) -> usize {
         3
     }
 
-    /// Bytes movidos por byte testado, somando todas as etapas.
+    /// Bytes moved per byte tested, adding up all the steps.
     pub fn cost(self) -> u64 {
         match self {
-            // Grava; copia metade para a outra metade (lê e grava meio bloco); confere tudo.
+            // Writes; copies half to the other half (reads and writes half a block); checks everything.
             Self::Move => 3,
             _ => 4,
         }
     }
 
-    /// Executa uma etapa em um bloco e devolve quantos bytes foram movidos.
+    /// Runs one step on a block and returns how many bytes were moved.
     pub fn step(self, step: usize, v: &mut [u64], base: u64, pass: u32, fault: OnFault) -> u64 {
         let p = pass as u64;
         let first = base / 8;
-        // Cada padrão vira um laço próprio: escolher o padrão a cada palavra deixaria o teste mais lento que a RAM.
+        // Each pattern becomes a loop of its own: choosing the pattern at each word would make the test slower than the
+        // RAM.
         match self {
             Self::Address => run(step, v, |i| ((first + i) * 8).wrapping_add(p), fault),
             Self::Solid => {
@@ -96,10 +98,10 @@ fn random(i: u64, pass: u64) -> u64 {
     mix(i.wrapping_add(pass << 40).wrapping_mul(0x9E37_79B9_7F4A_7C15))
 }
 
-/// Palavras conferidas de uma vez: uma única comparação por linha de 512 bytes.
+/// Words checked at once: a single comparison per 512-byte line.
 const LINE: usize = 64;
 
-/// Gravar; conferir e gravar o inverso, subindo; conferir o inverso, descendo.
+/// Write; check and write the inverse, going up; check the inverse, going down.
 #[inline(always)]
 fn run(step: usize, v: &mut [u64], f: impl Fn(u64) -> u64 + Copy, fault: OnFault) -> u64 {
     let bytes = v.len() as u64 * 8;
@@ -126,7 +128,8 @@ fn run(step: usize, v: &mut [u64], f: impl Fn(u64) -> u64 + Copy, fault: OnFault
     }
 }
 
-/// Confere um trecho que começa na posição `at` do bloco. Só procura o ponto exato se houver diferença.
+/// Checks a stretch that starts at position `at` of the block. It only looks for the exact point if there is a
+/// difference.
 #[inline(always)]
 fn verify(v: &[u64], at: usize, f: impl Fn(u64) -> u64, fault: OnFault) {
     for (n, line) in v.chunks(LINE).enumerate() {
@@ -143,13 +146,13 @@ fn verify(v: &[u64], at: usize, f: impl Fn(u64) -> u64, fault: OnFault) {
     }
 }
 
-/// Grava direto na RAM, sem deixar cópia no cache.
+/// Writes straight to RAM, without leaving a copy in the cache.
 #[inline(always)]
 fn fill_at(v: &mut [u64], at: usize, f: impl Fn(u64) -> u64) {
     let (pairs, rest) = v.as_chunks_mut::<2>();
     for (n, x) in pairs.iter_mut().enumerate() {
         let i = (at + n * 2) as u64;
-        // SAFETY: os blocos são alinhados em 64 KB e percorridos em passos de 16 bytes.
+        // SAFETY: the blocks are aligned to 64 KB and walked in steps of 16 bytes.
         unsafe { _mm_stream_si128(x.as_mut_ptr().cast(), _mm_set_epi64x(f(i + 1) as i64, f(i) as i64)) };
     }
     if let [x] = rest {

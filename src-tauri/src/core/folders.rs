@@ -1,4 +1,4 @@
-//! Pastas da pessoa e do sistema, respeitando redirecionamentos (Documentos no OneDrive, por exemplo).
+//! Folders of the person and of the system, respecting redirections (Documents on OneDrive, for example).
 
 use std::path::PathBuf;
 use windows::core::GUID;
@@ -50,7 +50,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn encontra_as_pastas() {
+    fn finds_the_folders() {
         assert!(local().unwrap().is_absolute());
         assert!(windows().unwrap().join("System32").is_dir());
         assert!(program_data().is_some() && roaming().is_some());

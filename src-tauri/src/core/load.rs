@@ -1,8 +1,9 @@
-//! Carga de CPU com conferência de resultados. Cada bloco de cálculo é determinístico: se o resultado sair
-//! diferente do esperado, o processador errou uma conta, sinal de instabilidade.
+//! CPU load with result checking. Each block of math is deterministic: if the result differs from the expected one, the
+//! processor got a calculation wrong, which is a sign of instability.
 
 use super::win::processors;
 use super::{ApiError, Res};
+use crate::i18n::Key;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::arch::x86_64::*;
@@ -15,30 +16,31 @@ use windows::Win32::System::Threading::*;
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
-    /// Alterna AVX2, inteiros e memória: o mais parecido com uso pesado real.
+    /// Alternates AVX2, integers and memory: the closest to real heavy use.
     #[default]
     Mixed,
-    /// AVX2 com FMA no cache L1: o maior consumo e a maior temperatura.
+    /// AVX2 with FMA in the L1 cache: the highest power draw and temperature.
     Avx,
-    /// Ponto flutuante SSE2, presente em qualquer CPU de 64 bits.
+    /// SSE2 floating point, present in every 64-bit CPU.
     Float,
     Integer,
 }
 
 const LEN: usize = 2048;
 
-/// 16 KB: cabe no cache L1 de dados de qualquer CPU suportada.
+/// 16 KB: fits in the L1 data cache of every supported CPU.
 #[repr(align(64))]
 struct Buf([f64; LEN]);
 
-/// Memória percorrida por thread na carga mista: maior que o L2 típico, para exercitar L3 e controlador.
+/// Memory covered by each thread in the mixed load: larger than the typical L2, to exercise L3 and the memory
+/// controller.
 const MEM: usize = 4 << 20;
 
 const PASSES: u32 = 6_000;
 const INT_ROUNDS: u32 = 1_500_000;
 const R: f64 = 3.987;
 
-// Resultados corretos de cada bloco. IEEE 754 e aritmética inteira garantem os mesmos bits em qualquer CPU.
+// Correct results of each block. IEEE 754 and integer arithmetic guarantee the same bits on any CPU.
 const EXPECT_AVX: u64 = 0x4DA2_E7BB_9221_EFCF;
 const EXPECT_SSE: u64 = 0x54CB_0D8D_02E5_1F49;
 const EXPECT_INT: u64 = 0x6131_D953_4B4B_9505;
@@ -52,7 +54,7 @@ fn splitmix(x: &mut u64) -> u64 {
     z ^ (z >> 31)
 }
 
-/// Valores entre 0,05 e 0,95: a faixa em que o mapa logístico é caótico e nunca estoura.
+/// Values between 0.05 and 0.95: the range in which the logistic map is chaotic and never overflows.
 fn seed(b: &mut Buf) {
     let mut s = 0x0A1C_A11E;
     for v in &mut b.0 {
@@ -64,7 +66,7 @@ fn digest(b: &Buf) -> u64 {
     b.0.iter().fold(0, |h, v| (h ^ v.to_bits()).rotate_left(7).wrapping_mul(0x9E37_79B9_7F4A_7C15))
 }
 
-/// Mapa logístico x ← r·(x − x²). Por ser caótico, qualquer bit errado se espalha e aparece no resumo final.
+/// Logistic map x ← r·(x − x²). Because it is chaotic, any wrong bit spreads and shows up in the final digest.
 #[target_feature(enable = "avx2,fma")]
 unsafe fn logistic_avx(b: &mut Buf) {
     let r = _mm256_set1_pd(R);
@@ -119,7 +121,7 @@ fn integer() -> u64 {
             *x = (*x ^ (*x >> 29)).wrapping_mul(0xBF58_476D_1CE4_E5B9).rotate_left(23).wrapping_add(n ^ i as u64);
         }
     }
-    // Impede que o compilador simplifique o laço.
+    // Keeps the compiler from simplifying the loop.
     std::hint::black_box(s).iter().fold(0, |h, v| h.rotate_left(11) ^ v)
 }
 
@@ -153,7 +155,7 @@ impl Worker {
         }
     }
 
-    /// Executa um bloco (alguns milissegundos) e diz se o resultado está certo.
+    /// Runs one block (a few milliseconds) and tells whether the result is right.
     fn block(&mut self, kind: Kind) -> bool {
         self.turn += 1;
         let kind = match (kind, self.turn % 8) {
@@ -183,18 +185,18 @@ struct Shared {
     stop: AtomicBool,
     blocks: AtomicU64,
     errors: AtomicU64,
-    /// Processadores lógicos que erraram alguma conta.
+    /// Logical processors that got a calculation wrong.
     bad: Mutex<Vec<u32>>,
 }
 
-/// Carga em andamento. Ao sair de escopo, encerra e espera todas as threads.
+/// Load in progress. When it goes out of scope, it stops and waits for every thread.
 pub struct Load {
     shared: Arc<Shared>,
     threads: Vec<JoinHandle<()>>,
 }
 
 impl Load {
-    /// `threads` limita quantos processadores lógicos trabalham; `0` usa todos.
+    /// `threads` limits how many logical processors work; `0` uses them all.
     pub fn start(kind: Kind, threads: usize) -> Res<Self> {
         let cpus = processors();
         let n = if threads == 0 { cpus.len() } else { threads.min(cpus.len()) };
@@ -219,7 +221,7 @@ impl Load {
                         }
                     }
                 })
-                .map_err(|e| ApiError::from(e).context("Não foi possível iniciar a carga"))?;
+                .map_err(|e| ApiError::from(e).context(Key::load_failed))?;
             l.threads.push(t);
         }
         Ok(l)
@@ -250,7 +252,7 @@ impl Drop for Load {
     }
 }
 
-/// Com menos threads que processadores, usa primeiro um por núcleo físico (os irmãos SMT são vizinhos).
+/// With fewer threads than processors, uses one per physical core first (SMT siblings are neighbors).
 fn spread(cpus: &[(u16, u8)], n: usize) -> Vec<(u16, u8)> {
     if n >= cpus.len() {
         return cpus.to_vec();
@@ -260,8 +262,8 @@ fn spread(cpus: &[(u16, u8)], n: usize) -> Vec<(u16, u8)> {
     v
 }
 
-/// Prende a thread a um processador, com prioridade baixa para o Windows continuar respondendo, e pede ao
-/// agendador que não a trate como tarefa econômica.
+/// Pins the thread to a processor, with low priority so that Windows keeps responding, and asks the scheduler not to
+/// treat it as an efficiency task.
 pub fn pin(group: u16, bit: u8) {
     let g = GROUP_AFFINITY { Mask: 1 << bit, Group: group, ..Default::default() };
     unsafe {
@@ -272,7 +274,7 @@ pub fn pin(group: u16, bit: u8) {
     full_speed();
 }
 
-/// Recusa o EcoQoS, que reduz o clock de threads em segundo plano.
+/// Refuses EcoQoS, which lowers the clock of background threads.
 pub fn full_speed() {
     let q = THREAD_POWER_THROTTLING_STATE {
         Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,
@@ -294,13 +296,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resultados_conhecidos() {
+    fn known_results() {
         let mut b = Box::new(Buf([0.0; LEN]));
         seed(&mut b);
         unsafe { logistic_sse(&mut b) };
         assert_eq!(digest(&b), EXPECT_SSE, "sse {:#x}", digest(&b));
         assert!(b.0.iter().all(|v| (0.0..=1.0).contains(v)));
-        // O caos precisa continuar vivo: valores repetidos indicariam queda em ciclo curto.
+        // The chaos has to stay alive: repeated values would mean it fell into a short cycle.
         let mut distinct: Vec<u64> = b.0.iter().map(|v| v.to_bits()).collect();
         distinct.sort_unstable();
         distinct.dedup();
@@ -315,11 +317,11 @@ mod tests {
     }
 
     #[test]
-    fn carga_roda_sem_erros_e_encerra() {
+    fn the_load_runs_without_errors_and_stops() {
         for kind in [Kind::Mixed, Kind::Avx, Kind::Float, Kind::Integer] {
             let l = Load::start(kind, 2).unwrap();
             assert_eq!(l.threads(), 2);
-            // A prioridade é baixa: com o PC ocupado, a primeira conta demora a sair.
+            // The priority is low: on a busy PC, the first result takes a while.
             assert!(crate::core::until(30, || l.blocks() > 0), "{kind:?}");
             assert_eq!(l.errors(), 0, "{kind:?}");
             assert!(l.bad_cpus().is_empty());
@@ -327,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn poucas_threads_usam_nucleos_diferentes() {
+    fn few_threads_use_different_cores() {
         let c: Vec<(u16, u8)> = (0..8).map(|b| (0, b)).collect();
         assert_eq!(spread(&c, 3), vec![(0, 0), (0, 2), (0, 4)]);
         assert_eq!(spread(&c, 5), vec![(0, 0), (0, 2), (0, 4), (0, 6), (0, 1)]);

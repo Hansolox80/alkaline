@@ -1,4 +1,5 @@
-//! Modo Eco: limita o clock da CPU pelo plano de energia e o consumo da GPU pelo driver. Desligar devolve tudo.
+//! Eco Mode: limits the CPU clock through the power plan and the GPU's power draw through the driver. Turning it off
+//! gives everything back.
 
 use crate::core::gpuctl;
 use crate::core::paths::{read_json, write_json};
@@ -6,6 +7,7 @@ use crate::core::rollback::Change;
 use crate::core::sys::power::{self, PROC_MAX_STATES, SUB_PROCESSOR};
 use crate::core::win::{boot_id, boot_time_ms, now_ms};
 use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::{msg, Text};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -26,7 +28,7 @@ pub enum Level {
 }
 
 impl Level {
-    /// Estado máximo do processador, em %. Abaixo de 100 o turbo já não é usado.
+    /// Maximum processor state, in %. Below 100 the turbo is no longer used.
     fn cpu(self) -> u32 {
         match self {
             Self::Light => 99,
@@ -34,7 +36,7 @@ impl Level {
             Self::Minimum => 50,
         }
     }
-    /// Fração do consumo de fábrica da placa de vídeo.
+    /// Fraction of the graphics card's factory power limit.
     fn gpu(self) -> f64 {
         match self {
             Self::Light => 0.85,
@@ -50,16 +52,16 @@ struct Store {
     on: bool,
     level: Level,
     since: u64,
-    /// Alterações registradas no histórico. Vazio = o PC já estava dentro dos limites do nível.
+    /// Changes recorded in the history. Empty = the PC was already within the limits of the level.
     entries: Vec<u64>,
-    /// Plano de energia em que o limite foi aplicado.
+    /// Power plan in which the limit was applied.
     plan: String,
-    /// Por que uma placa ficou de fora. O limite da CPU vale mesmo assim.
-    gpu_error: Option<String>,
+    /// Why a card was left out. The CPU limit still applies.
+    gpu_error: Option<Text>,
 }
 
 static LOCK: Mutex<()> = Mutex::new(());
-/// O menu da bandeja consulta o estado a cada segundo; o disco só é lido na primeira vez.
+/// The tray menu asks for the state every second; the disk is only read the first time.
 static CACHE: Mutex<Option<(PathBuf, Store)>> = Mutex::new(None);
 
 fn read(ctx: &Ctx) -> Store {
@@ -77,12 +79,12 @@ fn read(ctx: &Ctx) -> Store {
 
 fn write(ctx: &Ctx, s: &Store) -> Res<()> {
     let path = ctx.paths.file(FILE);
-    write_json(&path, s).map_err(|e| ApiError::from(e).context("O Modo Eco não foi salvo"))?;
+    write_json(&path, s).map_err(|e| ApiError::from(e).context(msg::eco_not_saved()))?;
     *CACHE.lock() = Some((path, s.clone()));
     Ok(())
 }
 
-/// Também vale desfazer pelo histórico: sem alterações ativas, o modo está desligado.
+/// Undoing through the history also counts: without active changes, the mode is off.
 fn is_active(ctx: &Ctx, s: &Store) -> bool {
     s.on && (s.entries.is_empty() || !ctx.rollback.active_of(MODULE).is_empty())
 }
@@ -103,7 +105,7 @@ pub struct Cut {
 #[serde(rename_all = "camelCase")]
 pub struct Limited {
     name: String,
-    /// Limite pedido pelo Modo Eco, já com a unidade.
+    /// Limit requested by Eco Mode, already with the unit.
     value: String,
 }
 
@@ -114,15 +116,15 @@ pub struct Status {
     level: Level,
     since: Option<u64>,
     levels: Vec<Cut>,
-    /// Estado máximo do processador em vigor agora: (tomada, bateria), em %.
+    /// Maximum processor state in effect now: (plugged in, on battery), in %.
     cpu: Option<(u32, u32)>,
-    /// O plano de energia mudou depois que o modo foi ligado; o limite da CPU ficou no plano anterior.
+    /// The power plan changed after the mode was turned on; the CPU limit stayed in the previous plan.
     other_plan: bool,
-    /// Placas limitadas pelo modo.
+    /// Cards limited by the mode.
     gpus: Vec<Limited>,
-    /// O limite da GPU exige o modo completo do alkaline.
+    /// The GPU limit needs alkaline's Full Mode.
     gpu_needs_admin: bool,
-    gpu_error: Option<String>,
+    gpu_error: Option<Text>,
 }
 
 pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
@@ -131,10 +133,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     let plan = power::active().unwrap_or_default();
     let cpu = power::read_setting(&plan, SUB_PROCESSOR, power::PROC_MAX_STATE).ok();
     let gpus = ctx.rollback.active_of(MODULE).into_iter().filter_map(|e| match e.change {
-        // O título guarda o valor com a unidade certa sem precisar acordar a placa.
-        Change::GpuLimit { name, .. } => {
-            Some(Limited { name, value: e.title.rsplit_once(" até ").map(|x| x.1.to_string()).unwrap_or_default() })
-        }
+        Change::GpuLimit { name, after: Some(v), unit, .. } => Some(Limited { name, value: unit.show(v) }),
         _ => None,
     });
     Ok(Status {
@@ -155,7 +154,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
 #[derive(Deserialize)]
 pub struct SetArgs {
     on: bool,
-    /// Ausente = o último nível usado.
+    /// Missing = the last level used.
     #[serde(default)]
     level: Option<Level>,
 }
@@ -164,7 +163,7 @@ pub fn set(ctx: &Arc<Ctx>, a: SetArgs) -> Res<Status> {
     let _g = LOCK.lock();
     let mut s = read(ctx);
     let level = a.level.unwrap_or(s.level);
-    // Trocar de nível parte sempre dos valores originais.
+    // Changing the level always starts from the original values.
     let was_on = is_active(ctx, &s);
     undo(ctx)?;
     let since = if was_on { s.since } else { now_ms() };
@@ -183,7 +182,7 @@ pub fn set(ctx: &Arc<Ctx>, a: SetArgs) -> Res<Status> {
     status(ctx, ())
 }
 
-/// Alterna com o último nível usado. É o que o menu da bandeja chama.
+/// Toggles with the last level used. It's what the tray menu calls.
 pub fn toggle(ctx: &Arc<Ctx>) -> Res<Status> {
     set(ctx, SetArgs { on: !is_on(ctx), level: None })
 }
@@ -195,7 +194,7 @@ fn undo(ctx: &Ctx) -> Res<()> {
     }
 }
 
-/// Devolve o plano usado e as alterações feitas. Nunca aumenta um limite que já é menor.
+/// Returns the plan used and the changes made. Never raises a limit that is already lower.
 fn apply(ctx: &Ctx, level: Level) -> Res<Store> {
     let plan = power::active()?;
     let max = level.cpu();
@@ -203,7 +202,7 @@ fn apply(ctx: &Ctx, level: Level) -> Res<Store> {
     for setting in PROC_MAX_STATES {
         let Ok((ac, dc)) = power::read_setting(&plan, SUB_PROCESSOR, setting) else { continue };
         let c = Change::power_setting(&plan, SUB_PROCESSOR, setting, (ac.min(max), dc.min(max)))?;
-        s.entries.extend(ctx.rollback.apply(MODULE, &format!("Modo Eco: CPU até {max}%"), c)?);
+        s.entries.extend(ctx.rollback.apply(MODULE, &msg::eco_cpu(max), c)?);
     }
     s.plan = plan;
     if ctx.elevated {
@@ -212,7 +211,8 @@ fn apply(ctx: &Ctx, level: Level) -> Res<Store> {
     Ok(s)
 }
 
-/// Uma placa que recusa o limite não impede o modo: a CPU e as outras placas continuam limitadas, e a tela avisa.
+/// A card that refuses the limit doesn't stop the mode: the CPU and the other cards stay limited, and the screen says
+/// so.
 fn limit_gpus(ctx: &Ctx, level: Level, s: &mut Store) {
     s.gpu_error = None;
     for g in gpuctl::list().unwrap_or_default().into_iter().filter(|g| g.limit.is_some()) {
@@ -220,17 +220,17 @@ fn limit_gpus(ctx: &Ctx, level: Level, s: &mut Store) {
             let g = gpuctl::find(&g.key)?;
             let l = g.limit.ok_or_else(|| ApiError::unsupported(g.note.unwrap_or_default()))?;
             let v = l.at(level.gpu()).min(l.current);
-            let title = format!("Modo Eco: {} até {}", g.name, l.show(v));
+            let title = msg::eco_gpu(g.name, l.unit.show(v));
             ctx.rollback.apply(MODULE, &title, Change::gpu_limit(&g.key, Some(v))?)
         });
         match limited {
             Ok(id) => s.entries.extend(id),
-            Err(e) => s.gpu_error = Some(format!("A {} não aceitou o limite. {}", g.name, e.message)),
+            Err(e) => s.gpu_error = Some(msg::eco_gpu_refused(g.name, e.message)),
         }
     }
 }
 
-/// O limite da CPU sobrevive a reiniciar o PC; o da GPU não. Com o modo ligado, ele volta aqui.
+/// The CPU limit survives a restart of the PC; the GPU's doesn't. With the mode on, it comes back here.
 pub fn start(ctx: &Arc<Ctx>) {
     if !ctx.elevated || !needs_gpu(ctx, &read(ctx)) {
         return;
@@ -249,7 +249,7 @@ pub fn start(ctx: &Arc<Ctx>) {
     });
 }
 
-/// O modo está ligado e a placa de vídeo está sem limite porque o PC reiniciou ou porque faltava o modo completo.
+/// The mode is on and the graphics card has no limit, because the PC restarted or because Full Mode was missing.
 fn needs_gpu(ctx: &Ctx, s: &Store) -> bool {
     let gpu: Vec<_> = ctx
         .rollback
@@ -257,7 +257,7 @@ fn needs_gpu(ctx: &Ctx, s: &Store) -> bool {
         .into_iter()
         .filter(|e| s.entries.contains(&e.id) && matches!(e.change, Change::GpuLimit { .. }))
         .collect();
-    // Desfeito antes do último boot = desfeito pela pessoa. Isso é respeitado.
+    // Undone before the last boot = undone by the person. That is respected.
     let boot = boot_time_ms().saturating_sub(60_000);
     let expired =
         !gpu.is_empty() && gpu.iter().all(|e| e.reverted_ts.is_some_and(|t| t >= boot && e.boot != Some(boot_id())));
@@ -270,21 +270,21 @@ mod tests {
     use crate::core::paths::{temp_dir, Paths};
 
     #[test]
-    fn niveis_ficam_mais_fortes_em_ordem() {
+    fn levels_get_stronger_in_order() {
         let l = [Level::Light, Level::Quiet, Level::Minimum];
         assert!(l.windows(2).all(|w| w[0].cpu() > w[1].cpu() && w[0].gpu() > w[1].gpu()));
-        // Qualquer nível desliga o turbo.
+        // Any level turns the turbo off.
         assert!(l.iter().all(|l| l.cpu() < 100));
     }
 
     #[test]
-    fn desfazer_pelo_historico_desliga_o_modo() {
+    fn undoing_through_the_history_turns_the_mode_off() {
         let ctx = Ctx::new(Paths::at(temp_dir("eco")));
         assert!(!is_on(&ctx));
-        // O PC já estava dentro do limite: nada a desfazer, mas o modo está ligado.
+        // The PC was already within the limit: nothing to undo, but the mode is on.
         write(&ctx, &Store { on: true, ..Default::default() }).unwrap();
         assert!(is_on(&ctx));
-        // As alterações registradas não valem mais.
+        // The recorded changes no longer hold.
         write(&ctx, &Store { on: true, entries: vec![7], ..Default::default() }).unwrap();
         assert!(!is_on(&ctx));
         let s = status(&ctx, ()).unwrap();

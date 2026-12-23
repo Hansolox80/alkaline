@@ -1,7 +1,7 @@
-//! Render CPU: path tracing com BVH, luzes de área, metal, vidro e difuso.
+//! CPU render: path tracing with BVH, area lights, metal, glass and diffuse.
 //!
-//! A pontuação conta raios por segundo. O custo por raio é quase o mesmo em qualquer parte da imagem, então o
-//! resultado não depende de quantas passadas couberam no tempo.
+//! The score counts rays per second. The cost per ray is almost the same in any part of the image, so the result
+//! doesn't depend on how many passes fit in the time.
 
 use std::arch::x86_64::*;
 use std::f32::consts::PI;
@@ -80,7 +80,7 @@ impl V {
     }
 }
 
-/// Gerador pequeno e rápido (PCG), com semente por pixel e passada.
+/// Small and fast generator (PCG), with one seed per pixel and pass.
 struct Rng(u64);
 
 impl Rng {
@@ -103,11 +103,11 @@ impl Rng {
 #[derive(Clone, Copy)]
 enum Material {
     Diffuse(V),
-    /// Cor e aspereza.
+    /// Color and roughness.
     Metal(V, f32),
     Glass,
     Light(V),
-    /// Piso com leve brilho.
+    /// Floor with a slight sheen.
     Floor,
 }
 
@@ -128,10 +128,10 @@ struct Shade {
 #[derive(Clone, Copy, Default)]
 struct Node {
     min: [f32; 3],
-    /// Folha: primeiro triângulo. Nó interno: filho da esquerda (o da direita é o seguinte).
+    /// Leaf: first triangle. Inner node: left child (the right one is the next).
     first: u32,
     max: [f32; 3],
-    /// Zero nos nós internos.
+    /// Zero on inner nodes.
     count: u32,
 }
 
@@ -184,7 +184,7 @@ impl Builder {
         self.tri([p, p + u + v, p + v], [n; 3], material);
     }
 
-    /// Superfície paramétrica fechada nos dois sentidos, com normais suaves.
+    /// Parametric surface closed in both directions, with smooth normals.
     fn surface(&mut self, nu: usize, nv: usize, material: u8, f: impl Fn(f32, f32) -> (V, V)) {
         let grid: Vec<(V, V)> =
             (0..nu * nv).map(|i| f((i / nv) as f32 / nu as f32, (i % nv) as f32 / nv as f32)).collect();
@@ -219,7 +219,7 @@ impl Builder {
     }
 }
 
-/// Nó toroidal: a curva (p, q) = (2, 3) percorrida por um tubo com sulcos.
+/// Torus knot: the curve (p, q) = (2, 3) followed by a tube with grooves.
 fn knot(u: f32, v: f32, center: V, scale: f32) -> (V, V) {
     let curve = |t: f32| {
         let a = t * 2.0 * PI;
@@ -274,7 +274,7 @@ impl Default for Scene {
             (V(-2.0, 7.2, -2.6), V(4.0, 0.0, 0.0), V(0.0, 0.0, -1.2), 9.0),
         ] {
             let n = u.cross(v);
-            // A luz ilumina o lado de baixo.
+            // The light shines on its bottom side.
             let (u, v, n) = if n.1 > 0.0 { (v, u, -n) } else { (u, v, n) };
             let emit = V(1.0, 0.985, 0.96) * k;
             let m = b.material(Material::Light(emit));
@@ -287,7 +287,7 @@ impl Default for Scene {
     }
 }
 
-/// Divide os triângulos em árvore com a heurística de área de superfície, em 16 faixas por eixo.
+/// Splits the triangles into a tree with the surface area heuristic, in 16 bins per axis.
 fn build(tris: Vec<Tri>, shade: Vec<Shade>) -> (Vec<Tri>, Vec<Shade>, Vec<Node>) {
     const BINS: usize = 16;
     #[derive(Clone, Copy)]
@@ -384,10 +384,10 @@ struct Ray {
 }
 
 impl Scene {
-    /// Triângulo mais próximo antes de `far`. Com `any`, para no primeiro que encontrar (sombra).
+    /// Closest triangle before `far`. With `any`, stops at the first one it finds (shadow).
     fn trace(&self, r: &Ray, far: f32, any: bool) -> Option<Hit> {
         let mut hit = Hit { t: far, u: 0.0, v: 0.0, tri: u32::MAX };
-        // SAFETY: SSE2 existe em toda CPU de 64 bits; os nós têm 32 bytes alinhados.
+        // SAFETY: SSE2 exists on every 64-bit CPU; the nodes have 32 aligned bytes.
         unsafe {
             let o = _mm_set_ps(0.0, r.o.2, r.o.1, r.o.0);
             let inv = _mm_set_ps(0.0, 1.0 / r.d.2, 1.0 / r.d.1, 1.0 / r.d.0);
@@ -462,11 +462,11 @@ impl Scene {
         (hit.tri != u32::MAX).then_some(hit)
     }
 
-    /// Cor de um caminho de luz. Soma em `rays` quantos raios foram traçados.
+    /// Color of a light path. Adds to `rays` how many rays were traced.
     fn path(&self, mut ray: Ray, rng: &mut Rng, rays: &mut u64) -> V {
         let mut out = V::default();
         let mut gain = V(1.0, 1.0, 1.0);
-        // Superfícies difusas amostram as luzes direto; só reflexos e refrações podem "ver" a lâmpada.
+        // Diffuse surfaces sample the lights directly; only reflections and refractions can "see" the lamp.
         let mut sees_light = true;
         let mut indirect = false;
         for bounce in 0..MAX_BOUNCES {
@@ -480,7 +480,8 @@ impl Scene {
             let into = ray.d.dot(n) < 0.0;
             let mat = self.materials[s.material as usize];
             if let Material::Light(e) = mat {
-                // Luz que chega por reflexo depois de um ponto difuso vira ruído forte: entra bem atenuada.
+                // Light that arrives by reflection after a diffuse point becomes strong noise: it goes in well
+                // attenuated.
                 let e = if indirect { e * (1.4 / e.0) } else { e };
                 return if sees_light && into { out + gain * e } else { out };
             }
@@ -555,7 +556,7 @@ impl Scene {
         out
     }
 
-    /// Acrescenta uma amostra por pixel a um bloco da imagem. Devolve quantos raios foram traçados.
+    /// Adds one sample per pixel to a block of the image. Returns how many rays were traced.
     pub fn tile(&self, tile: usize, pass: u32, sum: &mut [[f32; 3]]) -> u64 {
         let (tx, ty) = (tile % (WIDTH / TILE) * TILE, tile / (WIDTH / TILE) * TILE);
         let eye = V(0.0, 2.2, 9.2);
@@ -573,7 +574,7 @@ impl Scene {
                 let d = (right * sx + up * sy + look * zoom).norm();
                 let c = self.path(Ray { o: eye, d }, &mut rng, &mut rays);
                 let s = &mut sum[y * TILE + x];
-                // Limita brilhos isolados, que apareceriam como pontos brancos.
+                // Limits isolated highlights, which would show up as white dots.
                 for (s, c) in s.iter_mut().zip([c.0, c.1, c.2]) {
                     *s += c.min(12.0);
                 }
@@ -583,7 +584,7 @@ impl Scene {
     }
 }
 
-/// Penumbra do estúdio: clareia um pouco para cima, para os metais não refletirem só preto.
+/// Half-light of the studio: gets a little lighter towards the top, so that metals don't reflect only black.
 fn sky(d: V) -> V {
     V(0.96, 0.98, 1.0) * (0.018 + 0.16 * d.1.max(0.0))
 }
@@ -602,7 +603,7 @@ fn cosine(n: V, rng: &mut Rng) -> V {
     t * x + b * y + n * (1.0 - x * x - y * y).max(0.0).sqrt()
 }
 
-/// Desvia o reflexo conforme a aspereza, sem deixar o raio entrar na superfície.
+/// Deflects the reflection according to the roughness, without letting the ray enter the surface.
 fn glossy(d: V, n: V, rough: f32, rng: &mut Rng) -> V {
     let (u, a) = (rng.next(), rng.next() * 2.0 * PI);
     let e = 2.0 / (rough * rough) - 2.0;
@@ -619,7 +620,7 @@ fn glossy(d: V, n: V, rough: f32, rng: &mut Rng) -> V {
 
 pub const TILES: usize = (WIDTH / TILE) * (HEIGHT / TILE);
 
-/// Blocos em ordem de distância do centro: a imagem se forma de dentro para fora.
+/// Blocks in order of distance from the center: the image forms from the inside out.
 pub fn order() -> Vec<usize> {
     let (w, h) = (WIDTH / TILE, HEIGHT / TILE);
     let key = |t: &usize| {
@@ -631,7 +632,7 @@ pub fn order() -> Vec<usize> {
     v
 }
 
-/// Curva de tons e gama, para RGBA de 8 bits.
+/// Tone curve and gamma, for 8-bit RGBA.
 fn tone(sum: &[f32; 3], samples: u32) -> [u8; 4] {
     if samples == 0 {
         return [0x16, 0x19, 0x1C, 255];
@@ -645,7 +646,7 @@ fn tone(sum: &[f32; 3], samples: u32) -> [u8; 4] {
     [f(sum[0]), f(sum[1]), f(sum[2]), 255]
 }
 
-/// Copia um bloco para a imagem RGBA.
+/// Copies a block to the RGBA image.
 pub fn paint(tile: usize, sum: &[[f32; 3]], samples: u32, image: &mut [u8]) {
     let (tx, ty) = (tile % (WIDTH / TILE) * TILE, tile / (WIDTH / TILE) * TILE);
     for (y, row) in sum.chunks_exact(TILE).enumerate() {
@@ -660,9 +661,9 @@ pub fn paint(tile: usize, sum: &[[f32; 3]], samples: u32, image: &mut [u8]) {
 mod tests {
     use super::*;
 
-    /// A árvore precisa dar a mesma resposta que testar todos os triângulos.
+    /// The tree has to give the same answer as testing every triangle.
     #[test]
-    fn bvh_igual_a_forca_bruta() {
+    fn bvh_equals_brute_force() {
         let s = Scene::default();
         assert!(s.tris.len() > 100_000);
         let flat = Scene {
@@ -681,7 +682,7 @@ mod tests {
             match (&a, &b) {
                 (Some(a), Some(b)) => assert!((a.t - b.t).abs() < 1e-4),
                 (None, None) => {}
-                _ => panic!("divergência"),
+                _ => panic!("divergence"),
             }
             hits += a.is_some() as u32;
         }
@@ -689,7 +690,7 @@ mod tests {
     }
 
     #[test]
-    fn bloco_deterministico() {
+    fn deterministic_block() {
         let s = Scene::default();
         let run = || {
             let mut v = vec![[0.0; 3]; TILE * TILE];

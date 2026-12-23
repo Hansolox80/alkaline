@@ -1,5 +1,6 @@
 use crate::core::error::{ApiError, Res};
 use crate::core::win::{from_wide, wide};
+use crate::i18n::msg;
 use serde::{Deserialize, Serialize};
 use windows::core::PCWSTR;
 use windows::Win32::Graphics::Gdi::*;
@@ -16,13 +17,13 @@ pub struct Mode {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Monitor {
-    /// Ex.: `\\.\DISPLAY1`
+    /// Such as `\\.\DISPLAY1`
     pub device: String,
     pub name: String,
     pub adapter: String,
     pub primary: bool,
     pub current: Mode,
-    /// Maior frequência anunciada na resolução atual.
+    /// Highest refresh rate advertised at the current resolution.
     pub max_hz: u32,
     pub native: Option<(u32, u32)>,
     pub rates: Vec<u32>,
@@ -50,7 +51,7 @@ pub fn current_mode(device: &str) -> Res<Mode> {
     let mut d = devmode();
     unsafe { EnumDisplaySettingsW(PCWSTR(n.as_ptr()), ENUM_CURRENT_SETTINGS, &mut d) }
         .ok()
-        .map_err(|_| ApiError::new(format!("Monitor {device} não encontrado")))?;
+        .map_err(|_| ApiError::new(msg::display_not_found(device)))?;
     Ok(to_mode(&d))
 }
 
@@ -69,7 +70,7 @@ pub fn all_modes(device: &str) -> Vec<Mode> {
     out
 }
 
-/// Frequências acima de 1 Hz disponíveis na resolução dada (0 e 1 significam "padrão do hardware").
+/// Refresh rates above 1 Hz available at the given resolution (0 and 1 mean "the hardware's default").
 pub fn rates_for(modes: &[Mode], width: u32, height: u32) -> Vec<u32> {
     let mut r: Vec<u32> =
         modes.iter().filter(|m| m.width == width && m.height == height && m.hz > 1).map(|m| m.hz).collect();
@@ -139,11 +140,11 @@ pub fn set_mode(device: &str, mode: Mode) -> Res<()> {
         d.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY | DM_BITSPERPEL;
         let test = ChangeDisplaySettingsExW(PCWSTR(n.as_ptr()), Some(&d), None, CDS_TEST, None);
         if test != DISP_CHANGE_SUCCESSFUL {
-            return Err(ApiError::new(format!("O monitor recusou {}×{} a {} Hz", mode.width, mode.height, mode.hz)));
+            return Err(ApiError::new(msg::display_refused(mode.width, mode.height, mode.hz)));
         }
         let r = ChangeDisplaySettingsExW(PCWSTR(n.as_ptr()), Some(&d), None, CDS_UPDATEREGISTRY, None);
         if r != DISP_CHANGE_SUCCESSFUL {
-            return Err(ApiError::new(format!("O Windows não aplicou o modo de vídeo (código {})", r.0)));
+            return Err(ApiError::new(msg::display_failed(r.0)));
         }
     }
     Ok(())
@@ -187,7 +188,7 @@ fn active_paths() -> Vec<Path> {
     }
 }
 
-/// Nome comercial do monitor (EDID), por dispositivo GDI.
+/// Commercial name of the monitor (EDID), by GDI device.
 fn friendly_names() -> Vec<(String, String)> {
     active_paths()
         .into_iter()
@@ -204,7 +205,7 @@ fn friendly_names() -> Vec<(String, String)> {
                 if name.is_empty() && t.outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL
                     || name.is_empty() && t.outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED
                 {
-                    name = "Tela integrada".into();
+                    name = msg::display_built_in().to_string();
                 }
                 (p.source, name)
             })
@@ -224,7 +225,7 @@ fn hdr_states() -> Vec<(String, HdrState)> {
                 id: p.info.targetInfo.id,
             };
             (DisplayConfigGetDeviceInfo(&mut c.header) == 0).then(|| {
-                // bit 0: suportado; bit 1: ligado
+                // bit 0: supported; bit 1: on
                 let bits = c.Anonymous.value;
                 let st = match (bits & 1 != 0, bits & 2 != 0) {
                     (_, true) => HdrState::On,
@@ -242,7 +243,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn frequencias_da_resolucao_atual() {
+    fn refresh_rates_of_the_current_resolution() {
         let m = |width, height, hz| Mode { width, height, hz, bpp: 32 };
         let modes = [m(1920, 1080, 60), m(1920, 1080, 165), m(1920, 1080, 165), m(1280, 720, 240), m(1920, 1080, 1)];
         assert_eq!(rates_for(&modes, 1920, 1080), vec![60, 165]);

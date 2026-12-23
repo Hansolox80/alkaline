@@ -1,4 +1,4 @@
-//! Formato de texto da Valve (`libraryfolders.vdf`, `appmanifest_*.acf`).
+//! Valve's text format (`libraryfolders.vdf`, `appmanifest_*.acf`).
 
 #[derive(Debug, PartialEq)]
 pub enum Vdf {
@@ -7,7 +7,7 @@ pub enum Vdf {
 }
 
 impl Vdf {
-    /// Leitura tolerante: um arquivo cortado devolve o que deu para entender.
+    /// Tolerant reading: a truncated file returns whatever could be understood.
     pub fn parse(s: &str) -> Self {
         let mut t = Tokens(s.char_indices().peekable(), s);
         Self::Map(map(&mut t, 0))
@@ -56,7 +56,7 @@ impl Iterator for Tokens<'_> {
                     while self.0.next_if(|(_, c)| *c != '\n').is_some() {}
                     continue;
                 }
-                // Condição de plataforma, como [$WIN32].
+                // Platform condition, such as [$WIN32].
                 '[' => {
                     while self.0.next_if(|(_, c)| *c != ']').is_some() {}
                     self.0.next();
@@ -93,7 +93,7 @@ impl Iterator for Tokens<'_> {
 
 fn map(t: &mut Tokens, depth: usize) -> Vec<(String, Vdf)> {
     let mut out = vec![];
-    // Limite de profundidade: um arquivo malformado não pode estourar a pilha.
+    // Depth limit: a malformed file can't overflow the stack.
     while let (Some(Token::Word(k)), true) = (t.next(), depth < 32) {
         match t.next() {
             Some(Token::Word(v)) => out.push((k, Vdf::Text(v))),
@@ -109,7 +109,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn le_bibliotecas_da_steam() {
+    fn reads_steam_libraries() {
         let v = Vdf::parse(
             r#"
 "libraryfolders"
@@ -130,11 +130,11 @@ mod tests {
         assert_eq!(f.items().len(), 2);
         assert_eq!(f.get("0").unwrap().text("path"), Some(r"C:\Program Files (x86)\Steam"));
         assert_eq!(f.get("0").unwrap().get("apps").unwrap().text("730"), Some("35000000000"));
-        assert_eq!(f.get("1").unwrap().text("path"), Some(r#"D:\Jogos "X""#));
+        assert_eq!(f.get("1").unwrap().text("path"), Some(r#"D:\Games "X""#));
     }
 
     #[test]
-    fn arquivo_cortado_nao_trava() {
+    fn a_truncated_file_does_not_hang() {
         for s in ["", "\"a", "\"a\" {", "}", "\"a\" { \"b\" \"c", "[$WIN32", "\\", "\"\\"] {
             let _ = Vdf::parse(s);
         }

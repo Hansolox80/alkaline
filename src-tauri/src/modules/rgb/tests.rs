@@ -1,5 +1,5 @@
-//! Conversa completa com um servidor OpenRGB de teste. Os blocos seguem o formato do OpenRGB 1.1, conferido com o
-//! programa de verdade durante o desenvolvimento.
+//! A complete conversation with a test OpenRGB server. The blocks follow the format of OpenRGB 1.1, checked against the
+//! real program during development.
 
 use super::color::Rgb;
 use super::effect::{Effect, Look};
@@ -34,7 +34,7 @@ impl Block {
             self
         }
     }
-    /// Nome, bandeiras, forma de colorir e as cores do modo.
+    /// Name, flags, way of coloring and the colors of the mode.
     fn mode(self, v: u32, name: &str, flags: u32, color_mode: u32, colors: &[u32]) -> Self {
         let b = self.text(name).u32(7).u32(flags).u32(10).u32(0);
         let b = b.when(v >= 3, |b| b.u32(0).u32(4)).u32(0).u32(2).u32(5);
@@ -52,23 +52,23 @@ const MODE_COLOR: u32 = 1 << 6;
 const SPEED: u32 = 1;
 const SAVES: u32 = 1 << 9;
 
-/// Placa-mãe com um modo por LED, um efeito próprio e um conector ajustável.
+/// Motherboard with a per-LED mode, an effect of its own and an adjustable header.
 fn board(v: u32, strip: u32) -> Vec<u8> {
     let leds = 2 + strip;
-    let b = Block(vec![0; 4]).u32(0).text("Placa").when(v >= 1, |b| b.text("ASUS"));
+    let b = Block(vec![0; 4]).u32(0).text("Board").when(v >= 1, |b| b.text("ASUS"));
     let b = b.text("Aura").text("1.0").text("SN1").text("I2C").u16(2).u32(1);
     let b = b.mode(v, "Direct", PER_LED, 1, &[]).mode(v, "Breathing", SPEED | MODE_COLOR, 2, &[0x0000FF]);
-    let b = b.u16(2).zone(v, "Dissipador", [2, 2, 2], 0).zone(v, "ARGB 1", [0, 120, strip], 0);
+    let b = b.u16(2).zone(v, "Heatsink", [2, 2, 2], 0).zone(v, "ARGB 1", [0, 120, strip], 0);
     let b = (0..leds).fold(b.u16(leds as usize), |b, i| b.text(&format!("LED {i}")).u32(i));
     let b = (0..leds).fold(b.u16(leds as usize), |b, i| b.u32(0x10 + i));
     b.when(v >= 5, |b| b.u16(0).u32(1)).0
 }
 
-/// Memória que grava cada mudança e só tem uma cor.
+/// Memory that writes each change and has a single color.
 fn ram(v: u32) -> Vec<u8> {
-    let b = Block(vec![0; 4]).u32(1).text("Pente").when(v >= 1, |b| b.text("G.Skill"));
+    let b = Block(vec![0; 4]).u32(1).text("Stick").when(v >= 1, |b| b.text("G.Skill"));
     let b = b.text("").text("").text("").text("I2C 0x58").u16(1).u32(0);
-    let b = b.mode(v, "Static", MODE_COLOR | SAVES, 2, &[0x00FF00]).u16(1).zone(v, "Pente", [5, 5, 5], 0);
+    let b = b.mode(v, "Static", MODE_COLOR | SAVES, 2, &[0x00FF00]).u16(1).zone(v, "Stick", [5, 5, 5], 0);
     let b = (0..5).fold(b.u16(5), |b, i| b.text("LED").u32(i));
     let b = (0..5).fold(b.u16(5), |b, _| b.u32(0));
     b.when(v >= 5, |b| b.u16(0).u32(1)).0
@@ -95,7 +95,7 @@ fn reply(s: &mut TcpStream, dev: u32, id: u32, b: &[u8]) {
     let _ = s.write_all(&p);
 }
 
-/// Atende uma conexão na versão pedida e repassa os comandos recebidos.
+/// Serves one connection in the requested version and passes on the commands received.
 fn serve(l: TcpListener, version: u32, got: Sender<Packet>) {
     let Ok((mut s, _)) = l.accept() else { return };
     let mut strip = 0;
@@ -103,7 +103,7 @@ fn serve(l: TcpListener, version: u32, got: Sender<Packet>) {
         match id {
             40 if version > 0 => reply(&mut s, 0, 40, &version.to_le_bytes()),
             40 | 50 => {}
-            // Um aviso no meio da resposta não pode confundir o cliente.
+            // A notice in the middle of the answer can't confuse the client.
             0 => {
                 reply(&mut s, 0, 100, &[]);
                 reply(&mut s, 0, 0, &2u32.to_le_bytes());
@@ -126,7 +126,7 @@ fn open(version: u32, tag: &str) -> (OpenRgb, Receiver<Packet>, PathBuf) {
     open_after(Duration::ZERO, version, tag)
 }
 
-/// O servidor só começa a responder depois de `delay`, como em um PC ocupado.
+/// The server only starts answering after `delay`, as on a busy PC.
 fn open_after(delay: Duration, version: u32, tag: &str) -> (OpenRgb, Receiver<Packet>, PathBuf) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
@@ -143,7 +143,7 @@ fn next(rx: &Receiver<Packet>) -> Packet {
     rx.recv_timeout(Duration::from_secs(5)).expect("comando")
 }
 
-/// Cores de um UPDATELEDS.
+/// Colors of an UPDATELEDS.
 fn leds(p: &Packet) -> Vec<u32> {
     assert_eq!(p.1, 1050);
     assert_eq!(u32::from_le_bytes(p.2[..4].try_into().unwrap()) as usize, p.2.len());
@@ -154,50 +154,50 @@ fn leds(p: &Packet) -> Vec<u32> {
 }
 
 #[test]
-fn entende_todas_as_versoes_do_protocolo() {
+fn understands_every_version_of_the_protocol() {
     for v in 0..=6 {
         let (l, _rx, _) = open(v, &format!("rgb-v{v}"));
         assert_eq!(l.version(), v.min(5));
         let p = l.parts();
-        assert_eq!((p.len(), p[0].name.as_str(), p[0].kind), (2, "Placa", "motherboard"));
+        assert_eq!((p.len(), p[0].name.as_str(), p[0].kind), (2, "Board", "motherboard"));
         assert_eq!(p[0].vendor, if v == 0 { "" } else { "ASUS" });
         assert_eq!((p[0].ability, p[1].ability), (Ability::PerLed, Ability::Slow));
         assert_eq!(p[0].native, vec![Effect::Breathing]);
         assert_eq!(p[0].zones.iter().map(|z| (z.leds, z.max)).collect::<Vec<_>>(), [(2, 2), (0, 120)]);
-        assert_eq!((p[0].key.as_str(), p[1].key.as_str()), ("openrgb:Placa:SN1", "openrgb:Pente:I2C 0x58"));
+        assert_eq!((p[0].key.as_str(), p[1].key.as_str()), ("openrgb:Placa:SN1", "openrgb:Stick:I2C 0x58"));
     }
 }
 
 #[test]
-fn pc_ocupado_nao_parece_um_openrgb_antigo() {
+fn a_busy_pc_does_not_look_like_an_old_openrgb() {
     let (l, _rx, _) = open_after(Duration::from_millis(1700), 5, "rgb-ocupado");
     assert_eq!(l.version(), 5);
 }
 
 #[test]
-fn pinta_guarda_o_original_e_devolve() {
+fn paints_stores_the_original_and_gives_back() {
     let (mut l, rx, file) = open(5, "rgb-volta");
     l.paint(0, &[Rgb::new(1, 2, 3), Rgb::new(4, 5, 6)]).unwrap();
     let mode = next(&rx);
-    assert_eq!((mode.0, mode.1, mode.2[4]), (0, 1101, 0), "entra no modo Direct");
+    assert_eq!((mode.0, mode.1, mode.2[4]), (0, 1101, 0), "enters Direct mode");
     assert_eq!(leds(&next(&rx)), [0x030201, 0x060504]);
-    assert!(file.exists(), "o original vai para o disco antes da mudança");
-    // Quadros seguintes não trocam o modo de novo.
+    assert!(file.exists(), "the original goes to disk before the change");
+    // The next frames don't change the mode again.
     l.paint(0, &[Rgb::BLACK, Rgb::BLACK]).unwrap();
     assert_eq!(leds(&next(&rx)), [0, 0]);
     l.release(0).unwrap();
     let back = next(&rx);
-    assert_eq!((back.1, back.2[4]), (1101, 1), "volta ao modo Breathing");
+    assert_eq!((back.1, back.2[4]), (1101, 1), "back to Breathing mode");
     let same = Block(vec![]).mode(5, "Breathing", SPEED | MODE_COLOR, 2, &[0x0000FF]).0;
-    assert_eq!(back.2[8..], same, "com a velocidade e a cor de antes");
+    assert_eq!(back.2[8..], same, "with the previous speed and color");
     assert!(!file.exists());
 }
 
 #[test]
-fn conector_ajustado_volta_com_as_cores_certas() {
+fn an_adjusted_header_comes_back_with_the_right_colors() {
     let (mut l, rx, _) = open(5, "rgb-conector");
-    assert!(l.resize(0, 0, 3).is_err(), "zona de tamanho fixo");
-    assert!(l.resize(0, 1, 121).is_err(), "acima do limite");
+    assert!(l.resize(0, 0, 3).is_err(), "fixed-size zone");
+    assert!(l.resize(0, 1, 121).is_err(), "above the limit");
     l.native(0, &Look { effect: Effect::Breathing, ..Default::default() }).unwrap();
     assert_eq!(next(&rx).1, 1101);
     l.resize(0, 1, 4).unwrap();
@@ -208,16 +208,16 @@ fn conector_ajustado_volta_com_as_cores_certas() {
 }
 
 #[test]
-fn componente_de_uma_cor_usa_o_modo_proprio() {
+fn a_single_color_component_uses_its_own_mode() {
     let (mut l, rx, _) = open(4, "rgb-uma-cor");
     l.paint(1, &[Rgb::new(255, 0, 0); 5]).unwrap();
     let p = next(&rx);
     assert_eq!((p.0, p.1), (1, 1101));
-    assert_eq!(p.2[p.2.len() - 4..], 0x0000FFu32.to_le_bytes(), "vermelho no formato do OpenRGB");
+    assert_eq!(p.2[p.2.len() - 4..], 0x0000FFu32.to_le_bytes(), "red in OpenRGB's format");
 }
 
 #[test]
-fn quem_nao_fala_o_protocolo_e_recusado() {
+fn whoever_does_not_speak_the_protocol_is_refused() {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -227,28 +227,28 @@ fn quem_nao_fala_o_protocolo_e_recusado() {
         }
     });
     let e = OpenRgb::open(port, temp_dir("rgb-http").join("x.json")).err().unwrap();
-    assert!(e.message.contains("protocolo do OpenRGB"), "{}", e.message);
+    assert!(e.message.contains("the OpenRGB protocol"), "{}", e.message);
 }
 
 #[test]
-fn predefinicoes_e_troca_temporaria() {
+fn presets_and_temporary_change() {
     let ctx = Ctx::new(crate::core::paths::Paths::at(temp_dir("rgb-predef")));
-    assert!(save_preset(&ctx, NameArgs { name: "Noite".into() }).is_err(), "nada escolhido ainda");
+    assert!(save_preset(&ctx, NameArgs { name: "Night".into() }).is_err(), "nothing chosen yet");
     let red = Choice { look: Look { color: Rgb::new(255, 0, 0), ..Default::default() }, zones: BTreeMap::new() };
     with(&ctx, |s| drop(s.looks.insert("openrgb:x:1".into(), red.clone()))).unwrap();
     let s = save_preset(&ctx, NameArgs { name: " Noite ".into() }).unwrap();
-    assert_eq!((s.presets.len(), s.presets[0].name.as_str(), s.presets[0].current), (1, "Noite", false));
+    assert_eq!((s.presets.len(), s.presets[0].name.as_str(), s.presets[0].current), (1, "Night", false));
     with(&ctx, |s| s.looks.clear()).unwrap();
-    // Salvar com o mesmo nome substitui.
+    // Saving with the same name replaces it.
     with(&ctx, |s| drop(s.looks.insert("openrgb:y:1".into(), red))).unwrap();
     assert_eq!(save_preset(&ctx, NameArgs { name: "noite".into() }).unwrap().presets.len(), 1);
-    // O que um jogo trocou volta depois, inclusive o controle desligado.
+    // What a game changed comes back later, including the control being off.
     with(&ctx, |s| s.looks.clear()).unwrap();
-    assert_eq!(hold(&ctx, 1).unwrap(), ("Noite".to_string(), 0));
+    assert_eq!(hold(&ctx, 1).unwrap(), ("Night".to_string(), 0));
     assert!(with(&ctx, |s| s.on && s.looks.contains_key("openrgb:y:1")).unwrap());
     assert!(status(&ctx, ()).unwrap().held);
     assert!(unhold(&ctx).unwrap());
-    assert!(!unhold(&ctx).unwrap(), "só devolve uma vez");
+    assert!(!unhold(&ctx).unwrap(), "gives back only once");
     assert!(with(&ctx, |s| !s.on && s.looks.is_empty() && s.kept.is_none()).unwrap());
     assert!(hold(&ctx, 99).is_err());
     assert!(config(&ctx, ConfigArgs { port: Some(80), restore_on_start: None, hardware: None }).is_err());

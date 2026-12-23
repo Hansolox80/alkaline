@@ -1,7 +1,8 @@
-//! Resultados guardados neste PC, para comparar antes e depois de uma mudança.
+//! Results kept on this PC, to compare before and after a change.
 
 use super::ai;
 use crate::core::{paths, Ctx, Res};
+use crate::i18n::{Key, Text};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
@@ -22,14 +23,14 @@ pub enum Bench {
 }
 
 impl Bench {
-    pub fn title(self) -> &'static str {
+    pub fn title(self) -> Key {
         match self {
-            Self::Render => "Render CPU",
-            Self::Scene => "Cena 3D",
-            Self::Physics => "Física CPU",
-            Self::Memory => "Memória",
-            Self::Disk => "Disco",
-            Self::Ai => "IA local",
+            Self::Render => Key::bench_render,
+            Self::Scene => Key::bench_scene,
+            Self::Physics => Key::bench_physics,
+            Self::Memory => Key::bench_memory,
+            Self::Disk => Key::bench_disk,
+            Self::Ai => Key::bench_ai,
         }
     }
 }
@@ -38,19 +39,19 @@ impl Bench {
 #[serde(rename_all = "camelCase")]
 pub struct Metric {
     pub id: String,
-    pub label: String,
+    pub label: Text,
     pub value: f64,
     pub unit: String,
-    /// Quanto menor, melhor (latências e tempos).
+    /// The lower, the better (latencies and times).
     #[serde(default)]
     pub lower: bool,
 }
 
 impl Metric {
-    pub fn new(id: &str, label: &str, value: f64, unit: &str) -> Self {
+    pub fn new(id: &str, label: impl Into<Text>, value: f64, unit: &str) -> Self {
         Self { id: id.into(), label: label.into(), value, unit: unit.into(), lower: false }
     }
-    pub fn lower(id: &str, label: &str, value: f64, unit: &str) -> Self {
+    pub fn lower(id: &str, label: impl Into<Text>, value: f64, unit: &str) -> Self {
         Self { lower: true, ..Self::new(id, label, value, unit) }
     }
 }
@@ -60,16 +61,16 @@ impl Metric {
 pub struct Entry {
     pub ts: u64,
     pub id: Bench,
-    /// Opções usadas, em texto.
-    pub config: String,
-    /// Só resultados com a mesma chave podem ser comparados.
+    /// Options used, as text.
+    pub config: Text,
+    /// Only results with the same key can be compared.
     pub key: String,
     pub score: Option<f64>,
     pub metrics: Vec<Metric>,
     pub cpu: String,
     #[serde(default)]
     pub gpu: Option<String>,
-    /// Latência (ns) para cada tamanho de bloco (KB).
+    /// Latency (ns) for each block size (KB).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub curve: Vec<(f64, f64)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

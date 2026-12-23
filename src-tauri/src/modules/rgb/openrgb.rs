@@ -1,13 +1,14 @@
-//! Cliente do protocolo OpenRGB SDK (versões 0 a 5) por TCP local.
+//! Client of the OpenRGB SDK protocol (versions 0 to 5) over local TCP.
 //!
-//! O servidor aceita a versão mais baixa entre os dois lados. A 5 usa índices para os componentes e é entendida por
-//! todas as versões publicadas do OpenRGB.
+//! The server accepts the lower version of the two sides. Version 5 uses indexes for the components and is understood
+//! by every published version of OpenRGB.
 
 use super::color::Rgb;
 use super::effect::{Effect, Look};
 use super::{log, Ability, Link, Part, PartZone, Source};
 use crate::core::paths::{read_json, write_json};
 use crate::core::{ApiError, Res};
+use crate::i18n::{msg, Key, Text};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write};
@@ -20,7 +21,7 @@ const MAX_PACKET: usize = 8 << 20;
 const MAGIC: &[u8; 4] = b"ORGB";
 const WAIT: Duration = Duration::from_secs(4);
 
-/// Identificadores dos pacotes.
+/// Packet identifiers.
 mod id {
     pub const COUNT: u32 = 0;
     pub const DATA: u32 = 1;
@@ -37,14 +38,14 @@ const HAS_BRIGHTNESS: u32 = 1 << 4;
 const HAS_PER_LED: u32 = 1 << 5;
 const HAS_MODE_COLOR: u32 = 1 << 6;
 const HAS_RANDOM: u32 = 1 << 7;
-/// O componente grava o modo na memória a cada mudança.
+/// The component writes the mode to its memory at each change.
 const SAVES_ALWAYS: u32 = 1 << 9;
 
 const COLOR_PER_LED: u32 = 1;
 const COLOR_MODE: u32 = 2;
 const COLOR_RANDOM: u32 = 3;
 
-/// A zona aceita vários LEDs só nos efeitos do componente; por LED ela tem uma cor.
+/// The zone accepts several LEDs only in the component's effects; per LED it has one color.
 const ZONE_EFFECTS_ONLY: u32 = 1;
 const NO_LED: u32 = u32::MAX;
 
@@ -65,7 +66,7 @@ impl<'a> Reader<'a> {
     fn u32(&mut self) -> Option<u32> {
         self.take(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
-    /// Texto com o tamanho antes e um zero no fim.
+    /// Text with its size before it and a zero at the end.
     fn text(&mut self) -> Option<String> {
         let n = self.u16()?;
         let b = self.take(n)?;
@@ -87,7 +88,7 @@ fn put_colors(out: &mut Vec<u8>, colors: impl ExactSizeIterator<Item = u32>) {
     colors.for_each(|c| put(out, c));
 }
 
-/// Preenche os quatro primeiros bytes com o tamanho do bloco, que os inclui.
+/// Fills the first four bytes with the size of the block, which includes them.
 fn sized(mut block: Vec<u8>) -> Vec<u8> {
     let n = block.len() as u32;
     block[..4].copy_from_slice(&n.to_le_bytes());
@@ -99,7 +100,7 @@ pub struct Mode {
     pub name: String,
     value: u32,
     flags: u32,
-    /// Mínimo e máximo. Em alguns componentes o mínimo é o número maior.
+    /// Minimum and maximum. On some components the minimum is the larger number.
     speed_range: (u32, u32),
     brightness_range: (u32, u32),
     colors_range: (u32, u32),
@@ -159,7 +160,7 @@ impl Mode {
         names.iter().any(|n| self.name.eq_ignore_ascii_case(n))
     }
 
-    /// Mesmo modo com as escolhas da pessoa.
+    /// The same mode with the person's choices.
     fn dressed(&self, look: &Look) -> Self {
         let pick = |(lo, hi): (u32, u32), pct: u8| {
             (lo as f64 + (hi as f64 - lo as f64) * pct.min(100) as f64 / 100.0).round() as u32
@@ -178,7 +179,7 @@ impl Mode {
         } else if m.has(HAS_MODE_COLOR) {
             m.color_mode = COLOR_MODE;
             let n = m.colors.len().max(m.colors_range.0 as usize).max(1);
-            // Sem ajuste próprio de brilho, ele entra na cor.
+            // Without a brightness setting of its own, it goes into the color.
             let k = if m.has(HAS_BRIGHTNESS) { 1.0 } else { look.brightness as f32 / 100.0 };
             m.colors = vec![look.color.scaled(k).bgr(); n];
         } else if m.has(HAS_PER_LED) {
@@ -194,9 +195,9 @@ struct Zone {
     min: u32,
     max: u32,
     count: u32,
-    /// Quantos LEDs aceitam cor individual.
+    /// How many LEDs accept an individual color.
     lit: usize,
-    /// Posição horizontal de cada LED, quando a zona é uma matriz (teclados).
+    /// Horizontal position of each LED, when the zone is a matrix (keyboards).
     columns: Option<Vec<f32>>,
 }
 
@@ -225,7 +226,7 @@ impl Zone {
     }
 }
 
-/// Mapa altura × largura com o número do LED de cada posição.
+/// Height × width map with the number of the LED at each position.
 fn columns(map: &[u8], leds: usize) -> Option<Vec<f32>> {
     let mut r = Reader { b: map, at: 0 };
     let (h, w) = (r.u32()? as usize, r.u32()? as usize);
@@ -280,7 +281,7 @@ impl Controller {
         Some(c)
     }
 
-    /// Modo em que cada LED recebe a sua cor, na mesma ordem de preferência do próprio OpenRGB.
+    /// Mode in which each LED gets its own color, in the same order of preference as OpenRGB itself.
     fn per_led(&self) -> Option<usize> {
         ["Direct", "Custom", "Static"]
             .iter()
@@ -288,12 +289,12 @@ impl Controller {
             .or_else(|| self.modes.iter().position(|m| m.has(HAS_PER_LED) && !m.has(HAS_SPEED)))
     }
 
-    /// Modo que aceita uma cor só para o componente inteiro.
+    /// Mode that accepts a single color for the whole component.
     fn single(&self) -> Option<usize> {
         self.modes.iter().position(|m| m.has(HAS_MODE_COLOR) && m.is(&["Static", "Direct", "Custom", "Solid"]))
     }
 
-    /// Efeito gravado no próprio componente.
+    /// Effect stored in the component itself.
     fn native(&self, e: Effect) -> Option<usize> {
         let names: &[&str] = match e {
             Effect::Breathing => &["Breathing", "Breath", "Breathe", "Pulse", "Pulsing"],
@@ -332,7 +333,7 @@ impl Controller {
             });
             match &z.columns {
                 Some(c) => pos.extend(c),
-                // Zonas de um LED só se espalham pela ordem delas.
+                // Zones with a single LED are spread by their order.
                 None if z.lit == 1 => pos.push(i as f32 / (self.zones.len() - 1).max(1) as f32),
                 None => pos.extend((0..z.lit).map(|x| x as f32 / (z.lit - 1).max(1) as f32)),
             }
@@ -340,20 +341,20 @@ impl Controller {
         pos.resize(self.colors.len(), 0.0);
         let mut info = vec![];
         for (k, v) in [
-            ("Descrição", &self.description),
-            ("Versão", &self.version),
-            ("Série", &self.serial),
-            ("Endereço", &self.location),
+            (Key::rgb_description, &self.description),
+            (Key::rgb_version, &self.version),
+            (Key::rgb_serial, &self.serial),
+            (Key::rgb_address, &self.location),
         ] {
             if !v.is_empty() {
                 info.push((k, v.clone()));
             }
         }
-        info.push(("Modos", self.modes.iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(", ")));
+        info.push((Key::rgb_modes, self.modes.iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(", ")));
         Part {
             key,
             source: Source::Openrgb,
-            name: self.name.clone(),
+            name: Text::plain(&self.name),
             vendor: self.vendor.clone(),
             kind: kind(self.kind),
             zones,
@@ -365,7 +366,7 @@ impl Controller {
     }
 }
 
-/// Ordem publicada no `RGBController.h`.
+/// Order published in `RGBController.h`.
 fn kind(k: u32) -> &'static str {
     const KINDS: [&str; 21] = [
         "motherboard",
@@ -401,11 +402,9 @@ struct Client {
 
 fn broken(e: std::io::Error) -> ApiError {
     ApiError::new(match e.kind() {
-        ErrorKind::WouldBlock | ErrorKind::TimedOut => "O OpenRGB não respondeu a tempo.".to_string(),
-        ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted => {
-            "O OpenRGB fechou a conexão.".to_string()
-        }
-        _ => format!("A conexão com o OpenRGB falhou: {e}"),
+        ErrorKind::WouldBlock | ErrorKind::TimedOut => msg::openrgb_timeout(),
+        ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted => msg::openrgb_closed(),
+        _ => msg::openrgb_failed(e.to_string()),
     })
 }
 
@@ -417,8 +416,8 @@ impl Client {
         s.set_write_timeout(Some(WAIT)).map_err(broken)?;
         let mut c = Self { s, version: 0, list_changed: false };
         c.send(0, id::PROTOCOL, &VERSION.to_le_bytes())?;
-        // A versão 0 não conhece a pergunta acima e fica em silêncio. O OpenRGB atende em ordem, então a resposta da
-        // contagem encerra a dúvida: um prazo confundiria um PC ocupado com um OpenRGB antigo.
+        // Version 0 doesn't know the question above and stays silent. OpenRGB answers in order, so the answer with the
+        // count settles it: a deadline would mistake a busy PC for an old OpenRGB.
         c.send(0, id::COUNT, &[])?;
         c.receive(id::COUNT, WAIT)?;
         c.send(0, id::CLIENT_NAME, b"alkaline\0")?;
@@ -441,7 +440,7 @@ impl Client {
         let n = |i: usize| u32::from_le_bytes([h[i], h[i + 1], h[i + 2], h[i + 3]]);
         let size = n(12) as usize;
         if &h[..4] != MAGIC || size > MAX_PACKET {
-            return Err(ApiError::new("O programa nesta porta não fala o protocolo do OpenRGB."));
+            return Err(ApiError::new(msg::openrgb_not_it()));
         }
         let mut data = vec![0; size];
         self.s.read_exact(&mut data).map_err(broken)?;
@@ -453,7 +452,7 @@ impl Client {
         Ok((n(8), data))
     }
 
-    /// Espera a resposta pedida. Avisos que chegarem antes são anotados.
+    /// Waits for the requested answer. Notices that arrive earlier are written down.
     fn receive(&mut self, want: u32, wait: Duration) -> Res<Vec<u8>> {
         self.s.set_read_timeout(Some(wait)).map_err(broken)?;
         for _ in 0..200 {
@@ -462,7 +461,7 @@ impl Client {
                 return Ok(data);
             }
         }
-        Err(ApiError::new("O OpenRGB não respondeu ao pedido."))
+        Err(ApiError::new(msg::openrgb_no_answer()))
     }
 
     fn controllers(&mut self) -> Res<Vec<Controller>> {
@@ -475,9 +474,7 @@ impl Client {
         for i in 0..n {
             self.send(i, id::DATA, if self.version == 0 { &[] } else { &ask })?;
             let b = self.receive(id::DATA, WAIT)?;
-            out.push(Controller::read(&b, self.version).ok_or_else(|| {
-                ApiError::new(format!("O OpenRGB descreveu o componente {i} de um jeito que o alkaline não entende."))
-            })?);
+            out.push(Controller::read(&b, self.version).ok_or_else(|| ApiError::new(msg::openrgb_bad_part(i)))?);
         }
         Ok(out)
     }
@@ -495,14 +492,14 @@ impl Client {
         self.send(dev as u32, id::UPDATE_LEDS, &sized(b))
     }
 
-    /// Lê avisos já recebidos, sem esperar. `true` = a lista de componentes mudou.
+    /// Reads the notices already received, without waiting. `true` = the list of components changed.
     fn poll(&mut self) -> Res<bool> {
         loop {
             self.s.set_nonblocking(true).map_err(broken)?;
             let r = self.s.peek(&mut [0u8; 1]);
             self.s.set_nonblocking(false).map_err(broken)?;
             match r {
-                Ok(0) => return Err(ApiError::new("O OpenRGB fechou a conexão.")),
+                Ok(0) => return Err(ApiError::new(msg::openrgb_closed())),
                 Ok(_) => {
                     self.s.set_read_timeout(Some(WAIT)).map_err(broken)?;
                     self.packet()?;
@@ -514,18 +511,18 @@ impl Client {
     }
 }
 
-/// Como o componente estava antes do alkaline. Fica em disco até o controle ser devolvido.
+/// How the component was before alkaline. Stays on disk until control is given back.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Original {
     mode: usize,
     data: Mode,
     colors: Vec<u32>,
-    /// LEDs de cada zona na época: a pessoa pode ajustar o tamanho de um conector depois.
+    /// LEDs of each zone at the time: the person may adjust the size of a header later.
     zones: Vec<usize>,
 }
 
 impl Original {
-    /// As cores de antes, encaixadas no tamanho atual de cada zona. LEDs novos ficam apagados.
+    /// The previous colors, fitted into the current size of each zone. New LEDs stay dark.
     fn colors_for(&self, zones: &[Zone], total: usize) -> Vec<u32> {
         let mut out = Vec::with_capacity(total);
         let mut old = self.colors.as_slice();
@@ -542,7 +539,7 @@ impl Original {
 
 type Originals = BTreeMap<String, Original>;
 
-/// O que foi enviado por último, para não repetir a troca de modo a cada quadro.
+/// What was sent last, so as not to repeat the mode change at each frame.
 #[derive(Clone, Copy, PartialEq)]
 enum Now {
     Untouched,
@@ -563,7 +560,7 @@ pub struct OpenRgb {
 impl OpenRgb {
     pub fn open(port: u16, file: PathBuf) -> Res<Self> {
         let client = Client::connect(port)?;
-        log::add(Source::Openrgb, format!("Conectado na porta {port}, protocolo {}.", client.version));
+        log::add(Source::Openrgb, msg::rgb_log_connected(port, client.version));
         let originals = read_json(&file).unwrap_or_default();
         let mut s = Self { client, controllers: vec![], parts: vec![], now: vec![], originals, file };
         s.refresh()?;
@@ -574,14 +571,14 @@ impl OpenRgb {
         self.client.version
     }
 
-    /// Número de LEDs de uma zona ajustável, como os conectores ARGB da placa-mãe.
+    /// Number of LEDs of an adjustable zone, such as the motherboard's ARGB headers.
     pub fn resize(&mut self, part: usize, zone: usize, leds: u32) -> Res<()> {
         let z = self.controllers.get(part).and_then(|c| c.zones.get(zone));
-        let z = z.ok_or_else(|| ApiError::invalid("Esta zona não existe mais."))?;
+        let z = z.ok_or_else(|| ApiError::invalid(msg::rgb_zone_gone()))?;
         if z.min == z.max || !(z.min..=z.max).contains(&leds) {
-            return Err(ApiError::invalid(format!("Esta zona aceita de {} a {} LEDs.", z.min, z.max)));
+            return Err(ApiError::invalid(msg::rgb_zone_size(z.min, z.max)));
         }
-        log::add(Source::Openrgb, format!("RESIZEZONE {}: zona \"{}\" com {leds} LEDs", self.parts[part].name, z.name));
+        log::add(Source::Openrgb, msg::rgb_log_resize(&self.parts[part].name, &z.name, leds));
         let mut b = vec![];
         put(&mut b, zone as u32);
         put(&mut b, leds);
@@ -597,23 +594,14 @@ impl OpenRgb {
             let base = format!("openrgb:{}:{place}", c.name);
             let same = self.parts.iter().filter(|p| p.key == base || p.key.starts_with(&format!("{base}#"))).count();
             let key = if same == 0 { base } else { format!("{base}#{}", same + 1) };
-            log::add(
-                Source::Openrgb,
-                format!(
-                    "Componente {}: {}, {} LEDs, {} modos",
-                    self.parts.len(),
-                    c.name,
-                    c.colors.len(),
-                    c.modes.len()
-                ),
-            );
+            log::add(Source::Openrgb, msg::rgb_log_modes(self.parts.len(), &c.name, c.colors.len(), c.modes.len()));
             self.parts.push(c.part(key));
         }
         self.now = vec![Now::Untouched; self.parts.len()];
         Ok(())
     }
 
-    /// Guarda o estado original em disco antes da primeira alteração.
+    /// Stores the original state on disk before the first change.
     fn remember(&mut self, part: usize) -> Res<()> {
         let key = &self.parts[part].key;
         let c = &self.controllers[part];
@@ -635,7 +623,7 @@ impl OpenRgb {
         } else {
             write_json(&self.file, &self.originals)
         };
-        r.map_err(|e| ApiError::from(e).context("O estado original das luzes não foi salvo"))
+        r.map_err(|e| ApiError::from(e).context(msg::rgb_original_not_saved()))
     }
 }
 
@@ -655,16 +643,17 @@ impl Link for OpenRgb {
                 let mut m = c.modes[i].clone();
                 m.color_mode = COLOR_PER_LED;
                 if m.has(HAS_BRIGHTNESS) {
-                    // O brilho escolhido já está nas cores.
+                    // The chosen brightness is already in the colors.
                     m.brightness = m.brightness_range.1;
                 }
-                log::add(Source::Openrgb, format!("UPDATEMODE {}: \"{}\"", self.parts[part].name, m.name));
+                let line = format!("UPDATEMODE {}: \"{}\"", self.parts[part].name, m.name);
+                log::add(Source::Openrgb, Text::Plain(line));
                 self.client.set_mode(part, i, &m)?;
                 self.now[part] = Now::PerLed;
             }
             return self.client.set_leds(part, colors.iter().map(|c| c.bgr()));
         }
-        let i = c.single().ok_or_else(|| ApiError::unsupported("Este componente não aceita cor pelo OpenRGB."))?;
+        let i = c.single().ok_or_else(|| ApiError::unsupported(msg::openrgb_no_color()))?;
         let look = Look { color: Rgb::average(colors).unwrap_or_default(), brightness: 100, ..Default::default() };
         let m = c.modes[i].dressed(&look);
         self.client.set_mode(part, i, &m)?;
@@ -676,7 +665,7 @@ impl Link for OpenRgb {
         let Some(i) = self.controllers[part].native(look.effect) else { return Ok(false) };
         self.remember(part)?;
         let m = self.controllers[part].modes[i].dressed(look);
-        log::add(Source::Openrgb, format!("UPDATEMODE {}: \"{}\" do componente", self.parts[part].name, m.name));
+        log::add(Source::Openrgb, msg::rgb_log_native(&self.parts[part].name, &m.name));
         self.client.set_mode(part, i, &m)?;
         if m.color_mode == COLOR_PER_LED {
             let n = self.controllers[part].colors.len();
@@ -689,14 +678,14 @@ impl Link for OpenRgb {
     fn release(&mut self, part: usize) -> Res<()> {
         let key = self.parts[part].key.clone();
         let Some(o) = self.originals.get(&key).cloned() else { return Ok(()) };
-        // Uma atualização do OpenRGB pode ter mudado a ordem dos modos.
+        // An OpenRGB update may have changed the order of the modes.
         let c = &self.controllers[part];
         let i = match c.modes.get(o.mode) {
             Some(m) if m.name == o.data.name => Some(o.mode),
             _ => c.modes.iter().position(|m| m.name == o.data.name),
         };
         if let Some(i) = i {
-            log::add(Source::Openrgb, format!("UPDATEMODE {}: de volta a \"{}\"", self.parts[part].name, o.data.name));
+            log::add(Source::Openrgb, msg::rgb_log_back(&self.parts[part].name, &o.data.name));
             self.client.set_mode(part, i, &o.data)?;
             if o.data.color_mode == COLOR_PER_LED {
                 self.client.set_leds(part, o.colors_for(&c.zones, c.colors.len()).into_iter())?;
@@ -711,7 +700,7 @@ impl Link for OpenRgb {
         if !self.client.poll()? {
             return Ok(false);
         }
-        log::add(Source::Openrgb, "DEVICE_LIST_UPDATED: a lista de componentes mudou.");
+        log::add(Source::Openrgb, msg::rgb_log_list());
         self.refresh()?;
         Ok(true)
     }

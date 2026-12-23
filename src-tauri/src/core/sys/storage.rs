@@ -1,13 +1,16 @@
-//! Discos físicos, volumes e S.M.A.R.T.
+//! Physical drives, volumes and S.M.A.R.T.
 //!
-//! Identificação, temperatura e log de saúde NVMe usam `IOCTL_STORAGE_QUERY_PROPERTY`, que dispensa Admin.
-//! Os atributos SATA (`SMART_RCV_DRIVE_DATA`) exigem abrir o disco para leitura e gravação, ou seja, Admin.
+//! Identification, temperature and the NVMe health log use `IOCTL_STORAGE_QUERY_PROPERTY`, which doesn't need
+//! Administrator. The SATA attributes (`SMART_RCV_DRIVE_DATA`) require opening the drive for reading and writing, which
+//! means Administrator.
 
 use super::devices;
 use crate::core::error::Res;
+use crate::core::fmt::num;
 use crate::core::value::SensorValue;
 use crate::core::win::{bytes_of, from_wide, ioctl, read_pod, wide, Handle};
 use crate::core::wmi::{RowExt, Wmi};
+use crate::i18n::{msg, Key, Text};
 use serde::Serialize;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
@@ -32,13 +35,13 @@ pub struct PhysicalDisk {
     pub firmware: Option<String>,
     /// NVMe, SATA, USB...
     pub bus: String,
-    /// `ssd`, `hdd` ou `unknown`
+    /// `ssd`, `hdd` or `unknown`
     pub media: &'static str,
     pub size: u64,
     pub removable: bool,
     pub letters: Vec<String>,
     pub link: Option<PcieLink>,
-    /// Disco de onde o Windows inicia.
+    /// Drive that Windows starts from.
     pub system: bool,
 }
 
@@ -80,7 +83,7 @@ pub enum Health {
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Attr {
     pub id: u8,
-    pub name: &'static str,
+    pub name: Key,
     pub current: u8,
     pub worst: u8,
     pub threshold: u8,
@@ -91,8 +94,8 @@ pub struct Attr {
 #[serde(rename_all = "camelCase")]
 pub struct Smart {
     pub status: Health,
-    pub reasons: Vec<String>,
-    /// 100 − desgaste informado pelo próprio disco.
+    pub reasons: Vec<Text>,
+    /// 100 − wear reported by the drive itself.
     pub life_pct: SensorValue,
     pub temp: SensorValue,
     pub hours: SensorValue,
@@ -103,7 +106,7 @@ pub struct Smart {
     pub unsafe_shutdowns: SensorValue,
     pub spare_pct: SensorValue,
     pub attrs: Vec<Attr>,
-    pub source: &'static str,
+    pub source: Option<Text>,
 }
 
 impl Smart {
@@ -121,7 +124,7 @@ impl Smart {
             unsafe_shutdowns: v.clone(),
             spare_pct: v,
             attrs: vec![],
-            source: "",
+            source: None,
         }
     }
 }
@@ -135,12 +138,12 @@ fn query(h: &Handle, prop: STORAGE_PROPERTY_ID, extra: &[u8], out: &mut [u8]) ->
     q.extend(prop.0.to_le_bytes());
     q.extend(PropertyStandardQuery.0.to_le_bytes());
     q.extend(extra);
-    // O driver exige ao menos sizeof(STORAGE_PROPERTY_QUERY).
+    // The driver requires at least sizeof(STORAGE_PROPERTY_QUERY).
     q.resize(q.len().max(std::mem::size_of::<STORAGE_PROPERTY_QUERY>()), 0);
     ioctl(h, IOCTL_STORAGE_QUERY_PROPERTY, &q, out).ok()
 }
 
-/// Letras e discos físicos presentes agora.
+/// Letters and physical drives present right now.
 pub fn physical_disks() -> Vec<PhysicalDisk> {
     let vols = volumes();
     let nodes: Vec<(u32, String)> = devices::interfaces(&GUID_DEVINTERFACE_DISK)
@@ -149,7 +152,7 @@ pub fn physical_disks() -> Vec<PhysicalDisk> {
         .collect();
     let mut idx: Vec<u32> = nodes.iter().map(|n| n.0).collect();
     if idx.is_empty() {
-        // Sem a lista PnP (Wine, drivers antigos), testa os primeiros números.
+        // Without the PnP list (Wine, old drivers), tries the first numbers.
         idx = (0..32).collect();
     }
     idx.sort_unstable();
@@ -173,7 +176,7 @@ fn device_number(h: &Handle) -> Option<u32> {
     (n != u32::MAX).then_some(n)
 }
 
-/// Sobe a árvore do disco até a controladora PCIe (só existe em NVMe).
+/// Goes up the drive's tree to the PCIe controller (only exists on NVMe).
 fn link_of(instance_id: &str) -> Option<PcieLink> {
     let mut dev = devices::locate(instance_id, false)?;
     for _ in 0..3 {
@@ -234,7 +237,7 @@ fn parse_descriptor(b: &[u8], index: u32) -> Option<PhysicalDisk> {
     };
     let bus = STORAGE_BUS_TYPE(read_pod::<i32>(b, 28)?);
     let vendor = text(12).filter(|v| !v.eq_ignore_ascii_case("nvme") && !v.eq_ignore_ascii_case("ata"));
-    let product = text(16).unwrap_or_else(|| "Disco sem nome".into());
+    let product = text(16).unwrap_or_else(|| msg::disk_unnamed().to_string());
     Some(PhysicalDisk {
         index,
         model: match vendor {
@@ -249,7 +252,7 @@ fn parse_descriptor(b: &[u8], index: u32) -> Option<PhysicalDisk> {
     })
 }
 
-/// Drivers ATA antigos entregam o serial em hexadecimal com os bytes trocados aos pares.
+/// Old ATA drivers deliver the serial in hexadecimal with the bytes swapped in pairs.
 fn decode_serial(s: &str) -> String {
     let hex = s.len() >= 32 && s.len().is_multiple_of(4) && s.bytes().all(|c| c.is_ascii_hexdigit());
     if !hex {
@@ -275,9 +278,9 @@ fn bus_name(b: STORAGE_BUS_TYPE) -> String {
         BusTypeSd => "SD",
         BusTypeMmc => "eMMC",
         BusTypeVirtual | BusTypeFileBackedVirtual => "Virtual",
-        BusTypeSpaces => "Espaços de Armazenamento",
+        BusTypeSpaces => "Storage Spaces",
         BusTypeUfs => "UFS",
-        _ => "Outro",
+        _ => "Other",
     }
     .into()
 }
@@ -305,7 +308,7 @@ pub fn volumes() -> Vec<Volume> {
                 letter: letter.clone(),
                 ..Default::default()
             };
-            // Unidades de rede podem demorar para responder: só a letra é listada.
+            // Network drives may take long to answer: only the letter is listed.
             if kind == "network" {
                 return Some(v);
             }
@@ -322,15 +325,15 @@ pub fn volumes() -> Vec<Volume> {
         .collect()
 }
 
-/// Lê a saúde do disco pela melhor fonte disponível.
+/// Reads the health of the drive from the best source available.
 pub fn smart(d: &PhysicalDisk, elevated: bool, wmi: &Wmi) -> Smart {
     let Ok(h) = devices::open_query(&drive_path(d.index)) else {
-        return Smart::blank(SensorValue::unavailable("não foi possível abrir o disco"));
+        return Smart::blank(SensorValue::unavailable(msg::smart_not_opened()));
     };
     let mut s = if d.bus == "NVMe" {
         nvme_log(&h).map(|l| parse_nvme(&l)).unwrap_or_else(|| {
             Smart::blank(if elevated {
-                SensorValue::unavailable("o driver NVMe não respondeu ao log de saúde")
+                SensorValue::unavailable(msg::smart_no_nvme())
             } else {
                 SensorValue::RequiresAdmin
             })
@@ -338,7 +341,7 @@ pub fn smart(d: &PhysicalDisk, elevated: bool, wmi: &Wmi) -> Smart {
     } else if elevated {
         match ata_smart(d.index) {
             Ok((data, th)) => parse_ata(&data, &th, &d.model, d.media),
-            // Pontes USB raramente repassam S.M.A.R.T.
+            // USB bridges rarely pass S.M.A.R.T. along.
             Err(_) => Smart::blank(SensorValue::Unsupported),
         }
     } else if matches!(d.bus.as_str(), "SATA" | "ATA" | "RAID") {
@@ -355,7 +358,7 @@ pub fn smart(d: &PhysicalDisk, elevated: bool, wmi: &Wmi) -> Smart {
         if let Some((h, why)) = windows_health(d.index, wmi) {
             s.status = h;
             s.reasons = why;
-            s.source = "Windows (resumo)";
+            s.source = Some(Key::smart_source_windows.into());
         }
     }
     s
@@ -380,7 +383,7 @@ fn nvme_log(h: &Handle) -> Option<Vec<u8>> {
             let len = read_pod::<u32>(&out, 8 + 20)? as usize;
             if len >= 512 && off + 512 <= out.len() {
                 let log = out[off..off + 512].to_vec();
-                // Um log todo zerado significa que o driver aceitou o pedido sem responder.
+                // A log full of zeros means that the driver accepted the request without answering it.
                 if log.iter().any(|b| *b != 0) {
                     return Some(log);
                 }
@@ -394,7 +397,7 @@ fn u128_at(b: &[u8], o: usize) -> f64 {
     read_pod::<u128>(b, o).unwrap_or(0) as f64
 }
 
-/// Página de log 0x02 (SMART / Health Information) da especificação NVMe.
+/// Log page 0x02 (SMART / Health Information) of the NVMe specification.
 pub fn parse_nvme(b: &[u8]) -> Smart {
     let v = SensorValue::of;
     let warn = b[0];
@@ -402,39 +405,36 @@ pub fn parse_nvme(b: &[u8]) -> Smart {
     let (spare, spare_min, used) = (b[3], b[4], b[5]);
     let media = u128_at(b, 160);
     let mut s = Smart::blank(SensorValue::Unsupported);
-    s.source = "NVMe (log de saúde)";
+    s.source = Some(Key::smart_source_nvme.into());
     s.life_pct = v((100.0 - used as f64).max(0.0));
     s.temp = if kelvin > 200.0 { v(kelvin - 273.15).map(f64::round) } else { SensorValue::Unsupported };
     s.hours = v(u128_at(b, 128));
     s.cycles = v(u128_at(b, 112));
-    // Cada unidade equivale a 1000 blocos de 512 bytes.
+    // Each unit equals 1000 blocks of 512 bytes.
     s.read = v(u128_at(b, 32) * 512_000.0);
     s.written = v(u128_at(b, 48) * 512_000.0);
     s.errors = v(media);
     s.unsafe_shutdowns = v(u128_at(b, 144));
     s.spare_pct = v(spare as f64);
-    let mut crit = |c: bool, m: &str| {
+    let mut crit = |c: bool, m: Key| {
         if c {
             s.reasons.push(m.into());
         }
         c
     };
     let critical = [
-        crit(warn & 0x01 != 0, "Blocos de reserva abaixo do mínimo"),
-        crit(warn & 0x04 != 0, "Confiabilidade reduzida por erros de mídia"),
-        crit(warn & 0x08 != 0, "O disco entrou em modo somente leitura"),
-        crit(warn & 0x10 != 0, "Falha no circuito de proteção contra queda de energia"),
-        crit(used >= 100, "Vida útil estimada pelo fabricante esgotada"),
+        crit(warn & 0x01 != 0, Key::smart_spare_low),
+        crit(warn & 0x04 != 0, Key::smart_unreliable),
+        crit(warn & 0x08 != 0, Key::smart_read_only),
+        crit(warn & 0x10 != 0, Key::smart_power_backup),
+        crit(used >= 100, Key::smart_life_over),
     ]
     .contains(&true);
     let warning = [
-        crit(warn & 0x02 != 0, "Temperatura fora da faixa recomendada"),
-        crit((80..100).contains(&used), "Desgaste acima de 80%"),
-        crit(media > 0.0, "O disco registrou erros de mídia"),
-        crit(
-            spare_min > 0 && spare <= spare_min.saturating_add(5) && warn & 1 == 0,
-            "Blocos de reserva perto do mínimo",
-        ),
+        crit(warn & 0x02 != 0, Key::smart_temperature),
+        crit((80..100).contains(&used), Key::smart_worn),
+        crit(media > 0.0, Key::smart_media_errors),
+        crit(spare_min > 0 && spare <= spare_min.saturating_add(5) && warn & 1 == 0, Key::smart_spare_near),
     ]
     .contains(&true);
     s.status = if critical {
@@ -473,51 +473,51 @@ fn ata_smart(index: u32) -> Res<(Vec<u8>, Vec<u8>)> {
     Ok((data, read(0xD1).unwrap_or_default()))
 }
 
-fn attr_name(id: u8) -> &'static str {
+fn attr_name(id: u8) -> Key {
     match id {
-        1 => "Taxa de erros de leitura",
-        3 => "Tempo de partida do motor",
-        4 => "Partidas e paradas",
-        5 => "Setores realocados",
-        7 => "Taxa de erros de busca",
-        9 => "Horas ligado",
-        10 => "Novas tentativas de partida",
-        12 => "Ciclos de energia",
-        170 => "Blocos de reserva",
-        171 => "Falhas de gravação",
-        172 => "Falhas de apagamento",
-        173 | 177 => "Nivelamento de desgaste",
-        174 | 192 => "Desligamentos inesperados",
-        175 | 180 => "Blocos reservados",
-        179 => "Blocos reservados usados",
-        181 => "Falhas de programação",
-        182 => "Falhas de apagamento",
-        183 => "Blocos ruins em uso",
-        184 => "Erros ponta a ponta",
-        187 => "Erros não corrigíveis relatados",
-        188 => "Comandos expirados",
-        190 | 194 => "Temperatura",
-        193 => "Ciclos de estacionamento",
-        195 => "Erros corrigidos por ECC",
-        196 => "Eventos de realocação",
-        197 => "Setores pendentes",
-        198 => "Setores não corrigíveis",
-        199 => "Erros CRC do cabo",
-        202 => "Vida útil restante",
-        231 => "Vida útil do SSD",
-        232 => "Reserva disponível",
-        233 => "Desgaste da mídia",
-        241 => "Total gravado",
-        242 => "Total lido",
-        246 => "Total gravado (setores)",
-        _ => "Atributo do fabricante",
+        1 => Key::smart_attr_1,
+        3 => Key::smart_attr_3,
+        4 => Key::smart_attr_4,
+        5 => Key::smart_attr_5,
+        7 => Key::smart_attr_7,
+        9 => Key::smart_attr_9,
+        10 => Key::smart_attr_10,
+        12 => Key::smart_attr_12,
+        170 => Key::smart_attr_170,
+        171 => Key::smart_attr_171,
+        172 => Key::smart_attr_172,
+        173 | 177 => Key::smart_attr_173,
+        174 | 192 => Key::smart_attr_174,
+        175 | 180 => Key::smart_attr_175,
+        179 => Key::smart_attr_179,
+        181 => Key::smart_attr_181,
+        182 => Key::smart_attr_172,
+        183 => Key::smart_attr_183,
+        184 => Key::smart_attr_184,
+        187 => Key::smart_attr_187,
+        188 => Key::smart_attr_188,
+        190 | 194 => Key::smart_attr_190,
+        193 => Key::smart_attr_193,
+        195 => Key::smart_attr_195,
+        196 => Key::smart_attr_196,
+        197 => Key::smart_attr_197,
+        198 => Key::smart_attr_198,
+        199 => Key::smart_attr_199,
+        202 => Key::smart_attr_202,
+        231 => Key::smart_attr_231,
+        232 => Key::smart_attr_232,
+        233 => Key::smart_attr_233,
+        241 => Key::smart_attr_241,
+        242 => Key::smart_attr_242,
+        246 => Key::smart_attr_246,
+        _ => Key::smart_attr_other,
     }
 }
 
-/// Atributos S.M.A.R.T. ATA. `th` traz os limites do fabricante (pode vir vazio).
+/// ATA S.M.A.R.T. attributes. `th` holds the manufacturer's limits (it may come empty).
 pub fn parse_ata(d: &[u8], th: &[u8], model: &str, media: &str) -> Smart {
     let mut s = Smart::blank(SensorValue::Unsupported);
-    s.source = "S.M.A.R.T. ATA";
+    s.source = Some(Text::plain("S.M.A.R.T. ATA"));
     let limit =
         |id: u8| (0..30).map(|i| 2 + i * 12).find(|o| th.get(*o) == Some(&id)).and_then(|o| th.get(o + 1).copied());
     for i in 0..30 {
@@ -555,7 +555,7 @@ pub fn parse_ata(d: &[u8], th: &[u8], model: &str, media: &str) -> Smart {
     let realloc = raw32(5).unwrap_or(0.0);
     s.errors = opt(raw32(198).or(raw32(187)));
     if media != "hdd" {
-        // Valor normalizado (100 = novo). A ordem segue do atributo mais específico ao mais genérico.
+        // Normalized value (100 = new). The order goes from the most specific attribute to the most generic one.
         s.life_pct = opt([231, 202, 233, 177, 173]
             .iter()
             .find_map(|id| get(*id))
@@ -571,31 +571,28 @@ pub fn parse_ata(d: &[u8], th: &[u8], model: &str, media: &str) -> Smart {
         }
         (None, None) => {
             if let Some(a) = get(241) {
-                s.written = SensorValue::unavailable(format!(
-                    "o fabricante não documenta a unidade deste contador (valor bruto {})",
-                    a.raw
-                ));
+                s.written = SensorValue::unavailable(msg::smart_unknown_unit(a.raw));
             }
         }
     }
     let failing = attrs.iter().any(|a| a.threshold > 0 && a.current > 0 && a.current <= a.threshold);
     let life = s.life_pct.get().unwrap_or(100.0);
-    let mut why = |c: bool, m: String| {
+    let mut why = |c: bool, m: Text| {
         if c {
             s.reasons.push(m);
         }
         c
     };
     let critical = [
-        why(failing, "Um atributo passou do limite de falha definido pelo fabricante".into()),
-        why(uncorr > 0.0, format!("{uncorr:.0} erros de leitura não corrigíveis")),
-        why(life <= 0.0, "Vida útil estimada pelo fabricante esgotada".into()),
+        why(failing, msg::smart_failing()),
+        why(uncorr > 0.0, msg::smart_uncorrectable(num(uncorr, 0))),
+        why(life <= 0.0, msg::smart_life_over()),
     ]
     .contains(&true);
     let warning = [
-        why(pending > 0.0, format!("{pending:.0} setores pendentes de realocação")),
-        why(realloc > 0.0, format!("{realloc:.0} setores realocados")),
-        why(life > 0.0 && life < 20.0, "Desgaste acima de 80%".into()),
+        why(pending > 0.0, msg::smart_pending(num(pending, 0))),
+        why(realloc > 0.0, msg::smart_reallocated(num(realloc, 0))),
+        why(life > 0.0 && life < 20.0, msg::smart_worn()),
     ]
     .contains(&true);
     s.status = if critical {
@@ -608,7 +605,7 @@ pub fn parse_ata(d: &[u8], th: &[u8], model: &str, media: &str) -> Smart {
     s
 }
 
-/// Tamanho, em bytes, de cada unidade dos contadores 241/242. `None` quando não é documentado.
+/// Size, in bytes, of each unit of counters 241/242. `None` when it isn't documented.
 fn host_unit(model: &str) -> Option<f64> {
     let m = model.to_uppercase();
     let has = |l: &[&str]| l.iter().any(|x| m.contains(x));
@@ -627,21 +624,21 @@ fn temperature(h: &Handle) -> Option<f64> {
     let mut out = [0u8; 256];
     let n = query(h, StorageDeviceTemperatureProperty, &[], &mut out)?;
     let count = read_pod::<u16>(&out, 12)? as usize;
-    // Cabeçalho de 24 bytes seguido de blocos de 16; o primeiro sensor é o composto.
+    // 24-byte header followed by blocks of 16; the first sensor is the composite one.
     (count > 0 && n >= 40)
         .then(|| read_pod::<i16>(&out, 26).map(f64::from))
         .flatten()
         .filter(|t| *t > 0.0 && *t < 120.0)
 }
 
-/// Resumo de saúde do próprio Windows: não traz números, mas existe sem Admin.
-fn windows_health(index: u32, wmi: &Wmi) -> Option<(Health, Vec<String>)> {
+/// Windows' own health summary: it has no numbers, but it exists without Administrator.
+fn windows_health(index: u32, wmi: &Wmi) -> Option<(Health, Vec<Text>)> {
     let q = format!("SELECT HealthStatus FROM MSFT_PhysicalDisk WHERE DeviceId='{index}'");
     let r = wmi.query(r"ROOT\Microsoft\Windows\Storage", &q).ok()?;
     match r.first()?.int("HealthStatus")? {
         0 => Some((Health::Healthy, vec![])),
-        1 => Some((Health::Warning, vec!["O Windows classifica este disco como em alerta".into()])),
-        2 => Some((Health::Critical, vec!["O Windows classifica este disco como não íntegro".into()])),
+        1 => Some((Health::Warning, vec![msg::smart_windows_warning()])),
+        2 => Some((Health::Critical, vec![msg::smart_windows_unhealthy()])),
         _ => None,
     }
 }
@@ -663,7 +660,7 @@ mod tests {
     }
 
     #[test]
-    fn nvme_saudavel() {
+    fn healthy_nvme() {
         let s = nvme(|_| {});
         assert_eq!(s.status, Health::Healthy);
         assert_eq!(s.life_pct, SensorValue::of(97.0));
@@ -674,7 +671,7 @@ mod tests {
     }
 
     #[test]
-    fn nvme_com_problemas() {
+    fn nvme_with_problems() {
         let s = nvme(|b| b[5] = 85);
         assert_eq!(s.status, Health::Warning);
         let s = nvme(|b| b[0] = 0x08);
@@ -697,7 +694,7 @@ mod tests {
     }
 
     #[test]
-    fn ata_ssd_e_hd() {
+    fn ata_ssd_and_hdd() {
         let d = ata(&[(9, 99, 4000), (194, 60, 0x0014_0000_0028), (177, 92, 80), (241, 99, 1 << 31), (5, 100, 0)]);
         let s = parse_ata(&d, &[], "Samsung SSD 860 EVO", "ssd");
         assert_eq!(s.status, Health::Healthy);
@@ -712,7 +709,7 @@ mod tests {
     }
 
     #[test]
-    fn ata_limite_do_fabricante() {
+    fn ata_limit_of_the_manufacturer() {
         let d = ata(&[(5, 10, 900)]);
         let mut th = vec![0u8; 512];
         th[2] = 5;
@@ -721,20 +718,20 @@ mod tests {
     }
 
     #[test]
-    fn unidade_desconhecida_nao_vira_numero() {
+    fn an_unknown_unit_does_not_become_a_number() {
         let s = parse_ata(&ata(&[(241, 100, 77)]), &[], "XPTO GENERICO", "ssd");
         assert!(matches!(s.written, SensorValue::Unavailable(ref m) if m.contains("77")));
     }
 
     #[test]
-    fn serial_ata_trocado() {
+    fn swapped_ata_serial() {
         let hex: String = "BADC".bytes().chain([b' '; 12]).map(|b| format!("{b:02X}")).collect();
         assert_eq!(decode_serial(&hex), "ABCD");
         assert_eq!(decode_serial("50026B7282A1B2C3"), "50026B7282A1B2C3");
     }
 
     #[test]
-    fn volumes_reais() {
+    fn real_volumes() {
         let v = volumes();
         assert!(v.iter().any(|v| v.letter == "C:"));
         assert!(v.iter().all(|v| v.free <= v.total));

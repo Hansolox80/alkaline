@@ -1,12 +1,13 @@
-//! Sensores expostos pelo firmware do fabricante do PC, sem driver adicional.
+//! Sensors exposed by the firmware of the PC manufacturer, without an additional driver.
 //!
-//! Alienware / Dell G: classe WMI `AWCCWmiMethodFunction` (Admin). Operações conforme a documentação
-//! do driver `alienware-wmi` do Linux.
+//! Alienware / Dell G: WMI class `AWCCWmiMethodFunction` (Administrator). Operations follow the documentation of
+//! Linux's `alienware-wmi` driver.
 
 use super::{HardwareSensorProvider, Kind, ProviderState, ProviderStatus, Reading};
 use crate::core::error::{ApiError, Res};
 use crate::core::value::SensorValue;
 use crate::core::wmi::{Arg, RowExt, Wmi};
+use crate::i18n::{msg, Text};
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -41,56 +42,54 @@ pub struct Vendor {
     interval_ms: Arc<AtomicU64>,
 }
 
-fn fan_name(id: u8) -> String {
+fn fan_name(id: u8) -> Text {
     match id {
-        0x32 => "Ventoinha da CPU".into(),
-        0x33 => "Ventoinha da GPU".into(),
-        0x34 => "Ventoinha PCI".into(),
-        0x35 => "Ventoinha central".into(),
-        0x36 => "Ventoinha superior".into(),
-        0x37 => "Ventoinha lateral".into(),
-        0x3A => "Ventoinha frontal".into(),
-        0x3B => "Ventoinha da CPU 2".into(),
-        0x3C => "Ventoinha da GPU 2".into(),
-        _ => format!("Ventoinha 0x{id:02X}"),
+        0x32 => msg::vendor_fan_cpu(),
+        0x33 => msg::vendor_fan_gpu(),
+        0x34 => msg::vendor_fan_pci(),
+        0x35 => msg::vendor_fan_middle(),
+        0x36 => msg::vendor_fan_top(),
+        0x37 => msg::vendor_fan_side(),
+        0x3A => msg::vendor_fan_front(),
+        0x3B => msg::vendor_fan_cpu2(),
+        0x3C => msg::vendor_fan_gpu2(),
+        _ => msg::vendor_fan_other(format!("{:02X}", id)),
     }
 }
 
-fn temp_name(id: u8) -> String {
+fn temp_name(id: u8) -> Text {
     match id {
-        TEMP_CPU => "CPU".into(),
-        0x03 => "Frontal".into(),
-        TEMP_GPU => "GPU".into(),
-        _ => format!("Sensor 0x{id:02X}"),
+        TEMP_CPU => Text::plain("CPU"),
+        0x03 => msg::vendor_front(),
+        TEMP_GPU => Text::plain("GPU"),
+        _ => msg::vendor_sensor(format!("{:02X}", id)),
     }
 }
 
-/// Empacota operação e argumentos no `uint32` que o firmware espera.
+/// Packs the operation and its arguments into the `uint32` that the firmware expects.
 fn pack(op: u8, a: u8, b: u8) -> u32 {
     op as u32 | (a as u32) << 8 | (b as u32) << 16
 }
 
 fn call(wmi: &Wmi, path: &str, method: &str, arg: u32) -> Res<u32> {
     let r = wmi.exec(NS, path, CLASS, method, vec![("arg2", Arg::U32(arg))])?;
-    // Alguns provedores devolvem uint32 como inteiro com sinal.
-    let v = r.num("argr").ok_or_else(|| ApiError::unsupported("Sem resposta do firmware"))? as i64 as u32;
+    // Some providers return uint32 as a signed integer.
+    let v = r.num("argr").ok_or_else(|| ApiError::unsupported(msg::vendor_no_answer()))? as i64 as u32;
     if v >= 0xFFFF_FFFE {
-        return Err(ApiError::unsupported("O firmware recusou a operação"));
+        return Err(ApiError::unsupported(msg::vendor_refused()));
     }
     Ok(v)
 }
 
 fn discover(wmi: &Wmi) -> Res<Layout> {
     let rows = wmi.query(NS, &format!("SELECT * FROM {CLASS}"))?;
-    let path = rows
-        .first()
-        .and_then(|r| r.text("__PATH"))
-        .ok_or_else(|| ApiError::unsupported("Interface Alienware ausente"))?;
+    let path =
+        rows.first().and_then(|r| r.text("__PATH")).ok_or_else(|| ApiError::unsupported(msg::vendor_no_interface()))?;
     let info = |op, a| call(wmi, &path, "Thermal_Information", pack(op, a, 0));
     let d = info(0x02, 0)?;
     let (nf, nt) = ((d & 0xFF) as u8, (d >> 8 & 0xFF) as u8);
     if nf as u32 + nt as u32 > 32 {
-        return Err(ApiError::unsupported("Descrição térmica inválida"));
+        return Err(ApiError::unsupported(msg::vendor_bad_thermal()));
     }
     let ids: Vec<u8> = (0..nf + nt).filter_map(|i| info(0x03, i).ok().map(|v| v as u8)).collect();
     let nf = (nf as usize).min(ids.len());
@@ -110,28 +109,28 @@ fn read(wmi: &Wmi, l: &Layout) -> Vec<Reading> {
     let mut out = vec![];
     for t in &l.temps {
         let v = val(info(0x04, *t));
-        // 0 °C é a resposta de sensores desligados (por exemplo, GPU em repouso).
-        let v = if v.get() == Some(0.0) { SensorValue::unavailable("sensor em repouso") } else { v };
-        out.push(Reading::new(format!("awcc/temp/{t:02x}"), HW, temp_name(*t), Kind::Temperature, v, SRC));
+        // 0 °C is the answer of sensors that are off (a sleeping GPU, for example).
+        let v = if v.get() == Some(0.0) { SensorValue::unavailable(msg::vendor_sensor_asleep()) } else { v };
+        out.push(Reading::new(format!("awcc/temp/{t:02x}"), Text::plain(HW), temp_name(*t), Kind::Temperature, v, SRC));
     }
     for (f, max) in &l.fans {
         let rpm = val(info(0x05, *f));
         if *max > 0.0 {
             out.push(Reading::new(
                 format!("awcc/fanpct/{f:02x}"),
-                HW,
+                Text::plain(HW),
                 fan_name(*f),
                 Kind::Control,
                 rpm.clone().map(|r| (r / max * 100.0).min(100.0)),
                 SRC,
             ));
         }
-        out.push(Reading::new(format!("awcc/fan/{f:02x}"), HW, fan_name(*f), Kind::Fan, rpm, SRC));
+        out.push(Reading::new(format!("awcc/fan/{f:02x}"), Text::plain(HW), fan_name(*f), Kind::Fan, rpm, SRC));
     }
     out
 }
 
-/// Zera o impulso de todas as ventoinhas, deixando só a curva do firmware. Não depende de o provedor estar ativo.
+/// Zeroes the boost of every fan, leaving only the firmware's curve. It doesn't depend on the provider being active.
 pub fn release_boost(wmi: &Wmi) -> Res<()> {
     let l = discover(wmi)?;
     for (f, _) in &l.fans {
@@ -177,7 +176,7 @@ impl Vendor {
         v
     }
 
-    /// Na bandeja as leituras de firmware ficam mais espaçadas.
+    /// In the tray, the firmware readings are further apart.
     pub fn set_interval(&self, ms: u64) {
         self.interval_ms.store(ms.max(1000), Ordering::Relaxed);
     }
@@ -191,8 +190,8 @@ impl Vendor {
         self.shared.lock().readings.iter().find(|r| r.id == key).and_then(|r| r.value.get())
     }
 
-    /// Ventoinhas cujo impulso pode ser controlado: `(id, nome)`.
-    pub fn controls(&self) -> Vec<(String, String)> {
+    /// Fans whose boost can be controlled: `(id, name)`.
+    pub fn controls(&self) -> Vec<(String, Text)> {
         self.layout
             .lock()
             .as_ref()
@@ -200,19 +199,19 @@ impl Vendor {
             .unwrap_or_default()
     }
 
-    /// Impulso de 0 a 100%, somado à curva automática do firmware: nunca deixa a ventoinha mais lenta que o automático.
+    /// Boost from 0 to 100%, added to the firmware's automatic curve: it never makes the fan slower than automatic.
     pub fn set_boost(&self, id: &str, percent: f64) -> Res<()> {
         let fan = id
             .strip_prefix("awcc/")
             .and_then(|h| u8::from_str_radix(h, 16).ok())
-            .ok_or_else(|| ApiError::invalid("Ventoinha inválida"))?;
+            .ok_or_else(|| ApiError::invalid(msg::vendor_bad_fan()))?;
         let path = self
             .layout
             .lock()
             .as_ref()
             .filter(|l| l.fans.iter().any(|f| f.0 == fan))
             .map(|l| l.path.clone())
-            .ok_or_else(|| ApiError::unsupported("Ventoinha não encontrada"))?;
+            .ok_or_else(|| ApiError::unsupported(msg::vendor_no_fan()))?;
         let boost = (percent.clamp(0.0, 100.0) / 100.0 * 255.0).round() as u8;
         call(&self.wmi, &path, "Thermal_Control", pack(0x02, fan, boost)).map(|_| ())
     }
@@ -229,12 +228,12 @@ impl HardwareSensorProvider for Vendor {
         let s = self.shared.lock().state;
         ProviderStatus {
             id: "vendor",
-            name: "Firmware do fabricante (Alienware)",
+            name: msg::vendor_name(),
             state: s.unwrap_or(ProviderState::NotPresent),
             detail: match s {
-                Some(ProviderState::Active) => "Temperaturas e ventoinhas lidas direto do firmware.".into(),
-                Some(ProviderState::RequiresAdmin) => "Em PCs Alienware, exige o modo completo.".into(),
-                _ => "Este PC não expõe a interface de sensores da Alienware.".into(),
+                Some(ProviderState::Active) => msg::vendor_active(),
+                Some(ProviderState::RequiresAdmin) => msg::vendor_needs_admin(),
+                _ => msg::vendor_absent(),
             },
         }
     }
@@ -249,10 +248,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn empacota_argumentos() {
+    fn packs_the_arguments() {
         assert_eq!(pack(0x05, 0x32, 0), 0x3205);
         assert_eq!(pack(0x02, 0x33, 0xFF), 0xFF3302);
-        assert_eq!(fan_name(0x33), "Ventoinha da GPU");
+        assert_eq!(fan_name(0x33), "GPU fan");
         assert_eq!(temp_name(0x20), "Sensor 0x20");
     }
 }

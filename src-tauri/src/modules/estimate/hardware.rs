@@ -1,8 +1,8 @@
-//! Força relativa de placas de vídeo e processadores em jogos.
+//! Relative strength of graphics cards and processors in games.
 //!
-//! Índices aproximados, montados a partir de comparativos públicos: na GPU, 100 = RTX 3060 de 12 GB;
-//! na CPU, 100 = Ryzen 5 5600. O segundo número das GPUs é a memória de vídeo típica, em GB;
-//! zero indica vídeo integrado, que usa a RAM do PC.
+//! Approximate indexes, built from public comparisons: on the GPU, 100 = 12 GB RTX 3060; on the CPU, 100 = Ryzen 5
+//! 5600. The second number of the GPUs is the typical video memory, in GB; zero means integrated graphics, which use
+//! the PC's RAM.
 
 pub const GPUS: &[(&str, f32, f32)] = &[
     ("GeForce RTX 5090", 415.0, 32.0),
@@ -174,7 +174,7 @@ pub const GPUS: &[(&str, f32, f32)] = &[
     ("Arc 130V", 34.0, 0.0),
     ("Arc 140T", 42.0, 0.0),
     ("Arc 130T", 36.0, 0.0),
-    // "Intel(R) Arc(TM) Graphics", dos Core Ultra de primeira geração.
+    // "Intel(R) Arc(TM) Graphics", of the first generation Core Ultra.
     ("Arc Graphics", 32.0, 0.0),
     ("Iris Xe Graphics", 17.0, 0.0),
     ("Iris Plus Graphics", 9.0, 0.0),
@@ -364,7 +364,7 @@ pub const CPUS: &[(&str, f32)] = &[
     ("Xeon E5-2650 v3", 47.0),
     ("Xeon E5-2640 v3", 48.0),
     ("Xeon E5-2620 v3", 44.0),
-    // Notebooks
+    // Laptops
     ("Ryzen 9 9955HX3D", 155.0),
     ("Ryzen 9 9955HX", 130.0),
     ("Ryzen AI Max+ 395", 122.0),
@@ -471,7 +471,8 @@ pub const CPUS: &[(&str, f32)] = &[
     ("Core i7-6700HQ", 49.0),
 ];
 
-/// Reduz o nome ao essencial: "NVIDIA GeForce RTX 3060 Laptop GPU" e "GeForce RTX 3060 Laptop" viram o mesmo texto.
+/// Reduces the name to the essentials: "NVIDIA GeForce RTX 3060 Laptop GPU" and "GeForce RTX 3060 Laptop" become the
+/// same text.
 fn key(name: &str) -> String {
     let mut s = name.to_lowercase();
     // "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics", "... @ 2.30GHz", "GPU (16GB)"
@@ -509,7 +510,7 @@ fn key(name: &str) -> String {
     ];
     s.split_whitespace()
         .filter(|w| !NOISE.contains(w))
-        // "11th", "13th" e "8-core"
+        // "11th", "13th" and "8-core"
         .filter(|w| !(w.ends_with("-core") || (w.len() <= 4 && w.ends_with("th") && w.as_bytes()[0].is_ascii_digit())))
         .collect::<Vec<_>>()
         .join(" ")
@@ -519,7 +520,7 @@ fn key(name: &str) -> String {
 pub struct Gpu {
     pub name: &'static str,
     pub index: f64,
-    /// Zero no vídeo integrado.
+    /// Zero on integrated graphics.
     pub vram_gb: f64,
 }
 
@@ -529,13 +530,13 @@ impl Gpu {
     }
 
     pub fn portable(&self) -> bool {
-        // Nas Radeon e Arc, a letra M ou S colada ao número indica notebook: "RX 7600M XT", "RX 7600S".
+        // On Radeon and Arc, the letter M or S next to the number means laptop: "RX 7600M XT", "RX 7600S".
         let mobile = |w: &str| w.ends_with(['M', 'S']) && w.starts_with(|c: char| c.is_ascii_digit() || c == 'A');
         self.name.ends_with("Laptop") || self.name.starts_with("GeForce MX") || self.name.split(' ').any(mobile)
     }
 }
 
-/// Placas de notebook usam versões mais lentas, às vezes com o mesmo nome das de mesa.
+/// Laptop cards use slower versions, sometimes with the same name as the desktop ones.
 pub fn gpu(name: &str, portable: bool, cpu: &str) -> Option<Gpu> {
     let mut k = key(name);
     let max_q = k.contains("max-q");
@@ -550,17 +551,17 @@ pub fn gpu(name: &str, portable: bool, cpu: &str) -> Option<Gpu> {
         };
     let laptop = || find(&format!("{k} laptop"));
     let g = match k.as_str() {
-        // "AMD Radeon(TM) Graphics" não diz o modelo; o processador diz.
+        // "AMD Radeon(TM) Graphics" doesn't tell the model; the processor does.
         "" => integrated(cpu).and_then(find),
         "uhd" | "iris xe" | "hd" => find(&k),
         _ if portable || max_q => laptop().or_else(|| find(&k)),
         _ => find(&k),
     }?;
-    // A versão Max-Q troca desempenho por consumo menor.
+    // The Max-Q version trades performance for a lower power draw.
     Some(Gpu { index: g.index * if max_q { 0.87 } else { 1.0 }, ..g })
 }
 
-/// Vídeo integrado dos Ryzen, que o Windows mostra só como "AMD Radeon(TM) Graphics".
+/// Integrated graphics of the Ryzen, which Windows shows only as "AMD Radeon(TM) Graphics".
 fn integrated(cpu: &str) -> Option<&'static str> {
     let k = key(cpu);
     let has = |list: &[&str]| list.iter().any(|m| k.ends_with(m));
@@ -612,12 +613,13 @@ fn integrated(cpu: &str) -> Option<&'static str> {
 pub fn cpu(name: &str) -> Option<(&'static str, f64)> {
     let k = key(name);
     let find = |k: &str| CPUS.iter().find(|(n, _)| key(n) == k).map(|(n, i)| (*n, *i as f64));
-    // F = sem vídeo integrado, S = seleção com clock um pouco maior: o desempenho é o da versão comum.
+    // F = no integrated graphics, S = selected chip with a slightly higher clock: the performance is that of the common
+    // version.
     find(&k)
         .or_else(|| find(k.strip_suffix("kf").map(|b| format!("{b}k"))?.as_str()))
         .or_else(|| find(k.strip_suffix("ks").map(|b| format!("{b}k"))?.as_str()))
         .or_else(|| find(k.strip_suffix('f')?))
-        // Fora da Intel e da AMD de mesa, "K" sem versão equivalente na tabela.
+        // Outside Intel and desktop AMD, "K" without an equivalent version in the table.
         .or_else(|| find(k.strip_suffix('k')?))
 }
 
@@ -626,11 +628,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reconhece_os_nomes_que_o_windows_mostra() {
+    fn recognizes_the_names_that_windows_shows() {
         let g = |n: &str, portable| gpu(n, portable, "").map(|g| (g.name, g.index));
         assert_eq!(g("NVIDIA GeForce RTX 3060 Laptop GPU", true), Some(("GeForce RTX 3060 Laptop", 95.0)));
         assert_eq!(g("NVIDIA GeForce RTX 3060", false), Some(("GeForce RTX 3060", 100.0)));
-        // Mesmo nome no notebook e no desktop.
+        // Same name on laptop and desktop.
         assert_eq!(g("NVIDIA GeForce GTX 1650", true).unwrap().0, "GeForce GTX 1650 Laptop");
         assert_eq!(g("NVIDIA GeForce GTX 1650", false).unwrap().0, "GeForce GTX 1650");
         let q = g("NVIDIA GeForce RTX 2070 with Max-Q Design", true).unwrap();
@@ -655,7 +657,7 @@ mod tests {
     }
 
     #[test]
-    fn reconhece_processadores() {
+    fn recognizes_processors() {
         let c = |n: &str| cpu(n).map(|c| c.0);
         assert_eq!(c("11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz"), Some("Core i7-11800H"));
         assert_eq!(c("Intel(R) Core(TM) i5-12400F"), Some("Core i5-12400"));
@@ -667,11 +669,11 @@ mod tests {
         assert_eq!(c("Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz"), Some("Xeon E5-2680 v4"));
         assert_eq!(c("Intel(R) Core(TM) Ultra 7 155H"), Some("Core Ultra 7 155H"));
         assert_eq!(c("AMD Ryzen 5 7500F 6-Core Processor"), Some("Ryzen 5 7500F"));
-        assert_eq!(c("Processador Desconhecido 9000"), None);
+        assert_eq!(c("Unknown Processor 9000"), None);
     }
 
     #[test]
-    fn tabelas_sem_repeticao() {
+    fn tables_without_repetition() {
         for (i, a) in GPUS.iter().enumerate() {
             assert!(a.1 > 0.0 && a.2 >= 0.0);
             assert!(GPUS[i + 1..].iter().all(|b| b.0 != a.0), "{}", a.0);

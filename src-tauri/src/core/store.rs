@@ -1,9 +1,9 @@
-//! Aplicativos da Microsoft Store: nomes legíveis a partir do pacote instalado.
+//! Microsoft Store apps: readable names from the installed package.
 
 use super::win::resource_text;
 use std::path::{Path, PathBuf};
 
-/// Texto do manifesto. "ms-resource:..." aponta para um texto traduzido dentro do pacote `full`.
+/// Text of the manifest. "ms-resource:..." points to a translated text inside the `full` package.
 pub fn text(full: &str, value: &str) -> Option<String> {
     let v = value.trim();
     if !v.starts_with("ms-resource:") {
@@ -12,7 +12,7 @@ pub fn text(full: &str, value: &str) -> Option<String> {
     resource_uris(full, v).iter().find_map(|u| resource_text(&format!("@{{{full}?{u}}}")))
 }
 
-/// O manifesto pode abreviar o endereço do recurso; o Windows só aceita a forma completa.
+/// The manifest may shorten the address of the resource; Windows only accepts the full form.
 fn resource_uris(full: &str, v: &str) -> Vec<String> {
     let name = full.split('_').next().unwrap_or(full);
     let rest = v.trim_start_matches("ms-resource:");
@@ -31,7 +31,7 @@ fn resource_uris(full: &str, v: &str) -> Vec<String> {
     }
 }
 
-/// "Microsoft.WindowsTerminal_8wekyb3d8bbwe" → "Windows Terminal". Para quando o pacote não informa o nome.
+/// "Microsoft.WindowsTerminal_8wekyb3d8bbwe" → "Windows Terminal". For when the package doesn't give a name.
 pub fn from_identity(id: &str) -> String {
     let name = id.split('_').next().unwrap_or(id);
     let last = name.rsplit('.').next().unwrap_or(name);
@@ -47,13 +47,13 @@ pub fn from_identity(id: &str) -> String {
     out
 }
 
-/// Um programa declarado no manifesto do pacote.
+/// A program declared in the package's manifest.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Entry {
-    /// Como o manifesto escreve, talvez apontando para um recurso.
+    /// As the manifest writes it, maybe pointing to a resource.
     name: Option<String>,
     exe: Option<String>,
-    /// Tarefas de inicialização.
+    /// Startup tasks.
     tasks: Vec<String>,
 }
 
@@ -75,13 +75,13 @@ fn manifest(root: &Path) -> Vec<Entry> {
     std::fs::read_to_string(root.join("AppxManifest.xml")).map(|x| entries(&x)).unwrap_or_default()
 }
 
-/// Nome do programa que registrou uma tarefa de inicialização. Um pacote pode trazer vários programas.
+/// Name of the program that registered a startup task. A package may contain several programs.
 pub fn startup_name(full: &str, root: &Path, task: &str) -> Option<String> {
     let e = manifest(root).into_iter().find(|e| e.tasks.iter().any(|t| t.eq_ignore_ascii_case(task)))?;
     text(full, &e.name?)
 }
 
-/// Nome de um executável instalado pela Loja. `None` para programas comuns.
+/// Name of an executable installed by the Store. `None` for ordinary programs.
 pub fn name_of(exe: &str) -> Option<String> {
     let (full, root, inside) = split(exe)?;
     let l = manifest(&root);
@@ -90,7 +90,7 @@ pub fn name_of(exe: &str) -> Option<String> {
     text(full, e.name.as_deref()?).or_else(|| Some(from_identity(full)))
 }
 
-/// (pacote, pasta do pacote, caminho dentro dele)
+/// (package, folder of the package, path inside it)
 fn split(exe: &str) -> Option<(&str, PathBuf, &str)> {
     const DIR: &str = r"\windowsapps\";
     let at = exe.to_ascii_lowercase().find(DIR)? + DIR.len();
@@ -105,7 +105,7 @@ mod tests {
     const FULL: &str = "Microsoft.Todos_2.114_x64__8wekyb3d8bbwe";
 
     #[test]
-    fn completa_o_endereco_do_recurso() {
+    fn completes_the_address_of_the_resource() {
         let u = |v: &str| resource_uris(FULL, v);
         assert_eq!(u("ms-resource:app_name")[0], "ms-resource://Microsoft.Todos/Resources/app_name");
         assert_eq!(u("ms-resource:Resources/Nome")[0], "ms-resource://Microsoft.Todos/Resources/Nome");
@@ -115,14 +115,14 @@ mod tests {
     }
 
     #[test]
-    fn nome_a_partir_do_pacote() {
+    fn name_from_the_package() {
         assert_eq!(from_identity("Microsoft.WindowsTerminal_8wekyb3d8bbwe"), "Windows Terminal");
         assert_eq!(from_identity("SpotifyAB.SpotifyMusic_1.2_x64__zpdnekdrzrea0"), "Spotify Music");
         assert_eq!(from_identity("Claude_pzs8sxrjxfjjc"), "Claude");
     }
 
     #[test]
-    fn le_o_manifesto() {
+    fn reads_the_manifest() {
         let xml = r#"<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10" xmlns:uap="u" xmlns:desktop="d">
 <Applications>
 <Application Id="Cal" Executable="cal/Calendar.exe"><uap:VisualElements DisplayName="Calendar"/>

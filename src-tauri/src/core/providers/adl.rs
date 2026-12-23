@@ -1,4 +1,4 @@
-//! AMD Radeon via ADL (`atiadlxx.dll`), carregada em tempo de execução.
+//! AMD Radeon through ADL (`atiadlxx.dll`), loaded at run time.
 
 use crate::core::win::system_dll;
 use libloading::os::windows::{Library, Symbol};
@@ -47,7 +47,7 @@ pub struct Adl {
     _lib: Library,
 }
 
-// SAFETY: o contexto ADL2 é usado por uma thread de cada vez (exige acesso exclusivo pelo Mutex do hub).
+// SAFETY: one thread at a time uses the ADL2 context (the hub's Mutex requires exclusive access).
 unsafe impl Send for Adl {}
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -63,14 +63,14 @@ pub struct AmdReading {
     pub voltage: Option<f64>,
     pub fan_rpm: Option<f64>,
     pub fan_pct: Option<f64>,
-    /// Maior ocupação (%) entre os limitadores de cada família.
+    /// Highest occupancy (%) among the limiters of each family.
     pub limit_thermal: Option<f64>,
     pub limit_current: Option<f64>,
     pub limit_power: Option<f64>,
 }
 
 unsafe extern "C" fn alloc(size: c_int) -> *mut c_void {
-    // A ADL pede memória ao chamador; ela só é usada durante a inicialização.
+    // ADL asks the caller for memory; it is only used during initialization.
     let v = vec![0u8; size.max(0) as usize];
     Box::into_raw(v.into_boxed_slice()) as *mut c_void
 }
@@ -99,7 +99,7 @@ impl Adl {
             if info(ctx, list.as_mut_ptr(), bytes as c_int) != 0 {
                 return None;
             }
-            // Cada saída de vídeo vira um "adaptador"; fica só o primeiro de cada placa.
+            // Each video output becomes an "adapter"; only the first one of each card stays.
             let mut adapters: Vec<(c_int, u32)> = vec![];
             for a in &list {
                 let bus = a.bus as u32;
@@ -128,7 +128,7 @@ impl Adl {
         (unsafe { (self.query)(self.ctx, id, &mut log) } == 0).then(|| decode(&log.sensors))
     }
 
-    /// VRAM dedicada em uso, em bytes.
+    /// Dedicated VRAM in use, in bytes.
     pub fn vram_used(&self, i: usize) -> Option<f64> {
         let mut mb = 0;
         let f = self.vram.as_ref()?;
@@ -155,7 +155,7 @@ fn decode(s: &[[c_int; 2]; MAX_SENSORS]) -> AmdReading {
         mem_load: g(20),
         core_mhz: g(1),
         mem_mhz: g(2),
-        // Consumo da placa inteira quando existe; senão, o do chip.
+        // Draw of the whole card when it exists; otherwise, the chip's.
         power_w: g(73).or_else(|| g(23)).or_else(|| g(30)),
         voltage: g(21).map(|mv| mv / 1000.0),
         fan_rpm: g(14),
@@ -171,7 +171,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn decodifica_somente_sensores_suportados() {
+    fn decodes_only_the_supported_sensors() {
         let mut s = [[0; 2]; MAX_SENSORS];
         s[8] = [1, 55];
         s[27] = [1, 68];

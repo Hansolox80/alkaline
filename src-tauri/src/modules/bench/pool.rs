@@ -1,4 +1,4 @@
-//! Conjunto fixo de threads para laços paralelos curtos, sem o custo de criar threads a cada etapa.
+//! Fixed set of threads for short parallel loops, without the cost of creating threads at each step.
 
 use crate::core::load::{full_speed, pin};
 use crate::core::win::processors;
@@ -19,7 +19,7 @@ struct Inner {
     wake: Condvar,
 }
 
-// SAFETY: `task` só é escrito com todas as threads paradas (pending == 0) e lido depois de `epoch` mudar.
+// SAFETY: `task` is only written with every thread stopped (pending == 0) and read after `epoch` changes.
 unsafe impl Send for Inner {}
 unsafe impl Sync for Inner {}
 
@@ -29,8 +29,8 @@ pub struct Pool {
 }
 
 impl Pool {
-    /// `n` threads de trabalho, contando a que cria o conjunto e chama `run`. Quando há uma por processador, cada
-    /// uma fica presa ao seu.
+    /// `n` worker threads, counting the one that creates the set and calls `run`. When there is one per processor, each
+    /// one is pinned to its own.
     pub fn new(n: usize) -> Self {
         let cpus = processors();
         let n = n.clamp(1, cpus.len().max(1));
@@ -73,10 +73,10 @@ impl Pool {
         self.threads.len() + 1
     }
 
-    /// Executa `f(índice da thread)` em todas as threads e espera terminar.
+    /// Runs `f(thread index)` on every thread and waits until they finish.
     pub fn run(&self, f: &Task) {
         let s = &*self.inner;
-        // SAFETY: `run` só retorna depois que nenhuma thread usa mais a referência.
+        // SAFETY: `run` only returns after no thread uses the reference anymore.
         let f: *const Task<'static> = unsafe { std::mem::transmute(f as *const Task) };
         unsafe { *s.task.get() = Some(f) };
         s.pending.store(self.threads.len(), Release);
@@ -96,11 +96,11 @@ impl Pool {
             }
         }
         if mine.is_err() || s.failed.swap(false, Relaxed) {
-            panic!("uma thread do benchmark falhou");
+            panic!("a benchmark thread failed");
         }
     }
 
-    /// Divide `0..len` em pedaços de `grain` e distribui entre as threads.
+    /// Splits `0..len` into pieces of `grain` and hands them out between the threads.
     pub fn each(&self, len: usize, grain: usize, f: impl Fn(std::ops::Range<usize>) + Sync) {
         let next = AtomicUsize::new(0);
         self.run(&|_| loop {
@@ -117,7 +117,7 @@ impl Inner {
     fn work(&self, index: usize) {
         let mut seen = 0;
         loop {
-            // Espera curta ativa: as etapas da simulação se sucedem em microssegundos.
+            // Short active wait: the steps of the simulation follow each other within microseconds.
             let mut spins = 0u32;
             while self.epoch.load(Acquire) == seen {
                 spins += 1;
@@ -134,8 +134,8 @@ impl Inner {
             if self.stop.load(Acquire) {
                 return;
             }
-            // SAFETY: ver `run`.
-            let f = unsafe { &*(*self.task.get()).expect("tarefa definida") };
+            // SAFETY: see `run`.
+            let f = unsafe { &*(*self.task.get()).expect("task defined") };
             if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(index))).is_err() {
                 self.failed.store(true, Relaxed);
             }
@@ -158,7 +158,7 @@ impl Drop for Pool {
     }
 }
 
-/// Fatia compartilhada em que cada thread escreve em posições diferentes.
+/// Shared slice in which each thread writes to different positions.
 pub struct Slots<T>(*mut T, usize);
 
 unsafe impl<T: Send> Send for Slots<T> {}
@@ -169,14 +169,16 @@ impl<T: Copy> Slots<T> {
         Self(v.as_mut_ptr(), v.len())
     }
     /// # Safety
-    /// Duas threads não podem escrever na mesma posição ao mesmo tempo, nem outra lê-la.
+    ///
+    /// Two threads can't write to the same position at the same time, nor can another one read it.
     #[inline(always)]
     pub unsafe fn set(&self, i: usize, v: T) {
         debug_assert!(i < self.1);
         *self.0.add(i) = v;
     }
     /// # Safety
-    /// Nenhuma outra thread pode escrever nesta posição ao mesmo tempo.
+    ///
+    /// No other thread may write to this position at the same time.
     #[inline(always)]
     pub unsafe fn get(&self, i: usize) -> T {
         debug_assert!(i < self.1);
@@ -189,7 +191,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn soma_em_paralelo_muitas_vezes() {
+    fn adds_up_in_parallel_many_times() {
         let p = Pool::new(3);
         assert_eq!(p.len(), 3);
         for round in 1..200usize {
@@ -202,7 +204,7 @@ mod tests {
     }
 
     #[test]
-    fn panico_em_uma_thread_nao_trava() {
+    fn a_panic_in_one_thread_does_not_hang() {
         let p = Pool::new(2);
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.run(&|i| assert_ne!(i, 1))));
         assert!(r.is_err());

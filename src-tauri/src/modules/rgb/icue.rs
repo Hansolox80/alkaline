@@ -1,12 +1,13 @@
-//! Corsair iCUE pela biblioteca oficial (`iCUESDK`, licença MIT), carregada só quando o iCUE está aberto.
+//! Corsair iCUE through the official library (`iCUESDK`, MIT license), loaded only when iCUE is open.
 //!
-//! As cores entram em uma camada acima dos efeitos do iCUE. Uma cor transparente devolve o LED ao iCUE.
+//! The colors go on a layer above iCUE's effects. A transparent color gives the LED back to iCUE.
 
 use super::color::Rgb;
 use super::effect::Look;
 use super::{log, Ability, Link, Part, PartZone, Source};
 use crate::core::paths::beside_exe;
 use crate::core::{ApiError, Res};
+use crate::i18n::{msg, Key, Text};
 use libloading::{Library, Symbol};
 use std::ffi::{c_char, c_void};
 use std::path::PathBuf;
@@ -50,7 +51,7 @@ struct LedColor {
     a: u8,
 }
 
-/// Versões da biblioteca, do servidor e do iCUE, nesta ordem.
+/// Versions of the library, of the server and of iCUE, in this order.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct Details([[i32; 3]; 3]);
@@ -79,12 +80,12 @@ unsafe extern "C" fn on_state(_: *mut c_void, e: *const StateChanged) {
 
 fn explain(code: u32) -> ApiError {
     ApiError::new(match code {
-        1 => "O iCUE não está conectado.",
-        2 => "Outro programa tem o controle exclusivo deste componente no iCUE.",
-        3 => "Esta versão do iCUE não conversa com o alkaline. Atualize o iCUE.",
-        6 => "O iCUE não encontra mais este componente.",
-        7 => "O iCUE não permitiu a mudança. Ative o SDK nas configurações do iCUE.",
-        _ => "O iCUE recusou o comando.",
+        1 => Key::icue_not_connected,
+        2 => Key::icue_exclusive,
+        3 => Key::icue_old,
+        6 => Key::icue_part_gone,
+        7 => Key::icue_not_allowed,
+        _ => Key::icue_refused,
     })
 }
 
@@ -108,17 +109,15 @@ pub struct Icue {
 }
 
 impl Icue {
-    /// Devolve também a versão do iCUE.
+    /// Also returns the version of iCUE.
     pub fn open() -> Res<(Self, String)> {
-        let path = beside_exe(r"icue\iCUESDK.x64_2019.dll")
-            .ok_or_else(|| ApiError::new("Falta o arquivo iCUESDK.x64_2019.dll na pasta do alkaline."))?;
+        let path = beside_exe(r"icue\iCUESDK.x64_2019.dll").ok_or_else(|| ApiError::new(msg::icue_no_library()))?;
         Self::with(path)
     }
 
     fn with(path: PathBuf) -> Res<(Self, String)> {
-        // SAFETY: biblioteca oficial da Corsair, distribuída com o alkaline; as assinaturas seguem o iCUESDK.h 4.
-        let lib = unsafe { Library::new(&path) }
-            .map_err(|_| ApiError::new("A biblioteca do iCUE não carregou. Reinstale o iCUE, que traz o que falta."))?;
+        // SAFETY: Corsair's official library, distributed with alkaline; the signatures follow iCUESDK.h 4.
+        let lib = unsafe { Library::new(&path) }.map_err(|_| ApiError::new(msg::icue_library_failed()))?;
         let mut s = Self { lib, devices: vec![], parts: vec![] };
         STATE.store(0, Ordering::SeqCst);
         unsafe {
@@ -129,12 +128,10 @@ impl Icue {
             match STATE.load(Ordering::SeqCst) {
                 CONNECTED => break,
                 REFUSED => {
-                    return Err(ApiError::new("O iCUE recusou a conexão. Ative o SDK nas configurações do iCUE."));
+                    return Err(ApiError::new(msg::icue_connection_refused()));
                 }
                 _ if t.elapsed() > Duration::from_secs(4) => {
-                    return Err(ApiError::new(
-                        "O iCUE não respondeu. Confira se o SDK está ativo nas configurações dele.",
-                    ));
+                    return Err(ApiError::new(msg::icue_silent()));
                 }
                 _ => std::thread::sleep(Duration::from_millis(50)),
             }
@@ -149,7 +146,7 @@ impl Icue {
     }
 
     unsafe fn get<T>(&self, name: &[u8]) -> Res<Symbol<'_, T>> {
-        self.lib.get(name).map_err(|_| ApiError::new("A biblioteca do iCUE não tem as funções esperadas."))
+        self.lib.get(name).map_err(|_| ApiError::new(msg::icue_functions()))
     }
 
     fn refresh(&mut self) -> Res<()> {
@@ -173,11 +170,11 @@ impl Icue {
             }
             leds.truncate(n.clamp(0, MAX_LEDS as i32) as usize);
             let name = text(&d.model);
-            log::add(Source::Icue, format!("Componente {}: {name}, {} LEDs", self.parts.len(), leds.len()));
+            log::add(Source::Icue, msg::rgb_log_part(self.parts.len(), &name, leds.len()));
             let (id, serial) = (text(&d.id), text(&d.serial));
-            let mut info = vec![("Identificador", id.clone())];
+            let mut info = vec![(Key::rgb_id, id.clone())];
             if !serial.is_empty() {
-                info.push(("Série", serial));
+                info.push((Key::rgb_serial, serial));
             }
             self.parts.push(Part {
                 key: format!("icue:{id}"),
@@ -190,7 +187,7 @@ impl Icue {
                     min: 0,
                     max: 0,
                 }],
-                name,
+                name: Text::Plain(name),
                 vendor: "Corsair".into(),
                 kind: kind(d.kind),
                 pos: spread(&leds),
@@ -218,7 +215,7 @@ fn text(b: &Id) -> String {
     String::from_utf8_lossy(&bytes).trim().to_string()
 }
 
-/// Posição horizontal de cada LED dentro do componente.
+/// Horizontal position of each LED within the component.
 fn spread(leds: &[LedPosition]) -> Vec<f32> {
     let lo = leds.iter().map(|l| l.x).fold(f64::INFINITY, f64::min);
     let hi = leds.iter().map(|l| l.x).fold(f64::NEG_INFINITY, f64::max);
@@ -263,7 +260,7 @@ impl Link for Icue {
         if STATE.load(Ordering::SeqCst) == CONNECTED {
             Ok(false)
         } else {
-            Err(ApiError::new("O iCUE foi fechado."))
+            Err(ApiError::new(msg::icue_closed()))
         }
     }
 }
@@ -283,9 +280,9 @@ mod tests {
     use super::*;
     use std::mem::{offset_of, size_of};
 
-    /// Tamanhos e posições iguais aos do `iCUESDK.h`: um erro aqui derrubaria o app dentro da biblioteca.
+    /// Sizes and positions equal to those of `iCUESDK.h`: a mistake here would crash the app inside the library.
     #[test]
-    fn estruturas_no_formato_da_corsair() {
+    fn structs_in_corsair_format() {
         assert_eq!(size_of::<DeviceInfo>(), 4 + 3 * 128 + 8);
         assert_eq!(offset_of!(DeviceInfo, leds), 388);
         assert_eq!((size_of::<LedPosition>(), offset_of!(LedPosition, x)), (24, 8));
@@ -294,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn posicao_dos_leds() {
+    fn position_of_the_leds() {
         let at = |x| LedPosition { id: 1, x, y: 0.0 };
         assert_eq!(spread(&[at(10.0), at(20.0), at(30.0)]), vec![0.0, 0.5, 1.0]);
         assert_eq!(spread(&[at(7.0)]), vec![0.0]);

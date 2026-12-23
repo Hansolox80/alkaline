@@ -1,4 +1,4 @@
-//! Tradutor de falhas: telas azuis, desligamentos, erros de hardware, travamentos de vídeo e de programas.
+//! Crash translator: blue screens, shutdowns, hardware errors, and graphics and program freezes.
 
 mod codes;
 mod dump;
@@ -7,6 +7,7 @@ use crate::core::eventlog::{self, Event};
 use crate::core::folders;
 use crate::core::sys::devices;
 use crate::core::{Ctx, Res};
+use crate::i18n::{msg, Key, Text};
 use codes::Group;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -18,7 +19,7 @@ const DAYS: u32 = 90;
 const BUGCHECK: &str = "Microsoft-Windows-WER-SystemErrorReporting";
 const KERNEL_POWER: &str = "Microsoft-Windows-Kernel-Power";
 const WHEA: &str = "Microsoft-Windows-WHEA-Logger";
-/// Eventos da mesma queda são gravados na inicialização seguinte, com poucos minutos de diferença.
+/// Events of the same crash are logged on the next startup, a few minutes apart.
 const SAME_CRASH_MS: u64 = 15 * 60_000;
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
@@ -35,20 +36,20 @@ pub struct Item {
     id: String,
     ts: u64,
     kind: Kind,
-    /// "critical", "warn" ou "info"
+    /// "critical", "warn" or "info"
     severity: &'static str,
-    title: String,
-    what: String,
-    /// Código técnico, para pesquisar ou mandar ao suporte.
-    code: Option<String>,
+    title: Text,
+    what: Text,
+    /// Technical code, to search for or send to support.
+    code: Option<Text>,
     name: Option<String>,
     driver: Option<String>,
-    /// Drivers de terceiros na pilha da falha.
+    /// Third-party drivers on the stack of the crash.
     stack: Vec<String>,
-    causes: Vec<String>,
-    steps: Vec<String>,
-    details: Vec<(String, String)>,
-    /// Quantos registros iguais este item resume.
+    causes: Vec<Text>,
+    steps: Vec<Text>,
+    details: Vec<(Text, String)>,
+    /// How many equal records this item sums up.
     count: usize,
 }
 
@@ -57,8 +58,8 @@ pub struct AppCrash {
     app: String,
     module: Option<String>,
     code: Option<String>,
-    what: &'static str,
-    hint: Option<&'static str>,
+    what: Key,
+    hint: Option<Key>,
     count: usize,
     last: u64,
     hang: bool,
@@ -75,14 +76,14 @@ pub enum DumpAccess {
 #[derive(Serialize)]
 pub struct Report {
     days: u32,
-    /// Situação da pasta de minidumps, que mostra o driver responsável.
+    /// State of the minidump folder, which shows the driver responsible.
     dumps: DumpAccess,
     items: Vec<Item>,
     apps: Vec<AppCrash>,
 }
 
-fn own(s: &[&str]) -> Vec<String> {
-    s.iter().map(|x| x.to_string()).collect()
+fn own(s: &[Key]) -> Vec<Text> {
+    s.iter().map(|k| Text::from(*k)).collect()
 }
 
 struct DumpFile {
@@ -96,8 +97,7 @@ pub fn list(_: &Arc<Ctx>, _: ()) -> Res<Report> {
         &[(BUGCHECK, &[1001]), (KERNEL_POWER, &[41]), (WHEA, &[]), ("Display", &[4101]), ("nvlddmkm", &[13, 14, 153])],
         DAYS,
     );
-    let events =
-        eventlog::query("System", &x, 2000).map_err(|e| e.context("Não foi possível ler o Visualizador de Eventos"))?;
+    let events = eventlog::query("System", &x, 2000).map_err(|e| e.context(msg::crash_no_event_log()))?;
     let live = eventlog::query(
         "Application",
         &format!(
@@ -166,7 +166,7 @@ fn system_items(events: &[Event], live: &[Event], mut files: Vec<DumpFile>) -> V
         let d = i.map(|i| files.swap_remove(i).dump);
         out.push(bugcheck(e.ts, code, params, d, file));
     }
-    // Minidumps cujo evento já saiu do log.
+    // Minidumps whose event has already left the log.
     for f in files {
         out.push(bugcheck(f.ts, f.dump.code, f.dump.params, Some(f.dump), Some(f.name)));
     }
@@ -205,24 +205,24 @@ fn bugcheck(ts: u64, code: u32, params: [u64; 4], d: Option<dump::Dump>, file: O
     let suspect = driver.clone().or_else(|| stack.first().cloned());
     let mut steps = own(group.steps());
     if let Some(s) = &suspect {
-        steps.insert(0, format!("Comece por {s}: atualize ou reverta o programa ou dispositivo que o instala"));
+        steps.insert(0, msg::crash_start_with(s));
     }
-    let mut details: Vec<(String, String)> =
-        params.iter().enumerate().map(|(i, p)| (format!("Parâmetro {}", i + 1), format!("0x{p:016X}"))).collect();
+    let mut details: Vec<(Text, String)> =
+        params.iter().enumerate().map(|(i, p)| (msg::crash_parameter(i + 1), format!("0x{p:016X}"))).collect();
     if let Some(f) = file {
-        details.push(("Arquivo de despejo".into(), f));
+        details.push((msg::crash_dump_file(), f));
     }
     Item {
         id: format!("bsod-{ts}"),
         ts,
         kind: Kind::Bugcheck,
         severity: "critical",
-        title: info.map_or("Tela azul", |c| c.what).to_string(),
+        title: info.map_or(Key::crash_bsod, |c| c.what).into(),
         what: match &suspect {
-            Some(s) => format!("Tela azul do Windows. O driver {s} aparece envolvido na falha."),
-            None => "Tela azul do Windows.".into(),
+            Some(s) => msg::crash_bsod_driver(s),
+            None => msg::crash_bsod_what(),
         },
-        code: Some(format!("0x{code:08X}")),
+        code: Some(Text::plain(format!("0x{code:08X}"))),
         name: info.map(|c| c.name.to_string()),
         driver,
         stack,
@@ -237,32 +237,15 @@ fn power_loss(e: &Event) -> Item {
     let on = |k: &str| e.data.get(k).is_some_and(|v| v != "0" && v != "false" && !v.is_empty());
     let held = on("PowerButtonTimestamp") || on("LongPowerButtonPressDetected");
     let asleep = on("SleepInProgress") || on("ConnectedStandbyInProgress");
-    let (title, causes, steps): (_, &[&str], &[&str]) = if held {
-        (
-            "Desligado pelo botão de energia",
-            &["O botão foi segurado, em geral porque o PC travou"],
-            &["Se o PC estava travado, veja a gravação da Caixa-Preta e rode o Stress Test"],
-        )
+    let (title, causes, steps): (_, &[Key], &[Key]) = if held {
+        (Key::crash_power_button, &[Key::cause_button_held], &[Key::step_black_box_freeze])
     } else if asleep {
-        (
-            "O PC não voltou da suspensão",
-            &["Driver ou BIOS com problema ao suspender", "Queda de energia com o PC suspenso"],
-            Group::Power.steps(),
-        )
+        (Key::crash_sleep, &[Key::cause_sleep, Key::cause_sleep_power], Group::Power.steps())
     } else {
         (
-            "O PC desligou sem aviso",
-            &[
-                "Queda de energia ou cabo solto",
-                "Fonte de alimentação no limite ou com defeito",
-                "Superaquecimento: a proteção corta a energia sem tela azul",
-                "Travamento total causado por overclock instável",
-            ],
-            &[
-                "Abra a Caixa-Preta e veja temperatura e consumo antes da queda",
-                "Rode o Stress Test de CPU e GPU para reproduzir o problema",
-                "Teste outra tomada e outro cabo. Em PC de mesa, confira também a potência da fonte",
-            ],
+            Key::crash_no_warning,
+            &[Key::cause_power_cut, Key::cause_psu, Key::cause_overheat, Key::cause_freeze],
+            &[Key::step_black_box, Key::step_reproduce, Key::step_outlet],
         )
     };
     Item {
@@ -271,8 +254,8 @@ fn power_loss(e: &Event) -> Item {
         kind: Kind::Power,
         severity: if held { "info" } else { "warn" },
         title: title.into(),
-        what: "O Windows iniciou sem ter sido encerrado corretamente e não registrou tela azul.".into(),
-        code: Some("Kernel-Power 41".into()),
+        what: msg::crash_unclean(),
+        code: Some(Text::plain("Kernel-Power 41")),
         name: None,
         driver: None,
         stack: vec![],
@@ -283,21 +266,21 @@ fn power_loss(e: &Event) -> Item {
     }
 }
 
-/// Significado do código MCA (bits 0 a 15 de MCi_STATUS), comum a Intel e AMD.
-fn mca_text(status: u64) -> &'static str {
+/// Meaning of the MCA code (bits 0 to 15 of MCi_STATUS), common to Intel and AMD.
+fn mca_text(status: u64) -> Key {
     match status & 0xFFFF {
-        0x0005 => "erro de paridade interna",
-        0x0400 => "tempo esgotado em um núcleo",
-        c if c & 0xFF00 == 0x0100 => "erro no cache da CPU",
-        c if c & 0xF800 == 0x0800 => "erro de barramento ou interconexão",
-        c if c & 0xFFF0 == 0x0010 => "erro na tradução de endereços (TLB)",
-        c if c & 0xFF80 == 0x0080 => "erro no controlador de memória",
-        _ => "erro interno da CPU",
+        0x0005 => Key::mca_parity,
+        0x0400 => Key::mca_timeout,
+        c if c & 0xFF00 == 0x0100 => Key::mca_cache,
+        c if c & 0xF800 == 0x0800 => Key::mca_bus,
+        c if c & 0xFFF0 == 0x0010 => Key::mca_tlb,
+        c if c & 0xFF80 == 0x0080 => Key::mca_memory,
+        _ => Key::mca_internal,
     }
 }
 
 fn whea(events: &[Event]) -> Vec<Item> {
-    // Erros corrigidos podem vir aos milhares: um item por dia e por origem.
+    // Corrected errors can come by the thousands: one item for each day and source.
     let mut by: BTreeMap<(u64, String), Item> = BTreeMap::new();
     for e in events.iter().filter(|e| e.provider == WHEA) {
         let num = |k: &str| -> Option<u64> {
@@ -310,24 +293,24 @@ fn whea(events: &[Event]) -> Vec<Item> {
             let place = format!("{b}:{d}:{f}");
             let (ven, dev) = (num("VendorID"), num("DeviceID"));
             let name = ven.zip(dev).and_then(|(v, d)| pci_name(v as u32, d as u32));
-            details.push(("Endereço PCIe".into(), place.clone()));
-            let what = name.unwrap_or_else(|| "um dispositivo PCIe".into());
-            (format!("pcie{place}"), Group::Hardware, format!("Erro PCIe em {what}"))
+            details.push((msg::crash_pcie_address(), place.clone()));
+            let what = name.map_or_else(msg::crash_pcie_device, Text::Plain);
+            (format!("pcie{place}"), Group::Hardware, msg::crash_pcie(what))
         } else if let Some(s) = num("MciStat") {
-            details.push(("MCi_STATUS".into(), format!("0x{s:016X}")));
+            details.push((Text::plain("MCi_STATUS"), format!("0x{s:016X}")));
             if let Some(b) = num("MCABank") {
-                details.push(("Banco MCA".into(), b.to_string()));
+                details.push((msg::crash_mca_bank(), b.to_string()));
             }
             if let Some(a) = num("ApicId") {
-                details.push(("Núcleo (APIC)".into(), a.to_string()));
+                details.push((msg::crash_core(), a.to_string()));
             }
             let t = mca_text(s);
-            let g = if t.contains("memória") { Group::Memory } else { Group::Hardware };
-            (format!("mca{t}"), g, format!("CPU: {t}"))
+            let g = if t == Key::mca_memory { Group::Memory } else { Group::Hardware };
+            (t.name().to_string(), g, msg::error_context("CPU", t))
         } else if matches!(e.id, 46 | 47) {
-            ("mem".into(), Group::Memory, "Erro de memória informado pelo hardware".into())
+            ("mem".into(), Group::Memory, msg::crash_memory())
         } else {
-            (format!("id{}", e.id), Group::Hardware, "Erro de hardware informado pelo Windows".into())
+            (format!("id{}", e.id), Group::Hardware, msg::crash_hardware())
         };
         let key = (e.ts / 86_400_000, origin.clone());
         let item = by.entry(key).or_insert_with(|| Item {
@@ -336,12 +319,8 @@ fn whea(events: &[Event]) -> Vec<Item> {
             kind: Kind::Whea,
             severity: if fatal { "critical" } else { "warn" },
             title,
-            what: if fatal {
-                "O hardware registrou um erro que não pôde ser corrigido (WHEA).".into()
-            } else {
-                "O hardware corrigiu o erro sozinho (WHEA). Repetição frequente é sinal de instabilidade.".into()
-            },
-            code: Some(format!("WHEA-Logger {}", e.id)),
+            what: if fatal { msg::crash_whea_fatal() } else { msg::crash_whea_fixed() },
+            code: Some(Text::plain(format!("WHEA-Logger {}", e.id))),
             name: None,
             driver: None,
             stack: vec![],
@@ -365,13 +344,12 @@ fn pci_name(ven: u32, dev: u32) -> Option<String> {
         .map(|d| d.name)
 }
 
-const RESET: &str =
-    "O driver de vídeo parou de responder e foi reiniciado pelo Windows. O jogo costuma fechar ou congelar.";
+const RESET: Key = Key::crash_video_reset;
 
 fn video(events: &[Event], live: &[Event]) -> Vec<Item> {
     let mut out: Vec<Item> = vec![];
-    let mut add = |ts: u64, title: String, what: &str, code: String, driver: Option<String>| {
-        // Um único travamento gera vários registros em sequência, às vezes por alguns minutos.
+    let mut add = |ts: u64, title: Key, what: Key, code: Text, driver: Option<String>| {
+        // A single freeze generates several records in a row, sometimes for a few minutes.
         if let Some(i) = out.iter_mut().find(|i| i.ts.abs_diff(ts) < 600_000) {
             i.count += 1;
             i.driver = i.driver.take().or(driver);
@@ -382,7 +360,7 @@ fn video(events: &[Event], live: &[Event]) -> Vec<Item> {
             ts,
             kind: Kind::Video,
             severity: "warn",
-            title,
+            title: title.into(),
             what: what.into(),
             code: Some(code),
             name: None,
@@ -396,63 +374,60 @@ fn video(events: &[Event], live: &[Event]) -> Vec<Item> {
     };
     for e in events.iter().filter(|e| e.provider == "Display") {
         let driver = e.data.get("0").or_else(|| e.data.values().next()).filter(|d| !d.is_empty()).cloned();
-        add(e.ts, "A placa de vídeo travou e se recuperou".into(), RESET, "Display 4101 (TDR)".into(), driver);
+        add(e.ts, Key::crash_video_recovered, RESET, Text::plain("Display 4101 (TDR)"), driver);
     }
     for e in live {
         let code = e.data.get("P1").or_else(|| e.data.get("5")).cloned().unwrap_or_default();
-        // 117, 141 e 193: travamentos de vídeo registrados sem derrubar o Windows.
+        // 117, 141 and 193: graphics freezes recorded without bringing Windows down.
         if matches!(code.as_str(), "117" | "141" | "193") {
-            let what = codes::lookup(u32::from_str_radix(&code, 16).unwrap_or(0)).map_or("Falha de vídeo", |c| c.what);
-            add(e.ts, what.into(), RESET, format!("LiveKernelEvent {code}"), None);
+            let what = codes::lookup(u32::from_str_radix(&code, 16).unwrap_or(0)).map_or(Key::crash_video, |c| c.what);
+            add(e.ts, what, RESET, Text::plain(format!("LiveKernelEvent {code}")), None);
         }
     }
     for e in events.iter().filter(|e| e.provider == "nvlddmkm") {
         let (title, what) = if e.id == 153 {
-            ("A placa NVIDIA travou e foi reiniciada", RESET)
+            (Key::crash_nvidia_reset, RESET)
         } else {
-            (
-                "O driver NVIDIA registrou um erro na GPU",
-                "Um programa provocou um erro dentro da GPU. O driver registrou o problema; se nada travou nesse horário, não há o que corrigir.",
-            )
+            (Key::crash_nvidia_error, Key::crash_nvidia_what)
         };
-        add(e.ts, title.into(), what, format!("Evento {}", e.id), Some("nvlddmkm".into()));
+        add(e.ts, title, what, msg::crash_event(e.id), Some("nvlddmkm".into()));
     }
     out
 }
 
-fn exception_text(code: &str) -> &'static str {
+fn exception_text(code: &str) -> Key {
     match code.trim_start_matches("0x").to_lowercase().as_str() {
-        "c0000005" => "Acesso inválido à memória",
-        "c0000409" => "O programa detectou dados corrompidos e se encerrou",
-        "c0000374" => "Memória dinâmica corrompida",
-        "c000001d" => "Instrução que a CPU não reconhece",
-        "c00000fd" => "Estouro de pilha",
-        "c0000094" => "Divisão por zero",
-        "80000003" => "Parada proposital do programa",
-        "e06d7363" => "Erro interno em C++ não tratado",
-        "e0434352" => "Erro interno em .NET não tratado",
-        "c0000142" => "Falha ao iniciar uma biblioteca",
-        "c0000135" => "Falta uma biblioteca necessária",
-        "887a0005" | "887a0006" | "887a0020" => "A placa de vídeo parou de responder ao programa",
-        _ => "O programa fechou com erro",
+        "c0000005" => Key::exception_access,
+        "c0000409" => Key::exception_corrupted,
+        "c0000374" => Key::exception_heap,
+        "c000001d" => Key::exception_instruction,
+        "c00000fd" => Key::exception_stack,
+        "c0000094" => Key::exception_zero,
+        "80000003" => Key::exception_breakpoint,
+        "e06d7363" => Key::exception_cpp,
+        "e0434352" => Key::exception_net,
+        "c0000142" => Key::exception_library,
+        "c0000135" => Key::exception_missing,
+        "887a0005" | "887a0006" | "887a0020" => Key::exception_gpu,
+        _ => Key::exception_other,
     }
 }
 
-fn module_hint(m: &str) -> Option<&'static str> {
+fn module_hint(m: &str) -> Option<Key> {
     let m = m.to_lowercase();
     let any = |l: &[&str]| l.iter().any(|x| m.starts_with(x));
     if any(&["nvwgf2", "nvd3d", "nvoglv", "nvopencl", "nvcuda", "nvgpucomp"]) {
-        Some("Driver NVIDIA: reinstale com a opção de instalação limpa.")
+        Some(Key::hint_nvidia)
     } else if any(&["atidx", "amdxx", "amdxc", "amdvlk", "atio"]) {
-        Some("Driver AMD: reinstale com a opção de instalação limpa.")
+        Some(Key::hint_amd)
     } else if any(&["gameoverlay", "discordhook", "rtsshooks", "nvspcap", "medal", "overwolf", "obs-"]) {
-        Some("Sobreposição de outro programa: desative-a para testar.")
+        Some(Key::hint_overlay)
     } else if any(&["easyanticheat", "beclient", "bedaisy", "faceit"]) {
-        Some("Anti-cheat: verifique os arquivos do jogo e reinstale o anti-cheat.")
+        Some(Key::hint_anticheat)
     } else if any(&["d3d", "dxgi", "dxcore"]) {
-        Some("DirectX: atualize o driver de vídeo e o Windows.")
+        Some(Key::hint_directx)
     } else if any(&["ucrtbase", "msvcp", "vcruntime"]) {
-        Some("Repare o Visual C++ Redistributable e os arquivos do programa.")
+        Some(Key::hint_vcredist)
     } else {
         None
     }
@@ -461,7 +436,7 @@ fn module_hint(m: &str) -> Option<&'static str> {
 fn group_apps(events: &[Event]) -> Vec<AppCrash> {
     let mut out: Vec<AppCrash> = vec![];
     for e in events {
-        // Versões antigas do Windows gravam os campos sem nome, na mesma ordem.
+        // Old versions of Windows write the fields without a name, in the same order.
         let get = |name: &str, i: &str| e.data.get(name).or_else(|| e.data.get(i)).filter(|v| !v.is_empty()).cloned();
         let Some(app) = get("AppName", "0") else { continue };
         let hang = e.id == 1002;
@@ -475,9 +450,9 @@ fn group_apps(events: &[Event]) -> Vec<AppCrash> {
         }
         out.push(AppCrash {
             what: match &code {
-                _ if hang => "O programa parou de responder",
+                _ if hang => Key::exception_hang,
                 Some(c) => exception_text(c),
-                None => "O programa fechou com erro",
+                None => Key::exception_other,
             },
             hint: module.as_deref().and_then(module_hint),
             app,
@@ -511,7 +486,7 @@ mod tests {
     const T: u64 = 1_700_000_000_000;
 
     #[test]
-    fn tela_azul_nao_duplica_com_evento_41() {
+    fn a_blue_screen_is_not_duplicated_with_event_41() {
         let p1 = "0x0000009f (0x0000000000000003, 0xffffa58c, 0xfffff806, 0xffffa58d)";
         let e = [
             ev(BUGCHECK, 1001, T, 2, &[("param1", p1), ("param2", r"C:\WINDOWS\Minidump\A.dmp")]),
@@ -534,21 +509,21 @@ mod tests {
         assert!(i[0].steps[0].contains("rt640x64.sys"));
         assert_eq!(i[1].code.as_deref(), Some("0x00000116"));
         assert_eq!(i[2].kind, Kind::Power);
-        assert_eq!(i[2].title, "O PC desligou sem aviso");
+        assert_eq!(i[2].title, "The PC turned off without warning");
     }
 
     #[test]
-    fn whea_agrupa_e_traduz() {
+    fn whea_groups_and_translates() {
         let mk = |t| ev(WHEA, 19, t, 3, &[("MciStat", "0x9820000000000136"), ("MCABank", "1"), ("ApicId", "4")]);
         let i = whea(&[mk(T), mk(T + 1000), mk(T + 2000), ev(WHEA, 18, T, 2, &[("MciStat", "0xbe00000000800400")])]);
         assert_eq!(i.len(), 2);
         let c = i.iter().find(|x| x.count == 3).unwrap();
-        assert_eq!((c.title.as_str(), c.severity), ("CPU: erro no cache da CPU", "warn"));
-        assert!(i.iter().any(|x| x.severity == "critical" && x.title.contains("tempo esgotado")));
+        assert_eq!((c.title.as_str(), c.severity), ("CPU: error in the CPU cache", "warn"));
+        assert!(i.iter().any(|x| x.severity == "critical" && x.title.contains("timed out")));
     }
 
     #[test]
-    fn video_junta_registros_do_mesmo_travamento() {
+    fn graphics_records_of_the_same_freeze_are_joined() {
         let i = video(
             &[ev("Display", 4101, T, 3, &[("0", "nvlddmkm")]), ev("nvlddmkm", 153, T + 100, 2, &[])],
             &[
@@ -560,25 +535,25 @@ mod tests {
     }
 
     #[test]
-    fn programas_com_e_sem_nome_de_campo() {
-        let named = [("AppName", "jogo.exe"), ("ModuleName", "nvwgf2umx.dll"), ("ExceptionCode", "c0000005")];
-        let old = [("0", "jogo.exe"), ("3", "nvwgf2umx.dll"), ("6", "c0000005")];
+    fn programs_with_and_without_field_names() {
+        let named = [("AppName", "game.exe"), ("ModuleName", "nvwgf2umx.dll"), ("ExceptionCode", "c0000005")];
+        let old = [("0", "game.exe"), ("3", "nvwgf2umx.dll"), ("6", "c0000005")];
         let a = group_apps(&[
             ev("Application Error", 1000, T, 2, &named),
             ev("Application Error", 1000, T + 5, 2, &old),
             ev("Application Hang", 1002, T, 2, &[("0", "x.exe")]),
         ]);
-        assert_eq!((a[0].count, a[0].last, a[0].what), (2, T + 5, "Acesso inválido à memória"));
+        assert_eq!((a[0].count, a[0].last, a[0].what), (2, T + 5, Key::exception_access));
         assert!(a[0].hint.unwrap().contains("NVIDIA"));
         assert!(a[1].hang && a[1].module.is_none());
     }
 
     #[test]
-    fn interpreta_texto_do_bugcheck() {
+    fn reads_the_bugcheck_text() {
         assert_eq!(
             parse_bugcheck("0x00000133 (0x1, 0x1e00, 0xfffff80, 0x0)"),
             Some((0x133, [1, 0x1e00, 0xfffff80, 0]))
         );
-        assert_eq!(parse_bugcheck("sem código"), None);
+        assert_eq!(parse_bugcheck("no code"), None);
     }
 }

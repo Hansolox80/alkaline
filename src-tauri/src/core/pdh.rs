@@ -1,10 +1,10 @@
-//! Contadores de desempenho. Só usa `PdhAddEnglishCounterW`: os nomes locais mudam com o idioma do Windows.
+//! Performance counters. Only `PdhAddEnglishCounterW` is used: the local names change with the language of Windows.
 
 use super::win::wide;
 use windows::core::PCWSTR;
 use windows::Win32::System::Performance::*;
 
-/// `PDH_FMT_NOCAP100`: clocks em turbo passam de 100%.
+/// `PDH_FMT_NOCAP100`: turbo clocks go past 100%.
 const NOCAP100: u32 = 0x8000;
 
 pub struct Query {
@@ -15,7 +15,7 @@ pub struct Query {
 #[derive(Clone, Copy)]
 pub struct Counter(PDH_HCOUNTER);
 
-// SAFETY: a query só é usada por uma thread de cada vez (exige &mut self para coletar).
+// SAFETY: only one thread at a time uses the query (collecting requires &mut self).
 unsafe impl Send for Query {}
 unsafe impl Send for Counter {}
 unsafe impl Sync for Counter {}
@@ -34,7 +34,7 @@ impl Query {
         (r == 0).then_some(Counter(c))
     }
 
-    /// Contadores de taxa só têm valor a partir da segunda coleta.
+    /// Rate counters only have a value from the second collection on.
     pub fn collect(&mut self) -> bool {
         let ok = unsafe { PdhCollectQueryData(self.q) } == 0;
         let ready = self.primed;
@@ -53,7 +53,7 @@ impl Query {
         }
     }
 
-    /// Todas as instâncias de um contador com curinga (`*`).
+    /// Every instance of a counter with a wildcard (`*`).
     pub fn array(&self, c: Option<Counter>) -> Vec<(String, f64)> {
         let Some(c) = c else { return vec![] };
         let fmt = PDH_FMT(PDH_FMT_DOUBLE.0 | NOCAP100);
@@ -63,7 +63,7 @@ impl Query {
             if r != PDH_MORE_DATA || size == 0 {
                 return vec![];
             }
-            // u64 garante o alinhamento exigido por PDH_FMT_COUNTERVALUE_ITEM_W.
+            // u64 guarantees the alignment that PDH_FMT_COUNTERVALUE_ITEM_W requires.
             let mut buf = vec![0u64; (size as usize).div_ceil(8)];
             let items = buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
             if PdhGetFormattedCounterArrayW(c.0, fmt, &mut size, &mut count, Some(items)) != 0 {

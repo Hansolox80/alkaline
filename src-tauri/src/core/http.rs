@@ -1,8 +1,9 @@
-//! Cliente HTTPS mínimo sobre o WinHTTP, que usa os certificados e o proxy do próprio Windows.
-//! Só acessa a internet por ação explícita da pessoa.
+//! Minimal HTTPS client on top of WinHTTP, which uses the certificates and the proxy of Windows itself. It only goes
+//! online by an explicit action of the person.
 
 use super::error::{ApiError, Res};
 use super::win::wide;
+use crate::i18n::msg;
 use std::ffi::c_void;
 use std::sync::Arc;
 use windows::core::{w, PCWSTR};
@@ -10,8 +11,8 @@ use windows::Win32::Networking::WinHttp::*;
 
 struct H(*mut c_void);
 
-// SAFETY: os handles síncronos do WinHTTP não pertencem à thread que os criou, e a biblioteca aceita chamadas de
-// várias threads. Cada pedido é lido por uma só, porque `Response` exige acesso exclusivo.
+// SAFETY: WinHTTP's synchronous handles don't belong to the thread that created them, and the library accepts calls
+// from several threads. Each request is read by a single one, because `Response` requires exclusive access.
 unsafe impl Send for H {}
 unsafe impl Sync for H {}
 
@@ -36,11 +37,9 @@ impl Drop for H {
 fn explain(e: windows::core::Error) -> ApiError {
     let code = (e.code().0 as u32) & 0xFFFF;
     match code {
-        12007 | 12029 | 12030 | 12031 => {
-            ApiError::new("Não foi possível conectar. Verifique a internet e tente de novo.")
-        }
-        12002 => ApiError::new("O servidor demorou demais para responder."),
-        12175 | 12037 | 12038 | 12045 => ApiError::new("A conexão segura falhou. Confira a data e a hora do Windows."),
+        12007 | 12029 | 12030 | 12031 => ApiError::new(msg::http_offline()),
+        12002 => ApiError::new(msg::http_timeout()),
+        12175 | 12037 | 12038 | 12045 => ApiError::new(msg::http_insecure()),
         _ => ApiError::from(e),
     }
 }
@@ -57,7 +56,7 @@ struct Url {
 }
 
 fn parse_url(url: &str) -> Res<Url> {
-    let bad = || ApiError::invalid(format!("Endereço inválido: {url}"));
+    let bad = || ApiError::invalid(msg::http_bad_url(url));
     let (scheme, rest) = url.split_once("://").ok_or_else(bad)?;
     let secure = match scheme {
         "https" => true,
@@ -75,22 +74,22 @@ fn parse_url(url: &str) -> Res<Url> {
     Ok(Url { host: host.into(), port, path: path.into(), secure })
 }
 
-/// Sessão e conexão. Fechar qualquer uma das duas cancela os pedidos em andamento, então cada resposta também as
-/// segura até terminar de ser lida.
+/// Session and connection. Closing either one cancels the requests in progress, so each response also holds both until
+/// it has been read to the end.
 struct Link {
-    // A ordem importa: a conexão fecha antes da sessão.
+    // The order matters: the connection closes before the session.
     conn: H,
     _session: H,
 }
 
-/// Conexão reutilizável com um servidor.
+/// Reusable connection to a server.
 pub struct Client {
     link: Arc<Link>,
     url: Url,
 }
 
 pub struct Response {
-    // A ordem importa: o pedido fecha antes da conexão.
+    // The order matters: the request closes before the connection.
     req: H,
     _link: Arc<Link>,
     pub status: u32,
@@ -101,11 +100,11 @@ impl Client {
         Self::open_with(base, timeout_ms, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY)
     }
 
-    /// Serviço de outro programa neste PC: nunca passa por proxy nem sai para a rede.
+    /// Service of another program on this PC: it never goes through a proxy or out to the network.
     pub fn local(base: &str, timeout_ms: i32) -> Res<Self> {
         let host = parse_url(base)?.host;
         if host != "localhost" && host != "127.0.0.1" {
-            return Err(ApiError::invalid(format!("Endereço fora deste PC: {host}")));
+            return Err(ApiError::invalid(msg::http_not_local(host)));
         }
         Self::open_with(base, timeout_ms, WINHTTP_ACCESS_TYPE_NO_PROXY)
     }
@@ -172,14 +171,14 @@ impl Client {
         }
     }
 
-    /// `path` vazio usa o caminho do endereço base. Cabeçalhos no formato "Nome: valor\r\n".
+    /// An empty `path` uses the path of the base address. Headers in the format "Name: value\r\n".
     pub fn request(&self, method: &str, path: &str, headers: &str, body: &[u8]) -> Res<Response> {
         let path = if path.is_empty() { &self.url.path } else { path };
         let req = self.send(self.open(method, path)?, headers, body, body.len() as u32)?;
         self.receive(req)
     }
 
-    /// Envia `total` bytes em blocos. `on_sent` devolve `false` para interromper.
+    /// Sends `total` bytes in blocks. `on_sent` returns `false` to stop.
     pub fn upload(&self, path: &str, total: u32, block: &[u8], mut on_sent: impl FnMut(usize) -> bool) -> Res<bool> {
         let req = self.send(self.open("POST", path)?, "Content-Type: application/octet-stream\r\n", &[], total)?;
         let mut left = total as usize;
@@ -198,7 +197,7 @@ impl Client {
 }
 
 impl Response {
-    /// Lê o próximo bloco. Zero = fim.
+    /// Reads the next block. Zero = the end.
     pub fn read(&mut self, buf: &mut [u8]) -> Res<usize> {
         let mut n = 0u32;
         unsafe { WinHttpReadData(self.req.0, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, &mut n) }
@@ -216,13 +215,13 @@ impl Response {
             }
             out.extend(&buf[..n]);
             if out.len() > max {
-                return Err(ApiError::new("A resposta do servidor é maior que o esperado."));
+                return Err(ApiError::new(msg::http_too_big()));
             }
         }
     }
 }
 
-/// Pedido simples com resposta em texto. Status fora de 2xx vira erro.
+/// Simple request with a text response. A status outside 2xx becomes an error.
 pub fn fetch(method: &str, url: &str, headers: &str, body: &[u8]) -> Res<String> {
     let r = Client::new(url, 12_000)?.request(method, "", headers, body)?;
     let status = r.status;
@@ -230,7 +229,7 @@ pub fn fetch(method: &str, url: &str, headers: &str, body: &[u8]) -> Res<String>
     if (200..300).contains(&status) {
         Ok(text)
     } else {
-        Err(ApiError::new(format!("O servidor respondeu com o erro {status}.")))
+        Err(ApiError::new(msg::http_status(status)))
     }
 }
 
@@ -241,7 +240,7 @@ mod tests {
     use std::net::TcpListener;
 
     #[test]
-    fn separa_o_endereco() {
+    fn splits_the_address() {
         let u = parse_url("https://a.com/x?y=1").unwrap();
         assert_eq!((u.host.as_str(), u.port, u.path.as_str(), u.secure), ("a.com", 443, "/x?y=1", true));
         let u = parse_url("http://127.0.0.1:81").unwrap();
@@ -251,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn busca_e_envia_em_servidor_local() {
+    fn gets_and_posts_on_a_local_server() {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         let t = std::thread::spawn(move || {
@@ -273,7 +272,7 @@ mod tests {
             got
         });
         let base = format!("http://127.0.0.1:{port}/a");
-        assert_eq!(fetch("GET", &base, "X-Teste: 1\r\n", &[]).unwrap(), "oi");
+        assert_eq!(fetch("GET", &base, "X-Test: 1\r\n", &[]).unwrap(), "oi");
         let mut sent = 0;
         let ok = Client::new(&base, 5000)
             .unwrap()
@@ -284,7 +283,7 @@ mod tests {
             .unwrap();
         assert!(ok && sent == 10);
         let got = t.join().unwrap();
-        assert!(got[0].starts_with("GET /a") && got[0].contains("X-Teste: 1"));
+        assert!(got[0].starts_with("GET /a") && got[0].contains("X-Test: 1"));
         assert!(got[1].starts_with("POST /up") && got[1].ends_with("zzzzzzzzzz"));
     }
 }

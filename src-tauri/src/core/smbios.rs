@@ -1,6 +1,7 @@
-//! Tabela SMBIOS: placa-mãe, BIOS, módulos de RAM e slots. Leitura sem Admin e sem WMI.
+//! SMBIOS table: motherboard, BIOS, RAM modules and slots. Read without Administrator and without WMI.
 
 use super::win::read_pod;
+use crate::i18n::{Key, Text};
 use serde::Serialize;
 use windows::Win32::System::SystemInformation::{GetSystemFirmwareTable, RSMB};
 
@@ -18,12 +19,12 @@ pub struct Smbios {
     pub board_product: Option<String>,
     pub board_version: Option<String>,
     pub board_serial: Option<String>,
-    pub chassis: Option<String>,
+    pub chassis: Option<Key>,
     pub is_portable: bool,
     pub cpu_socket: Option<String>,
     pub cpu_max_mhz: Option<u32>,
     pub memory: Vec<Dimm>,
-    /// Capacidade máxima suportada, em bytes.
+    /// Maximum supported capacity, in bytes.
     pub memory_max: Option<u64>,
     pub slots: Vec<Slot>,
 }
@@ -33,11 +34,11 @@ pub struct Smbios {
 pub struct Dimm {
     pub slot: String,
     pub bank: String,
-    /// `None` = slot vazio.
+    /// `None` = empty slot.
     pub size: Option<u64>,
     pub kind: Option<&'static str>,
-    pub form: Option<&'static str>,
-    /// Velocidade nominal informada pela BIOS, em MT/s.
+    pub form: Option<Text>,
+    /// Nominal speed reported by the BIOS, in MT/s.
     pub speed: Option<u32>,
     pub configured: Option<u32>,
     pub voltage: Option<f64>,
@@ -90,7 +91,7 @@ impl Table<'_> {
     fn text(&self, o: usize) -> Option<String> {
         let i = self.u8(o)? as usize;
         let s = self.strings.get(i.checked_sub(1)?)?.trim();
-        // Textos de fábrica que significam "vazio".
+        // Factory texts that mean "empty".
         let l = s.to_lowercase();
         let junk = [
             "to be filled by o.e.m.",
@@ -111,7 +112,7 @@ impl Table<'_> {
     }
 }
 
-/// `raw` começa com o cabeçalho RawSMBIOSData de 8 bytes.
+/// `raw` starts with the 8-byte RawSMBIOSData header.
 pub fn parse(raw: &[u8]) -> Smbios {
     let mut out = Smbios::default();
     if raw.len() < 8 {
@@ -132,7 +133,7 @@ pub fn parse(raw: &[u8]) -> Smbios {
                 out.system_product = t.text(5);
                 out.system_serial = t.text(7);
             }
-            // Notebooks e servidores podem ter várias; vale a primeira com nome.
+            // Laptops and servers may have several; the first one with a name counts.
             2 if out.board_product.is_none() => {
                 out.board_maker = t.text(4);
                 out.board_product = t.text(5);
@@ -142,7 +143,7 @@ pub fn parse(raw: &[u8]) -> Smbios {
             3 => {
                 let c = t.u8(5).unwrap_or(0) & 0x7F;
                 out.is_portable = matches!(c, 8..=11 | 14 | 30..=32);
-                out.chassis = chassis(c).map(String::from);
+                out.chassis = chassis(c);
             }
             4 if out.cpu_socket.is_none() => {
                 out.cpu_socket = t.text(4);
@@ -172,7 +173,7 @@ fn tables(mut d: &[u8]) -> Vec<Table<'_>> {
         }
         let body = &d[..len];
         let tail = &d[len..];
-        // A área de strings termina em dois zeros.
+        // The strings area ends with two zeros.
         let Some(end) = tail.windows(2).position(|w| w == [0, 0]) else {
             break;
         };
@@ -195,18 +196,18 @@ fn iso_date(d: &str) -> String {
     }
 }
 
-fn chassis(c: u8) -> Option<&'static str> {
+fn chassis(c: u8) -> Option<Key> {
     Some(match c {
-        3..=5 => "Desktop",
-        6 | 7 => "Torre",
-        8..=10 | 14 => "Notebook",
-        11 => "Portátil de mão",
-        13 => "All-in-one",
-        17 | 23 => "Servidor",
-        30 => "Tablet",
-        31 => "Conversível",
-        32 => "Destacável",
-        35 => "Mini PC",
+        3..=5 => Key::chassis_desktop,
+        6 | 7 => Key::chassis_tower,
+        8..=10 | 14 => Key::chassis_laptop,
+        11 => Key::chassis_handheld,
+        13 => Key::chassis_all_in_one,
+        17 | 23 => Key::chassis_server,
+        30 => Key::chassis_tablet,
+        31 => Key::chassis_convertible,
+        32 => Key::chassis_detachable,
+        35 => Key::chassis_mini,
         _ => return None,
     })
 }
@@ -218,7 +219,7 @@ fn dimm(t: &Table) -> Dimm {
         Some(v) if v & 0x8000 != 0 => Some(((v & 0x7FFF) as u64) << 10),
         Some(v) => Some((v as u64) << 20),
     };
-    // 0xFFFF aponta para o campo estendido de 32 bits (SMBIOS 3.3+).
+    // 0xFFFF points to the extended 32-bit field (SMBIOS 3.3+).
     let speed = |o: usize, ext: usize| match t.u16(o)? {
         0 => None,
         0xFFFF => t.u32(ext).map(|v| v & 0x7FFF_FFFF).filter(|v| *v > 0),
@@ -239,9 +240,9 @@ fn dimm(t: &Table) -> Dimm {
             _ => None,
         },
         form: match t.u8(0x0E) {
-            Some(0x09) => Some("DIMM"),
-            Some(0x0B) => Some("Soldada"),
-            Some(0x0D) => Some("SODIMM"),
+            Some(0x09) => Some(Text::plain("DIMM")),
+            Some(0x0B) => Some(Key::ram_soldered.into()),
+            Some(0x0D) => Some(Text::plain("SODIMM")),
             _ => None,
         },
         speed: speed(0x15, 0x54),
@@ -257,7 +258,7 @@ fn dimm(t: &Table) -> Dimm {
     }
 }
 
-/// Alguns fabricantes de placa gravam o código JEDEC em vez do nome.
+/// Some module manufacturers write the JEDEC code instead of the name.
 fn maker(m: &str) -> String {
     let code = m.trim_start_matches("0x").to_uppercase();
     let known = match code.get(..4).unwrap_or(&code) {
@@ -281,7 +282,7 @@ fn maker(m: &str) -> String {
     }
 }
 
-/// Descobre o canal por nomes como "ChannelA-DIMM0", "DIMM_B2" ou "P0 CHANNEL B".
+/// Finds the channel from names such as "ChannelA-DIMM0", "DIMM_B2" or "P0 CHANNEL B".
 fn channel_of(slot: &str, bank: &str) -> Option<char> {
     for s in [slot, bank] {
         let u = s.to_uppercase();
@@ -336,21 +337,22 @@ fn slot_kind(k: u8) -> String {
 }
 
 impl Smbios {
-    /// `(em uso, nominal)` em MT/s. O nominal é o maior entre o que a BIOS informa e o anunciado no código do kit.
+    /// `(in use, nominal)` in MT/s. The nominal one is the higher of what the BIOS reports and what the kit's part
+    /// number advertises.
     pub fn ram_speed(&self) -> Option<(u32, u32)> {
         let sticks = || self.memory.iter().filter(|m| m.size.is_some());
         let nominal = sticks().filter_map(|m| m.speed).max();
         let kit = sticks().filter_map(|m| m.part.as_deref().and_then(rated_from_part)).min();
         let cur = sticks().filter_map(|m| m.configured).min()?;
         let rated = nominal.max(kit)?;
-        // BIOS antigas informam o clock (MHz) em vez da taxa (MT/s), que é o dobro.
+        // Old BIOSes report the clock (MHz) instead of the rate (MT/s), which is twice as much.
         let cur = if cur * 2 == rated || cur * 2 + 1 == rated { cur * 2 } else { cur };
         Some((cur, rated))
     }
 }
 
-/// Velocidade anunciada no código do kit ("CMK32GX4M2B3200C16" → 3200). Kits XMP/EXPO trazem a
-/// velocidade do perfil no nome, enquanto a BIOS costuma informar só a base JEDEC.
+/// Speed advertised in the kit's part number ("CMK32GX4M2B3200C16" → 3200). XMP/EXPO kits carry the speed of the
+/// profile in the name, while the BIOS usually reports only the JEDEC base.
 pub fn rated_from_part(part: &str) -> Option<u32> {
     let p = part.to_uppercase();
     let b = p.as_bytes();
@@ -362,7 +364,7 @@ pub fn rated_from_part(part: &str) -> Option<u32> {
         ];
         S.contains(&v).then_some(v)
     };
-    // Kingston Fury: KF432C16, KF560C36 → geração + centenas
+    // Kingston Fury: KF432C16, KF560C36 → generation + hundreds
     if let Some(r) = p.strip_prefix("KF4").or_else(|| p.strip_prefix("KF5")) {
         if let Some(v) = r.get(..2).and_then(|x| x.parse::<u32>().ok()) {
             return ok(v * 100).or_else(|| ok(v * 100 + 66)).or_else(|| ok(v * 100 + 33));
@@ -376,7 +378,7 @@ pub fn rated_from_part(part: &str) -> Option<u32> {
             }
         }
     }
-    // Demais marcas: primeiro bloco de dígitos que começa com uma velocidade conhecida.
+    // Other brands: the first block of digits that starts with a known speed.
     let mut i = 0;
     while i < b.len() {
         if b[i].is_ascii_digit() {
@@ -425,7 +427,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn le_bios_placa_e_memoria() {
+    fn reads_bios_board_and_memory() {
         let r = raw(&[
             table(0, &[(4, &[1]), (5, &[2]), (8, &[3])], 0x18, &["ACME", "1.24.0", "04/07/2023"]),
             table(3, &[(5, &[0x8A])], 0x15, &[]),
@@ -465,7 +467,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn tamanho_e_velocidade_estendidos() {
+    fn extended_size_and_speed() {
         let mut t = vec![
             (0x0C, 0x7FFFu16.to_le_bytes().to_vec()),
             (0x1C, 49152u32.to_le_bytes().to_vec()),
@@ -481,7 +483,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn dados_truncados_nao_causam_panico() {
+    fn truncated_data_does_not_panic() {
         let r = raw(&[table(17, &[(0x10, &[1])], 0x28, &["X"])]);
         for n in 0..r.len() {
             let _ = parse(&r[..n]);
@@ -490,7 +492,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn velocidade_pelo_codigo_do_kit() {
+    fn speed_from_the_part_number() {
         for (p, v) in [
             ("CMK32GX4M2B3200C16", Some(3200)),
             ("F4-3600C16-8GTZNC", Some(3600)),

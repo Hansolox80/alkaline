@@ -1,4 +1,4 @@
-//! Rede: origem do lag, bufferbloat, uso por programa, ping contínuo e aparelhos conectados.
+//! Network: lag source, bufferbloat, usage by program, continuous ping and connected devices.
 
 mod bloat;
 mod lag;
@@ -20,7 +20,7 @@ pub struct Info {
     adapter: Option<Adapter>,
 }
 
-/// Adaptador em uso, para situar todas as telas de rede.
+/// Adapter in use, to give context to all the network screens.
 pub fn info(_: &Arc<Ctx>, _: ()) -> Res<Info> {
     Ok(Info { adapter: ip::default_adapter() })
 }
@@ -29,7 +29,7 @@ pub fn stop() {
     ping::stop();
 }
 
-/// Resumo de uma sequência de pings.
+/// Summary of a sequence of pings.
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Stats {
@@ -39,11 +39,11 @@ pub struct Stats {
     pub avg: Option<f64>,
     pub min: Option<f64>,
     pub max: Option<f64>,
-    /// Resposta típica. Cada pacote perdido vale como o mais lento, senão perder as piores respostas melhoraria o
-    /// resultado; `None` se a maioria se perdeu.
+    /// Typical response. Each lost packet counts as the slowest one, otherwise losing the worst answers would improve
+    /// the result; `None` if most were lost.
     pub median: Option<f64>,
     pub p95: Option<f64>,
-    /// Média da diferença entre respostas consecutivas.
+    /// Average of the difference between consecutive answers.
     pub jitter: Option<f64>,
 }
 
@@ -74,7 +74,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resumo_dos_pings() {
+    fn summary_of_the_pings() {
         let s = Stats::of(&[Some(10.0), Some(14.0), None, Some(12.0)]);
         assert_eq!((s.sent, s.lost, s.loss_pct), (4, 1, 25.0));
         assert_eq!(

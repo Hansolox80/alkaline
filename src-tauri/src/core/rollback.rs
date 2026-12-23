@@ -1,7 +1,7 @@
-//! Motor transacional de alterações reversíveis.
+//! Transactional engine of reversible changes.
 //!
-//! Ordem de cada alteração: ler o valor atual → gravar o registro (`pending`) em disco → aplicar →
-//! marcar como `applied`. Se o app cair no meio, o valor original já está salvo e pode ser restaurado.
+//! Order of each change: read the current value → write the record (`pending`) to disk → apply → mark as `applied`. If
+//! the app crashes halfway, the original value is already saved and can be restored.
 
 use super::error::{ApiError, Res};
 use super::gpuctl;
@@ -9,11 +9,12 @@ use super::paths::{insist, write_json, Paths};
 use super::reg::{self, Hive, RegValue};
 use super::sys::{devices, display, firewall, mouse, power, tasks};
 use super::win::{boot_id, boot_time_ms, now_ms};
+use crate::i18n::{msg, Key, Text};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// Uma alteração reversível: guarda o alvo, o valor anterior exato e o novo.
+/// A reversible change: keeps the target, the exact previous value and the new one.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Change {
@@ -49,19 +50,19 @@ pub enum Change {
         before: bool,
         after: bool,
     },
-    /// Tarefa agendada criada pelo próprio alkaline; guarda a definição inteira.
+    /// Scheduled task created by alkaline itself; keeps the whole definition.
     TaskDefinition {
         path: String,
         before: Option<String>,
         after: Option<String>,
     },
-    /// Dispositivo fantasma removido; `backup` é a cópia do registro dele.
+    /// Ghost device that was removed; `backup` is the copy of its registry data.
     Device {
         instance_id: String,
         name: String,
         backup: PathBuf,
     },
-    /// Limite de energia ou de clock da GPU. Ausente = padrão da placa. O driver o esquece ao reiniciar o PC.
+    /// Power or clock limit of the GPU. Missing = the card's default. The driver forgets it when the PC restarts.
     GpuLimit {
         gpu: String,
         name: String,
@@ -70,10 +71,10 @@ pub enum Change {
         #[serde(default)]
         unit: gpuctl::Unit,
     },
-    /// Entrada da rede local liberada no Firewall do Windows para um programa.
+    /// Local network access allowed for a program in Windows Firewall.
     Firewall {
         app: String,
-        /// Havia regras ligadas que o bloqueavam.
+        /// There were enabled rules blocking it.
         blocked: bool,
     },
 }
@@ -119,7 +120,7 @@ impl Change {
         Ok(Self::GpuLimit { gpu: gpu.into(), before: g.applied(), name: g.name, after, unit })
     }
 
-    /// Uma alteração para cada placa com limite ajustável. `f` devolve o novo valor; `None` = padrão da placa.
+    /// One change for each card with an adjustable limit. `f` returns the new value; `None` = the card's default.
     pub fn gpu_limits(f: impl Fn(&gpuctl::Limit) -> Option<f64>) -> Res<Vec<Self>> {
         Ok(gpuctl::list()?
             .into_iter()
@@ -135,7 +136,7 @@ impl Change {
         Ok(Self::Firewall { app: app.into(), blocked: firewall::has_blocks(app)? })
     }
 
-    /// Some sozinha quando o PC reinicia.
+    /// Goes away by itself when the PC restarts.
     fn is_volatile(&self) -> bool {
         matches!(self, Self::GpuLimit { .. })
     }
@@ -196,8 +197,8 @@ impl Change {
         }
     }
 
-    /// Descrição legível do alvo, exibida no histórico.
-    pub fn target(&self) -> String {
+    /// Readable description of the target, shown in the history.
+    pub fn target(&self) -> Text {
         match self {
             Self::Registry { hive, path, name, .. } => {
                 let h = match hive {
@@ -205,16 +206,16 @@ impl Change {
                     Hive::Hklm => "HKLM",
                     Hive::Hkcr => "HKCR",
                 };
-                format!(r"{h}\{path}\{name}")
+                Text::plain(format!(r"{h}\{path}\{name}"))
             }
-            Self::PowerScheme { .. } => "Plano de energia ativo".into(),
-            Self::PowerSetting { scheme, setting, .. } => format!("Plano {scheme}, ajuste {setting}"),
-            Self::Mouse { .. } => "Aceleração do ponteiro".into(),
-            Self::DisplayMode { device, .. } => format!("Modo de vídeo de {device}"),
-            Self::ScheduledTask { path, .. } | Self::TaskDefinition { path, .. } => format!("Tarefa agendada {path}"),
-            Self::Device { instance_id, .. } => instance_id.clone(),
-            Self::GpuLimit { name, .. } => format!("Limite da {name}"),
-            Self::Firewall { app, .. } => format!("Firewall do Windows, entrada de {app}"),
+            Self::PowerScheme { .. } => msg::rollback_power_plan(),
+            Self::PowerSetting { scheme, setting, .. } => msg::rollback_power_setting(scheme, setting),
+            Self::Mouse { .. } => msg::rollback_mouse(),
+            Self::DisplayMode { device, .. } => msg::rollback_display(device),
+            Self::ScheduledTask { path, .. } | Self::TaskDefinition { path, .. } => msg::rollback_task(path),
+            Self::Device { instance_id, .. } => Text::plain(instance_id),
+            Self::GpuLimit { name, .. } => msg::rollback_gpu(name),
+            Self::Firewall { app, .. } => msg::rollback_firewall(app),
         }
     }
 }
@@ -240,14 +241,14 @@ pub struct Entry {
     pub id: u64,
     pub ts: u64,
     pub module: String,
-    pub title: String,
-    pub target: String,
+    pub title: Text,
+    pub target: Text,
     pub status: Status,
     pub reverted_ts: Option<u64>,
-    /// O efeito só aparece depois de reiniciar o PC.
+    /// The effect only shows after the PC restarts.
     #[serde(default)]
     pub needs_reboot: bool,
-    /// Inicialização do Windows em que valeu; só nas alterações que somem ao reiniciar.
+    /// Windows startup in which it was in effect; only on changes that go away on restart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boot: Option<u64>,
     pub change: Change,
@@ -268,9 +269,9 @@ struct History {
 pub struct Rollback {
     file: PathBuf,
     data: Mutex<History>,
-    /// O arquivo existe, mas não abriu. Gravar por cima perderia os valores originais que estão nele.
+    /// The file exists but didn't open. Writing over it would lose the original values inside.
     blocked: bool,
-    /// Cópia de um histórico que não pôde ser lido nesta abertura.
+    /// Copy of a history that couldn't be read this time.
     lost: Option<PathBuf>,
 }
 
@@ -282,10 +283,14 @@ impl Rollback {
         let (mut data, mut blocked, mut lost) = (History::default(), false, None);
         match insist(|| std::fs::read(&file)) {
             Ok(b) => match serde_json::from_slice(&b) {
-                Ok(h) => data = h,
-                // Um histórico ilegível ainda pode conter valores originais: guarda uma cópia em vez de sobrescrever.
+                Ok(h) => {
+                    data = h;
+                    // Written in the language of the time; two changes to the same target have to match.
+                    data.entries.iter_mut().for_each(|e| e.target = e.change.target());
+                }
+                // An unreadable history may still hold original values: keeps a copy instead of overwriting it.
                 Err(_) => {
-                    let copy = file.with_extension(format!("ilegivel-{}.json", now_ms()));
+                    let copy = file.with_extension(format!("unreadable-{}.json", now_ms()));
                     blocked = std::fs::rename(&file, &copy).is_err();
                     lost = Some(if blocked { file.clone() } else { copy });
                 }
@@ -302,13 +307,10 @@ impl Rollback {
 
     fn save(&self, h: &mut History) -> Res<()> {
         if self.blocked {
-            return Err(ApiError::new(
-                "O histórico de restauração está bloqueado por outro programa, então nada foi alterado. \
-                 Feche o alkaline e abra de novo.",
-            ));
+            return Err(ApiError::new(msg::rollback_blocked()));
         }
         h.version = 1;
-        // Itens já revertidos viram só histórico; limita o tamanho do arquivo.
+        // Reverted items are only history; this limits the size of the file.
         let reverted = h.entries.iter().filter(|e| e.status == Status::Reverted).count();
         if reverted > MAX_REVERTED {
             let mut drop = reverted - MAX_REVERTED;
@@ -318,16 +320,21 @@ impl Rollback {
                 !kill
             });
         }
-        write_json(&self.file, h)
-            .map_err(|e| ApiError::from(e).context("Não foi possível gravar o histórico de restauração"))
+        write_json(&self.file, h).map_err(|e| ApiError::from(e).context(Key::rollback_not_saved))
     }
 
-    /// Aplica com registro prévio. Alterações sem efeito não geram entrada e devolvem `None`.
-    pub fn apply(&self, module: &str, title: &str, change: Change) -> Res<Option<u64>> {
+    /// Applies with a record made first. Changes without effect create no entry and return `None`.
+    pub fn apply(&self, module: &str, title: impl Into<Text>, change: Change) -> Res<Option<u64>> {
         self.apply_with(module, title, change, false)
     }
 
-    pub fn apply_with(&self, module: &str, title: &str, change: Change, needs_reboot: bool) -> Res<Option<u64>> {
+    pub fn apply_with(
+        &self,
+        module: &str,
+        title: impl Into<Text>,
+        change: Change,
+        needs_reboot: bool,
+    ) -> Res<Option<u64>> {
         if change.is_noop() {
             return Ok(None);
         }
@@ -346,7 +353,7 @@ impl Rollback {
             change: change.clone(),
         });
         if let Err(e) = self.save(&mut h) {
-            // Sem o registro em disco, a alteração não acontece.
+            // Without the record on disk, the change doesn't happen.
             h.entries.pop();
             return Err(e);
         }
@@ -359,7 +366,7 @@ impl Rollback {
                 Ok(Some(id))
             }
             Err(e) => {
-                // Falha parcial: devolve o que tiver sido alterado e descarta a entrada.
+                // Partial failure: gives back whatever was changed and drops the entry.
                 if !matches!(change, Change::Device { .. }) {
                     let _ = change.revert();
                 }
@@ -380,13 +387,20 @@ impl Rollback {
         self.data.lock().entries.iter().filter(|e| e.is_active()).count()
     }
 
-    /// Alterações de um módulo que ainda valem, da mais nova para a mais antiga.
+    /// Changes of a module that are still in effect, from newest to oldest.
     pub fn active_of(&self, module: &str) -> Vec<Entry> {
         self.data.lock().entries.iter().rev().filter(|e| e.is_active() && e.module == module).cloned().collect()
     }
 
-    /// Altera só enquanto `f` roda. O valor original fica gravado em disco nesse intervalo e o histórico não guarda rastro.
-    pub fn temporarily<T>(&self, module: &str, title: &str, change: Change, f: impl FnOnce() -> Res<T>) -> Res<T> {
+    /// Changes something only while `f` runs. The original value stays saved on disk during that time and the history
+    /// keeps no trace.
+    pub fn temporarily<T>(
+        &self,
+        module: &str,
+        title: impl Into<Text>,
+        change: Change,
+        f: impl FnOnce() -> Res<T>,
+    ) -> Res<T> {
         let id = self.apply(module, title, change)?;
         let r = f();
         if let Some(id) = id {
@@ -398,15 +412,11 @@ impl Rollback {
         r
     }
 
-    /// Volta ao que havia antes da alteração. As mais novas no mesmo alvo saem junto: elas partiram de um valor
-    /// que deixa de existir.
+    /// Goes back to what was there before the change. Newer changes on the same target go with it: they started from a
+    /// value that no longer exists.
     pub fn revert(&self, id: u64) -> Res<()> {
         let mut h = self.data.lock();
-        let e = h
-            .entries
-            .iter()
-            .find(|e| e.id == id)
-            .ok_or_else(|| ApiError::invalid("Alteração não encontrada no histórico"))?;
+        let e = h.entries.iter().find(|e| e.id == id).ok_or_else(|| ApiError::invalid(Key::rollback_not_found))?;
         if !e.is_active() {
             return Ok(());
         }
@@ -424,13 +434,13 @@ impl Rollback {
         Ok(())
     }
 
-    /// Desfaz da mais nova para a mais antiga, para que vários ajustes no mesmo alvo terminem no original.
-    pub fn revert_all(&self, module: Option<&str>) -> (usize, Vec<String>) {
+    /// Undoes from newest to oldest, so that several changes on the same target end at the original.
+    pub fn revert_all(&self, module: Option<&str>) -> (usize, Vec<Text>) {
         self.revert_where(|e| module.is_none_or(|m| m == e.module))
     }
 
-    pub fn revert_where(&self, f: impl Fn(&Entry) -> bool) -> (usize, Vec<String>) {
-        let ids: Vec<(u64, String)> = self
+    pub fn revert_where(&self, f: impl Fn(&Entry) -> bool) -> (usize, Vec<Text>) {
+        let ids: Vec<(u64, Text)> = self
             .data
             .lock()
             .entries
@@ -444,19 +454,19 @@ impl Rollback {
         for (id, title) in ids {
             match self.revert(id) {
                 Ok(()) => ok += 1,
-                Err(e) => errors.push(format!("{title}: {e}")),
+                Err(e) => errors.push(msg::error_context(title, e)),
             }
         }
         (ok, errors)
     }
 
-    /// Entrada ativa mais antiga de um alvo: guarda o valor original de fábrica dele.
-    pub fn find_active(&self, target: &str) -> Option<Entry> {
-        self.data.lock().entries.iter().find(|e| e.is_active() && e.target == target).cloned()
+    /// Oldest active entry of a target: holds its original factory value.
+    pub fn find_active(&self, target: &Text) -> Option<Entry> {
+        self.data.lock().entries.iter().find(|e| e.is_active() && e.target == *target).cloned()
     }
 }
 
-/// O que não sobrevive a reiniciar o PC já voltou ao original sozinho.
+/// What doesn't survive a restart has already gone back to the original by itself.
 fn expire(h: &mut History, boot: u64) {
     for e in h.entries.iter_mut().filter(|e| e.is_active() && e.boot.is_some_and(|b| b != boot)) {
         e.status = Status::Reverted;
@@ -483,31 +493,31 @@ mod tests {
     }
 
     #[test]
-    fn desfaz_individual_inclusive_valor_que_nao_existia() {
+    fn undoes_one_change_even_when_the_value_did_not_exist() {
         let (rb, _) = engine("rb1");
-        reg::delete_value(Hive::Hkcu, K, "novo").unwrap();
-        let id = rb.apply("t", "cria", change("novo", set(5))).unwrap().unwrap();
-        assert_eq!(reg::read_u32(Hive::Hkcu, K, "novo"), Some(5));
+        reg::delete_value(Hive::Hkcu, K, "new").unwrap();
+        let id = rb.apply("t", "create", change("new", set(5))).unwrap().unwrap();
+        assert_eq!(reg::read_u32(Hive::Hkcu, K, "new"), Some(5));
         rb.revert(id).unwrap();
-        assert_eq!(reg::read(Hive::Hkcu, K, "novo").unwrap(), None);
-        rb.revert(id).unwrap(); // idempotente
+        assert_eq!(reg::read(Hive::Hkcu, K, "new").unwrap(), None);
+        rb.revert(id).unwrap(); // idempotent
     }
 
     #[test]
-    fn sem_registro_em_disco_nada_muda() {
-        let p = Paths::at(temp_dir("rb-bloq"));
-        reg::delete_value(Hive::Hkcu, K, "bloq").unwrap();
-        // Uma pasta no lugar do arquivo: existe, mas não abre.
+    fn without_a_record_on_disk_nothing_changes() {
+        let p = Paths::at(temp_dir("rb-blocked"));
+        reg::delete_value(Hive::Hkcu, K, "blocked").unwrap();
+        // A folder in the place of the file: it exists, but doesn't open.
         std::fs::create_dir(p.file("rollback_history.json")).unwrap();
         let rb = Rollback::load(&p);
-        assert!(rb.apply("t", "x", change("bloq", set(1))).is_err());
-        assert_eq!(reg::read(Hive::Hkcu, K, "bloq").unwrap(), None);
-        assert_eq!(rb.active_count(), 0, "o que não aconteceu não aparece na lista");
+        assert!(rb.apply("t", "x", change("blocked", set(1))).is_err());
+        assert_eq!(reg::read(Hive::Hkcu, K, "blocked").unwrap(), None);
+        assert_eq!(rb.active_count(), 0, "what didn't happen doesn't show in the list");
     }
 
     #[test]
-    fn historico_ilegivel_e_guardado() {
-        let p = Paths::at(temp_dir("rb-lixo"));
+    fn an_unreadable_history_is_kept() {
+        let p = Paths::at(temp_dir("rb-junk"));
         std::fs::write(p.file("rollback_history.json"), b"{\"version\":1,\"entries\":[{\"id\":").unwrap();
         let rb = Rollback::load(&p);
         assert!(std::fs::read_to_string(rb.lost().unwrap()).unwrap().starts_with("{\"version\""));
@@ -516,13 +526,13 @@ mod tests {
     }
 
     #[test]
-    fn desfazer_tudo_volta_ao_original_mesmo_com_varias_camadas() {
+    fn undo_all_returns_to_the_original_even_with_many_layers() {
         let (rb, _) = engine("rb2");
         reg::write(Hive::Hkcu, K, "x", &RegValue::Dword(1)).unwrap();
         for v in [2, 3, 4] {
             rb.apply("t", "x", change("x", set(v))).unwrap();
         }
-        rb.apply("outro", "y", change("y", set(9))).unwrap();
+        rb.apply("other", "y", change("y", set(9))).unwrap();
         assert_eq!(rb.active_count(), 4);
         let (n, errs) = rb.revert_all(Some("t"));
         assert_eq!((n, errs.len()), (3, 0));
@@ -533,30 +543,30 @@ mod tests {
     }
 
     #[test]
-    fn historico_sobrevive_a_reinicio_do_app() {
+    fn the_history_survives_a_restart_of_the_app() {
         let (rb, p) = engine("rb3");
-        reg::write(Hive::Hkcu, K, "z", &RegValue::Sz("antes".into())).unwrap();
-        let id = rb.apply("t", "z", change("z", Some(RegValue::Sz("depois".into())))).unwrap().unwrap();
+        reg::write(Hive::Hkcu, K, "z", &RegValue::Sz("before".into())).unwrap();
+        let id = rb.apply("t", "z", change("z", Some(RegValue::Sz("after".into())))).unwrap().unwrap();
         drop(rb);
         let rb = Rollback::load(&p);
         assert_eq!(rb.list()[0].status, Status::Applied);
         rb.revert(id).unwrap();
-        assert_eq!(reg::read_str(Hive::Hkcu, K, "z").as_deref(), Some("antes"));
+        assert_eq!(reg::read_str(Hive::Hkcu, K, "z").as_deref(), Some("before"));
     }
 
     #[test]
-    fn sem_mudanca_nao_gera_entrada_e_falha_nao_deixa_rastro() {
+    fn no_change_makes_no_entry_and_a_failure_leaves_no_trace() {
         let (rb, _) = engine("rb4");
         reg::write(Hive::Hkcu, K, "w", &RegValue::Dword(1)).unwrap();
         assert!(rb.apply("t", "w", change("w", set(1))).unwrap().is_none());
-        let bad = Change::PowerScheme { before: power::BALANCED.into(), after: "invalido".into() };
+        let bad = Change::PowerScheme { before: power::BALANCED.into(), after: "invalid".into() };
         assert!(rb.apply("t", "bad", bad).is_err());
         assert!(rb.list().is_empty());
     }
 
     #[test]
-    fn registro_e_gravado_antes_de_aplicar() {
-        // Uma entrada `pending` deixada por uma queda continua reversível.
+    fn the_record_is_written_before_applying() {
+        // A `pending` entry left by a crash can still be undone.
         let (rb, p) = engine("rb5");
         reg::write(Hive::Hkcu, K, "p", &RegValue::Dword(1)).unwrap();
         let c = change("p", set(2));
@@ -585,39 +595,39 @@ mod tests {
     }
 
     #[test]
-    fn desfazer_uma_camada_antiga_leva_as_novas_junto() {
-        let (rb, _) = engine("camadas");
+    fn undoing_an_old_layer_takes_the_newer_ones_with_it() {
+        let (rb, _) = engine("layers");
         let set = |v: u32| {
-            let c = Change::registry(Hive::Hkcu, K, "camada", Some(RegValue::Dword(v))).unwrap();
-            rb.apply("t", "camada", c).unwrap().unwrap()
+            let c = Change::registry(Hive::Hkcu, K, "layer", Some(RegValue::Dword(v))).unwrap();
+            rb.apply("t", "layer", c).unwrap().unwrap()
         };
-        let _ = reg::delete_value(Hive::Hkcu, K, "camada");
+        let _ = reg::delete_value(Hive::Hkcu, K, "layer");
         let (a, b, c) = (set(1), set(2), set(3));
         rb.revert(b).unwrap();
-        assert_eq!(reg::read_u32(Hive::Hkcu, K, "camada"), Some(1));
+        assert_eq!(reg::read_u32(Hive::Hkcu, K, "layer"), Some(1));
         assert_eq!(rb.active_count(), 1);
         rb.revert(c).unwrap();
-        assert_eq!(reg::read_u32(Hive::Hkcu, K, "camada"), Some(1));
+        assert_eq!(reg::read_u32(Hive::Hkcu, K, "layer"), Some(1));
         rb.revert(a).unwrap();
-        assert_eq!(reg::read_u32(Hive::Hkcu, K, "camada"), None);
+        assert_eq!(reg::read_u32(Hive::Hkcu, K, "layer"), None);
         assert_eq!(rb.active_count(), 0);
     }
 
     #[test]
-    fn alteracao_temporaria_nao_deixa_rastro() {
+    fn a_temporary_change_leaves_no_trace() {
         let (rb, _) = engine("rb6");
         reg::write(Hive::Hkcu, K, "t", &RegValue::Dword(7)).unwrap();
         let seen = rb.temporarily("t", "t", change("t", set(0)), || Ok(reg::read_u32(Hive::Hkcu, K, "t"))).unwrap();
         assert_eq!(seen, Some(0));
         assert_eq!(reg::read_u32(Hive::Hkcu, K, "t"), Some(7));
         assert!(rb.list().is_empty());
-        // Volta ao original também quando a operação falha.
+        // Goes back to the original even when the operation fails.
         assert!(rb.temporarily("t", "t", change("t", set(0)), || Err::<(), _>(ApiError::new("x"))).is_err());
         assert_eq!(reg::read_u32(Hive::Hkcu, K, "t"), Some(7));
     }
 
     #[test]
-    fn limite_de_gpu_expira_ao_reiniciar() {
+    fn a_gpu_limit_expires_on_restart() {
         let unit = gpuctl::Unit::Watts;
         let c = Change::GpuLimit { gpu: "g".into(), name: "GPU".into(), before: None, after: Some(90.0), unit };
         let e = |id, boot| Entry {

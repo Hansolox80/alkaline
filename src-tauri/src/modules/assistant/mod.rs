@@ -1,8 +1,9 @@
-//! Assistente "PC novo": o que conferir depois de montar, comprar ou formatar o PC.
+//! "New PC" assistant: what to check after building, buying or reinstalling a PC.
 //!
-//! Módulo agregador. O estado de cada item vem da auditoria, dos ajustes do Windows e do histórico de testes;
-//! só os testes manuais guardam uma marca da pessoa.
+//! An aggregator module. The state of each item comes from the audit, the Windows tweaks and the test history; only the
+//! manual tests keep a mark made by the person.
 
+use crate::core::fmt::temp;
 use crate::core::load::Kind;
 use crate::core::outcome::Outcome;
 use crate::core::paths::{read_json, write_json};
@@ -10,6 +11,7 @@ use crate::core::sys::power;
 use crate::core::sys::tweaks::Tweak;
 use crate::core::win::now_ms;
 use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::{msg, Key, Text};
 use crate::modules::overview::{self, Action, Finding, Severity};
 use crate::modules::{gpu, stress};
 use parking_lot::Mutex;
@@ -19,7 +21,7 @@ use std::sync::Arc;
 
 const MODULE: &str = "assistant";
 const FILE: &str = "assistant.json";
-/// Duração da validação térmica, em segundos.
+/// Duration of the thermal validation, in seconds.
 const THERMAL: u32 = 120;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -38,7 +40,7 @@ enum Group {
 enum State {
     Done,
     Todo,
-    /// Este PC não informa.
+    /// This PC doesn't say.
     Unknown,
 }
 
@@ -46,22 +48,22 @@ enum State {
 pub struct Step {
     id: String,
     group: Group,
-    title: String,
-    why: String,
+    title: Text,
+    why: Text,
     state: State,
-    /// O que foi lido neste PC.
-    found: String,
+    /// What was read on this PC.
+    found: Text,
     action: Option<Action>,
-    /// Só a pessoa pode dizer se está certo.
+    /// Only the person can tell whether it's right.
     manual: bool,
-    /// Quando foi conferido.
+    /// When it was checked.
     ts: Option<u64>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Store {
-    /// Testes manuais conferidos e quando.
+    /// Manual tests that were checked, and when.
     marks: BTreeMap<String, u64>,
 }
 
@@ -71,50 +73,14 @@ fn store(ctx: &Ctx) -> Store {
     read_json(&ctx.paths.file(FILE)).unwrap_or_default()
 }
 
-/// (código, título, por que conferir, botão, aba)
-const MANUAL: [(&str, &str, &str, &str, &str); 6] = [
-    (
-        "pixels",
-        "Pixels e cores da tela",
-        "Pixels mortos e manchas costumam ter prazo curto para troca.",
-        "Testar a tela",
-        "net.monitor",
-    ),
-    (
-        "keyboard",
-        "Todas as teclas respondem",
-        "Teclas que falham ou repetem aparecem melhor em um teste do que no uso.",
-        "Testar o teclado",
-        "net.keyboard",
-    ),
-    (
-        "mouse",
-        "Mouse e botões",
-        "Confere a taxa de leitura, os botões e cliques duplos involuntários.",
-        "Testar o mouse",
-        "net.mouse",
-    ),
-    (
-        "audio",
-        "Som nos dois lados",
-        "Fone ou caixa com canais trocados atrapalha a noção de direção nos jogos.",
-        "Testar o som",
-        "net.audio",
-    ),
-    (
-        "microphone",
-        "Microfone",
-        "O Windows pode escolher o microfone errado depois da formatação.",
-        "Testar o microfone",
-        "net.audio",
-    ),
-    (
-        "gamepad",
-        "Controle",
-        "Mostra folga nos analógicos (drift) e botões com defeito.",
-        "Testar o controle",
-        "net.gamepad",
-    ),
+/// (code, title, why check it, button, tab)
+const MANUAL: [(&str, Key, Key, Key, &str); 6] = [
+    ("pixels", Key::newpc_pixels, Key::newpc_pixels_why, Key::newpc_pixels_go, "net.monitor"),
+    ("keyboard", Key::newpc_keyboard, Key::newpc_keyboard_why, Key::newpc_keyboard_go, "net.keyboard"),
+    ("mouse", Key::newpc_mouse, Key::newpc_mouse_why, Key::newpc_mouse_go, "net.mouse"),
+    ("audio", Key::newpc_audio, Key::newpc_audio_why, Key::newpc_audio_go, "net.audio"),
+    ("microphone", Key::newpc_microphone, Key::newpc_microphone_why, Key::newpc_microphone_go, "net.audio"),
+    ("gamepad", Key::newpc_gamepad, Key::newpc_gamepad_why, Key::newpc_gamepad_go, "net.gamepad"),
 ];
 
 #[derive(Default, Deserialize)]
@@ -128,7 +94,7 @@ pub struct Args {
 pub struct Status {
     steps: Vec<Step>,
     notebook: bool,
-    /// Ajustes aplicados pelo assistente que ainda podem ser desfeitos.
+    /// Tweaks applied by the assistant that can still be undone.
     changes: usize,
 }
 
@@ -146,8 +112,8 @@ pub fn status(ctx: &Arc<Ctx>, a: Args) -> Res<Status> {
             title: (*title).into(),
             why: (*why).into(),
             state: if ts.is_some() { State::Done } else { State::Todo },
-            found: if ts.is_some() { "Conferido por você" } else { "Ainda não conferido" }.into(),
-            action: Action::tab(label, tab),
+            found: if ts.is_some() { Key::newpc_checked } else { Key::newpc_unchecked }.into(),
+            action: Action::tab(*label, tab),
             manual: true,
             ts,
         }
@@ -157,7 +123,7 @@ pub fn status(ctx: &Arc<Ctx>, a: Args) -> Res<Status> {
     Ok(Status { steps, notebook: power::status().has_battery, changes: ctx.rollback.active_of(MODULE).len() })
 }
 
-/// Só os achados que fazem parte da configuração de um PC novo.
+/// Only the findings that are part of setting up a new PC.
 fn from_finding(f: &Finding) -> Option<Step> {
     let group = match f.id.split('.').next()? {
         "monitor" => Group::Screen,
@@ -188,18 +154,21 @@ fn from_tweak(t: Tweak) -> Option<Step> {
     let on = t.is_on().ok()?;
     let id = serde_json::to_value(t).ok()?.as_str()?.to_string();
     let (ok, todo) = match t {
-        Tweak::DisableMouseAccel => ("Aceleração do mouse desativada", "Aceleração do mouse ativa"),
-        _ => ("Otimizações para jogos em janela", "Otimizações para jogos em janela desativadas"),
+        Tweak::DisableMouseAccel => (Key::newpc_accel_off, Key::newpc_accel_on),
+        _ => (Key::tweak_windowed, Key::newpc_windowed_off),
     };
     Some(Step {
         group: if t == Tweak::DisableMouseAccel { Group::Screen } else { Group::Performance },
         title: if on { ok } else { todo }.into(),
         why: t.detail().into(),
         state: if on { State::Done } else { State::Todo },
-        found: if on { "Como recomendado para jogos" } else { "Configuração padrão do Windows" }.into(),
+        found: if on { Key::newpc_recommended } else { Key::newpc_default }.into(),
         action: (!on)
             .then(|| {
-                Action::fix(if t == Tweak::DisableMouseAccel { "Desativar" } else { "Ativar" }, format!("tweak:{id}"))
+                Action::fix(
+                    if t == Tweak::DisableMouseAccel { Key::action_turn_off } else { Key::action_turn_on },
+                    format!("tweak:{id}"),
+                )
             })
             .flatten(),
         id: format!("tweak.{id}"),
@@ -217,13 +186,11 @@ fn rebar(ctx: &Arc<Ctx>) -> Vec<Step> {
             Some(Step {
                 id: format!("rebar.{}", g.id),
                 group: Group::Bios,
-                title: if on { "Resizable BAR ativo" } else { "Resizable BAR desativado" }.into(),
-                why: "Deixa a CPU acessar toda a memória da placa de vídeo de uma vez. O ganho médio é de poucos %, \
-                      maior em alguns jogos."
-                    .into(),
+                title: if on { Key::newpc_rebar_on } else { Key::newpc_rebar_off }.into(),
+                why: msg::newpc_rebar_why(),
                 state: if on { State::Done } else { State::Todo },
-                found: g.name,
-                action: (!on).then(|| Action::tab("Ver guia de BIOS", "bench.bios")).flatten(),
+                found: g.name.into(),
+                action: (!on).then(|| Action::tab(Key::action_bios_guide, "bench.bios")).flatten(),
                 manual: false,
                 ts: None,
             })
@@ -231,42 +198,43 @@ fn rebar(ctx: &Arc<Ctx>) -> Vec<Step> {
         .collect()
 }
 
-/// O último teste completo de CPU com pelo menos dois minutos.
+/// The last complete CPU test of at least two minutes.
 fn thermal(history: &[stress::Entry]) -> Step {
     let last =
         history.iter().find(|e| e.cpu && (e.end.outcome == Outcome::Failed || e.elapsed + 1.0 >= f64::from(THERMAL)));
     let mut s = Step {
         id: "thermal".into(),
         group: Group::Thermal,
-        title: "Validação térmica de 2 minutos".into(),
-        why: "CPU e placa de vídeo no máximo ao mesmo tempo. Mostra na hora um cooler mal encaixado ou sem pasta \
-              térmica."
-            .into(),
+        title: msg::newpc_thermal(),
+        why: msg::newpc_thermal_why(),
         state: State::Todo,
-        found: "Ainda não foi feita neste PC".into(),
+        found: msg::newpc_thermal_todo(),
         action: None,
         manual: false,
         ts: last.map(|e| e.ts),
     };
     if let Some(e) = last {
-        let t = |n: &str, v: Option<f64>| v.map(|v| format!("{n} até {v:.0} °C"));
-        let temps: Vec<String> = [t("CPU", e.peak.cpu_temp), t("GPU", e.peak.gpu_temp)].into_iter().flatten().collect();
+        let t = |n: &str, v: Option<f64>| v.map(|v| msg::newpc_reached(Text::plain(n), temp(v)));
+        let temps: Vec<Text> = [t("CPU", e.peak.cpu_temp), t("GPU", e.peak.gpu_temp)].into_iter().flatten().collect();
         s.state = if e.end.outcome == Outcome::Failed { State::Todo } else { State::Done };
-        s.found = if temps.is_empty() { e.end.title.clone() } else { format!("{}. {}", e.end.title, temps.join(", ")) };
+        s.found = match temps[..] {
+            [] => e.end.title.clone(),
+            _ => Text::join(&[e.end.title.clone(), Text::join(&temps, ", ")], ". "),
+        };
     }
     s
 }
 
 #[derive(Deserialize)]
 pub struct ApplyArgs {
-    /// Alvos no formato da auditoria, ex.: `tweak:game_mode`.
+    /// Targets in the format of the audit, such as `tweak:game_mode`.
     targets: Vec<String>,
 }
 
 #[derive(Serialize)]
 pub struct Failure {
     target: String,
-    message: String,
+    message: Text,
 }
 
 #[derive(Serialize)]
@@ -277,13 +245,13 @@ pub struct Applied {
     failed: Vec<Failure>,
 }
 
-/// Aplica várias correções. A falha de uma não impede as outras.
+/// Applies several fixes. The failure of one doesn't stop the others.
 pub fn apply(ctx: &Arc<Ctx>, a: ApplyArgs) -> Res<Applied> {
     let mut out = Applied { changed: 0, needs_reboot: false, failed: vec![] };
     for target in a.targets {
-        // A frequência da tela tem uma confirmação própria, com volta automática.
+        // The display's refresh rate has its own confirmation, with an automatic way back.
         if !target.starts_with("tweak:") {
-            return Err(ApiError::invalid("Correção desconhecida"));
+            return Err(ApiError::invalid(msg::newpc_bad_fix()));
         }
         match overview::apply_fix(ctx, MODULE, &target) {
             Ok(r) => {
@@ -310,7 +278,7 @@ pub struct MarkArgs {
 
 pub fn mark(ctx: &Arc<Ctx>, a: MarkArgs) -> Res<()> {
     if !MANUAL.iter().any(|m| m.0 == a.id) {
-        return Err(ApiError::invalid("Teste desconhecido"));
+        return Err(ApiError::invalid(msg::newpc_bad_test()));
     }
     let _g = LOCK.lock();
     let mut s = store(ctx);
@@ -323,7 +291,7 @@ pub fn mark(ctx: &Arc<Ctx>, a: MarkArgs) -> Res<()> {
     Ok(())
 }
 
-/// Dois minutos de CPU e GPU juntas. O andamento sai em `stress.status`.
+/// Two minutes of CPU and GPU together. The progress comes out in `stress.status`.
 pub fn validate(ctx: &Arc<Ctx>, _: ()) -> Res<()> {
     let notebook = power::status().has_battery;
     let gpu = ctx.hub.gpus.lock().adapters.iter().any(|a| !a.integrated);
@@ -335,7 +303,7 @@ pub fn validate(ctx: &Arc<Ctx>, _: ()) -> Res<()> {
             kind: Kind::default(),
             threads: 0,
             seconds: THERMAL,
-            // CPUs de notebook trabalham perto de 95 °C por projeto; ali o corte só pega o que passar disso.
+            // Laptop CPUs work near 95 °C by design; there, the cutoff only catches what goes beyond that.
             cpu_limit: if notebook { 101.0 } else { 95.0 },
             gpu_limit: 90.0,
             allow_blind: true,
@@ -351,28 +319,29 @@ mod tests {
     use crate::core::sys::tweaks;
 
     #[test]
-    fn marca_testes_manuais_e_guarda_em_disco() {
-        let ctx = Ctx::new(Paths::at(temp_dir("assistente")));
+    fn marks_manual_tests_and_saves_them() {
+        let ctx = Ctx::new(Paths::at(temp_dir("assistant")));
         mark(&ctx, MarkArgs { id: "audio".into(), done: true }).unwrap();
         let s = status(&ctx, Args::default()).unwrap();
         let find = |id: &str| s.steps.iter().find(|x| x.id == id).unwrap();
         assert_eq!((find("audio").state, find("keyboard").state), (State::Done, State::Todo));
         assert!(find("audio").ts.is_some());
         assert_eq!(find("thermal").state, State::Todo);
-        // Os grupos saem na ordem em que a pessoa deve seguir.
+        // The groups come out in the order in which the person should follow them.
         assert!(s.steps.windows(2).all(|w| w[0].group as u8 <= w[1].group as u8));
         assert!(mark(&ctx, MarkArgs { id: "x".into(), done: true }).is_err());
     }
 
     #[test]
-    fn aplica_e_desfaz_em_nome_do_assistente() {
+    fn applies_and_undoes_in_the_name_of_the_assistant() {
         let _g = tweaks::TEST.lock();
-        let ctx = Ctx::new(Paths::at(temp_dir("assistente2")));
+        let ctx = Ctx::new(Paths::at(temp_dir("assistant2")));
         let t = Tweak::WindowedOptimizations;
         let before = t.is_on().unwrap();
-        // O preparo tem registro próprio: no mesmo histórico, voltar ao valor de fábrica encerraria a alteração.
-        let prep = Ctx::new(Paths::at(temp_dir("assistente-preparo")));
-        t.set(&prep.rollback, "preparo", false).unwrap();
+        // The setup has a record of its own: in the same history, going back to the factory value would close the
+        // change.
+        let prep = Ctx::new(Paths::at(temp_dir("assistant-setup")));
+        t.set(&prep.rollback, "setup", false).unwrap();
         let r = apply(&ctx, ApplyArgs { targets: vec!["tweak:windowed_optimizations".into()] }).unwrap();
         assert!(r.failed.is_empty() && t.is_on().unwrap());
         assert_eq!(ctx.rollback.active_of(MODULE).len(), 1);
@@ -384,7 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn validacao_termica_usa_o_ultimo_teste_completo() {
+    fn the_thermal_validation_uses_the_last_complete_test() {
         let e = |elapsed, outcome, temp| stress::Entry {
             ts: 5,
             cpu: true,
@@ -393,13 +362,14 @@ mod tests {
             planned: 120,
             elapsed,
             peak: stress::Peak { cpu_temp: Some(temp), gpu_temp: Some(70.0), ..Default::default() },
-            end: End::new(outcome, "Teste concluído", ""),
+            end: End::new(outcome, Text::plain("Test finished"), ""),
         };
-        // Interrompido no começo não conta.
+        // Interrupted near the start doesn't count.
         assert_eq!(thermal(&[e(10.0, Outcome::Stopped, 60.0)]).state, State::Todo);
         let s = thermal(&[e(10.0, Outcome::Stopped, 60.0), e(120.0, Outcome::Passed, 88.4)]);
-        assert_eq!((s.state, s.found.as_str()), (State::Done, "Teste concluído. CPU até 88 °C, GPU até 70 °C"));
-        // Um corte térmico precisa de atenção mesmo que tenha sido rápido.
+        assert_eq!(s.state, State::Done);
+        assert_eq!(s.found, "Test finished. CPU up to 88 °C, GPU up to 70 °C");
+        // A thermal cutoff needs attention even if it was quick.
         assert_eq!(thermal(&[e(12.0, Outcome::Failed, 101.0)]).state, State::Todo);
     }
 }

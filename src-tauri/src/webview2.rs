@@ -1,9 +1,10 @@
-//! WebView2, o componente da Microsoft que desenha a interface. O Windows 11 já traz. Em alguns Windows 10 ele falta, e
-//! aí o app baixa o instalador oficial, mas só se a pessoa aceitar.
+//! WebView2, the Microsoft component that draws the interface. Windows 11 already brings it. On some Windows 10 PCs
+//! it's missing, and then the app downloads the official installer, but only if the person accepts.
 
 use crate::core::http::Client;
 use crate::core::win::{shell_open, wide};
 use crate::core::{ApiError, Res};
+use crate::i18n::{msg, Text};
 use std::ffi::c_void;
 use std::io::Write;
 use std::os::windows::ffi::OsStrExt;
@@ -24,41 +25,38 @@ fn present() -> bool {
     tauri::webview_version().is_ok()
 }
 
-/// Antes de abrir a janela. `false` = sem o componente o app não tem como abrir.
+/// Before opening the window. `false` = without the component the app has no way to open.
 pub fn ensure() -> bool {
     if present() {
         return true;
     }
-    let yes = ask(
-        "O alkaline usa o WebView2, da Microsoft, para desenhar a interface, e ele não está instalado neste PC.\n\n\
-         Baixar e instalar agora? O download passa de 100 MB e vem direto da Microsoft.",
-    );
-    if !yes {
+    if !ask(msg::webview_ask()) {
         return false;
     }
     let why = match install(false) {
         Ok(()) if present() => return true,
-        Ok(()) => "O instalador terminou sem instalar o componente.".into(),
+        Ok(()) => msg::webview_nothing(),
         Err(e) => e.message,
     };
-    if ask(&format!("Não foi possível instalar o WebView2.\n\n{why}\n\nAbrir a página oficial da Microsoft?")) {
+    if ask(msg::webview_failed(why)) {
         let _ = shell_open(PAGE);
     }
     false
 }
 
-/// Usado pelo instalador do alkaline: a pessoa já pediu para instalar.
+/// Used by alkaline's installer: the person already asked to install.
 pub fn prepare(quiet: bool) -> bool {
     present() || (install(quiet).is_ok() && present())
 }
 
-fn ask(text: &str) -> bool {
-    let (text, title) = (wide(text), wide("alkaline"));
+fn ask(text: Text) -> bool {
+    let (text, title) = (wide(&text.to_string()), wide("alkaline"));
     let style = MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND;
     unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), style) == IDYES }
 }
 
-/// Baixa o instalador oficial (cerca de 2 MB), confere a assinatura e roda. Sem `quiet`, a janela dele mostra o progresso.
+/// Downloads the official installer (about 2 MB), checks its signature and runs it. Without `quiet`, its window shows
+/// the progress.
 fn install(quiet: bool) -> Res<()> {
     let dir = std::env::temp_dir().join(format!("alkaline-webview2-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
@@ -72,14 +70,14 @@ fn install(quiet: bool) -> Res<()> {
         }
         match c.arg("/install").status()?.code().unwrap_or(-1) {
             0 => Ok(()),
-            code => Err(ApiError::new(format!("O instalador da Microsoft devolveu o código 0x{code:08X}."))),
+            code => Err(ApiError::new(msg::webview_code(format!("0x{code:08X}")))),
         }
     });
     let _ = std::fs::remove_dir_all(&dir);
     r
 }
 
-/// Com o arquivo aberto assim, ninguém o troca entre a conferência e a execução.
+/// With the file open like this, nobody swaps it between the check and the execution.
 fn hold(file: &Path) -> std::io::Result<std::fs::File> {
     std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ.0).open(file)
 }
@@ -88,7 +86,7 @@ fn download(to: &Path) -> Res<()> {
     const MAX: usize = 32 << 20;
     let mut r = Client::new(SETUP, 20_000)?.request("GET", "", "", &[])?;
     if r.status != 200 {
-        return Err(ApiError::new(format!("O servidor da Microsoft respondeu com o erro {}.", r.status)));
+        return Err(ApiError::new(msg::webview_status(r.status)));
     }
     let (mut f, mut buf, mut total) = (std::fs::File::create(to)?, vec![0; 64 << 10], 0);
     loop {
@@ -98,7 +96,7 @@ fn download(to: &Path) -> Res<()> {
             return Ok(f.sync_all()?);
         }
         if total > MAX {
-            return Err(ApiError::new("O arquivo baixado é maior que o esperado."));
+            return Err(ApiError::new(msg::webview_too_big()));
         }
         f.write_all(&buf[..n])?;
     }
@@ -109,11 +107,11 @@ fn signed_by_microsoft(file: &Path) -> Res<()> {
     if signer == "Microsoft Corporation" {
         Ok(())
     } else {
-        Err(ApiError::new("O arquivo baixado não tem a assinatura da Microsoft e não foi executado."))
+        Err(ApiError::new(msg::webview_unsigned()))
     }
 }
 
-/// Nome de quem assinou o arquivo, só se a assinatura for válida e confiável neste PC.
+/// Name of whoever signed the file, only if the signature is valid and trusted on this PC.
 fn signer(file: &Path) -> Option<String> {
     let path: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
     let mut info = WINTRUST_FILE_INFO {
@@ -155,24 +153,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn arquivo_sem_assinatura_nao_roda() {
+    fn an_unsigned_file_does_not_run() {
         assert_eq!(signer(&std::env::current_exe().unwrap()), None);
         assert!(signed_by_microsoft(Path::new(r"C:\nao-existe.exe")).is_err());
     }
 
     #[test]
-    fn arquivo_preso_ainda_executa() {
+    fn a_held_file_still_runs() {
         let file = crate::core::folders::windows().unwrap().join(r"System32\hostname.exe");
         let _hold = hold(&file).unwrap();
         assert!(std::fs::OpenOptions::new().write(true).open(&file).is_err());
         assert!(Command::new(&file).output().unwrap().status.success());
     }
 
-    /// Só baixa e confere, sem executar.
+    /// Only downloads and checks, without running.
     #[test]
-    #[ignore = "usa a internet e precisa do Windows de verdade"]
-    fn instalador_oficial_e_assinado() {
-        let file = std::env::temp_dir().join("alkaline-webview2-teste.exe");
+    #[ignore = "uses the internet and needs a real Windows"]
+    fn the_official_installer_is_signed() {
+        let file = std::env::temp_dir().join("alkaline-webview2-test.exe");
         download(&file).unwrap();
         assert_eq!(signer(&file).as_deref(), Some("Microsoft Corporation"));
         std::fs::remove_file(&file).unwrap();

@@ -1,4 +1,4 @@
-//! Sistema completo: Windows, placa-mãe, CPU, RAM, GPUs, monitores, rede e barramentos.
+//! Whole system: Windows, motherboard, CPU, RAM, GPUs, monitors, network and buses.
 
 mod usb;
 
@@ -12,6 +12,7 @@ use crate::core::sys::{devices, display, firmware};
 use crate::core::win::{boot_time_ms, from_wide, system_dll, uptime_ms};
 use crate::core::wmi::Wmi;
 use crate::core::{Ctx, Res};
+use crate::i18n::{msg, Key, Text};
 use serde::Serialize;
 use std::sync::{Arc, OnceLock};
 use windows::Win32::Devices::Properties::*;
@@ -22,7 +23,7 @@ pub struct Os {
     pub name: String,
     pub version: Option<String>,
     pub build: String,
-    pub arch: &'static str,
+    pub arch: Text,
     pub hostname: String,
     pub username: String,
     pub install_ms: Option<u64>,
@@ -31,9 +32,9 @@ pub struct Os {
     pub uefi: Option<bool>,
     pub secure_boot: Option<bool>,
     pub tpm: Option<&'static str>,
-    /// Segurança baseada em virtualização em execução.
+    /// Virtualization-based security running.
     pub vbs: Option<bool>,
-    /// Integridade de memória (HVCI).
+    /// Memory integrity (HVCI).
     pub hvci: Option<bool>,
 }
 
@@ -55,16 +56,16 @@ pub struct Nic {
     pub description: String,
     pub mac: Option<String>,
     pub up: bool,
-    /// Velocidade do enlace, em bits/s.
+    /// Link speed, in bits/s.
     pub link_bps: u64,
-    pub kind: &'static str,
+    pub kind: Key,
 }
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Memory {
     pub total: u64,
-    /// Soma dos módulos; maior que `total` porque inclui o reservado pelo hardware.
+    /// Sum of the modules; larger than `total` because it includes what the hardware reserves.
     pub installed: u64,
     pub kind: Option<&'static str>,
     pub configured: Option<u32>,
@@ -85,7 +86,7 @@ pub struct SystemInfo {
     pub nics: Vec<Nic>,
 }
 
-/// Dados que não mudam enquanto o Windows está ligado.
+/// Data that doesn't change while Windows is on.
 pub fn static_info() -> &'static (Smbios, CpuInfo) {
     static S: OnceLock<(Smbios, CpuInfo)> = OnceLock::new();
     S.get_or_init(|| (smbios::read(), cpuinfo::read()))
@@ -130,7 +131,7 @@ fn memory(sm: &Smbios, total: u64, timings: Vec<DimmTimings>) -> Memory {
         installed: sticks.iter().filter_map(|m| m.size).sum(),
         kind: sticks.iter().find_map(|m| m.kind),
         configured: sticks.iter().filter_map(|m| m.configured.or(m.speed)).min(),
-        // Só é informado quando todos os módulos têm o canal identificado pelo nome do slot.
+        // Only reported when every module has its channel identified by the name of the slot.
         channels: (!sticks.is_empty() && sticks.iter().all(|m| m.channel.is_some())).then_some(ch.len() as u32),
         timings,
     }
@@ -148,7 +149,7 @@ pub fn os_info(wmi: &Wmi) -> Os {
         name: os_name(&s("ProductName").unwrap_or_else(|| "Windows".into()), build),
         version: s("DisplayVersion").or_else(|| s("ReleaseId")),
         build: format!("{build}.{ubr}"),
-        arch: if cfg!(target_arch = "x86_64") { "64 bits" } else { "ARM64" },
+        arch: if cfg!(target_arch = "x86_64") { msg::arch_64() } else { Text::plain("ARM64") },
         hostname: env("COMPUTERNAME"),
         username: env("USERNAME"),
         install_ms: reg::read_u32(Hive::Hklm, NT, "InstallDate").map(|v| v as u64 * 1000),
@@ -162,7 +163,7 @@ pub fn os_info(wmi: &Wmi) -> Os {
     }
 }
 
-/// O registro do Windows 11 ainda diz "Windows 10" em `ProductName`.
+/// The registry of Windows 11 still says "Windows 10" in `ProductName`.
 fn os_name(product: &str, build: u32) -> String {
     if build >= 22000 {
         product.replacen("Windows 10", "Windows 11", 1)
@@ -218,10 +219,10 @@ fn nics() -> Vec<Nic> {
                 up: r.OperStatus.0 == 1,
                 link_bps: if speed == u64::MAX { 0 } else { speed },
                 kind: match r.Type {
-                    6 => "Cabo (Ethernet)",
-                    71 => "Wi-Fi",
-                    243 | 244 => "Rede móvel",
-                    _ => "Outro",
+                    6 => Key::link_cable,
+                    71 => Key::link_wifi,
+                    243 | 244 => Key::link_mobile,
+                    _ => Key::other,
                 },
             }
         })
@@ -233,12 +234,12 @@ fn nics() -> Vec<Nic> {
 pub struct PciDevice {
     pub instance_id: String,
     pub name: String,
-    pub class: String,
+    pub class: Text,
     pub location: Option<String>,
     pub link: PcieLink,
-    /// Largura negociada menor que a do próprio dispositivo.
+    /// Negotiated width smaller than the device's own.
     pub narrow: bool,
-    /// Geração atual menor que a máxima; pode ser só economia de energia em repouso.
+    /// Current generation lower than the maximum; may be just power saving at idle.
     pub slow: bool,
 }
 
@@ -260,12 +261,12 @@ pub fn pcie_devices() -> Vec<PciDevice> {
             let link = storage::pcie_link(dev)?;
             let d = devices::describe(&id)?;
             let location = devices::prop_str(dev, &DEVPKEY_Device_LocationInfo).map(|l| tidy_location(&l));
-            // Funções secundárias (o áudio HDMI da GPU, por exemplo) usam o mesmo barramento da principal.
+            // Secondary functions (the GPU's HDMI audio, for example) use the same bus as the main one.
             let main = !location.as_deref().is_some_and(|l| l.contains('.') && !l.ends_with(".0"));
             Some(PciDevice {
                 name: d.name,
                 class: pci_class(&devices::prop_list(dev, &DEVPKEY_Device_CompatibleIds))
-                    .map(String::from)
+                    .map(Text::from)
                     .unwrap_or_else(|| class_label(&d.class)),
                 narrow: main && link.width < link.max_width,
                 slow: main && link.gen < link.max_gen,
@@ -275,43 +276,43 @@ pub fn pcie_devices() -> Vec<PciDevice> {
             })
         })
         .collect();
-    // Dispositivos antes das pontes e portas do chipset.
-    v.sort_by_key(|d| (d.class == BRIDGE, d.name.to_lowercase()));
+    // Devices before the bridges and ports of the chipset.
+    v.sort_by_key(|d| (d.class.is(BRIDGE), d.name.to_lowercase()));
     v
 }
 
-const BRIDGE: &str = "Ponte ou porta PCIe";
+const BRIDGE: Key = Key::class_bridge;
 
-/// Função do dispositivo pelo código de classe PCI ("PCI\\CC_0403"), que não depende do driver instalado.
-fn pci_class(compatible: &[String]) -> Option<&'static str> {
+/// Function of the device from the PCI class code ("PCI\\CC_0403"), which doesn't depend on the installed driver.
+fn pci_class(compatible: &[String]) -> Option<Key> {
     let code = compatible.iter().find_map(|c| {
         let i = c.find("CC_")?;
         u16::from_str_radix(c.get(i + 3..i + 7)?, 16).ok()
     })?;
     Some(match code {
         0x0604 | 0x0600 | 0x0601 | 0x0680 => BRIDGE,
-        0x0401 | 0x0403 => "Áudio",
+        0x0401 | 0x0403 => Key::class_audio,
         _ => return None,
     })
 }
 
-fn class_label(c: &str) -> String {
-    match c {
-        "Display" => "Vídeo",
-        "Net" => "Rede",
-        "SCSIAdapter" | "HDC" => "Armazenamento",
-        "MEDIA" | "HDAUDIO" => "Áudio",
-        "USB" => "Controladora USB",
-        "System" => "Sistema",
-        "Bluetooth" => "Bluetooth",
-        "SDHost" | "MTD" => "Leitor de cartões",
-        "SecurityDevices" => "Segurança",
-        other => other,
-    }
-    .into()
+fn class_label(c: &str) -> Text {
+    let key = match c {
+        "Display" => Key::class_video,
+        "Net" => Key::class_network,
+        "SCSIAdapter" | "HDC" => Key::class_storage,
+        "MEDIA" | "HDAUDIO" => Key::class_audio,
+        "USB" => Key::class_usb,
+        "System" => Key::class_system,
+        "Bluetooth" => Key::kind_bluetooth,
+        "SDHost" | "MTD" => Key::class_cards,
+        "SecurityDevices" => Key::class_security,
+        other => return Text::plain(other),
+    };
+    key.into()
 }
 
-/// "PCI bus 1, device 0, function 0" ou a forma traduzida pelo Windows → "1:0.0".
+/// "PCI bus 1, device 0, function 0" or the form translated by Windows → "1:0.0".
 fn tidy_location(l: &str) -> String {
     let n: Vec<&str> = l.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).collect();
     match n[..] {
@@ -320,7 +321,7 @@ fn tidy_location(l: &str) -> String {
     }
 }
 
-/// Valor bruto usado por módulos que precisam do modelo da placa-mãe.
+/// Raw value used by modules that need the model of the motherboard.
 pub fn board_name(s: &Smbios) -> String {
     let j = |a: &Option<String>, b: &Option<String>| {
         let v: Vec<&str> = [a, b].into_iter().filter_map(|x| x.as_deref()).collect();
@@ -340,29 +341,29 @@ mod tests {
     use crate::core::smbios::Dimm;
 
     #[test]
-    fn nome_do_windows() {
+    fn windows_name() {
         assert_eq!(os_name("Windows 10 Pro", 26100), "Windows 11 Pro");
         assert_eq!(os_name("Windows 10 Home", 19045), "Windows 10 Home");
     }
 
     #[test]
-    fn classe_pci_pelo_codigo() {
+    fn pci_class_from_the_code() {
         let ids = |s: &str| vec!["PCI\\VEN_10DE&DEV_228E".to_string(), format!("PCI\\VEN_10DE&{s}")];
-        assert_eq!(pci_class(&ids("CC_040300")), Some("Áudio"));
+        assert_eq!(pci_class(&ids("CC_040300")), Some(Key::class_audio));
         assert_eq!(pci_class(&ids("CC_0604")), Some(BRIDGE));
         assert_eq!(pci_class(&ids("CC_0300")), None);
         assert_eq!(pci_class(&[]), None);
     }
 
     #[test]
-    fn localizacao_pci_em_qualquer_idioma() {
+    fn pci_location_in_any_language() {
         assert_eq!(tidy_location("PCI bus 1, device 0, function 0"), "1:0.0");
-        assert_eq!(tidy_location("Barramento PCI 3, dispositivo 0, função 1"), "3:0.1");
-        assert_eq!(tidy_location("Porta interna"), "Porta interna");
+        assert_eq!(tidy_location("PCI-Bus 3, Gerät 0, Funktion 1"), "3:0.1");
+        assert_eq!(tidy_location("Internal slot"), "Internal slot");
     }
 
     #[test]
-    fn canais_so_quando_todos_sao_conhecidos() {
+    fn channels_only_when_all_are_known() {
         let d = |c| Dimm { size: Some(8 << 30), channel: c, configured: Some(3200), ..Default::default() };
         let mut s = Smbios { memory: vec![d(Some('A')), d(Some('B'))], ..Default::default() };
         assert_eq!(memory(&s, 16 << 30, vec![]).channels, Some(2));

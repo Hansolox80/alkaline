@@ -1,4 +1,4 @@
-//! Programas que iniciam com o Windows. Desativar usa o mesmo mecanismo do Gerenciador de Tarefas: nada é apagado.
+//! Programs that start with Windows. Turning one off uses the same mechanism as Task Manager: nothing is deleted.
 
 mod impact;
 mod sources;
@@ -7,6 +7,7 @@ use crate::core::rollback::Change;
 use crate::core::sys::tasks;
 use crate::core::win::boot_time_ms;
 use crate::core::{eventlog, ApiError, Ctx, Res};
+use crate::i18n::{msg, Text};
 use impact::Impact;
 use serde::{Deserialize, Serialize};
 use sources::Place;
@@ -17,20 +18,20 @@ use std::sync::Arc;
 pub struct Item {
     id: String,
     name: String,
-    /// Fabricante gravado no arquivo ou autor da tarefa.
+    /// Maker stored in the file or author of the task.
     publisher: Option<String>,
-    command: String,
-    /// Programa aberto, quando dá para identificar.
+    command: Text,
+    /// Program that opens, when it can be identified.
     path: Option<String>,
-    /// O programa não existe mais: a entrada é resto de uma desinstalação.
+    /// The program no longer exists: the entry is left over from an uninstall.
     missing: bool,
-    /// `run`, `folder`, `task` ou `app`
+    /// `run`, `folder`, `task` or `app`
     source: &'static str,
-    /// Vale para todos os usuários do PC.
+    /// Applies to every user of the PC.
     machine: bool,
     enabled: bool,
     needs_admin: bool,
-    /// Alterado pelo alkaline e ainda não desfeito.
+    /// Changed by alkaline and not undone yet.
     changed: bool,
     impact: Option<Impact>,
 }
@@ -40,25 +41,26 @@ pub struct Item {
 pub struct List {
     items: Vec<Item>,
     boot: Option<Boot>,
-    /// A medição de impacto fica em uma pasta que só o Administrador lê.
+    /// The impact measurement is in a folder that only the Administrator can read.
     impact_needs_admin: bool,
 }
 
-/// Última inicialização medida pelo próprio Windows.
+/// Last startup measured by Windows itself.
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Boot {
     ts: u64,
     total_ms: u64,
-    /// Depois de a área de trabalho aparecer, até o PC ficar ocioso.
+    /// After the desktop appears, until the PC goes idle.
     after_desktop_ms: u64,
-    /// É da vez em que o PC ligou agora. O Windows não mede todas e pode passar meses sem medir.
+    /// It's from the last time the PC was turned on. Windows doesn't measure them all and can go months without
+    /// measuring.
     current: bool,
 }
 
 pub fn list(ctx: &Arc<Ctx>, _: ()) -> Res<List> {
     let measured = impact::read();
-    let active: Vec<String> = ctx.rollback.active_of("startup").into_iter().map(|e| e.target).collect();
+    let active: Vec<Text> = ctx.rollback.active_of("startup").into_iter().map(|e| e.target).collect();
     let mut items: Vec<Item> = sources::all()
         .into_iter()
         .map(|s| Item {
@@ -84,7 +86,7 @@ fn boot() -> Option<Boot> {
     let l = eventlog::query("Microsoft-Windows-Diagnostics-Performance/Operational", "*[System[EventID=100]]", 1);
     let e = l.ok()?.into_iter().next()?;
     let n = |k: &str| e.data.get(k)?.parse::<u64>().ok();
-    // A medição é gravada alguns minutos depois de ligar. A folga cobre acertos do relógio.
+    // The measurement is written a few minutes after turning on. The margin covers clock adjustments.
     let current = e.ts + 60_000 >= boot_time_ms();
     Some(Boot { ts: e.ts, total_ms: n("BootTime")?, after_desktop_ms: n("BootPostBootTime")?, current })
 }
@@ -95,42 +97,42 @@ pub struct SetArgs {
     on: bool,
 }
 
-/// Ativa ou desativa uma entrada, com registro para desfazer.
+/// Turns an entry on or off, with a record to undo it.
 pub fn set(ctx: &Arc<Ctx>, a: SetArgs) -> Res<List> {
     let s = sources::all()
         .into_iter()
         .find(|s| s.place.id() == a.id)
-        .ok_or_else(|| ApiError::invalid("Esta entrada não existe mais. Atualize a lista."))?;
+        .ok_or_else(|| ApiError::invalid(msg::startup_gone()))?;
     if s.place.needs_admin() {
-        ctx.require_admin("Alterar esta entrada")?;
+        ctx.require_admin(msg::startup_admin())?;
     }
     if s.enabled != a.on {
-        let title = format!("{} {} com o Windows", s.name, if a.on { "inicia" } else { "não inicia" });
-        put(ctx, &s.place, &title, a.on)?;
+        let title = if a.on { msg::startup_on(&s.name) } else { msg::startup_off(&s.name) };
+        put(ctx, &s.place, title, a.on)?;
     }
     list(ctx, ())
 }
 
-fn put(ctx: &Ctx, place: &Place, title: &str, on: bool) -> Res<()> {
+fn put(ctx: &Ctx, place: &Place, title: Text, on: bool) -> Res<()> {
     let change = match place {
         Place::Task(path) => Change::task(path, on)?,
         _ => {
-            let (hive, path, name) = place.switch().ok_or_else(|| ApiError::unsupported("Entrada sem interruptor"))?;
+            let (hive, path, name) = place.switch().ok_or_else(|| ApiError::unsupported(msg::startup_no_switch()))?;
             let now = crate::core::reg::read(hive, &path, &name)?;
             Change::registry(hive, &path, &name, Some(place.value(on, now.as_ref())))?
         }
     };
-    // Se era assim antes do alkaline, desfazer devolve o valor original exato.
+    // If it was like this before alkaline, undoing returns the exact original value.
     if let Some(old) = ctx.rollback.find_active(&change.target()) {
         if place.was_on(&old.change) == Some(on) {
             return ctx.rollback.revert(old.id);
         }
     }
     ctx.rollback.apply("startup", title, change)?;
-    // A tarefa pode recusar em silêncio quando pertence a outro usuário.
+    // The task may refuse silently when it belongs to another user.
     if let Place::Task(path) = place {
         if tasks::is_enabled(path)? != on {
-            return Err(ApiError::new("O Windows não aceitou alterar esta tarefa."));
+            return Err(ApiError::new(msg::startup_refused()));
         }
     }
     Ok(())
@@ -145,16 +147,16 @@ mod tests {
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
     #[test]
-    fn desativa_e_reativa_sem_apagar() {
+    fn turns_off_and_on_without_deleting() {
         let ctx = Ctx::new(Paths::at(temp_dir("startup")));
-        let name = "alkaline-teste";
-        reg::write(Hive::Hkcu, RUN, name, &RegValue::Sz(r#""C:\windows\notepad.exe" /fundo"#.into())).unwrap();
-        let find = |l: List| l.items.into_iter().find(|i| i.command.contains("/fundo")).unwrap();
+        let name = "alkaline-test";
+        reg::write(Hive::Hkcu, RUN, name, &RegValue::Sz(r#""C:\windows\notepad.exe" /background"#.into())).unwrap();
+        let find = |l: List| l.items.into_iter().find(|i| i.command.contains("/background")).unwrap();
         let i = find(list(&ctx, ()).unwrap());
         assert!(i.enabled && !i.changed && !i.missing && i.source == "run", "{i:?}");
         let i = find(set(&ctx, SetArgs { id: i.id, on: false }).unwrap());
         assert!(!i.enabled && i.changed);
-        // A entrada continua no lugar, só marcada como desativada.
+        // The entry stays in place, only marked as turned off.
         assert!(reg::read_str(Hive::Hkcu, RUN, name).is_some());
         let i = find(set(&ctx, SetArgs { id: i.id, on: true }).unwrap());
         assert!(i.enabled && !i.changed);

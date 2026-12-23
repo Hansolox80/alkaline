@@ -1,9 +1,10 @@
-//! Ajustes do Windows para jogos, todos reversíveis, e programas em segundo plano que podem ser fechados.
+//! Windows tweaks for games, all reversible, and background programs that can be closed.
 
 use crate::core::apps::{self, App};
 use crate::core::sys::tweaks::{self, Tweak};
 use crate::core::win::memory;
 use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::{msg, Key, Text};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -12,16 +13,16 @@ use std::sync::Arc;
 #[serde(rename_all = "camelCase")]
 pub struct Row {
     id: Tweak,
-    title: &'static str,
-    detail: &'static str,
-    /// `None` quando não dá para saber; `reason` diz por quê.
+    title: Key,
+    detail: Key,
+    /// `None` when it can't be known; `reason` says why.
     on: Option<bool>,
-    reason: Option<String>,
+    reason: Option<Text>,
     needs_admin: bool,
     needs_reboot: bool,
-    /// Já escolhido, à espera de reiniciar o Windows.
+    /// Already chosen, waiting for Windows to restart.
     pending: bool,
-    /// Quando o alkaline alterou este ajuste, se ainda dá para desfazer.
+    /// When alkaline changed this tweak, if it can still be undone.
     changed: Option<u64>,
 }
 
@@ -54,7 +55,7 @@ pub struct SetArgs {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Applied {
-    /// Ajustes que mudaram agora.
+    /// Tweaks that changed now.
     changed: usize,
     needs_reboot: bool,
     failed: Vec<Failure>,
@@ -62,11 +63,11 @@ pub struct Applied {
 
 #[derive(Serialize)]
 pub struct Failure {
-    title: &'static str,
-    message: String,
+    title: Key,
+    message: Text,
 }
 
-/// Liga ou desliga um ou vários ajustes. Um que falha não impede os outros.
+/// Turns one or several tweaks on or off. One that fails doesn't stop the others.
 pub fn set(ctx: &Arc<Ctx>, a: SetArgs) -> Res<Applied> {
     let mut out = Applied { changed: 0, needs_reboot: false, failed: vec![] };
     for t in a.tweaks {
@@ -91,7 +92,7 @@ pub struct UndoArgs {
     tweak: Tweak,
 }
 
-/// Devolve o ajuste ao que era antes do alkaline.
+/// Returns the tweak to what it was before alkaline.
 pub fn undo(ctx: &Arc<Ctx>, a: UndoArgs) -> Res<usize> {
     if a.tweak.needs_admin() {
         ctx.require_admin(a.tweak.title())?;
@@ -99,23 +100,23 @@ pub fn undo(ctx: &Arc<Ctx>, a: UndoArgs) -> Res<usize> {
     a.tweak.undo(&ctx.rollback)
 }
 
-/* ───────────── Programas em segundo plano ───────────── */
+/* ───────────── Background programs ───────────── */
 
-/// Programas fechados por aqui, para reabrir.
+/// Programs closed from here, to reopen.
 static CLOSED: Mutex<Vec<App>> = Mutex::new(Vec::new());
 
 #[derive(Serialize)]
 pub struct Background {
     #[serde(flatten)]
     app: App,
-    /// O que para de funcionar enquanto o programa estiver fechado.
-    loses: Option<&'static str>,
+    /// What stops working while the program is closed.
+    loses: Option<Key>,
 }
 
 #[derive(Serialize)]
 pub struct Apps {
     apps: Vec<Background>,
-    /// Fechados por aqui e ainda não reabertos, com a memória que ocupavam.
+    /// Closed from here and not reopened yet, with the memory they used.
     closed: Vec<App>,
     ram: Ram,
 }
@@ -129,7 +130,7 @@ pub struct Ram {
 pub fn list(_: &Arc<Ctx>, _: ()) -> Res<Apps> {
     let running = apps::running();
     let mut closed = CLOSED.lock();
-    // O que voltou a abrir sozinho, ou pela pessoa, sai da lista.
+    // What opened again, by itself or by the person, leaves the list.
     closed.retain(|c| !running.iter().any(|a| a.path.eq_ignore_ascii_case(&c.path)));
     let (total, free) = memory();
     Ok(Apps {
@@ -141,22 +142,22 @@ pub fn list(_: &Arc<Ctx>, _: ()) -> Res<Apps> {
 
 #[derive(Deserialize)]
 pub struct CloseArgs {
-    /// Nomes dos executáveis.
+    /// Names of the executables.
     apps: Vec<String>,
 }
 
 #[derive(Serialize, Debug)]
 pub struct Closed {
     closed: Vec<String>,
-    /// Continuaram abertos, em geral porque há algo a salvar.
+    /// They stayed open, usually because there is something to save.
     kept: Vec<String>,
-    /// Memória que os programas fechados ocupavam.
+    /// Memory that the closed programs used.
     freed: u64,
 }
 
 pub fn close(_: &Arc<Ctx>, a: CloseArgs) -> Res<Closed> {
     if a.apps.is_empty() {
-        return Err(ApiError::invalid("Escolha ao menos um programa."));
+        return Err(ApiError::invalid(msg::optimizer_no_program()));
     }
     let before = apps::running();
     let r = apps::close(&a.apps);
@@ -175,11 +176,11 @@ pub fn close(_: &Arc<Ctx>, a: CloseArgs) -> Res<Closed> {
 
 #[derive(Deserialize)]
 pub struct ReopenArgs {
-    /// Nomes dos executáveis; vazio reabre todos.
+    /// Names of the executables; empty reopens all of them.
     apps: Vec<String>,
 }
 
-/// Reabre o que foi fechado por aqui. Devolve os que não abriram.
+/// Reopens what was closed from here. Returns the ones that didn't open.
 pub fn reopen(_: &Arc<Ctx>, a: ReopenArgs) -> Res<Vec<String>> {
     let list: Vec<App> = {
         let mut closed = CLOSED.lock();
@@ -192,16 +193,16 @@ pub fn reopen(_: &Arc<Ctx>, a: ReopenArgs) -> Res<Vec<String>> {
     Ok(apps::reopen(&list.into_iter().map(|c| c.path).collect::<Vec<_>>()))
 }
 
-/// Programas conhecidos cuja ausência a pessoa sente.
-fn loses(exe: &str) -> Option<&'static str> {
+/// Known programs whose absence is noticed.
+fn loses(exe: &str) -> Option<Key> {
     let n = exe.to_lowercase();
     let any = |l: &[&str]| l.iter().any(|p| n.starts_with(p));
     Some(if any(&["onedrive", "googledrivefs", "dropbox", "icloud", "megasync"]) {
-        "Arquivos param de sincronizar"
+        Key::loses_sync
     } else if any(&["discord", "ms-teams", "teams", "slack", "whatsapp", "telegram", "zoom", "skype", "signal"]) {
-        "Mensagens e chamadas param de chegar"
+        Key::loses_messages
     } else if any(&["steam.exe", "steamservice"]) {
-        "Jogos da Steam abertos podem fechar"
+        Key::loses_steam
     } else if any(&[
         "epicgameslauncher",
         "eadesktop",
@@ -214,23 +215,23 @@ fn loses(exe: &str) -> Option<&'static str> {
         "galaxyclient",
         "xboxpcapp",
     ]) {
-        "Jogos desta loja podem pedir para abri-la de novo"
+        Key::loses_store
     } else if any(&["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc.exe"]) {
-        "Abas e downloads abertos se fecham"
+        Key::loses_tabs
     } else if any(&["spotify", "itunes", "applemusic", "deezer", "tidal"]) {
-        "A música para"
+        Key::loses_music
     } else if any(&["icue", "razer", "lghub", "logioptions", "steelseries", "hyperx", "openrgb", "signalrgb"]) {
-        "Iluminação, macros e perfis do periférico voltam ao padrão"
+        Key::loses_lighting
     } else if any(&["obs", "streamlabs", "medal", "outplayed", "nvidia share", "nvsphelper"]) {
-        "Gravações e transmissões são interrompidas"
+        Key::loses_recording
     } else if any(&["wallpaper", "rainmeter", "lively"]) {
-        "O papel de parede ou os widgets animados param"
+        Key::loses_wallpaper
     } else if any(&["phoneexperiencehost", "yourphone", "crossdevice"]) {
-        "A conexão com o celular é interrompida"
+        Key::loses_phone
     } else if any(&["1password", "bitwarden", "keepass", "lastpass", "dashlane"]) {
-        "O preenchimento de senhas para"
+        Key::loses_passwords
     } else if any(&["powertoys", "autohotkey", "everything", "sharex", "lightshot"]) {
-        "Atalhos deste programa param de funcionar"
+        Key::loses_shortcuts
     } else if any(&[
         "googleupdate",
         "adobearm",
@@ -240,7 +241,7 @@ fn loses(exe: &str) -> Option<&'static str> {
         "jusched",
         "opera_autoupdate",
     ]) {
-        "Só as atualizações automáticas dele"
+        Key::loses_updates
     } else {
         return None;
     })
@@ -252,7 +253,7 @@ mod tests {
     use crate::core::paths::{temp_dir, Paths};
 
     #[test]
-    fn liga_varios_e_desfaz_um() {
+    fn turns_on_several_and_undoes_one() {
         let _one = tweaks::TEST.lock();
         let ctx = Ctx::new(Paths::at(temp_dir("optimizer")));
         let was = |t: Tweak| t.is_on().unwrap();
@@ -274,17 +275,17 @@ mod tests {
     }
 
     #[test]
-    fn diz_o_que_se_perde() {
+    fn says_what_is_lost() {
         assert!(loses("OneDrive.exe").unwrap().contains("sincronizar"));
         assert!(loses("Discord.exe").is_some());
-        assert!(loses("programa.exe").is_none());
+        assert!(loses("program.exe").is_none());
     }
 
     #[test]
-    fn fechar_exige_escolha() {
+    fn closing_requires_a_choice() {
         let ctx = Ctx::new(Paths::at(temp_dir("optimizer-close")));
         assert_eq!(close(&ctx, CloseArgs { apps: vec![] }).unwrap_err().code, "invalid");
-        let r = close(&ctx, CloseArgs { apps: vec!["lsass.exe".into(), "nao-existe.exe".into()] }).unwrap();
+        let r = close(&ctx, CloseArgs { apps: vec!["lsass.exe".into(), "does-not-exist.exe".into()] }).unwrap();
         assert!(r.closed.is_empty() && r.freed == 0, "{r:?}");
     }
 }

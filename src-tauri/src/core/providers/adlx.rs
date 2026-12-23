@@ -1,10 +1,11 @@
-//! Ajustes de placas AMD via ADLX (`amdadlx64.dll`), carregada em tempo de execução.
+//! Tuning of AMD cards through ADLX (`amdadlx64.dll`), loaded at run time.
 //!
-//! A ADLX expõe objetos com tabela virtual, como o COM. As posições vêm dos cabeçalhos C oficiais do SDK
-//! (GPUOpen-LibrariesAndSDKs/ADLX); os métodos usados existem desde a versão 1.0.
+//! ADLX exposes objects with a virtual table, like COM. The positions come from the official C headers of the SDK
+//! (GPUOpen-LibrariesAndSDKs/ADLX); the methods used here exist since version 1.0.
 
 use crate::core::error::{ApiError, Res};
 use crate::core::win::{system_dll, wide};
+use crate::i18n::msg;
 use libloading::os::windows::Library;
 use serde::{Deserialize, Serialize};
 use std::ffi::{c_char, c_int, c_void, CStr};
@@ -12,21 +13,21 @@ use std::ptr::null_mut;
 
 type Obj = *mut c_void;
 
-/// Versão mínima pedida ao driver: 1.0.0.0.
+/// Minimum version requested from the driver: 1.0.0.0.
 const VERSION: u64 = 1 << 48;
 
-/// Chama o método na posição `$slot` da tabela virtual de `$obj`.
+/// Calls the method at position `$slot` of the virtual table of `$obj`.
 macro_rules! call {
     ($obj:expr, $slot:expr, ($($t:ty),*) $(, $a:expr)*) => {{
         let this: Obj = $obj;
         let table = *(this as *const *const *const c_void);
-        // SAFETY: a posição e a assinatura são as declaradas no SDK para esta interface.
+        // SAFETY: the position and the signature are the ones the SDK declares for this interface.
         let f: unsafe extern "system" fn(Obj $(, $t)*) -> c_int = std::mem::transmute(*table.add($slot));
         f(this $(, $a)*)
     }};
 }
 
-/// Objeto com contagem de referências (`IADLXInterface`).
+/// Object with a reference count (`IADLXInterface`).
 struct Ref(Obj);
 
 impl Drop for Ref {
@@ -44,26 +45,24 @@ impl Ref {
     }
 }
 
-/// Recebe um objeto por ponteiro de saída.
+/// Receives an object through an output pointer.
 fn out(f: impl FnOnce(*mut Obj) -> c_int) -> Res<Ref> {
     let mut o: Obj = null_mut();
     check(f(&mut o))?;
     if o.is_null() {
-        return Err(ApiError::unsupported("O driver AMD não ofereceu este controle."));
+        return Err(ApiError::unsupported(msg::amd_no_control()));
     }
     Ok(Ref(o))
 }
 
 fn check(r: c_int) -> Res<()> {
     match r {
-        // OK, já ativo, já inicializado.
+        // OK, already enabled, already initialized.
         0..=2 => Ok(()),
-        12 => Err(ApiError::unsupported("Esta placa AMD não oferece o controle.")),
-        14 => Err(ApiError::new("A GPU AMD está em repouso. Abra um programa que use a placa e tente de novo.")),
-        18 => Err(ApiError::new(
-            "O AMD Software está com outro ajuste ativo. Restaure o padrão em Desempenho > Ajuste e tente de novo.",
-        )),
-        c => Err(ApiError::new(format!("O driver AMD recusou o ajuste (ADLX {c})."))),
+        12 => Err(ApiError::unsupported(msg::amd_unsupported())),
+        14 => Err(ApiError::new(msg::amd_asleep())),
+        18 => Err(ApiError::new(msg::amd_other_tuning())),
+        c => Err(ApiError::new(msg::amd_refused(c))),
     }
 }
 
@@ -75,10 +74,10 @@ struct IntRange {
     step: c_int,
 }
 
-/// Curva original da ventoinha, guardada para devolver ao final.
+/// Original fan curve, kept to be given back at the end.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FanState {
-    /// (temperatura, %)
+    /// (temperature, %)
     points: Vec<(i32, i32)>,
     zero_rpm: Option<bool>,
 }
@@ -90,12 +89,12 @@ pub struct Adlx {
     _lib: Library,
 }
 
-// SAFETY: a ADLX aceita chamadas de qualquer thread; o acesso é serializado por quem guarda o objeto.
+// SAFETY: ADLX accepts calls from any thread; whoever holds the object serializes the access.
 unsafe impl Send for Adlx {}
 unsafe impl Sync for Adlx {}
 
 impl Adlx {
-    /// `None` sem driver AMD ou com driver anterior à ADLX (2022).
+    /// `None` without an AMD driver or with a driver older than ADLX (2022).
     pub fn load() -> Option<Self> {
         unsafe {
             let lib = system_dll("amdadlx64.dll")?;
@@ -105,9 +104,9 @@ impl Adlx {
             if check(init(VERSION, &mut system)).is_err() || system.is_null() {
                 return None;
             }
-            // Daqui em diante `Drop` encerra a ADLX, inclusive nas saídas antecipadas.
+            // From here on `Drop` shuts ADLX down, also on early exits.
             let mut a = Self { gpus: vec![], tuning: None, terminate, _lib: lib };
-            // `IADLXSystem` não conta referências; por isso não passa por `Ref`.
+            // `IADLXSystem` has no reference count; that's why it doesn't go through `Ref`.
             a.tuning = out(|p| call!(system, 8, (*mut Obj), p)).ok();
             let list = out(|p| call!(system, 1, (*mut Obj), p)).ok()?;
             for i in 0..call!(list.0, 3, ()) as u32 {
@@ -121,14 +120,14 @@ impl Adlx {
         }
     }
 
-    /// Posição da placa pelo ID de instância do Windows (`PCI\VEN_1002&DEV_...`).
+    /// Position of the card by the Windows instance ID (`PCI\VEN_1002&DEV_...`).
     pub fn index_of(&self, instance_id: &str) -> Option<usize> {
         self.gpus.iter().position(|g| same_device(&g.0, instance_id))
     }
 
-    /// `supported` e `get` são as posições de `IADLXGPUTuningServices`.
+    /// `supported` and `get` are the positions of `IADLXGPUTuningServices`.
     fn feature(&self, i: usize, supported: usize, get: usize, iid: &str) -> Res<Ref> {
-        let none = || ApiError::unsupported("Esta placa AMD não oferece o controle.");
+        let none = || ApiError::unsupported(msg::amd_unsupported());
         let (t, g) = (self.tuning.as_ref().ok_or_else(none)?, &self.gpus.get(i).ok_or_else(none)?.1);
         let mut ok = 0u8;
         unsafe {
@@ -144,7 +143,7 @@ impl Adlx {
         self.feature(i, 11, 17, "IADLXManualPowerTuning")
     }
 
-    /// (mínimo, máximo, atual, padrão), em % sobre o limite de fábrica.
+    /// (minimum, maximum, current, default), in % relative to the factory limit.
     pub fn power_limit(&self, i: usize) -> Res<(f64, f64, f64, f64)> {
         let p = self.power(i)?;
         let (mut r, mut cur, mut def) = (IntRange::default(), 0, 0);
@@ -156,7 +155,7 @@ impl Adlx {
             }
         }
         if r.max <= r.min {
-            return Err(ApiError::unsupported("O fabricante fixou o limite de energia desta placa."));
+            return Err(ApiError::unsupported(msg::amd_power_fixed()));
         }
         Ok((r.min as f64, r.max as f64, cur as f64, def.clamp(r.min, r.max) as f64))
     }
@@ -170,7 +169,7 @@ impl Adlx {
         self.feature(i, 10, 16, "IADLXManualFanTuning")
     }
 
-    /// Faixa (%) aceita pela ventoinha.
+    /// Range (%) accepted by the fan.
     pub fn fan_range(&self, i: usize) -> Option<(f64, f64)> {
         let f = self.fan(i).ok()?;
         let (mut speed, mut temp) = (IntRange::default(), IntRange::default());
@@ -198,7 +197,7 @@ impl Adlx {
         Ok(s)
     }
 
-    /// Velocidade fixa: todos os pontos da curva da placa recebem o mesmo valor.
+    /// Fixed speed: every point of the card's curve gets the same value.
     pub fn set_fan(&self, i: usize, percent: f64) -> Res<()> {
         let (lo, hi) = self.fan_range(i).unwrap_or((0.0, 100.0));
         let v = percent.clamp(lo, hi).round() as c_int;
@@ -236,7 +235,7 @@ impl Adlx {
 
 impl Drop for Adlx {
     fn drop(&mut self) {
-        // Os objetos precisam ser soltos antes de encerrar a biblioteca.
+        // The objects have to be released before the library shuts down.
         self.gpus.clear();
         self.tuning = None;
         if let Some(f) = self.terminate {
@@ -245,7 +244,7 @@ impl Drop for Adlx {
     }
 }
 
-/// A ADLX pode trocar os separadores do ID; compara só letras e números.
+/// ADLX may change the separators of the ID; compares only letters and digits.
 fn same_device(a: &str, b: &str) -> bool {
     let clean = |s: &str| s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase();
     let (a, b) = (clean(a), clean(b));
@@ -257,7 +256,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compara_ids_de_dispositivo() {
+    fn compares_device_ids() {
         let id = r"PCI\VEN_1002&DEV_73BF&SUBSYS_0E3A1002&REV_C1\6&2A7B4F&0&00000019";
         assert!(same_device(id, &id.replace('\\', "#").to_lowercase()));
         assert!(same_device(r"PCI\VEN_1002&DEV_73BF&SUBSYS_0E3A1002&REV_C1", id));
@@ -265,9 +264,9 @@ mod tests {
         assert!(!same_device("", id));
     }
 
-    /// Objeto de mentira com a mesma organização da ADLX: confere `call!` e a contagem de referências.
+    /// Pretend object with the same layout as ADLX: checks `call!` and the reference count.
     #[test]
-    fn tabela_virtual_e_contagem_de_referencias() {
+    fn virtual_table_and_reference_count() {
         #[repr(C)]
         struct Fake {
             table: *const *const c_void,
@@ -313,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn sem_driver_amd_nao_quebra() {
+    fn without_an_amd_driver_nothing_breaks() {
         assert!(Adlx::load().is_none());
     }
 }

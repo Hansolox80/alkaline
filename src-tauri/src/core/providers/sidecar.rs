@@ -1,9 +1,8 @@
-//! Cliente do sidecar opcional `alkaline-sensors.exe` (LibreHardwareMonitorLib).
+//! Client of the optional sidecar `alkaline-sensors.exe` (LibreHardwareMonitorLib).
 //!
-//! Uma linha JSON por mensagem. Ao perder o stdin (saída ou queda do alkaline), o sidecar devolve as
-//! ventoinhas ao automático e termina. O processo vive em um Job Object, usado para encerrá-lo à força
-//! se ele travar. O próprio sidecar guarda uma referência ao job, para que uma queda do app não o mate
-//! antes de restaurar as ventoinhas.
+//! One JSON line per message. When it loses stdin (alkaline exits or crashes), the sidecar gives the fans back to
+//! automatic control and ends. The process lives in a Job Object, used to kill it if it hangs. The sidecar itself keeps
+//! a reference to the job, so that a crash of the app doesn't kill it before it restores the fans.
 
 use super::{HardwareSensorProvider, Kind, Limit, ProviderState, ProviderStatus, Reading};
 use crate::core::error::{ApiError, Res};
@@ -11,6 +10,7 @@ use crate::core::paths::beside_exe;
 use crate::core::reg::{self, Hive};
 use crate::core::value::SensorValue;
 use crate::core::win::{now_ms, Handle, CREATE_NO_WINDOW};
+use crate::i18n::{msg, Text};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
@@ -24,7 +24,7 @@ use windows::Win32::System::JobObjects::*;
 use windows::Win32::System::Threading::GetCurrentProcess;
 
 const SRC: &str = "LibreHardwareMonitor";
-/// Sem mensagens por este tempo, as leituras são consideradas velhas.
+/// Without messages for this long, the readings are considered stale.
 const STALE_MS: u64 = 8000;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -60,7 +60,7 @@ enum Message {
         sensors: Vec<RawSensor>,
         #[serde(default)]
         controls: Vec<FanControl>,
-        /// Ausente quando a CPU não permite ler os motivos de limitação.
+        /// Missing when the CPU doesn't allow reading the throttling reasons.
         #[serde(default)]
         limits: Option<Vec<Limit>>,
         #[serde(default, rename = "timings")]
@@ -71,7 +71,7 @@ enum Message {
     },
 }
 
-/// Temporizações lidas do SPD de cada pente.
+/// Timings read from the SPD of each module.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DimmTimings {
@@ -82,7 +82,7 @@ pub struct DimmTimings {
 #[derive(Default)]
 struct Shared {
     version: Option<String>,
-    error: Option<String>,
+    error: Option<Text>,
     last_ms: u64,
     sensors: Vec<RawSensor>,
     controls: Vec<FanControl>,
@@ -102,12 +102,12 @@ struct Proc {
     job: Handle,
 }
 
-/// Local do executável: ao lado do app (portátil e instalado) ou nos recursos de desenvolvimento.
+/// Where the executable is: next to the app (portable and installed) or in the development resources.
 pub fn executable() -> Option<PathBuf> {
     beside_exe(r"sensors\alkaline-sensors.exe")
 }
 
-/// Versão do driver PawnIO, necessário para ler MSRs e o chip Super I/O.
+/// Version of the PawnIO driver, needed to read MSRs and the Super I/O chip.
 pub fn pawnio_version() -> Option<String> {
     [
         r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO",
@@ -152,7 +152,7 @@ impl Sidecar {
     }
 
     fn spawn(&mut self) -> Res<()> {
-        let exe = executable().ok_or_else(|| ApiError::unsupported("Componente de sensores ausente"))?;
+        let exe = executable().ok_or_else(|| ApiError::unsupported(msg::sidecar_missing()))?;
         let job = kill_on_close_job()?;
         let mut child = Command::new(&exe)
             .arg(std::process::id().to_string())
@@ -168,8 +168,8 @@ impl Sidecar {
             let mut remote = HANDLE::default();
             DuplicateHandle(GetCurrentProcess(), job.raw(), proc, &mut remote, 0, false, DUPLICATE_SAME_ACCESS)?;
         }
-        let stdin = child.stdin.take().expect("stdin redirecionado");
-        let stdout = child.stdout.take().expect("stdout redirecionado");
+        let stdin = child.stdin.take().expect("redirected stdin");
+        let stdout = child.stdout.take().expect("redirected stdout");
         let shared = self.shared.clone();
         std::thread::Builder::new().name("sidecar".into()).spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -181,7 +181,7 @@ impl Sidecar {
     }
 
     fn send(&mut self, v: serde_json::Value) -> Res<()> {
-        let p = self.proc.as_mut().ok_or_else(|| ApiError::unsupported("Os sensores profundos não estão ativos"))?;
+        let p = self.proc.as_mut().ok_or_else(|| ApiError::unsupported(msg::sidecar_inactive()))?;
         writeln!(p.stdin, "{v}")?;
         p.stdin.flush()?;
         Ok(())
@@ -241,7 +241,7 @@ impl Sidecar {
 }
 
 impl Sidecar {
-    /// Encerra em ordem: fechar o stdin faz o sidecar restaurar as ventoinhas e sair.
+    /// Ends in order: closing stdin makes the sidecar restore the fans and exit.
     pub fn stop(&mut self) {
         if let Some(p) = self.proc.take() {
             let Proc { mut child, stdin, job } = p;
@@ -272,7 +272,7 @@ fn handle_line(shared: &Mutex<Shared>, line: &str) {
     let mut s = shared.lock();
     match msg {
         Message::Hello { version } => s.version = Some(version),
-        Message::Error { message } => s.error = Some(message),
+        Message::Error { message } => s.error = Some(Text::Plain(message)),
         Message::Data { sensors, controls, limits, timings } => {
             s.last_ms = now_ms();
             s.sensors = sensors;
@@ -285,7 +285,7 @@ fn handle_line(shared: &Mutex<Shared>, line: &str) {
     }
 }
 
-/// Converte tipo e unidade do LibreHardwareMonitor para os do alkaline.
+/// Converts type and unit from LibreHardwareMonitor to alkaline's.
 fn convert(kind: &str, v: Option<f64>) -> Option<(Kind, Option<f64>)> {
     let m = |k, f: f64| Some((k, v.map(|x| x * f)));
     match kind {
@@ -308,35 +308,24 @@ impl HardwareSensorProvider for Sidecar {
     fn status(&self) -> ProviderStatus {
         let s = self.shared.lock();
         let detail = match self.state {
-            ProviderState::RequiresAdmin => {
-                "Temperatura por núcleo, VRM, tensões e ventoinhas da placa-mãe exigem o modo completo.".into()
-            }
-            ProviderState::MissingComponent if executable().is_none() => {
-                "Esta versão foi gerada sem o componente de sensores profundos.".into()
-            }
-            ProviderState::MissingComponent => {
-                "Falta o driver PawnIO, assinado e de código aberto. Sem ele, o Windows não permite ler temperatura por \
-                 núcleo, tensões e ventoinhas da placa-mãe."
-                    .into()
-            }
+            ProviderState::RequiresAdmin => msg::sidecar_needs_admin(),
+            ProviderState::MissingComponent if executable().is_none() => msg::sidecar_not_bundled(),
+            ProviderState::MissingComponent => msg::sidecar_no_pawnio(),
             ProviderState::Active => match (&s.version, &s.error) {
                 (_, Some(e)) => e.clone(),
-                (Some(v), _) => format!("LibreHardwareMonitor {v} ativo."),
-                _ => "Iniciando a leitura dos sensores.".into(),
+                (Some(v), _) => msg::sidecar_active(v),
+                _ => msg::sidecar_starting(),
             },
-            _ => s
-                .error
-                .clone()
-                .unwrap_or_else(|| "O componente de sensores não iniciou.".into()),
+            _ => s.error.clone().unwrap_or_else(|| msg::sidecar_failed()),
         };
-        ProviderStatus { id: "sidecar", name: "Sensores profundos (LibreHardwareMonitor)", state: self.state, detail }
+        ProviderStatus { id: "sidecar", name: msg::sidecar_name(), state: self.state, detail }
     }
 
     fn poll(&mut self, out: &mut Vec<Reading>) {
         if let Some(p) = self.proc.as_mut() {
             if let Ok(Some(_)) = p.child.try_wait() {
                 self.state = ProviderState::Failed;
-                self.shared.lock().error = Some("O componente de sensores foi encerrado.".into());
+                self.shared.lock().error = Some(msg::sidecar_ended());
                 self.proc = None;
             }
         }
@@ -351,7 +340,7 @@ impl HardwareSensorProvider for Sidecar {
                     &r.hw,
                     r.name.clone(),
                     kind,
-                    SensorValue::from_opt(v, SensorValue::unavailable("sem leitura")),
+                    SensorValue::from_opt(v, SensorValue::unavailable(msg::sensor_no_reading())),
                     SRC,
                 ));
             }
@@ -364,10 +353,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn interpreta_mensagens() {
+    fn reads_the_messages() {
         let sh = Mutex::new(Shared::default());
         handle_line(&sh, r#"{"type":"hello","version":"0.9.6"}"#);
-        handle_line(&sh, "ruído que não é JSON");
+        handle_line(&sh, "noise that isn't JSON");
         handle_line(
             &sh,
             r#"{"type":"data","sensors":[{"id":"/intelcpu/0/temperature/1","hw":"Intel","name":"CPU Package","type":"Temperature","value":61.5},{"id":"/x","hw":"b","name":"n","type":"Power","value":null}],"controls":[{"id":"c","hw":"Nuvoton","name":"Fan #1","min":0,"max":100,"value":40,"software":false}],"limits":["power","current"]}"#,
@@ -381,17 +370,17 @@ mod tests {
     }
 
     #[test]
-    fn converte_unidades() {
+    fn converts_units() {
         assert_eq!(convert("SmallData", Some(2048.0)), Some((Kind::Data, Some(2.0))));
         assert_eq!(convert("Throughput", Some(5e6)), Some((Kind::Throughput, Some(5.0))));
         assert_eq!(convert("TimeSpan", Some(1.0)), None);
     }
 
     #[test]
-    fn job_object_encerra_o_filho() {
+    fn the_job_object_ends_the_child() {
         let job = kill_on_close_job().unwrap();
         let mut c = Command::new("cmd.exe")
-            // Com a entrada aberta, o `cmd` espera um comando.
+            // With the input open, `cmd` waits for a command.
             .arg("/k")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -403,6 +392,6 @@ mod tests {
         drop(job);
         let c = std::cell::RefCell::new(c);
         let gone = || c.borrow_mut().try_wait().unwrap().is_some();
-        assert!(crate::core::until(20, gone), "o filho sobreviveu ao fechamento do job");
+        assert!(crate::core::until(20, gone), "the child survived the closing of the job");
     }
 }

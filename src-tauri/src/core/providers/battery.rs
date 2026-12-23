@@ -1,8 +1,9 @@
-//! Baterias via IOCTL: capacidade de fábrica, atual, ciclos e taxa de carga/descarga.
+//! Batteries through IOCTL: factory and current capacity, cycles and charge/discharge rate.
 
 use crate::core::sys::devices;
 use crate::core::value::SensorValue;
 use crate::core::win::{from_wide, Handle};
+use crate::i18n::{msg, Text};
 use serde::Serialize;
 use windows::Win32::System::Power::*;
 use windows::Win32::System::IO::DeviceIoControl;
@@ -12,7 +13,7 @@ use windows::Win32::System::IO::DeviceIoControl;
 pub struct Battery {
     pub name: String,
     pub manufacturer: Option<String>,
-    pub chemistry: String,
+    pub chemistry: Text,
     /// mWh
     pub design_mwh: SensorValue,
     pub full_mwh: SensorValue,
@@ -20,7 +21,7 @@ pub struct Battery {
     pub wear_pct: SensorValue,
     pub cycles: SensorValue,
     pub voltage_v: SensorValue,
-    /// Positivo = carregando, negativo = descarregando, em W.
+    /// Positive = charging, negative = discharging, in W.
     pub rate_w: SensorValue,
     pub charging: bool,
     pub on_ac: bool,
@@ -68,20 +69,20 @@ fn read(path: &str) -> Option<Battery> {
     if !ioctl(&h, IOCTL_BATTERY_QUERY_INFORMATION, &q, &mut info) {
         return None;
     }
-    // Ignora nobreaks e baterias de curta duração.
+    // Ignores UPSs and short-term batteries.
     if info.Capabilities & BATTERY_SYSTEM_BATTERY == 0 {
         return None;
     }
     let wait = BATTERY_WAIT_STATUS { BatteryTag: tag, ..Default::default() };
     let mut st = BATTERY_STATUS::default();
     let has_status = ioctl(&h, IOCTL_BATTERY_QUERY_STATUS, &wait, &mut st);
-    // Baterias "relativas" informam porcentagem, não mWh.
+    // "Relative" batteries report a percentage, not mWh.
     let relative = info.Capabilities & BATTERY_CAPACITY_RELATIVE != 0;
     let mwh = |v: u32| {
         if relative {
             SensorValue::Unsupported
         } else if v == 0 || v == BATTERY_UNKNOWN_CAPACITY {
-            SensorValue::unavailable("a bateria não informa")
+            SensorValue::unavailable(msg::battery_silent())
         } else {
             SensorValue::of(v as f64)
         }
@@ -90,21 +91,21 @@ fn read(path: &str) -> Option<Battery> {
         if has_status && ok {
             SensorValue::of(v)
         } else {
-            SensorValue::unavailable("a bateria não informa")
+            SensorValue::unavailable(msg::battery_silent())
         }
     };
     Some(Battery {
-        name: text(&h, tag, BatteryDeviceName).unwrap_or_else(|| "Bateria".into()),
+        name: text(&h, tag, BatteryDeviceName).unwrap_or_else(|| msg::battery_name().to_string()),
         manufacturer: text(&h, tag, BatteryManufactureName),
         chemistry: chemistry(&info.Chemistry),
         design_mwh: mwh(info.DesignedCapacity),
         full_mwh: mwh(info.FullChargedCapacity),
-        current_mwh: if has_status { mwh(st.Capacity) } else { SensorValue::unavailable("a bateria não informa") },
+        current_mwh: if has_status { mwh(st.Capacity) } else { SensorValue::unavailable(msg::battery_silent()) },
         wear_pct: wear(info.DesignedCapacity, info.FullChargedCapacity),
         cycles: if info.CycleCount > 0 {
             SensorValue::of(info.CycleCount as f64)
         } else {
-            SensorValue::unavailable("a bateria não informa os ciclos")
+            SensorValue::unavailable(msg::battery_no_cycles())
         },
         voltage_v: status(st.Voltage != 0 && st.Voltage != BATTERY_UNKNOWN_VOLTAGE, st.Voltage as f64 / 1000.0),
         rate_w: status(!relative && st.Rate as u32 != BATTERY_UNKNOWN_RATE, st.Rate as f64 / 1000.0),
@@ -113,22 +114,22 @@ fn read(path: &str) -> Option<Battery> {
     })
 }
 
-/// Desgaste em %. Baterias novas podem carregar acima da capacidade nominal: isso conta como 0%.
+/// Wear in %. New batteries may charge above their nominal capacity: that counts as 0%.
 pub fn wear(design: u32, full: u32) -> SensorValue {
     if design == 0 || full == 0 || design == BATTERY_UNKNOWN_CAPACITY || full == BATTERY_UNKNOWN_CAPACITY {
-        return SensorValue::unavailable("a bateria não informa a capacidade de fábrica");
+        return SensorValue::unavailable(msg::battery_no_design());
     }
     SensorValue::of((100.0 - full as f64 / design as f64 * 100.0).max(0.0))
 }
 
-fn chemistry(c: &[u8; 4]) -> String {
+fn chemistry(c: &[u8; 4]) -> Text {
     let s: String = c.iter().take_while(|b| **b != 0).map(|b| *b as char).collect();
     match s.trim() {
-        "LION" | "LIon" | "LiIo" | "Li-I" => "Íon de lítio".into(),
-        "LiP" | "LIP" | "LiPo" | "LIPO" => "Polímero de lítio".into(),
-        "NiMH" | "NIMH" => "NiMH".into(),
-        "" => "Não informada".into(),
-        o => o.to_string(),
+        "LION" | "LIon" | "LiIo" | "Li-I" => msg::battery_lion(),
+        "LiP" | "LIP" | "LiPo" | "LIPO" => msg::battery_lipo(),
+        "NiMH" | "NIMH" => Text::plain("NiMH"),
+        "" => msg::battery_unknown(),
+        o => Text::plain(o),
     }
 }
 
@@ -137,11 +138,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn desgaste() {
+    fn wear_of_the_battery() {
         assert_eq!(wear(86_000, 77_400), SensorValue::of(10.0));
         assert_eq!(wear(50_000, 52_000), SensorValue::of(0.0));
         assert!(!wear(0, 1).is_available());
-        assert_eq!(chemistry(b"LION"), "Íon de lítio");
-        assert_eq!(chemistry(&[0; 4]), "Não informada");
+        assert_eq!(chemistry(b"LION"), "Lithium-ion");
+        assert_eq!(chemistry(&[0; 4]), "Not reported");
     }
 }

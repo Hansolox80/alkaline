@@ -1,0 +1,608 @@
+//! Texts written by the backend: sensor states, errors, test results, the overlay, the tray.
+//!
+//! `en.rs` declares the messages and `pt_br.rs` translates them: a missing translation does not compile, and the tests
+//! compare the placeholders. A [`Text`] keeps the message with its values and only turns into words when it is shown, so
+//! a change of language also reaches what was measured, saved or logged before.
+
+mod en;
+mod pt_br;
+
+pub use en::{msg, Key};
+
+use crate::core::fmt::{num, Day, Num, Size, Temp};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::cell::Cell;
+use std::fmt;
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Lang {
+    #[serde(rename = "en")]
+    En,
+    #[serde(rename = "pt-BR")]
+    PtBr,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TempUnit {
+    C,
+    F,
+}
+
+/// What the interface shows as money. The backend only does the math.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum Currency {
+    Usd,
+    Brl,
+    Eur,
+}
+
+impl Lang {
+    /// The language of this Windows, or English when alkaline doesn't speak it. Tests always start in English.
+    pub fn of_windows() -> Self {
+        if cfg!(test) {
+            return Self::En;
+        }
+        // The low 10 bits are the language; the others, the country.
+        match unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FF {
+            0x16 => Self::PtBr,
+            _ => Self::En,
+        }
+    }
+
+    pub fn currency(self) -> Currency {
+        match self {
+            Self::En => Currency::Usd,
+            Self::PtBr => Currency::Brl,
+        }
+    }
+}
+
+impl Currency {
+    /// Average home price of one kWh, as a starting point: the interface asks for the price on the bill.
+    pub fn kwh_price(self) -> f64 {
+        match self {
+            Self::Usd => 0.19,
+            Self::Brl => 0.85,
+            Self::Eur => 0.28,
+        }
+    }
+}
+
+static LANG: AtomicU8 = AtomicU8::new(Lang::En as u8);
+static TEMP: AtomicU8 = AtomicU8::new(TempUnit::C as u8);
+
+thread_local! {
+    /// While a file is written, texts are saved as messages instead of words.
+    static SAVING: Cell<bool> = const { Cell::new(false) };
+    /// Tests run at the same time: each one switches only its own thread.
+    #[cfg(test)]
+    static HERE: Cell<Option<(Lang, TempUnit)>> = const { Cell::new(None) };
+}
+
+/// Every text shown from now on uses these.
+pub fn set(lang: Lang, temp: TempUnit) {
+    LANG.store(lang as u8, Relaxed);
+    TEMP.store(temp as u8, Relaxed);
+}
+
+pub fn lang() -> Lang {
+    #[cfg(test)]
+    if let Some((lang, _)) = HERE.get() {
+        return lang;
+    }
+    if LANG.load(Relaxed) == Lang::PtBr as u8 {
+        Lang::PtBr
+    } else {
+        Lang::En
+    }
+}
+
+pub fn temp_unit() -> TempUnit {
+    #[cfg(test)]
+    if let Some((_, temp)) = HERE.get() {
+        return temp;
+    }
+    if TEMP.load(Relaxed) == TempUnit::F as u8 {
+        TempUnit::F
+    } else {
+        TempUnit::C
+    }
+}
+
+#[cfg(test)]
+pub fn with<T>(lang: Lang, temp: TempUnit, f: impl FnOnce() -> T) -> T {
+    let before = HERE.replace(Some((lang, temp)));
+    let r = f();
+    HERE.set(before);
+    r
+}
+
+/// Runs `f` with texts serialized as messages, to be read again in any language.
+pub fn saving<T>(f: impl FnOnce() -> T) -> T {
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            SAVING.set(self.0);
+        }
+    }
+    let _back = Back(SAVING.replace(true));
+    f()
+}
+
+/// Reads a setting that has a fixed list of values. An unknown one becomes the default instead of losing the whole file.
+pub fn or_default<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D, default: T) -> Result<T, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or(default))
+}
+
+macro_rules! messages {
+    ($($key:ident($($arg:ident),*) = $text:literal;)*) => {
+        use super::{Arg, Text};
+
+        /// Every message of the backend.
+        #[allow(non_camel_case_types)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[repr(u16)]
+        pub enum Key { $($key,)* }
+
+        impl Key {
+            pub const ALL: &[Key] = &[$(Key::$key,)*];
+
+            pub const fn name(self) -> &'static str {
+                match self { $(Key::$key => stringify!($key),)* }
+            }
+            /// Names of the values that the message needs.
+            pub const fn args(self) -> &'static [&'static str] {
+                match self { $(Key::$key => &[$(stringify!($arg)),*],)* }
+            }
+            pub(super) const fn english(self) -> &'static str {
+                match self { $(Key::$key => $text,)* }
+            }
+        }
+
+        /// One function for each message, with the values it needs.
+        pub mod msg {
+            use super::{Arg, Key, Text};
+            $(
+                #[doc = $text]
+                pub fn $key($($arg: impl Into<Arg>),*) -> Text {
+                    Text::Message(Key::$key, vec![$($arg.into()),*])
+                }
+            )*
+        }
+    };
+}
+
+macro_rules! translation {
+    ($($key:ident = $text:literal;)*) => {
+        use super::Key;
+
+        pub(super) const fn text(key: Key) -> &'static str {
+            match key { $(Key::$key => $text,)* }
+        }
+    };
+}
+
+use {messages, translation};
+
+impl Key {
+    pub fn text(self, lang: Lang) -> &'static str {
+        match lang {
+            Lang::En => self.english(),
+            Lang::PtBr => pt_br::text(self),
+        }
+    }
+
+    fn named(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|k| k.name() == name)
+    }
+}
+
+/// A text for the person. It has no `From<&str>` on purpose: a fixed text must be a message.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Text {
+    /// Written by Windows, a driver or the person: the same in every language.
+    Plain(String),
+    Message(Key, Vec<Arg>),
+    /// Texts in a row, for a paragraph that depends on what was found.
+    Joined(Vec<Text>),
+}
+
+/// A value inside a message, formatted only when the message is shown.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Arg {
+    Text(Text),
+    Int(i64),
+    Num(Num),
+    Size(Size),
+    Temp(Temp),
+    Day(Day),
+    /// "A, B, and C"
+    List(Vec<Text>),
+}
+
+impl Text {
+    pub const EMPTY: Self = Self::Plain(String::new());
+
+    pub fn plain(s: impl Into<String>) -> Self {
+        Self::Plain(s.into())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Self::Plain(s) => s.is_empty(),
+            Self::Message(..) => false,
+            Self::Joined(all) => all.iter().all(Text::is_empty),
+        }
+    }
+
+    /// Texts in a row, with `between` separating them.
+    pub fn join(all: &[Self], between: &str) -> Self {
+        let mut out = Vec::with_capacity(all.len() * 2);
+        for t in all {
+            if !out.is_empty() {
+                out.push(Self::plain(between));
+            }
+            out.push(t.clone());
+        }
+        Self::Joined(out)
+    }
+
+    /// A name that came from alkaline goes back to being a message, whatever the language it was written in. A name
+    /// that the person typed stays as it is.
+    pub fn recognize(self, ours: &[Key]) -> Self {
+        let Self::Plain(s) = &self else { return self };
+        let same = |k: &&Key| [Lang::En, Lang::PtBr].iter().any(|l| k.text(*l) == s);
+        ours.iter().find(same).map_or(self.clone(), |k| Self::from(*k))
+    }
+
+    /// Is this the message `key`, whatever its values?
+    pub fn is(&self, key: Key) -> bool {
+        matches!(self, Self::Message(k, _) if *k == key)
+    }
+}
+
+impl Default for Text {
+    fn default() -> Self {
+        Self::EMPTY
+    }
+}
+
+impl fmt::Display for Text {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Plain(s) => f.write_str(s),
+            Self::Message(key, args) => fill(f, key.text(lang()), key.args(), args),
+            Self::Joined(all) => all.iter().try_for_each(|t| t.fmt(f)),
+        }
+    }
+}
+
+impl fmt::Display for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        Text::from(*self).fmt(f)
+    }
+}
+
+impl fmt::Display for Arg {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Text(t) => t.fmt(f),
+            Self::Int(n) => n.fmt(f),
+            Self::Num(n) => n.fmt(f),
+            Self::Size(n) => n.fmt(f),
+            Self::Temp(t) => t.fmt(f),
+            Self::Day(d) => d.fmt(f),
+            Self::List(all) => {
+                let (and, last) = match lang() {
+                    Lang::En if all.len() == 2 => (" and ", 1),
+                    Lang::En => (", and ", all.len().saturating_sub(1)),
+                    Lang::PtBr => (" e ", all.len().saturating_sub(1)),
+                };
+                all.iter().enumerate().try_for_each(|(i, t)| {
+                    f.write_str(if i == 0 {
+                        ""
+                    } else if i == last {
+                        and
+                    } else {
+                        ", "
+                    })?;
+                    t.fmt(f)
+                })
+            }
+        }
+    }
+}
+
+impl Arg {
+    fn is_one(&self) -> bool {
+        match self {
+            Self::Int(n) => n.unsigned_abs() == 1,
+            // What the person reads decides: 1.04 without decimals is "1 minute".
+            Self::Num(_) => matches!(self.to_string().as_str(), "1" | "-1"),
+            _ => false,
+        }
+    }
+}
+
+/// `{name}` is replaced by the value; `{count|game|games}` picks the word for the number, and a number used that way gets
+/// the digit separators of the language.
+fn fill(f: &mut fmt::Formatter<'_>, text: &str, names: &[&str], args: &[Arg]) -> fmt::Result {
+    let mut rest = text;
+    while let Some((before, tail)) = rest.split_once('{') {
+        let Some((slot, after)) = tail.split_once('}') else { break };
+        f.write_str(before)?;
+        let mut parts = slot.split('|');
+        let name = parts.next().unwrap_or_default();
+        if let Some(arg) = names.iter().position(|n| *n == name).and_then(|i| args.get(i)) {
+            match (parts.next(), parts.next(), arg) {
+                (Some(one), Some(many), _) => f.write_str(if arg.is_one() { one } else { many })?,
+                (_, _, Arg::Int(n)) if text.contains(&format!("{{{name}|")) => write!(f, "{}", num(*n as f64, 0))?,
+                _ => write!(f, "{arg}")?,
+            }
+        }
+        rest = after;
+    }
+    f.write_str(rest)
+}
+
+#[derive(Serialize)]
+struct Saved<'a> {
+    key: &'static str,
+    #[serde(skip_serializing_if = "<[Arg]>::is_empty")]
+    args: &'a [Arg],
+    /// For versions of alkaline that don't have this message.
+    text: String,
+}
+
+impl Serialize for Text {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Message(key, args) if SAVING.get() => {
+                Saved { key: key.name(), args, text: self.to_string() }.serialize(s)
+            }
+            Self::Joined(all) if SAVING.get() => all.serialize(s),
+            _ => s.collect_str(self),
+        }
+    }
+}
+
+/// Fixed tables keep a key instead of a text. They are never read back from a file.
+impl Serialize for Key {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        Text::from(*self).serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Text {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Read {
+            Plain(String),
+            Message {
+                key: String,
+                #[serde(default)]
+                args: serde_json::Value,
+                text: String,
+            },
+            Joined(Vec<Text>),
+        }
+        Ok(match Read::deserialize(d)? {
+            Read::Plain(s) => Self::Plain(s),
+            Read::Joined(all) => Self::Joined(all),
+            Read::Message { key, args, text } => {
+                let args = if args.is_null() { Some(vec![]) } else { serde_json::from_value::<Vec<Arg>>(args).ok() };
+                match (Key::named(&key), args) {
+                    (Some(k), Some(a)) if k.args().len() == a.len() => Self::Message(k, a),
+                    _ => Self::Plain(text),
+                }
+            }
+        })
+    }
+}
+
+impl From<String> for Text {
+    fn from(s: String) -> Self {
+        Self::Plain(s)
+    }
+}
+
+impl From<&String> for Text {
+    fn from(s: &String) -> Self {
+        Self::plain(s)
+    }
+}
+
+impl From<&Text> for Text {
+    fn from(t: &Text) -> Self {
+        t.clone()
+    }
+}
+
+impl From<Key> for Text {
+    fn from(key: Key) -> Self {
+        debug_assert!(key.args().is_empty(), "{} needs values", key.name());
+        Self::Message(key, vec![])
+    }
+}
+
+impl From<crate::core::error::ApiError> for Text {
+    fn from(e: crate::core::error::ApiError) -> Self {
+        e.message
+    }
+}
+
+/// Names, paths and other data go into messages as they are.
+impl From<&str> for Arg {
+    fn from(s: &str) -> Self {
+        Self::Text(Text::plain(s))
+    }
+}
+
+impl From<&String> for Arg {
+    fn from(s: &String) -> Self {
+        Self::Text(Text::plain(s))
+    }
+}
+
+impl From<&Text> for Arg {
+    fn from(t: &Text) -> Self {
+        Self::Text(t.clone())
+    }
+}
+
+impl From<Vec<Text>> for Arg {
+    fn from(all: Vec<Text>) -> Self {
+        Self::List(all)
+    }
+}
+
+macro_rules! arg_from {
+    ($($t:ty => $v:expr),* $(,)?) => {
+        $(impl From<$t> for Arg {
+            fn from(v: $t) -> Self {
+                $v(v)
+            }
+        })*
+    };
+}
+arg_from!(
+    Text => Self::Text,
+    Key => |v| Self::Text(Text::from(v)),
+    String => |v| Self::Text(Text::Plain(v)),
+    crate::core::error::ApiError => |v| Self::Text(Text::from(v)),
+    Num => Self::Num,
+    Size => Self::Size,
+    Temp => Self::Temp,
+    Day => Self::Day,
+    i64 => Self::Int,
+    i32 => |v| Self::Int(v as i64),
+    u8 => |v| Self::Int(v as i64),
+    u16 => |v| Self::Int(v as i64),
+    u32 => |v| Self::Int(v as i64),
+    u64 => |v| Self::Int(v as i64),
+    usize => |v| Self::Int(v as i64),
+);
+
+/// Only the tests write their texts in place.
+#[cfg(test)]
+impl From<&str> for Text {
+    fn from(s: &str) -> Self {
+        Self::plain(s)
+    }
+}
+
+#[cfg(test)]
+impl PartialEq<&str> for Text {
+    fn eq(&self, other: &&str) -> bool {
+        self.to_string() == *other
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::fmt::{size, temp};
+
+    fn slots(text: &str) -> Vec<&str> {
+        let mut names: Vec<_> =
+            text.split('{').skip(1).filter_map(|s| s.split('}').next()?.split('|').next()).collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
+    #[test]
+    fn both_languages_use_the_declared_values() {
+        for key in Key::ALL {
+            let mut args = key.args().to_vec();
+            args.sort_unstable();
+            for lang in [Lang::En, Lang::PtBr] {
+                assert_eq!(slots(key.text(lang)), args, "{} in {lang:?}", key.name());
+            }
+        }
+    }
+
+    #[test]
+    fn no_text_is_empty_broken_or_shouts_the_name() {
+        for key in Key::ALL {
+            let ends = |t: &str| (t.starts_with(' '), t.ends_with(' '));
+            let [en, pt] = [Lang::En, Lang::PtBr].map(|l| key.text(l));
+            assert_eq!(ends(en), ends(pt), "{}", key.name());
+            for text in [en, pt] {
+                assert!(!text.trim().is_empty() && !text.contains("  "), "{}: {text:?}", key.name());
+                assert!(!text.contains("Alkaline") && !text.contains("ALKALINE"), "{}: {text:?}", key.name());
+                assert_eq!(text.matches('{').count(), text.matches('}').count(), "{}: {text:?}", key.name());
+                for slot in text.split('{').skip(1).filter_map(|s| s.split('}').next()) {
+                    assert!([0, 2].contains(&slot.matches('|').count()), "{}: {text:?}", key.name());
+                }
+            }
+            assert!(!en.chars().any(|c| "ãõáàâéêíóôúçÃÕÁÀÂÉÊÍÓÔÚÇ".contains(c)), "{}: {en:?}", key.name());
+        }
+    }
+
+    #[test]
+    fn values_follow_the_language_and_the_unit() {
+        let show = |lang, temp| with(lang, temp, || msg::error_context("X", num(1234.5, 1)).to_string());
+        assert_eq!(show(Lang::En, TempUnit::C), "X: 1,234.5");
+        assert_eq!(show(Lang::PtBr, TempUnit::C), "X: 1.234,5");
+        let hot = msg::error_context("CPU", temp(100.0));
+        assert_eq!(with(Lang::En, TempUnit::C, || hot.to_string()), "CPU: 100 °C");
+        assert_eq!(with(Lang::En, TempUnit::F, || hot.to_string()), "CPU: 212 °F");
+    }
+
+    #[test]
+    fn plural_and_digit_separators() {
+        struct T(&'static str, Vec<Arg>);
+        impl fmt::Display for T {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                fill(f, self.0, &["n", "port"], &self.1)
+            }
+        }
+        let t = |n: i64| T("{n} {n|file|files} on port {port}", vec![Arg::Int(n), Arg::Int(8080)]).to_string();
+        assert_eq!([t(0), t(1), t(1234)], ["0 files on port 8080", "1 file on port 8080", "1,234 files on port 8080"]);
+        assert_eq!(T("{n} {n|minute|minutes}", vec![num(1.04, 0).into()]).to_string(), "1 minute");
+        assert_eq!(T("{n} {n|minute|minutes}", vec![num(1.04, 1).into()]).to_string(), "1.0 minutes");
+        // A value with braces is not a placeholder.
+        assert_eq!(T("Delete {n}?", vec!["{port|a|b}".into()]).to_string(), "Delete {port|a|b}?");
+    }
+
+    #[test]
+    fn lists_of_any_length() {
+        let list = |lang, n: usize| {
+            let all = ["A", "B", "C"][..n].iter().map(|s| Text::plain(*s)).collect::<Vec<_>>();
+            with(lang, TempUnit::C, || Arg::from(all).to_string())
+        };
+        assert_eq!([0, 1, 2, 3].map(|n| list(Lang::En, n)), ["", "A", "A and B", "A, B, and C"]);
+        assert_eq!([1, 2, 3].map(|n| list(Lang::PtBr, n)), ["A", "A e B", "A, B e C"]);
+    }
+
+    #[test]
+    fn a_saved_text_can_be_read_in_another_language() {
+        let text =
+            Text::Joined(vec![msg::error_admin("X"), msg::error_context(size(1536), temp(50.0)), Text::plain(" ok")]);
+        let shown = serde_json::to_value(&text).unwrap();
+        assert_eq!(shown, text.to_string());
+        let json = saving(|| serde_json::to_string(&text)).unwrap();
+        let back: Text = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, text);
+        let pt = with(Lang::PtBr, TempUnit::F, || back.to_string());
+        assert!(pt.contains("1,5 KB: 122 °F") && pt.contains("modo completo"), "{pt}");
+        // Outside `saving` the interface receives plain words again.
+        assert_eq!(serde_json::to_value(&back).unwrap(), shown);
+    }
+
+    #[test]
+    fn unknown_messages_and_old_files_keep_their_words() {
+        let read = |s: &str| serde_json::from_str::<Text>(s).unwrap();
+        assert_eq!(read(r#""CPU a 90 °C""#), "CPU a 90 °C");
+        assert_eq!(read(r#"{"key":"from_the_future","args":[],"text":"later"}"#), "later");
+        assert_eq!(read(r#"{"key":"error_admin","args":[],"text":"fewer values"}"#), "fewer values");
+        assert_eq!(read(r#"{"key":"error_admin","args":[{"new_kind":1}],"text":"new value"}"#), "new value");
+    }
+}

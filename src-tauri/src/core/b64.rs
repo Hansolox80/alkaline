@@ -1,4 +1,4 @@
-//! Base64 padrão, usado para trocar imagens com a interface.
+//! Standard Base64, used to exchange images with the interface.
 
 const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -34,7 +34,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn vetores_da_rfc_4648() {
+    fn rfc_4648_vectors() {
         for (a, b) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foobar", "Zm9vYmFy")] {
             assert_eq!(encode(a.as_bytes()), b);
             assert_eq!(decode(b).unwrap(), a.as_bytes());

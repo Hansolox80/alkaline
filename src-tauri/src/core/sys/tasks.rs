@@ -1,4 +1,4 @@
-//! Agendador de Tarefas via COM.
+//! Task Scheduler through COM.
 
 use super::with_com;
 use crate::core::error::Res;
@@ -17,7 +17,7 @@ pub struct Task {
     pub enabled: bool,
     pub author: Option<String>,
     pub command: Option<String>,
-    /// Dispara no logon ou na inicialização.
+    /// Fires at sign-in or at startup.
     pub at_startup: bool,
 }
 
@@ -27,7 +27,7 @@ unsafe fn service() -> Res<ITaskService> {
     Ok(s)
 }
 
-/// Tarefas fora de `\Microsoft\`: são as instaladas por programas e pelo usuário.
+/// Tasks outside `\Microsoft\`: the ones installed by programs and by the person.
 pub fn list_user_tasks() -> Res<Vec<Task>> {
     with_com(|| unsafe {
         let svc = service()?;
@@ -73,9 +73,9 @@ unsafe fn describe(t: &IRegisteredTask) -> Res<Task> {
     })
 }
 
-/// (autor, comando, dispara no início)
+/// (author, command, fires at startup)
 pub fn parse_xml(xml: &str) -> (Option<String>, Option<String>, bool) {
-    // O XML declara UTF-16, mas já chega decodificado; a declaração atrapalha o parser.
+    // The XML declares UTF-16 but arrives already decoded; the declaration gets in the parser's way.
     let body = xml.find("<Task").map(|i| &xml[i..]).unwrap_or(xml);
     let Ok(doc) = roxmltree::Document::parse(body) else {
         return (None, None, false);
@@ -95,7 +95,7 @@ pub fn parse_xml(xml: &str) -> (Option<String>, Option<String>, bool) {
     (text("Author"), cmd, startup)
 }
 
-/// Definição completa de uma tarefa, em XML. `None` = a tarefa não existe.
+/// Complete definition of a task, in XML. `None` = the task doesn't exist.
 pub fn definition(path: &str) -> Option<String> {
     let p = path.to_string();
     with_com(move || unsafe {
@@ -105,7 +105,7 @@ pub fn definition(path: &str) -> Option<String> {
     .ok()
 }
 
-/// Cria ou substitui uma tarefa; `None` apaga.
+/// Creates or replaces a task; `None` deletes it.
 pub fn define(path: &str, xml: Option<&str>) -> Res<()> {
     let (p, xml) = (path.to_string(), xml.map(String::from));
     with_com(move || unsafe {
@@ -153,7 +153,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn interpreta_xml_de_tarefa() {
+    fn reads_the_xml_of_a_task() {
         let xml = r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo><Author>ACME</Author></RegistrationInfo>

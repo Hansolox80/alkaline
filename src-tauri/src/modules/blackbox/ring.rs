@@ -1,6 +1,6 @@
-//! Arquivo circular da Caixa-Preta: cabeçalho de 4 KB e registros fixos de 64 bytes com CRC.
+//! Circular file of the Black Box: a 4 KB header and fixed records of 64 bytes with a CRC.
 //!
-//! O tamanho nunca cresce e uma queda no meio da gravação invalida no máximo o registro em andamento.
+//! The size never grows, and a crash in the middle of a write invalidates at most the record being written.
 
 use crate::core::win::{bytes_of, read_pod};
 use serde::Serialize;
@@ -11,11 +11,11 @@ use std::path::Path;
 const MAGIC: [u8; 8] = *b"ALKBBX01";
 const HEADER: u64 = 4096;
 const REC: usize = 64;
-/// 15 min no intervalo mínimo de 500 ms.
+/// 15 min at the shortest interval of 500 ms.
 pub const CAPACITY: u32 = 1800;
 pub const FIELDS: usize = 13;
 
-/// Ordem dos campos em cada registro. Ausência de leitura é gravada como NaN.
+/// Order of the fields in each record. A missing reading is written as NaN.
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Field {
@@ -73,13 +73,13 @@ impl Record {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Header {
     pub(super) magic: [u8; 8],
-    /// Total de registros já gravados; a posição é `count % CAPACITY`.
+    /// Total of records ever written; the position is `count % CAPACITY`.
     pub count: u64,
     pub session_ms: u64,
     pub boot_ms: u64,
     pub updated_ms: u64,
     pub boot_id: u32,
-    /// 1 = o app (ou o Windows) encerrou em ordem.
+    /// 1 = the app (or Windows) ended in an orderly way.
     pub clean: u32,
     pub(super) crc: u32,
     pub(super) pad: u32,
@@ -114,7 +114,7 @@ pub struct Ring {
 }
 
 impl Ring {
-    /// Começa uma sessão nova, descartando o conteúdo anterior.
+    /// Starts a new session, dropping the previous content.
     pub fn create(path: &Path, session_ms: u64, boot_ms: u64, boot_id: u32) -> io::Result<Self> {
         let mut file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
         file.set_len(0)?;
@@ -125,7 +125,7 @@ impl Ring {
         Ok(Self { file, head })
     }
 
-    /// Grava os registros e só depois o cabeçalho que os torna visíveis.
+    /// Writes the records and only then the header that makes them visible.
     pub fn append(&mut self, recs: &[Record]) -> io::Result<()> {
         for r in recs {
             let at = HEADER + (self.head.count % CAPACITY as u64) * REC as u64;
@@ -146,12 +146,12 @@ impl Ring {
         self.head = self.head.seal();
         self.file.seek(SeekFrom::Start(0))?;
         self.file.write_all(bytes_of(&self.head))?;
-        // Força a gravação física: em uma queda de energia, o cache do Windows se perde.
+        // Forces the physical write: in a power cut, the Windows cache is lost.
         self.file.sync_data()
     }
 }
 
-/// Lê um arquivo inteiro. Registros corrompidos são ignorados; a ordem é cronológica.
+/// Reads a whole file. Damaged records are skipped; the order is chronological.
 pub fn load(path: &Path) -> Option<(Header, Vec<Record>)> {
     let mut b = vec![];
     File::open(path).ok()?.read_to_end(&mut b).ok()?;
@@ -174,12 +174,12 @@ mod tests {
     }
 
     #[test]
-    fn crc_conhecido() {
+    fn known_crc() {
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
     }
 
     #[test]
-    fn da_a_volta_sem_crescer() {
+    fn wraps_around_without_growing() {
         let p = temp_dir("ring").join("b.bin");
         let mut r = Ring::create(&p, 1, 2, 7).unwrap();
         let all: Vec<Record> = (1..=CAPACITY as u64 + 50).map(rec).collect();
@@ -199,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn ignora_registro_corrompido_e_rejeita_cabecalho_invalido() {
+    fn skips_a_damaged_record_and_rejects_an_invalid_header() {
         let p = temp_dir("ring2").join("b.bin");
         Ring::create(&p, 1, 2, 0).unwrap().append(&[rec(10), rec(20), rec(30)]).unwrap();
         let mut b = std::fs::read(&p).unwrap();

@@ -1,8 +1,9 @@
-//! Regras da auditoria. Funções puras: recebem leituras e devolvem achados, o que permite testá-las.
+//! Rules of the audit. Pure functions: they receive readings and return findings, which makes them testable.
 
 use super::{Action, Finding, Severity};
 use crate::core::error::Res;
 use crate::core::eventlog::{self, Event};
+use crate::core::fmt::{num, size, temp};
 use crate::core::providers::battery::Battery;
 use crate::core::smbios::Smbios;
 use crate::core::sys::display::Monitor;
@@ -11,6 +12,7 @@ use crate::core::sys::storage::{Health, Volume};
 use crate::core::sys::tweaks::Tweak;
 use crate::core::telemetry::Point;
 use crate::core::win::{local_day, now_ms};
+use crate::i18n::{msg, Key, Text};
 use crate::modules::disks::DiskReport;
 use crate::modules::gpu::Sheet;
 use Severity::*;
@@ -18,36 +20,26 @@ use Severity::*;
 pub fn ram(s: &Smbios, notebook: bool) -> Vec<Finding> {
     let sticks: Vec<_> = s.memory.iter().filter(|m| m.size.is_some()).collect();
     let mut out = vec![];
-    let why = "Memória abaixo da velocidade do kit limita principalmente a CPU: afeta a fluidez (1% low) em jogos e o \
-               tempo de compactação e renderização.";
+    let why = Key::audit_ram_why;
     match s.ram_speed() {
         Some((cur, rated)) => {
             if (cur as f64) < rated as f64 * 0.97 {
-                let how = if notebook {
-                    "Em notebooks a BIOS costuma fixar esse limite; procure por XMP nela antes de trocar os módulos."
-                } else {
-                    "Ative o perfil XMP ou EXPO na BIOS."
-                };
+                let how = if notebook { Key::audit_ram_laptop } else { Key::audit_ram_xmp };
                 out.push(
                     Finding::new(
                         "ram.speed",
                         if notebook { Info } else { Warn },
-                        format!("RAM a {cur} MT/s"),
-                        format!("Os módulos suportam {rated} MT/s. {how}"),
+                        msg::audit_ram_at(cur),
+                        msg::audit_ram_rated(rated, how),
                     )
                     .why(why)
-                    .act(Action::tab("Ver guia de BIOS", "bench.bios")),
+                    .act(Action::tab(msg::action_bios_guide(), "bench.bios")),
                 );
             } else {
-                out.push(Finding::new("ram.speed", Ok, "RAM na velocidade do kit", format!("{cur} MT/s")).why(why));
+                out.push(Finding::new("ram.speed", Ok, msg::audit_ram_ok(), format!("{cur} MT/s")).why(why));
             }
         }
-        None => out.push(Finding::new(
-            "ram.speed",
-            Unknown,
-            "Velocidade da RAM não informada",
-            "A BIOS deste PC não publica a velocidade dos módulos.",
-        )),
+        None => out.push(Finding::new("ram.speed", Unknown, msg::audit_ram_unknown(), msg::audit_ram_unknown_text())),
     }
     let channels: std::collections::BTreeSet<_> = sticks.iter().filter_map(|m| m.channel).collect();
     let one =
@@ -57,49 +49,45 @@ pub fn ram(s: &Smbios, notebook: bool) -> Vec<Finding> {
             Finding::new(
                 "ram.channel",
                 Warn,
-                "RAM em canal único",
-                if sticks.len() == 1 {
-                    "Há só um módulo instalado. Um segundo módulo igual ativa o canal duplo."
-                } else {
-                    "Os módulos estão no mesmo canal. Confira no manual da placa-mãe quais slots usar."
-                },
+                msg::audit_channel(),
+                if sticks.len() == 1 { msg::audit_channel_one() } else { msg::audit_channel_same() },
             )
-            .why("O canal duplo dobra a largura de banda da memória. O ganho é maior com vídeo integrado.")
-            .act(Action::tab("Ver módulos", "hw.system")),
+            .why(Key::audit_channel_why)
+            .act(Action::tab(msg::action_modules(), "hw.system")),
         );
     }
     out
 }
 
 pub fn monitors(list: &[Monitor]) -> Vec<Finding> {
-    let why = "O Windows pode manter o monitor em 60 Hz depois de instalar o driver, trocar o cabo ou formatar o PC.";
+    let why = Key::audit_hz_why;
     list.iter()
         .map(|m| {
-            // 0 e 1 significam "padrão do driver", comum em acesso remoto e máquinas virtuais.
+            // 0 and 1 mean "driver default", common in remote access and virtual machines.
             if m.current.hz <= 1 {
                 return Finding::new(
                     format!("monitor.{}", m.device),
                     Unknown,
-                    format!("{} sem taxa informada", m.name),
-                    "O driver de vídeo não informa a frequência atual desta tela.",
+                    msg::audit_hz_unknown(&m.name),
+                    msg::audit_hz_unknown_text(),
                 );
             }
-            // 59,94 Hz aparece como 59; diferença de 1 Hz não é problema.
+            // 59.94 Hz shows up as 59; a difference of 1 Hz isn't a problem.
             if m.current.hz + 1 < m.max_hz {
                 Finding::new(
                     format!("monitor.{}", m.device),
                     Warn,
-                    format!("{} a {} Hz", m.name, m.current.hz),
-                    format!("A tela aceita {} Hz em {}×{}.", m.max_hz, m.current.width, m.current.height),
+                    msg::audit_hz_low(&m.name, m.current.hz),
+                    msg::audit_hz_accepts(m.max_hz, m.current.width, m.current.height),
                 )
                 .why(why)
-                .act(Action::fix(&format!("Usar {} Hz", m.max_hz), format!("display:{}", m.device)))
+                .act(Action::fix(&msg::audit_hz_use(m.max_hz), format!("display:{}", m.device)))
             } else {
                 Finding::new(
                     format!("monitor.{}", m.device),
                     Ok,
-                    format!("{} na taxa máxima", m.name),
-                    format!("{} Hz em {}×{}", m.current.hz, m.current.width, m.current.height),
+                    msg::audit_hz_ok(&m.name),
+                    msg::audit_hz_at(m.current.hz, m.current.width, m.current.height),
                 )
                 .why(why)
             }
@@ -108,43 +96,40 @@ pub fn monitors(list: &[Monitor]) -> Vec<Finding> {
 }
 
 pub fn pcie(gpus: &[Sheet], notebook: bool) -> Vec<Finding> {
-    let why = "Menos pistas PCIe reduzem a troca de dados entre CPU e GPU. O efeito é maior em placas com pouca VRAM.";
+    let why = Key::audit_pcie_why;
     gpus.iter()
         .filter(|g| !g.integrated)
         .filter_map(|g| {
             let l = g.link?;
-            // A geração cai sozinha com a GPU em repouso; só a largura indica um problema de conexão.
-            let text = format!("PCIe x{} de um máximo de x{}", l.width, l.max_width);
+            // The generation drops by itself with the GPU idle; only the width points to a connection problem.
+            let text = msg::audit_pcie_lanes(l.width, l.max_width);
             Some(if l.width < l.max_width && notebook {
                 Finding::new(
                     format!("pcie.{}", g.id),
                     Ok,
-                    format!("{} com {} pistas PCIe", g.name, l.width),
-                    format!("{text}. É uma característica do projeto deste notebook."),
+                    msg::audit_pcie_few(&g.name, l.width),
+                    msg::audit_pcie_laptop(text),
                 )
                 .why(why)
             } else if l.width < l.max_width {
                 Finding::new(
                     format!("pcie.{}", g.id),
                     Warn,
-                    format!("{} com {} pistas PCIe", g.name, l.width),
-                    format!("{text}. Confira se a placa está no primeiro slot x16 e bem encaixada."),
+                    msg::audit_pcie_few(&g.name, l.width),
+                    msg::audit_pcie_slot(text),
                 )
                 .why(why)
-                .act(Action::tab("Ver barramentos", "hw.buses"))
+                .act(Action::tab(msg::action_buses(), "hw.buses"))
             } else {
-                Finding::new(format!("pcie.{}", g.id), Ok, format!("{} com todas as pistas PCIe", g.name), text)
-                    .why(why)
+                Finding::new(format!("pcie.{}", g.id), Ok, msg::audit_pcie_ok(&g.name), text).why(why)
             })
         })
         .collect()
 }
 
 pub fn volumes(v: &[Volume]) -> Vec<Finding> {
-    // Base 1024, como o Explorer.
-    let gb = |b: u64| format!("{:.0} GB livres", b as f64 / 1_073_741_824.0);
-    let why =
-        "SSDs quase cheios gravam mais devagar e se desgastam mais, porque sobra pouco espaço para reorganizar blocos.";
+    let free = |b: u64| msg::audit_space_free(size(b));
+    let why = Key::audit_space_why;
     let mut out: Vec<Finding> = v
         .iter()
         .filter(|v| v.kind == "fixed" && v.total > 4 << 30)
@@ -154,18 +139,18 @@ pub fn volumes(v: &[Volume]) -> Vec<Finding> {
                 Finding::new(
                     format!("space.{}", v.letter),
                     if p >= 97.0 && v.system { Critical } else { Warn },
-                    format!("{} com {p:.0}% ocupado", v.letter),
-                    gb(v.free),
+                    msg::audit_space_low(&v.letter, num(p, 0)),
+                    free(v.free),
                 )
                 .why(why)
-                .act(Action::tab("Liberar espaço", "tools.cleaner"))
+                .act(Action::tab(msg::action_free_space(), "tools.cleaner"))
             })
         })
         .collect();
     if out.is_empty() {
         if let Some(s) = v.iter().find(|v| v.system && v.total > 0) {
             out.push(
-                Finding::new("space", Ok, "Espaço livre suficiente", format!("{} com {}", s.letter, gb(s.free)))
+                Finding::new("space", Ok, msg::audit_space_ok(), msg::audit_space_drive(&s.letter, free(s.free)))
                     .why(why),
             );
         }
@@ -185,18 +170,16 @@ pub fn disks(d: &[DiskReport]) -> Vec<Finding> {
             Finding::new(
                 format!("disk.{}", r.disk.index),
                 sev,
-                format!("{} precisa de atenção", r.disk.model),
-                r.smart.reasons.join("; "),
+                msg::audit_disk(&r.disk.model),
+                Text::join(&r.smart.reasons, "; "),
             )
-            .why("Problemas no S.M.A.R.T. costumam anteceder a perda de dados. Faça backup antes de qualquer outra coisa.")
-            .act(Action::tab("Ver disco", "hw.disks")),
+            .why(Key::audit_disk_why)
+            .act(Action::tab(msg::action_disk(), "hw.disks")),
         );
     }
     let known: Vec<_> = d.iter().filter(|r| r.smart.status == Health::Healthy).collect();
     if out.is_empty() && !known.is_empty() {
-        let s =
-            if known.len() == 1 { "1 disco saudável".into() } else { format!("{} discos saudáveis", known.len()) };
-        out.push(Finding::new("disk", Ok, "Saúde dos discos", s));
+        out.push(Finding::new("disk", Ok, msg::audit_disks(), msg::audit_disks_ok(known.len())));
     }
     out
 }
@@ -205,23 +188,23 @@ pub fn tweak(t: Tweak, on: Res<bool>) -> Vec<Finding> {
     let name = serde_json::to_value(t).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
     let id = format!("tweak.{name}");
     let short = match t {
-        Tweak::GameMode => "Modo de Jogo",
-        Tweak::Hags => "HAGS",
-        Tweak::DisableGameDvr => "Gravação em segundo plano",
+        Tweak::GameMode => Key::tweak_game_mode_name,
+        Tweak::Hags => Key::tweak_hags_name,
+        Tweak::DisableGameDvr => Key::tweak_dvr_name,
         _ => t.title(),
     };
     match on {
-        // Recurso ausente no hardware não é um problema a corrigir.
+        // A feature missing from the hardware isn't a problem to fix.
         Err(_) => vec![],
         Result::Ok(true) => {
-            let s = if t == Tweak::DisableGameDvr { "Desativada" } else { "Ativo" };
+            let s = if t == Tweak::DisableGameDvr { Key::state_off } else { Key::state_on };
             vec![Finding::new(id, Ok, short, s).why(t.detail())]
         }
         Result::Ok(false) => {
             let (title, label) = if t == Tweak::DisableGameDvr {
-                ("Gravação em segundo plano ativa".to_string(), "Desativar")
+                (msg::audit_dvr_on(), Key::action_turn_off)
             } else {
-                (format!("{short} desativado"), "Ativar")
+                (msg::audit_tweak_off(short), Key::action_turn_on)
             };
             let mut a = Action::fix(label, format!("tweak:{name}"));
             if let Some(a) = a.as_mut() {
@@ -229,9 +212,9 @@ pub fn tweak(t: Tweak, on: Res<bool>) -> Vec<Finding> {
                 a.needs_reboot = t.needs_reboot();
             }
             let note = match t {
-                Tweak::GameMode => "O Windows não está priorizando o jogo aberto.",
-                Tweak::DisableGameDvr => "A captura contínua ocupa GPU e disco durante o jogo.",
-                Tweak::Hags => "Sua GPU oferece o recurso, mas ele está desligado.",
+                Tweak::GameMode => Key::audit_game_mode,
+                Tweak::DisableGameDvr => Key::audit_dvr,
+                Tweak::Hags => Key::audit_hags,
                 _ => t.detail(),
             };
             vec![Finding::new(id, Info, title, note).why(t.detail()).act(a)]
@@ -264,36 +247,34 @@ pub fn power_plan(p: &PlanState, notebook: bool) -> Vec<Finding> {
     if p.guid.is_empty() {
         return vec![];
     }
-    let why = "Planos restritivos seguram o clock da CPU mesmo com temperatura e energia de sobra.";
+    let why = Key::audit_plan_why;
     let sev = if notebook { Info } else { Warn };
-    let act = Action::tab("Ajustar energia", "tools.optimizer");
+    let act = Action::tab(msg::action_power(), "tools.optimizer");
     if p.guid == power::POWER_SAVER {
-        return vec![Finding::new("power.plan", sev, "Plano de energia econômico ativo", p.name.clone())
-            .why(why)
-            .act(act)];
+        return vec![Finding::new("power.plan", sev, msg::audit_plan_saver(), p.name.clone()).why(why).act(act)];
     }
     if let Some(m) = p.max_ac.filter(|m| *m < 100) {
-        let s = format!("O plano \"{}\" limita o estado máximo do processador na tomada.", p.name);
-        return vec![Finding::new("power.plan", sev, format!("CPU limitada a {m}%"), s).why(why).act(act)];
+        let s = msg::audit_plan_limits(&p.name);
+        return vec![Finding::new("power.plan", sev, msg::audit_cpu_limited(m), s).why(why).act(act)];
     }
     if p.mode == Some(PowerMode::Efficiency) && p.on_ac != Some(false) {
-        let s = "O modo de energia do Windows está em \"Melhor eficiência\".";
+        let s = msg::audit_efficiency();
         let uri = Action {
-            label: "Abrir configurações".into(),
+            label: msg::action_settings(),
             kind: "uri",
             target: "ms-settings:powersleep".into(),
             needs_admin: false,
             needs_reboot: false,
         };
-        return vec![Finding::new("power.plan", Info, "Modo de energia econômico", s).why(why).act(Some(uri))];
+        return vec![Finding::new("power.plan", Info, msg::audit_eco_mode(), s).why(why).act(Some(uri))];
     }
-    vec![Finding::new("power.plan", Ok, "Plano de energia sem restrições", p.name.clone()).why(why)]
+    vec![Finding::new("power.plan", Ok, msg::audit_plan_ok(), p.name.clone()).why(why)]
 }
 
-/// Temperatura e carga lidas no mesmo instante.
+/// Temperature and load read at the same moment.
 type TempLoad = (Option<f32>, Option<f32>);
 
-/// Só julga temperatura em repouso com pelo menos 30 s de baixa carga medida.
+/// Only judges the idle temperature with at least 30 s of low load measured.
 pub fn temperatures(h: &[Point], notebook: bool) -> Vec<Finding> {
     let tail = &h[h.len().saturating_sub(120)..];
     let (cpu_max, gpu_max) = if notebook { (72.0, 68.0) } else { (62.0, 58.0) };
@@ -314,13 +295,18 @@ pub fn temperatures(h: &[Point], notebook: bool) -> Vec<Finding> {
             Finding::new(
                 format!("temp.{id}"),
                 if avg > limit + 12.0 { Critical } else { Warn },
-                format!("{name} a {avg:.0} °C em repouso"),
-                format!("O esperado neste tipo de PC é até {limit:.0} °C com pouca carga."),
+                msg::audit_temp_high(name, temp(f64::from(avg))),
+                msg::audit_temp_expected(temp(f64::from(limit))),
             )
-            .why("Temperatura alta sem carga indica poeira, pasta térmica seca, ventoinha parada ou processo oculto.")
-            .act(Action::tab("Ver sensores", "hw.sensors"))
+            .why(Key::audit_temp_why)
+            .act(Action::tab(msg::action_sensors(), "hw.sensors"))
         } else {
-            Finding::new(format!("temp.{id}"), Ok, format!("{name} fria em repouso"), format!("{avg:.0} °C em média"))
+            Finding::new(
+                format!("temp.{id}"),
+                Ok,
+                msg::audit_temp_ok(name),
+                msg::audit_temp_average(temp(f64::from(avg))),
+            )
         });
     };
     check("cpu", "CPU", cpu_max, |p| (p.cpu_temp, p.cpu_load));
@@ -339,21 +325,15 @@ pub fn recent_events() -> Option<Vec<Event>> {
 
 pub fn events(ev: &Option<Vec<Event>>) -> Vec<Finding> {
     let Some(ev) = ev else {
-        return vec![Finding::new(
-            "crash",
-            Unknown,
-            "Histórico de falhas indisponível",
-            "O Visualizador de Eventos não respondeu.",
-        )];
+        return vec![Finding::new("crash", Unknown, msg::audit_events_unknown(), msg::audit_events_unknown_text())];
     };
     let mut out = vec![];
     let age = |e: &Event| (local_day(now_ms()) - local_day(e.ts)).max(0) as u64;
     let when = |d: u64| match d {
-        0 => "hoje".to_string(),
-        1 => "ontem".to_string(),
-        n => format!("há {n} dias"),
+        0 => msg::audit_today(),
+        1 => msg::audit_yesterday(),
+        n => msg::audit_days_ago(n),
     };
-    let plural = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
     let bsod: Vec<_> = ev.iter().filter(|e| e.provider == BUGCHECK).collect();
     let lost: Vec<_> = ev
         .iter()
@@ -365,11 +345,11 @@ pub fn events(ev: &Option<Vec<Event>>) -> Vec<Finding> {
             Finding::new(
                 "crash.bsod",
                 if age(e) <= 7 { Critical } else { Warn },
-                plural(bsod.len(), "tela azul em 30 dias", "telas azuis em 30 dias"),
-                format!("A mais recente foi {}.", when(age(e))),
+                msg::audit_bsods(bsod.len()),
+                msg::audit_bsod_last(when(age(e))),
             )
-            .why("Telas azuis repetidas indicam driver com defeito, RAM instável ou hardware falhando.")
-            .act(Action::tab("Traduzir falha", "hw.crashes")),
+            .why(Key::audit_bsod_why)
+            .act(Action::tab(msg::action_translate_crash(), "hw.crashes")),
         );
     }
     if let Some(e) = lost.first() {
@@ -377,11 +357,11 @@ pub fn events(ev: &Option<Vec<Event>>) -> Vec<Finding> {
             Finding::new(
                 "crash.power",
                 if lost.len() >= 3 { Warn } else { Info },
-                plural(lost.len(), "desligamento inesperado", "desligamentos inesperados"),
-                format!("O mais recente foi {}. Também conta quando o botão de energia é segurado.", when(age(e))),
+                msg::audit_lost(lost.len()),
+                msg::audit_lost_last(when(age(e))),
             )
-            .why("Sem tela azul, a causa costuma ser queda de energia, fonte com defeito ou superaquecimento.")
-            .act(Action::tab("Ver eventos", "hw.crashes")),
+            .why(Key::audit_lost_why)
+            .act(Action::tab(msg::action_events(), "hw.crashes")),
         );
     }
     if !whea.is_empty() {
@@ -390,20 +370,15 @@ pub fn events(ev: &Option<Vec<Event>>) -> Vec<Finding> {
             Finding::new(
                 "crash.whea",
                 if fatal { Critical } else { Warn },
-                plural(whea.len(), "erro de hardware (WHEA)", "erros de hardware (WHEA)"),
-                "Registrados pelo Windows nos últimos 30 dias.",
+                msg::audit_whea(whea.len()),
+                msg::audit_whea_text(),
             )
-            .why("O WHEA registra erros informados pelo próprio hardware: CPU, RAM ou PCIe. Overclock instável é causa comum.")
-            .act(Action::tab("Ver eventos", "hw.crashes")),
+            .why(Key::audit_whea_why)
+            .act(Action::tab(msg::action_events(), "hw.crashes")),
         );
     }
     if out.is_empty() {
-        out.push(Finding::new(
-            "crash",
-            Ok,
-            "Sem falhas em 30 dias",
-            "Nenhuma tela azul, desligamento inesperado ou erro WHEA.",
-        ));
+        out.push(Finding::new("crash", Ok, msg::audit_no_crashes(), msg::audit_no_crashes_text()));
     }
     out
 }
@@ -417,60 +392,57 @@ pub fn batteries(b: &[Battery]) -> Vec<Finding> {
                 Finding::new(
                     format!("battery.{}", b.name),
                     if w >= 60.0 { Warn } else { Info },
-                    format!("Bateria com {keep:.0}% da capacidade original"),
-                    "A autonomia caiu na mesma proporção.",
+                    msg::audit_battery(num(keep, 0)),
+                    msg::audit_battery_text(),
                 )
-                .why("Baterias gastas também limitam o pico de consumo em alguns notebooks, mesmo na tomada.")
-                .act(Action::tab("Ver bateria", "hw.energy"))
+                .why(Key::audit_battery_why)
+                .act(Action::tab(msg::action_battery(), "hw.energy"))
             } else {
                 Finding::new(
                     format!("battery.{}", b.name),
                     Ok,
-                    "Bateria saudável",
-                    format!("{keep:.0}% da capacidade original"),
+                    msg::audit_battery_ok(),
+                    msg::audit_battery_keeps(num(keep, 0)),
                 )
             })
         })
         .collect()
 }
 
-/// `failing`: dispositivos com erro e se foram criados por um programa.
-/// `old`: placas de vídeo com versão mais nova na última consulta, com a instalada e a disponível.
+/// `failing`: devices with errors and whether a program created them.
+///
+/// `old`: graphics cards with a newer version in the last query, with the installed one and the available one.
 pub fn drivers(failing: &[(String, bool)], old: &[(String, String, String)]) -> Vec<Finding> {
-    let open = || Action::tab("Ver drivers", "tools.drivers");
+    let open = || Action::tab(msg::action_drivers(), "tools.drivers");
     let mut out: Vec<Finding> = old
         .iter()
         .map(|(name, now, latest)| {
-            let text = format!("{name}: {now} instalado, {latest} disponível.");
-            Finding::new(format!("drivers.gpu.{name}"), Info, "Há um driver de vídeo mais novo", text)
-                .why("Versões novas trazem ajustes para jogos recentes e correções de travamentos.")
+            let text = msg::audit_driver_versions(name, now, latest);
+            Finding::new(format!("drivers.gpu.{name}"), Info, msg::audit_driver_old(), text)
+                .why(Key::audit_driver_why)
                 .act(open())
         })
         .collect();
     let list = |software: bool| {
-        let names: Vec<&str> = failing.iter().filter(|f| f.1 == software).map(|f| f.0.as_str()).collect();
-        let more = if names.len() > 3 { format!(" e mais {}", names.len() - 3) } else { String::new() };
-        (names.len(), format!("{}{more}", names[..names.len().min(3)].join(", ")))
+        let mut names: Vec<Text> = failing.iter().filter(|f| f.1 == software).map(|f| Text::plain(&*f.0)).collect();
+        let n = names.len();
+        if n > 3 {
+            names.truncate(3);
+            names.push(msg::list_more(n - 3));
+        }
+        (n, msg::list(names))
     };
     let (parts, names) = list(false);
     out.push(if parts == 0 {
-        Finding::new("drivers", Ok, "Drivers funcionando", "Nenhuma peça do PC com erro no Windows.")
+        Finding::new("drivers", Ok, msg::audit_drivers_ok(), msg::audit_drivers_ok_text())
     } else {
-        let title = if parts == 1 { "1 dispositivo com erro".into() } else { format!("{parts} dispositivos com erro") };
-        Finding::new("drivers", Warn, title, names)
-            .why("Sem driver correto o dispositivo não funciona ou trabalha em modo básico.")
-            .act(open())
+        Finding::new("drivers", Warn, msg::audit_devices(parts), names).why(Key::audit_devices_why).act(open())
     });
     let (virtuals, names) = list(true);
     if virtuals > 0 {
-        let title = if virtuals == 1 {
-            "1 dispositivo virtual com erro".into()
-        } else {
-            format!("{virtuals} dispositivos virtuais com erro")
-        };
         out.push(
-            Finding::new("drivers.software", Info, title, names)
-                .why("São criados por programas. Não atrapalham o PC, mas o programa que os criou pode falhar.")
+            Finding::new("drivers.software", Info, msg::audit_virtual(virtuals), names)
+                .why(Key::audit_virtual_why)
                 .act(open()),
         );
     }
@@ -481,14 +453,9 @@ pub fn ram_pressure(load: f64, total: f64) -> Vec<Finding> {
     if load < 90.0 || total == 0.0 {
         return vec![];
     }
-    vec![Finding::new(
-        "ram.usage",
-        Warn,
-        format!("RAM com {load:.0}% em uso"),
-        "Feche programas que não estiver usando.",
-    )
-    .why("Com a RAM cheia o Windows passa a usar o disco como memória, o que causa travadas.")
-    .act(Action::tab("Ver processos", "tools.optimizer"))]
+    vec![Finding::new("ram.usage", Warn, msg::audit_ram_full(num(load, 0)), msg::audit_ram_full_text())
+        .why(Key::audit_ram_full_why)
+        .act(Action::tab(msg::action_processes(), "tools.optimizer"))]
 }
 
 #[cfg(test)]
@@ -498,16 +465,16 @@ mod tests {
     use crate::core::sys::display::Mode;
 
     #[test]
-    fn drivers_com_erro_e_desatualizados() {
+    fn failing_and_outdated_drivers() {
         let ok = drivers(&[], &[]);
         assert!(ok.len() == 1 && ok[0].severity == Ok);
         let old = [("RTX 3060".to_string(), "610.47".to_string(), "621.47".to_string())];
         let names = ["A", "B", "C", "D"].map(|n| (n.to_string(), false));
         let f = drivers(&names, &old);
-        assert_eq!((f[0].severity, f[0].summary.as_str()), (Info, "RTX 3060: 610.47 instalado, 621.47 disponível."));
-        assert_eq!((f[1].title.as_str(), f[1].summary.as_str()), ("4 dispositivos com erro", "A, B, C e mais 1"));
-        let f = drivers(&[("Microfone virtual".into(), true)], &[]);
-        assert_eq!((f[0].severity, f[1].severity, f[1].title.as_str()), (Ok, Info, "1 dispositivo virtual com erro"));
+        assert_eq!((f[0].severity, f[0].summary.as_str()), (Info, "RTX 3060: 610.47 installed, 621.47 available."));
+        assert_eq!((f[1].title.as_str(), f[1].summary.as_str()), ("4 devices with errors", "A, B, C, and 1 more"));
+        let f = drivers(&[("Virtual microphone".into(), true)], &[]);
+        assert_eq!((f[0].severity, f[1].severity, f[1].title.as_str()), (Ok, Info, "1 virtual device with errors"));
     }
 
     fn dimm(ch: char, speed: u32, conf: u32, part: &str) -> Dimm {
@@ -528,7 +495,7 @@ mod tests {
     }
 
     #[test]
-    fn ram_sem_xmp() {
+    fn ram_without_xmp() {
         let kit = "CMK16GX4M2B3200C16";
         let s = sm(vec![dimm('A', 2133, 2133, kit), dimm('B', 2133, 2133, kit)]);
         assert_eq!(sev(&ram(&s, false), "ram.speed"), Some(&Warn));
@@ -537,7 +504,7 @@ mod tests {
     }
 
     #[test]
-    fn ram_correta_e_bios_que_informa_mhz() {
+    fn correct_ram_and_a_bios_that_reports_mhz() {
         let s = sm(vec![dimm('A', 3200, 3200, ""), dimm('B', 3200, 3200, "")]);
         assert_eq!(sev(&ram(&s, false), "ram.speed"), Some(&Ok));
         let s = sm(vec![dimm('A', 3200, 1600, ""), dimm('B', 3200, 1600, "")]);
@@ -546,17 +513,17 @@ mod tests {
     }
 
     #[test]
-    fn ram_em_canal_unico() {
+    fn single_channel_ram() {
         assert_eq!(sev(&ram(&sm(vec![dimm('A', 3200, 3200, "")]), false), "ram.channel"), Some(&Warn));
         let s = sm(vec![dimm('A', 3200, 3200, ""), dimm('A', 3200, 3200, "")]);
         assert_eq!(sev(&ram(&s, false), "ram.channel"), Some(&Warn));
     }
 
     #[test]
-    fn monitor_abaixo_do_maximo_tem_correcao() {
+    fn a_monitor_below_its_maximum_has_a_fix() {
         let m = |hz, max| Monitor {
             device: r"\\.\DISPLAY1".into(),
-            name: "Tela".into(),
+            name: "Display".into(),
             adapter: String::new(),
             primary: true,
             current: Mode { width: 1920, height: 1080, hz, bpp: 32 },
@@ -572,7 +539,7 @@ mod tests {
     }
 
     #[test]
-    fn espaco_em_disco() {
+    fn disk_space() {
         let v = |used: u64, system| Volume {
             letter: "C:".into(),
             total: 100 << 30,
@@ -588,7 +555,7 @@ mod tests {
     }
 
     #[test]
-    fn plano_de_energia() {
+    fn power_plan_states() {
         let p = |guid: &str, max, mode| PlanState {
             guid: guid.into(),
             name: "P".into(),
@@ -604,7 +571,7 @@ mod tests {
     }
 
     #[test]
-    fn temperatura_so_com_carga_baixa_e_dados_suficientes() {
+    fn temperature_only_with_low_load_and_enough_data() {
         let pt = |t, l| Point { cpu_temp: Some(t), cpu_load: Some(l), ..Default::default() };
         assert!(temperatures(&vec![pt(90.0, 5.0); 10], false).is_empty());
         assert!(temperatures(&vec![pt(90.0, 80.0); 100], false).is_empty());
@@ -614,7 +581,7 @@ mod tests {
     }
 
     #[test]
-    fn eventos_de_falha() {
+    fn crash_events() {
         let e = |p: &str, level, code: &str| Event {
             provider: p.into(),
             level,
@@ -627,7 +594,7 @@ mod tests {
         let f =
             events(&Some(vec![e(BUGCHECK, 2, ""), e(KERNEL_POWER, 1, "159"), e(KERNEL_POWER, 1, "0"), e(WHEA, 3, "")]));
         assert_eq!(sev(&f, "crash.bsod"), Some(&Critical));
-        // O evento 41 com código é a mesma tela azul e não conta de novo.
+        // Event 41 with a code is the same blue screen and doesn't count again.
         assert!(f.iter().any(|x| x.id == "crash.power" && x.title.starts_with("1 ")));
         assert_eq!(sev(&f, "crash.whea"), Some(&Warn));
     }

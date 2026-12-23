@@ -1,4 +1,4 @@
-//! Histórico de testes com aprovação ou reprovação, em `stress.json`.
+//! History of tests with pass or fail, in `stress.json`.
 
 use super::{Peak, StartArgs, State};
 use crate::core::load::Kind;
@@ -18,7 +18,7 @@ pub struct Entry {
     pub cpu: bool,
     pub gpu: bool,
     pub kind: Kind,
-    /// Duração pedida em segundos; `0` = livre.
+    /// Requested duration in seconds; `0` = free run.
     pub planned: u32,
     pub elapsed: f64,
     pub peak: Peak,
@@ -40,7 +40,7 @@ impl Entry {
     }
 }
 
-/// Mais recentes primeiro.
+/// Most recent first.
 pub fn read(ctx: &Ctx) -> Vec<Entry> {
     read_json(&ctx.paths.file(FILE)).unwrap_or_default()
 }
@@ -51,7 +51,7 @@ pub fn append(ctx: &Ctx, e: Entry) {
     v.insert(0, e);
     v.truncate(KEEP);
     if let Err(e) = write_json(&ctx.paths.file(FILE), &v) {
-        eprintln!("alkaline: histórico de stress não foi salvo: {e}");
+        eprintln!("alkaline: the stress history wasn't saved: {e}");
     }
 }
 
