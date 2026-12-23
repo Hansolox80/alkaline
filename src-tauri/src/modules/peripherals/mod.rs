@@ -5,6 +5,7 @@ mod keyboard;
 mod mouse;
 
 use crate::core::lease::Leased;
+use crate::core::sys::display::{self, Monitor};
 use crate::core::win::{qpc, qpc_freq};
 use crate::core::{ApiError, Ctx, Res};
 use parking_lot::{Condvar, Mutex};
@@ -115,11 +116,18 @@ unsafe fn pump(s: &Shared, stop: &AtomicBool) {
             }
             RIM_TYPEKEYBOARD => {
                 let d = &raw.data.keyboard;
-                let e0 = d.Flags as u32 & RI_KEY_E0 != 0;
-                let up = d.Flags as u32 & RI_KEY_BREAK != 0;
+                let has = |f: u32| d.Flags as u32 & f != 0;
+                // E0 marca as teclas estendidas; E1, só a Pause, que de outra forma pareceria o Ctrl.
+                let prefix = if has(RI_KEY_E0) {
+                    0xE000
+                } else if has(RI_KEY_E1) {
+                    0xE100
+                } else {
+                    0
+                };
                 // 0xFF são prefixos que o Windows insere em teclas especiais.
                 if d.MakeCode != 0 && d.VKey != 0xFF {
-                    s.keys.lock().event(d.MakeCode | if e0 { 0xE000 } else { 0 }, up, ms);
+                    s.keys.lock().event(d.MakeCode | prefix, has(RI_KEY_BREAK), ms);
                     s.typed.notify_all();
                 }
             }
@@ -128,6 +136,10 @@ unsafe fn pump(s: &Shared, stop: &AtomicBool) {
         // Obrigatório para WM_INPUT em primeiro plano liberar o buffer.
         DefWindowProcW(m.hwnd, m.message, m.wParam, m.lParam);
     }
+}
+
+pub fn monitors(_: &Arc<Ctx>, _: ()) -> Res<Vec<Monitor>> {
+    Ok(display::monitors())
 }
 
 pub fn mouse(_: &Arc<Ctx>, _: ()) -> Res<mouse::Status> {

@@ -50,7 +50,10 @@ impl From<windows::core::Error> for ApiError {
         let text = text.trim().trim_end_matches('.');
         Self {
             code,
-            message: if text.is_empty() {
+            message: if hr == 0 {
+                // A API falhou sem registrar um código de erro.
+                "O Windows não informou o motivo".into()
+            } else if text.is_empty() {
                 format!("Erro do Windows 0x{hr:08X}")
             } else {
                 format!("{text} (0x{hr:08X})")

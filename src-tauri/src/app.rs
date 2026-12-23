@@ -25,6 +25,7 @@ use windows::core::PCWSTR;
 use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONWARNING, MB_YESNO};
 
 const MAIN: &str = "main";
+const LAB: &str = "lab";
 
 /// Reduz processos e serviços do WebView2 que o app não usa.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msEdgeSidebarV2,\
@@ -102,11 +103,8 @@ pub fn run(launch: Launch) {
             Ok(())
         })
         .on_window_event(|w, e| {
-            if w.label() != MAIN {
-                return;
-            }
             match e {
-                WindowEvent::CloseRequested { .. } => {
+                WindowEvent::CloseRequested { .. } if w.label() == MAIN => {
                     let ctx = w.state::<State>().0.clone();
                     save_bounds(w.app_handle(), &ctx);
                     if !ctx.config().close_to_tray {
@@ -218,6 +216,58 @@ fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
     Ok(())
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Lab {
+    /// Tela que a janela vai abrir. Ver `src/lab/Lab.tsx`.
+    view: String,
+    /// Monitor de destino, ex.: `\\.\DISPLAY1`. Sem ele, usa o principal.
+    device: Option<String>,
+}
+
+/// Janela em tela cheia para testes de monitor. Usa um perfil próprio do WebView2 porque precisa da GPU ligada,
+/// o que a janela principal dispensa para economizar memória.
+pub fn open_lab(app: &AppHandle, ctx: &Arc<Ctx>, lab: Lab) -> Res<()> {
+    if let Some(w) = app.get_webview_window(LAB) {
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let err = |e: tauri::Error| ApiError::new(e.to_string());
+    let boot = json!({ "theme": ctx.config().theme, "tab": "", "elevated": ctx.elevated, "lab": lab });
+    let w = WebviewWindowBuilder::new(app, LAB, WebviewUrl::App("index.html".into()))
+        .title("alkaline")
+        .inner_size(1280.0, 720.0)
+        .decorations(false)
+        .shadow(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .visible(false)
+        .background_color(tauri::window::Color(0, 0, 0, 255))
+        .zoom_hotkeys_enabled(false)
+        .disable_drag_drop_handler()
+        .data_directory(app.path().app_local_data_dir().map_err(err)?.join("lab"))
+        .additional_browser_args(BROWSER_ARGS)
+        .initialization_script(format!("window.__ALKALINE__ = {boot};"))
+        .on_page_load(|w, p| {
+            if p.event() == PageLoadEvent::Finished {
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        })
+        .build()
+        .map_err(err)?;
+    let monitors = w.available_monitors().unwrap_or_default();
+    if let Some(m) = monitors.iter().find(|m| m.name() == lab.device.as_ref()) {
+        let _ = w.set_position(*m.position());
+    }
+    w.set_fullscreen(true).map_err(err)
+}
+
+pub fn close_lab(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(LAB) {
+        let _ = w.close();
+    }
+}
+
 /// Ignora uma posição salva em um monitor que não está mais conectado.
 fn is_visible(w: &tauri::WebviewWindow, b: &WindowBounds) -> bool {
     let (cx, cy) = (b.x + b.width as i32 / 2, b.y + 20);
@@ -266,8 +316,6 @@ pub fn window_action(app: &AppHandle, ctx: &Arc<Ctx>, action: &str) -> Res<bool>
             app.exit(0);
             Ok(())
         }
-        "fullscreen" => w.set_fullscreen(true),
-        "exitFullscreen" => w.set_fullscreen(false),
         "state" => Ok(()),
         _ => return Err(ApiError::invalid("Ação de janela desconhecida")),
     };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decimate, monotoneTangents, nearest, niceRange, segments } from './chart-math'
+import { decimate, monotoneTangents, nearest, niceRange, segments, timeStep } from './chart-math'
 
 describe('curva suave', () => {
   it('não passa dos valores medidos', () => {
@@ -35,6 +35,17 @@ describe('faixa do eixo', () => {
     const r = niceRange(50, 50, 4)
     expect(r.max).toBeGreaterThan(r.min)
     expect(niceRange(Infinity, -Infinity, 4)).toEqual({ min: 0, max: 1, step: 1 })
+  })
+})
+
+describe('divisões do tempo', () => {
+  it('usa passos redondos', () => {
+    expect(timeStep(120_000, 6)).toBe(20_000)
+    expect(timeStep(120_000, 5)).toBe(30_000)
+    expect(timeStep(900_000, 6)).toBe(180_000)
+    expect(timeStep(300_000, 6)).toBe(60_000)
+    expect(timeStep(15_000, 6)).toBe(5_000)
+    expect(timeStep(3 * 86_400_000, 2)).toBe(2 * 86_400_000)
   })
 })
 

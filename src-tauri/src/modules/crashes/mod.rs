@@ -95,7 +95,8 @@ pub fn list(_: &Arc<Ctx>, _: ()) -> Res<Report> {
         &[(BUGCHECK, &[1001]), (KERNEL_POWER, &[41]), (WHEA, &[]), ("Display", &[4101]), ("nvlddmkm", &[13, 14, 153])],
         DAYS,
     );
-    let events = eventlog::query("System", &x, 2000)?;
+    let events =
+        eventlog::query("System", &x, 2000).map_err(|e| e.context("Não foi possível ler o Visualizador de Eventos"))?;
     let live = eventlog::query(
         "Application",
         &format!(

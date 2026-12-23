@@ -27,6 +27,7 @@
   {"cmd": "network.lagStop"},
   {"cmd": "network.bloatStatus"},
   {"cmd": "network.scanStatus"},
+  {"cmd": "peripherals.monitors"},
   {"cmd": "peripherals.mouse"},
   {"cmd": "peripherals.keys"},
   {"cmd": "export.report", "args": {"anonymize": true}}

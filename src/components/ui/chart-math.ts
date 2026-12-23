@@ -31,10 +31,18 @@ export function niceRange(lo: number, hi: number, ticks: number): { min: number;
   const span = Math.max(hi - lo, Math.abs(hi) * 0.05, 1e-6)
   const raw = span / Math.max(1, ticks)
   const mag = 10 ** Math.floor(Math.log10(raw))
-  const step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((s) => s >= raw * 0.999) ?? 10 * mag
+  const step = [1, 2, 5, 10].map((k) => k * mag).find((s) => s >= raw * 0.999) ?? 10 * mag
   const min = Math.floor(lo / step) * step
   const max = Math.ceil(hi / step) * step
   return { min, max: max === min ? min + step : max, step }
+}
+
+const TIME_STEPS = [1, 2, 5, 10, 15, 20, 30, 60, 120, 180, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400]
+
+/** Maior passo "redondo", em ms, que gera no máximo `n` divisões no intervalo. */
+export function timeStep(span: number, n: number): number {
+  const raw = span / 1000 / Math.max(1, n)
+  return 1000 * (TIME_STEPS.find((s) => s >= raw * 0.999) ?? Math.ceil(raw / 86400) * 86400)
 }
 
 /** Divide uma série em trechos contínuos: valores nulos e saltos de tempo interrompem a linha. */

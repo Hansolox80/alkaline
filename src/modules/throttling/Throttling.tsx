@@ -99,15 +99,21 @@ function Part({ p, kind }: { p: ThrottlePart; kind: 'cpu' | 'gpu' }) {
         )
       }
     >
-      <div className="mb-4 flex flex-wrap gap-x-5 gap-y-1 text-mute">
-        <SensorText value={p.temp} format={temp} />
-        <SensorText value={p.clock} format={clock} />
-        <span className="num">
-          <SensorText value={p.power} format={watts} />
-          {p.powerLimit.state === 'available' && ` de ${watts(p.powerLimit.value)}`}
-        </span>
-        <SensorText value={p.load} format={(v) => `${num(v)}% de uso`} />
-      </div>
+      <dl className="num mb-4 grid grid-cols-4 gap-3">
+        {(
+          [
+            ['Temperatura', <SensorText value={p.temp} format={temp} />],
+            ['Clock', <SensorText value={p.clock} format={clock} />],
+            [p.powerLimit.state === 'available' ? `Consumo (limite ${watts(p.powerLimit.value)})` : 'Consumo', <SensorText value={p.power} format={watts} />],
+            ['Uso', <SensorText value={p.load} format={(v) => `${num(v)}%`} />],
+          ] as const
+        ).map(([label, value]) => (
+          <div key={label} className="min-w-0">
+            <dt className="truncate text-[12.5px] text-mute">{label}</dt>
+            <dd className="font-medium">{value}</dd>
+          </div>
+        ))}
+      </dl>
       {!p.known && (
         <div className="mb-3">
           {p.why?.state === 'requires_admin' ? (
@@ -138,7 +144,7 @@ function Part({ p, kind }: { p: ThrottlePart; kind: 'cpu' | 'gpu' }) {
           ))}
         </ul>
       )}
-      {kind === 'cpu' && !p.known && p.baseMhz !== null && (
+      {kind === 'cpu' && !p.known && p.baseMhz !== null && p.clock.state === 'available' && (
         <p className="mt-3 text-[13px] text-mute">
           {p.belowBaseSeconds > 0
             ? `Indício de limitação: por ${span(p.belowBaseSeconds)} a CPU ficou abaixo do clock base (${clock(p.baseMhz)}) com uso acima de 70%.`

@@ -103,6 +103,18 @@ pub fn window(ctx: &Arc<Ctx>, a: WindowArgs) -> Res<bool> {
     crate::app::window_action(app, ctx, &a.action)
 }
 
+pub fn lab(ctx: &Arc<Ctx>, a: crate::app::Lab) -> Res<()> {
+    let app = ctx.app().ok_or_else(|| ApiError::unsupported("Sem janela neste modo"))?;
+    crate::app::open_lab(app, ctx, a)
+}
+
+pub fn lab_close(ctx: &Arc<Ctx>, _: ()) -> Res<()> {
+    if let Some(app) = ctx.app() {
+        crate::app::close_lab(app);
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 pub struct OpenArgs {
     target: String,

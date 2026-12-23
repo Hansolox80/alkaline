@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ApiError, Command, Commands } from '@/types/ipc'
+import type { ApiError, Command, Commands, LabBoot } from '@/types/ipc'
 
 declare global {
   interface Window {
-    __ALKALINE__?: { theme: 'dark' | 'light'; tab: string; elevated: boolean }
+    __ALKALINE__?: { theme: 'dark' | 'light'; tab: string; elevated: boolean; lab?: LabBoot }
     __TAURI_INTERNALS__?: unknown
   }
 }

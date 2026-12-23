@@ -1,6 +1,7 @@
 import { Lock, RotateCcw } from 'lucide-react'
 import { useMemo } from 'react'
 import { Badge, Button, Card, Empty, Legend, LineChart, Note, Page, Resolve, Stat, Table, Td, Term, Th, Tr, type BadgeTone, type ChartSeries } from '@/components/ui'
+import { useApp } from '@/lib/app'
 import { duration, num, pct } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
@@ -51,6 +52,7 @@ export default function Latency() {
 
 function View({ d }: { d: LatencyStatus }) {
   const l = LEVEL[d.level]
+  const elevated = useApp()?.elevated
   const series = useMemo<ChartSeries[]>(
     () =>
       d.detailed
@@ -144,6 +146,8 @@ function View({ d }: { d: LatencyStatus }) {
             </Table>
           )}
         </Card>
+      ) : elevated ? (
+        <Note>O Windows não liberou a medição detalhada por driver. Feche outros programas de medição, como LatencyMon ou xperf, e reabra esta tela.</Note>
       ) : (
         <Note
           icon={Lock}

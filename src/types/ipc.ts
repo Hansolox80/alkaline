@@ -17,6 +17,13 @@ export interface ApiError {
 
 /* ───────────── Aplicativo ───────────── */
 
+/** Janela em tela cheia para testes de monitor. */
+export interface LabBoot {
+  view: 'monitor'
+  /** `\\.\DISPLAY1`; `null` = monitor principal. */
+  device: string | null
+}
+
 export interface PingTarget {
   name: string
   host: string
@@ -757,7 +764,9 @@ export interface Commands {
   'app.live': { args: { since: number }; res: { snapshot: Snapshot; points: Point[] } }
   'app.setConfig': { args: ConfigPatch; res: Config }
   'app.elevate': { args: { tab: string }; res: null }
-  'app.window': { args: { action: 'minimize' | 'toggleMaximize' | 'close' | 'quit' | 'state' | 'fullscreen' | 'exitFullscreen' }; res: boolean }
+  'app.window': { args: { action: 'minimize' | 'toggleMaximize' | 'close' | 'quit' | 'state' }; res: boolean }
+  'app.lab': { args: LabBoot; res: null }
+  'app.labClose': { args: void; res: null }
   'app.open': { args: { target: string }; res: null }
   'app.reveal': { args: { target: string }; res: null }
   'app.changes': { args: void; res: ChangeEntry[] }
@@ -801,6 +810,7 @@ export interface Commands {
   'network.scanStart': { args: void; res: null }
   'network.scanStatus': { args: void; res: ScanStatus }
   'network.scanStop': { args: void; res: null }
+  'peripherals.monitors': { args: void; res: Monitor[] }
   'peripherals.mouse': { args: void; res: MouseStatus }
   'peripherals.mouseReset': { args: void; res: null }
   'peripherals.keys': { args: { since?: number; wait?: boolean } | void; res: KeysStatus }

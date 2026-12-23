@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { num, time as clockText } from '@/lib/format'
 import { token, useTheme } from '@/lib/theme'
-import { decimate, monotoneTangents, nearest, niceRange, segments } from './chart-math'
+import { decimate, monotoneTangents, nearest, niceRange, segments, timeStep } from './chart-math'
 import { cn } from './cn'
 
 export interface ChartSeries {
@@ -35,6 +35,8 @@ interface Props {
   marks?: { t: number; label: string; tone?: 'warn' | 'crit' }[]
   /** Intervalo sem dados que interrompe a linha. */
   maxGap?: number
+  /** Texto exibido enquanto não há dados. */
+  empty?: string
   className?: string
 }
 
@@ -77,6 +79,7 @@ export function LineChart({
   refs,
   marks,
   maxGap = 6000,
+  empty = 'Sem dados neste período',
   className,
 }: Props) {
   const wrap = useRef<HTMLDivElement>(null)
@@ -133,7 +136,8 @@ export function LineChart({
     while (ticks.length > 6) ticks.splice(1, ticks.length - 2, ...ticks.slice(1, -1).filter((_, i) => i % 2 === 1))
     const tickDigits = step < 1 ? Math.min(2, Math.ceil(-Math.log10(step))) : 0
     const texts = ticks.map((t) => num(t, tickDigits) + (unit === '%' || unit === '°C' ? unit.replace('°C', '°') : ''))
-    const left = yAxis ? Math.max(...texts.map((t) => g.measureText(t).width)) + 12 : 0
+    const labels = yAxis && !range.empty
+    const left = labels ? Math.max(...texts.map((t) => g.measureText(t).width)) + 12 : 0
     const bottom = height - (xAxis ? 22 : 3)
     const top = 8
     const right = width - 5
@@ -155,17 +159,22 @@ export function LineChart({
       g.moveTo(left, y)
       g.lineTo(right, y)
       g.stroke()
-      if (yAxis) g.fillText(texts[i]!, left - 8, y)
+      if (labels) g.fillText(texts[i]!, left - 8, y)
     })
     g.setLineDash([])
 
     if (xAxis && t1 > t0) {
       g.textBaseline = 'alphabetic'
-      const n = Math.max(2, Math.min(6, Math.floor((right - left) / 130)))
-      for (let i = 0; i <= n; i++) {
-        const t = t0 + ((t1 - t0) * i) / n
-        g.textAlign = i === 0 ? 'left' : i === n ? 'right' : 'center'
-        g.fillText(xLabel(xAxis, t, t0, t1), X(t), height - 5)
+      const step = timeStep(t1 - t0, Math.max(2, Math.min(6, Math.floor((right - left) / 110))))
+      // "Há quanto tempo" conta a partir do fim; os outros eixos, a partir do início ou da hora cheia.
+      const list: number[] = []
+      if (xAxis === 'ago') for (let t = t1; t >= t0 - 1; t -= step) list.push(t)
+      else for (let t = xAxis === 'elapsed' ? t0 : Math.ceil(t0 / step) * step; t <= t1 + 1; t += step) list.push(t)
+      for (const t of list) {
+        const text = xLabel(xAxis, t, t0, t1)
+        const half = g.measureText(text).width / 2
+        g.textAlign = 'center'
+        g.fillText(text, Math.min(right - half, Math.max(left + half, X(t))), height - 5)
       }
     }
 
@@ -310,7 +319,7 @@ export function LineChart({
       />
       {range.empty && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[13px] text-mute">
-          Sem dados neste período
+          {empty}
         </div>
       )}
       {at !== undefined && hover !== null && (
@@ -346,7 +355,7 @@ function xLabel(kind: 'ago' | 'clock' | 'elapsed', t: number, t0: number, t1: nu
   if (kind === 'elapsed') return elapsed(t - t0)
   const s = Math.round((t1 - t) / 1000)
   if (s <= 0) return 'agora'
-  return s < 90 ? `−${s} s` : `−${num(s / 60, 1, 0)} min`
+  return s < 120 && s % 60 ? `−${s} s` : `−${num(s / 60, 1, 0)} min`
 }
 
 /** Legenda no mesmo traço das linhas. */
