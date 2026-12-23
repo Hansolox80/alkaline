@@ -89,7 +89,8 @@ try {
     New-Item (Join-Path $app 'icue') -ItemType Directory | Out-Null
     Copy-Item src-tauri/resources/icue/iCUESDK.x64_2019.dll, src-tauri/resources/icue/LICENSE.txt (Join-Path $app 'icue')
     Step 'Licenças' {
-        $extra = if ($sdk) { @('--sensors') } else { @() }
+        # Sem o tipo, uma lista de um item vira texto e não chega ao Node.
+        [string[]]$extra = if ($sdk) { '--sensors' } else { @() }
         & node scripts/licenses.mjs (Join-Path $app 'LICENCAS.txt') @extra
     }
 

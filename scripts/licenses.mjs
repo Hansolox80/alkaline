@@ -66,7 +66,9 @@ function nuget() {
       const spec = read(join(dir, readdirSync(dir).find((f) => f.endsWith('.nuspec'))))
       const tag = (t) => new RegExp(`<${t}[^>]*>([^<]*)</${t}>`).exec(spec)?.[1]?.trim()
       const url = /<repository[^>]*url="([^"]+)"/.exec(spec)?.[1] ?? tag('projectUrl') ?? ''
-      return { name, version, license: tag('license') ?? tag('licenseUrl') ?? 'ver projeto', url, texts: texts(dir) }
+      // Alguns pacotes apontam para um arquivo no lugar do nome da licença.
+      const license = /<license type="file"/.test(spec) ? 'texto abaixo' : (tag('license') ?? tag('licenseUrl') ?? 'ver projeto')
+      return { name, version, license, url, texts: texts(dir) }
     })
 }
 
