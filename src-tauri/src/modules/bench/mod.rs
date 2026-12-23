@@ -371,9 +371,9 @@ fn render_for(
 
 fn run_physics(s: Stage, grains: u32) -> Option<Outcome> {
     let (n, steps) = match grains {
-        0..=300_000 => (250_000, 1400),
-        300_001..=700_000 => (500_000, 1200),
-        _ => (1_000_000, 1000),
+        0..=300_000 => (250_000, 1000),
+        300_001..=700_000 => (500_000, 700),
+        _ => (1_000_000, 500),
     };
     let pool = Pool::new(usize::MAX);
     let mut world = physics::World::new(n);

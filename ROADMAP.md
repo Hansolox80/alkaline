@@ -33,11 +33,11 @@ O número entre parênteses é o do catálogo de 32 funcionalidades.
 - [x] (22) Snapshots e comparador
 
 ## Onda 4 — Jogos, overlay e automação
-- [ ] (14) FPS estimado
-- [ ] (15) Detector de gargalo
-- [ ] (16) Overlay
-- [ ] (17) Perfis automáticos
-- [ ] (18) Jogos e saves
+- [x] (14) FPS estimado
+- [x] (15) Detector de gargalo
+- [x] (16) Overlay
+- [x] (17) Perfis automáticos
+- [x] (18) Jogos e saves
 
 ## Onda 5 — Manutenção reversível e controle térmico
 - [ ] Motor de rollback + ponto de restauração

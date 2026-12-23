@@ -90,6 +90,30 @@ pub struct GpuLive {
 }
 
 impl GpuLive {
+    #[cfg(test)]
+    pub fn for_test() -> Self {
+        let a = Adapter {
+            id: "teste".into(),
+            luid: LUID::default(),
+            name: "GPU de teste".into(),
+            vendor: Vendor::Nvidia,
+            vendor_id: 0x10DE,
+            device_id: 0,
+            subsys_id: 0,
+            revision: 0,
+            dedicated_bytes: 0,
+            shared_bytes: 0,
+            pci: None,
+            instance_id: None,
+            integrated: false,
+            hybrid_discrete: false,
+            nvml: None,
+            nvapi: None,
+            adl: None,
+        };
+        Self::blank(&a, SensorValue::Unsupported)
+    }
+
     fn blank(a: &Adapter, fill: SensorValue) -> Self {
         Self {
             id: a.id.clone(),

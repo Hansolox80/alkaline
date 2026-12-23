@@ -81,6 +81,30 @@ routes! {
     "snapshots.stop" => snapshots::stop,
     "snapshots.rename" => snapshots::rename,
     "snapshots.delete" => snapshots::delete,
+    "estimate.options" => estimate::options,
+    "estimate.table" => estimate::table,
+    "estimate.online" => estimate::online,
+    "library.list" => library::list,
+    "library.measure" => library::measure,
+    "library.status" => library::status,
+    "library.stop" => library::stop,
+    "library.detail" => library::detail,
+    "library.clean" => library::clean,
+    "library.launch" => library::launch,
+    "profiles.status" => profiles::status,
+    "profiles.save" => profiles::save,
+    "profiles.delete" => profiles::delete,
+    "profiles.apps" => profiles::list_apps,
+    "profiles.pickExe" => profiles::pick_exe,
+    "bottleneck.now" => bottleneck::now,
+    "bottleneck.start" => bottleneck::start,
+    "bottleneck.status" => bottleneck::status,
+    "bottleneck.stop" => bottleneck::stop,
+    "bottleneck.history" => bottleneck::history,
+    "bottleneck.delete" => bottleneck::delete,
+    "overlay.status" => overlay::status,
+    "overlay.set" => overlay::set,
+    "overlay.hotkey" => overlay::hotkey,
     "network.info" => network::info,
     "network.lagStart" => network::lag_start,
     "network.lagStatus" => network::lag_status,
@@ -100,6 +124,15 @@ routes! {
 
     "export.report" => export::report,
     "export.save" => export::save,
+}
+
+/// Imagens geradas pelo backend, em bytes puros. Vazio quando não há nada para mostrar.
+pub fn image(ctx: &Arc<Ctx>, source: &str) -> Vec<u8> {
+    match source {
+        "bench" => crate::core::frames::bytes(),
+        "overlay" => overlay::preview(ctx),
+        _ => vec![],
+    }
 }
 
 fn call<A: DeserializeOwned, T: Serialize>(

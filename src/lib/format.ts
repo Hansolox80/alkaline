@@ -68,7 +68,7 @@ export function duration(ms: number): string {
   const m = Math.floor((s % 3600) / 60)
   if (d > 0) return `${d} d ${h} h`
   if (h > 0) return `${h} h ${m} min`
-  if (m > 0) return `${m} min ${s % 60} s`
+  if (m > 0) return s % 60 ? `${m} min ${s % 60} s` : `${m} min`
   return `${s} s`
 }
 

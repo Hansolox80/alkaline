@@ -111,10 +111,19 @@ function Running({ s, onStop }: { s: SnapStatus; onStop: () => void }) {
   )
 }
 
+const TEMPS: [string, RegExp][] = [
+  ['CPU em repouso', /^idle\.cpu\.temp$/],
+  ['GPU em repouso', /^idle\.gpu\.temp$/],
+  ['CPU em carga', /^load\..*\.cpu\.temp$/],
+  ['GPU em carga', /^load\..*\.gpu\.temp$/],
+]
+
 function List({ list, a, b, onPick, onEdit, onRemove }: { list: Snap[]; a: Snap | null; b: Snap | null; onPick: (side: 'a' | 'b', id: string) => void; onEdit: (s: Snap) => void; onRemove: (s: Snap) => void }) {
   const radio = (side: 'a' | 'b', x: Snap) => (
     <input type="radio" name={`lado-${side}`} aria-label={`${side === 'a' ? 'Antes' : 'Depois'}: ${x.name}`} checked={(side === 'a' ? a : b) === x} onChange={() => onPick(side, x.id)} className="size-4 cursor-pointer align-middle accent-(--ink)" />
   )
+  // Só as medidas que existem: sem Admin, por exemplo, não há temperatura da CPU.
+  const columns = TEMPS.filter(([, id]) => list.some((x) => find(x, id)?.value !== undefined))
   const value = (f: Fact | undefined) => (f?.value === undefined ? <span className="text-faint">—</span> : metricText({ value: f.value, unit: f.unit ?? '' }))
   return (
     <Card>
@@ -128,11 +137,11 @@ function List({ list, a, b, onPick, onEdit, onRemove }: { list: Snap[]; a: Snap 
               </>
             )}
             <Th>Nome</Th>
-            <Th right className="hidden xl:table-cell">
-              CPU em repouso
-            </Th>
-            <Th right>CPU em carga</Th>
-            <Th right>GPU em carga</Th>
+            {columns.map(([title]) => (
+              <Th key={title} right>
+                {title}
+              </Th>
+            ))}
             <Th aria-label="Ações" />
           </tr>
         </thead>
@@ -152,11 +161,11 @@ function List({ list, a, b, onPick, onEdit, onRemove }: { list: Snap[]; a: Snap 
                   {x.note && `. ${x.note}`}
                 </div>
               </Td>
-              <Td right className="hidden xl:table-cell">
-                {value(find(x, /^idle\.cpu\.temp$/))}
-              </Td>
-              <Td right>{value(find(x, /^load\..*\.cpu\.temp$/))}</Td>
-              <Td right>{value(find(x, /^load\..*\.gpu\.temp$/))}</Td>
+              {columns.map(([title, id]) => (
+                <Td key={title} right>
+                  {value(find(x, id))}
+                </Td>
+              ))}
               <Td right className="w-20">
                 <IconButton icon={Pencil} label={`Renomear ${x.name}`} onClick={() => onEdit(x)} />
                 <IconButton icon={Trash2} label={`Apagar ${x.name}`} onClick={() => onRemove(x)} />

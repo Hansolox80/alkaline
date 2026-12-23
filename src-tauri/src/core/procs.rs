@@ -104,6 +104,57 @@ fn parse(b: &[u8], full: bool) -> Vec<Proc> {
     out
 }
 
+/// Tempo de CPU de cada thread do programa: (id, unidades de 100 ns).
+fn threads(b: &[u8], pid: u32) -> Vec<(u32, u64)> {
+    /// SYSTEM_THREAD_INFORMATION
+    const SIZE: usize = 80;
+    let mut o = 0usize;
+    while o + HEADER <= b.len() {
+        let next = read_pod::<u32>(b, o).unwrap_or(0) as usize;
+        if read_pod::<u64>(b, o + 80) == Some(pid as u64) {
+            let n = read_pod::<u32>(b, o + 4).unwrap_or(0) as usize;
+            let at = |i: usize, x: usize| read_pod::<u64>(b, o + HEADER + i * SIZE + x);
+            return (0..n).map_while(|i| Some((at(i, 48)? as u32, at(i, 0)? + at(i, 8)?))).collect();
+        }
+        if next == 0 {
+            break;
+        }
+        o += next;
+    }
+    vec![]
+}
+
+/// Acompanha a thread mais ocupada de um programa. Um jogo preso em uma única thread está no limite da CPU mesmo
+/// que o Windows a reveze entre núcleos e nenhum deles pareça cheio.
+#[derive(Default)]
+pub struct ThreadSampler {
+    pid: u32,
+    prev: HashMap<u32, u64>,
+    at: Option<Instant>,
+}
+
+impl ThreadSampler {
+    /// Ocupação da thread mais ocupada, em % de um núcleo. `None` na primeira leitura de cada programa.
+    pub fn sample(&mut self, pid: u32) -> Option<f64> {
+        let now: HashMap<u32, u64> = threads(&query(PROCESS_INFORMATION)?, pid).into_iter().collect();
+        let at = Instant::now();
+        let dt = self.at.replace(at).map_or(0.0, |t| (at - t).as_secs_f64());
+        let same = std::mem::replace(&mut self.pid, pid) == pid;
+        let prev = std::mem::replace(&mut self.prev, now);
+        if !same || dt < 0.05 {
+            return None;
+        }
+        busiest(&prev, &self.prev, dt)
+    }
+}
+
+fn busiest(prev: &HashMap<u32, u64>, now: &HashMap<u32, u64>, dt: f64) -> Option<f64> {
+    now.iter()
+        .filter_map(|(t, cpu)| Some(cpu.saturating_sub(*prev.get(t)?) as f64 / 1e7 / dt * 100.0))
+        .max_by(f64::total_cmp)
+        .map(|v| v.min(100.0))
+}
+
 #[derive(Clone, Debug)]
 pub struct Usage {
     pub proc: Proc,
@@ -161,6 +212,27 @@ mod tests {
         let p = l.iter().find(|p| p.pid == me).expect("processo atual");
         assert!(p.name.to_lowercase().ends_with(".exe"), "{}", p.name);
         assert!(p.created > 0);
+    }
+
+    #[test]
+    fn acha_a_thread_mais_ocupada() {
+        // 0,9 s de CPU em 1 s
+        let prev = HashMap::from([(1, 0), (2, 5_000_000)]);
+        let now = HashMap::from([(1, 1_000_000), (2, 14_000_000), (3, 90_000_000)]);
+        assert_eq!(busiest(&prev, &now, 1.0), Some(90.0));
+        assert_eq!(busiest(&HashMap::new(), &now, 1.0), None);
+
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let s = stop.clone();
+        let t = std::thread::spawn(move || while !s.load(std::sync::atomic::Ordering::Relaxed) {});
+        let mut m = ThreadSampler::default();
+        assert_eq!(m.sample(std::process::id()), None);
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let v = m.sample(std::process::id()).unwrap();
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        t.join().unwrap();
+        // Os outros testes disputam os núcleos: basta a thread aparecer com uso claro. A conta está conferida acima.
+        assert!(v > 2.0, "{v}");
     }
 
     #[test]

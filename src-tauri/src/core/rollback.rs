@@ -119,7 +119,11 @@ impl Change {
     fn revert(&self) -> Res<()> {
         match self {
             Self::Registry { hive, path, name, before, .. } => set_reg(*hive, path, name, before),
-            Self::PowerScheme { before, .. } => power::set_active(before),
+            Self::PowerScheme { before, after } => {
+                power::set_active(before)?;
+                power::drop_copy(after);
+                Ok(())
+            }
             Self::PowerSetting { scheme, subgroup, setting, before, .. } => {
                 power::write_setting(scheme, subgroup, setting, before.0, before.1)
             }

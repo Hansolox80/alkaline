@@ -69,7 +69,16 @@ mod tests {
             let mut d = 77u32.to_le_bytes().to_vec();
             d.extend(1500u32.to_le_bytes());
             d.extend(addr);
-            decode(&Event { provider: KERNEL_NETWORK, id, opcode: 0, pid: 0, qpc: 0, cpu: 0, data: &d })
+            decode(&Event {
+                provider: KERNEL_NETWORK,
+                id,
+                opcode: 0,
+                pid: 0,
+                qpc: 0,
+                cpu: 0,
+                is_32bit: false,
+                data: &d,
+            })
         };
         assert_eq!(run(10, &[8, 8, 8, 8]), Some((77, true, 1500)));
         assert_eq!(run(43, &[8, 8, 8, 8]), Some((77, false, 1500)));

@@ -19,6 +19,7 @@
   --line-strong: rgba(255, 255, 255, 0.16);
   --edge: rgba(255, 255, 255, 0.09);
   --pill: #30353b;
+  --chosen: #30353b;
   --pill-hover: #282d32;
   --ink: #f3f5f7;
   --mute: #949ca5;
@@ -50,6 +51,7 @@
   --line-strong: #c9ced5;
   --edge: rgba(255, 255, 255, 0);
   --pill: #dde1e6;
+  --chosen: #ffffff;
   --pill-hover: #e5e8ec;
   --ink: #181b1f;
   --mute: #5b636d;
@@ -81,6 +83,7 @@
   --color-line-strong: var(--line-strong);
   --color-pill: var(--pill);
   --color-pill-hover: var(--pill-hover);
+  --color-chosen: var(--chosen);
   --color-ink: var(--ink);
   --color-mute: var(--mute);
   --color-faint: var(--faint);
@@ -211,4 +214,9 @@
 [data-tauri-drag-region] button,
 [data-tauri-drag-region] input {
   app-region: no-drag;
+}
+
+/* Fundo neutro com áreas claras e escuras, para julgar a transparência do overlay. */
+.overlay-scene {
+  background: linear-gradient(172deg, #8b96a1 0%, #a9b2bb 38%, #4a525a 38.4%, #2b3035 100%);
 }

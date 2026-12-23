@@ -310,9 +310,45 @@ fn run(w: &'static W, ctx: &Arc<Ctx>, a: &StartArgs, name: String) -> Res<Option
     Ok(Some(s.id))
 }
 
+/// Tempo máximo de espera para o PC esfriar depois de uma carga.
+const COOL_MAX: f64 = 120.0;
+/// A temperatura está estável quando cai menos de 1 °C neste intervalo.
+const COOL_SPAN: f64 = 12.0;
+
+/// Espera as temperaturas pararem de cair. Sem isso, o "repouso" mediria o calor do teste anterior.
+fn cool_down(w: &'static W, ctx: &Arc<Ctx>) -> bool {
+    let start = Instant::now();
+    let mut seen: Vec<(f64, [Option<f64>; 2])> = vec![];
+    loop {
+        if !w.sleep(POLL) {
+            return false;
+        }
+        let t = start.elapsed().as_secs_f64();
+        let s = ctx.hub.latest();
+        let now = [s.cpu.temp.get(), s.gpu().and_then(|g| g.temp.get())];
+        seen.push((t, now));
+        if now == [None, None] || t > COOL_MAX || is_cool(&seen) {
+            return true;
+        }
+        w.update(|x| {
+            let hot = now.iter().flatten().fold(0.0f64, |a, b| a.max(*b));
+            x.detail = format!("Esperando a temperatura parar de cair: {hot:.0} °C agora.");
+        });
+    }
+}
+
+fn is_cool(seen: &[(f64, [Option<f64>; 2])]) -> bool {
+    let Some((t, now)) = seen.last() else { return false };
+    let Some((_, before)) = seen.iter().rev().find(|(x, _)| t - x >= COOL_SPAN) else { return false };
+    before.iter().zip(now).all(|(a, b)| a.zip(*b).is_none_or(|(a, b)| a - b < 1.0))
+}
+
 fn idle(w: &'static W, ctx: &Arc<Ctx>, seconds: u32) -> Res<Option<Idle>> {
     let _heavy = Heavy::begin("snapshot")?;
     let _fast = ctx.hub.fast();
+    if !cool_down(w, ctx) {
+        return Ok(None);
+    }
     let mut out = Idle::new(seconds);
     let (start, total) = (Instant::now(), seconds as f64);
     let mut last = 0;
@@ -390,6 +426,19 @@ fn load(w: &'static W, ctx: &Arc<Ctx>, a: &StartArgs, l: LoadArgs) -> Res<stress
 mod tests {
     use super::*;
     use crate::core::paths::{temp_dir, Paths};
+
+    #[test]
+    fn so_mede_depois_de_esfriar() {
+        let at = |t: usize, gpu: f64| (t as f64, [None, Some(gpu)]);
+        // Caindo 1 °C a cada 4 s: ainda não.
+        let falling: Vec<_> = (0..40).map(|t| at(t, 80.0 - t as f64 / 4.0)).collect();
+        assert!(!is_cool(&falling));
+        let mut stable = falling;
+        stable.extend((40..53).map(|t| at(t, 70.2)));
+        assert!(is_cool(&stable));
+        // Poucos segundos de leitura não bastam.
+        assert!(!is_cool(&stable[45..]));
+    }
 
     #[test]
     fn identificador_nao_sai_da_pasta() {

@@ -42,5 +42,19 @@ Limitações conhecidas do ambiente: sem hardware AMD, sem driver PawnIO e sem c
 
 **Bugs corrigidos na revisão**: leitura de RAM medida com prefetch ligado dava valores otimistas; atrito da física segurava blocos no ar; imagem de um benchmark aparecia na aba de outro; teclado cortado e auditoria espremida em janelas de 1040 px; notas de temperatura diferentes por menos de 1,5 °C apareciam como mudança.
 
-**Limites do ambiente**: a cena 3D foi conferida por software no contêiner e precisa da GPU real para medir FPS.
+**Validado no Alienware**: 41 consultas conferidas contra o contrato. Janela aberta com 121,7 MB e 0,20% de CPU; bandeja com 5,2 MB e 0,03%. As cenas 3D rodaram na RTX 3060 (Baixa 555 FPS, Alta 160, Ultra 58,7) e o stress mostrou o limite de energia da placa. O PC estava compilando outros projetos, então os números de memória e disco precisam ser refeitos com ele ocioso.
+
+**Corrigido depois da validação**: o corte térmico da GPU passou a olhar também o ponto mais quente do chip; sem sensor de temperatura a tela avisa que o corte não age e o teste dura no máximo 2 minutos; a física ficou mais curta (levava 75 s); o snapshot espera o PC esfriar antes de medir o repouso; a lista de snapshots só mostra colunas com dados.
+
+## Onda 4 — Jogos, overlay e automação
+
+**Implementado**
+- FPS estimado: base local com 87 jogos, 183 GPUs e 276 CPUs, com faixa provável, quem limita, falta de VRAM e simulação de upgrade. Consulta ao HowManyFPS só com chave da pessoa e por clique.
+- Medidor de FPS próprio por ETW (DXGI, Direct3D 9 e kernel), sem injetar nada no jogo. Exige Admin.
+- Detector de gargalo ao vivo e em sessão, com a thread mais ocupada do jogo, histórico e diagnóstico em texto.
+- Overlay nativo (janela em camadas, sem receber cliques) com quatro cantos, três tamanhos, opacidade e atalho Ctrl + Shift + O.
+- Perfis automáticos: plano de energia, overlay e programas fechados durante o jogo, com devolução no fim e após queda do app.
+- Jogos e saves: nove lojas, tamanho real no disco, pastas de save com a origem de cada uma e limpeza só de itens que o jogo recria.
+
+**Bugs corrigidos na revisão**: em PCs com o Alto Desempenho oculto, cada partida criava mais uma cópia do plano (agora a cópia é única e some ao desfazer); saves dentro da pasta da produtora não eram achados; "Procurar de novo" não media os jogos outra vez; a prévia do overlay mostrava o dobro do tamanho; o controle deslizante tinha um ponto claro na ponta.
 

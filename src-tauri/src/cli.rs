@@ -125,8 +125,8 @@ pub fn devbridge(port: u16) -> i32 {
             x.headers.push(("Access-Control-Allow-Headers", "content-type".into()));
             Reply::Http(x)
         };
-        if r.method == "GET" && r.path == "/frame" {
-            return cors(Response::new(200, "application/octet-stream", crate::core::frames::bytes()));
+        if let ("GET", Some(source)) = (r.method.as_str(), r.path.strip_prefix("/frame/")) {
+            return cors(Response::new(200, "application/octet-stream", routes::image(&ctx, source)));
         }
         if r.method != "POST" {
             return cors(Response::text(204, ""));

@@ -70,10 +70,10 @@ async fn api(
         .map(tauri::ipc::Response::new)
 }
 
-/// Imagem mais recente de um benchmark, em bytes puros.
+/// Imagem ao vivo de um benchmark ou do overlay, em bytes puros.
 #[tauri::command(async)]
-fn frame() -> tauri::ipc::Response {
-    tauri::ipc::Response::new(crate::core::frames::bytes())
+fn frame(state: tauri::State<'_, State>, source: String) -> tauri::ipc::Response {
+    tauri::ipc::Response::new(routes::image(&state.0, &source))
 }
 
 pub fn run(launch: Launch) {

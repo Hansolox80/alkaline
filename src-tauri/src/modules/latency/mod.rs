@@ -322,7 +322,7 @@ mod tests {
     use crate::core::kmods::Module;
 
     fn ev(opcode: u8, qpc: i64, data: &[u8]) -> Event<'_> {
-        Event { provider: PERF_INFO, id: 0, opcode, pid: 0, qpc, cpu: 0, data }
+        Event { provider: PERF_INFO, id: 0, opcode, pid: 0, qpc, cpu: 0, is_32bit: false, data }
     }
 
     #[test]

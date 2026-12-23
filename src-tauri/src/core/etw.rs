@@ -26,6 +26,8 @@ pub struct Event<'a> {
     /// Instante em unidades de QPC.
     pub qpc: i64,
     pub cpu: u16,
+    /// O evento veio de um programa de 32 bits: ponteiros têm 4 bytes.
+    pub is_32bit: bool,
     pub data: &'a [u8],
 }
 
@@ -34,6 +36,9 @@ impl Event<'_> {
         read_pod(self.data, offset)
     }
 }
+
+/// `EVENT_TRACE_USE_MS_FLUSH_TIMER`, ausente da crate `windows`: `FlushTimer` passa a ser em milissegundos.
+const USE_MS_FLUSH_TIMER: u32 = 0x10;
 
 type Sink = Box<dyn FnMut(&Event) + Send>;
 
@@ -90,6 +95,7 @@ unsafe extern "system" fn callback(rec: *mut EVENT_RECORD) {
         pid: r.EventHeader.ProcessId,
         qpc: r.EventHeader.TimeStamp,
         cpu: r.BufferContext.Anonymous.ProcessorIndex,
+        is_32bit: r.EventHeader.Flags as u32 & EVENT_HEADER_FLAG_32_BIT_HEADER != 0,
         data,
     });
 }
@@ -97,8 +103,29 @@ unsafe extern "system" fn callback(rec: *mut EVENT_RECORD) {
 impl Session {
     /// Sessão com provedores modernos (DXGI, rede do kernel...).
     pub fn start(name: &str, providers: &[Provider], sink: impl FnMut(&Event) + Send + 'static) -> Res<Self> {
+        Self::open(name, providers, None, sink)
+    }
+
+    /// Como [`Session::start`], mas entrega os eventos em fração de segundo.
+    pub fn live(name: &str, providers: &[Provider], sink: impl FnMut(&Event) + Send + 'static) -> Res<Self> {
+        Self::open(name, providers, Some(150), sink)
+    }
+
+    fn open(
+        name: &str,
+        providers: &[Provider],
+        flush_ms: Option<u32>,
+        sink: impl FnMut(&Event) + Send + 'static,
+    ) -> Res<Self> {
         unsafe {
-            let (name, handle) = Self::create(name, 0, 0)?;
+            let (name, handle) = match flush_ms {
+                // Versões antigas do Windows 10 recusam o prazo em milissegundos: usa o mínimo de 1 s.
+                Some(ms) => Self::create(name, 0, 0, Some(ms)).or_else(|e| match e.code {
+                    "requires_admin" => Err(e),
+                    _ => Self::create(name, 0, 0, None),
+                })?,
+                None => Self::create(name, 0, 0, None)?,
+            };
             for p in providers {
                 if let Err(e) = enable(handle, p) {
                     stop(&name);
@@ -113,20 +140,21 @@ impl Session {
     /// a "NT Kernel Logger" com outras ferramentas.
     pub fn kernel(name: &str, flags: EVENT_TRACE_FLAG, sink: impl FnMut(&Event) + Send + 'static) -> Res<Self> {
         unsafe {
-            let (name, _) = Self::create(name, EVENT_TRACE_SYSTEM_LOGGER_MODE, flags.0)?;
+            let (name, _) = Self::create(name, EVENT_TRACE_SYSTEM_LOGGER_MODE, flags.0, None)?;
             Self::consume(name, Box::new(sink))
         }
     }
 
-    unsafe fn create(name: &str, mode: u32, flags: u32) -> Res<(Vec<u16>, CONTROLTRACE_HANDLE)> {
+    unsafe fn create(name: &str, mode: u32, flags: u32, flush_ms: Option<u32>) -> Res<(Vec<u16>, CONTROLTRACE_HANDLE)> {
         let name = wide(&format!("alkaline-{name}"));
         stop(&name);
         let mut p = props();
         p.p.BufferSize = 64;
         p.p.MinimumBuffers = 8;
         p.p.MaximumBuffers = 64;
-        p.p.FlushTimer = 1;
-        p.p.LogFileMode = EVENT_TRACE_REAL_TIME_MODE | mode;
+        p.p.FlushTimer = flush_ms.unwrap_or(1);
+        let unit = if flush_ms.is_some() { USE_MS_FLUSH_TIMER } else { 0 };
+        p.p.LogFileMode = EVENT_TRACE_REAL_TIME_MODE | mode | unit;
         p.p.EnableFlags = EVENT_TRACE_FLAG(flags);
         let mut h = CONTROLTRACE_HANDLE::default();
         check(StartTraceW(&mut h, PCWSTR(name.as_ptr()), &mut p.p))?;

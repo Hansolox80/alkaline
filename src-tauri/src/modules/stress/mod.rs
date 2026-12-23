@@ -24,6 +24,8 @@ const TICK: Duration = Duration::from_millis(200);
 /// Sem leitura de temperatura não há corte automático: o teste fica curto.
 const BLIND_SECONDS: u32 = 120;
 const SENSOR_LOST: Duration = Duration::from_secs(6);
+/// O ponto mais quente do chip trabalha acima da média: 15 a 20 °C é normal nas GPUs atuais.
+const HOTSPOT_MARGIN: f64 = 17.0;
 /// Tempo para a janela 3D abrir e, depois, para o driver compilar os shaders.
 const GPU_OPEN: Duration = Duration::from_secs(20);
 const GPU_COMPILE: Duration = Duration::from_secs(90);
@@ -233,6 +235,14 @@ fn hottest_gpu(s: &Snapshot) -> Option<f64> {
     s.gpus.iter().filter_map(|g| g.temp.get()).reduce(f64::max)
 }
 
+/// Leitura da GPU que passou do corte: o nome dela, o valor e o limite.
+fn gpu_over(s: &Snapshot, limit: f64) -> Option<(&'static str, f64, f64)> {
+    let hot = s.gpus.iter().filter_map(|g| g.hotspot.get()).reduce(f64::max);
+    [("GPU", hottest_gpu(s), limit), ("ponto mais quente da GPU", hot, limit + HOTSPOT_MARGIN)]
+        .into_iter()
+        .find_map(|(name, v, limit)| Some((name, v.filter(|v| *v >= limit)?, limit)))
+}
+
 /// Diz se o teste rodaria sem leitura de temperatura. Sem a concordância da pessoa, isso é um erro.
 pub fn check_sensors(ctx: &Ctx, cpu: bool, gpu: bool, allow_blind: bool) -> Res<bool> {
     let s = ctx.hub.latest();
@@ -401,8 +411,8 @@ fn run(w: &'static Worker<State>, ctx: &Arc<Ctx>, a: &StartArgs, blind: bool) ->
         if let Some(v) = cpu_temp.filter(|v| a.cpu && *v >= a.cpu_limit) {
             break too_hot("CPU", v, a.cpu_limit, t);
         }
-        if let Some(v) = gpu_temp.filter(|v| a.gpu && *v >= a.gpu_limit) {
-            break too_hot("GPU", v, a.gpu_limit, t);
+        if let Some((what, v, limit)) = gpu_over(&s, a.gpu_limit).filter(|_| a.gpu) {
+            break too_hot(what, v, limit, t);
         }
         let lost_cpu = a.cpu && cpu_seen.elapsed() > SENSOR_LOST;
         let lost_gpu = a.gpu && gpu_seen.elapsed() > if gpu_seen == start { GPU_WAKE } else { SENSOR_LOST };
@@ -544,6 +554,19 @@ mod tests {
             "NVIDIA GeForce RTX 3060 Laptop GPU"
         );
         assert_eq!(clean_renderer("Adreno 740"), "Adreno 740");
+    }
+
+    #[test]
+    fn corte_da_gpu_olha_tambem_o_ponto_mais_quente() {
+        let at = |temp: f64, hotspot: Option<f64>| {
+            let mut g = crate::core::providers::gpu::GpuLive::for_test();
+            g.temp = SensorValue::of(temp);
+            g.hotspot = SensorValue::from_opt(hotspot, SensorValue::Unsupported);
+            gpu_over(&Snapshot { gpus: vec![g], ..Default::default() }, 88.0)
+        };
+        assert_eq!(at(86.0, Some(94.8)), None);
+        assert_eq!(at(88.0, None), Some(("GPU", 88.0, 88.0)));
+        assert_eq!(at(80.0, Some(106.0)), Some(("ponto mais quente da GPU", 106.0, 105.0)));
     }
 
     #[test]

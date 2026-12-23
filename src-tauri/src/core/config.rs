@@ -31,6 +31,8 @@ pub struct Config {
     pub serial: SerialConfig,
     pub howmanyfps_key: String,
     pub howmanyfps_url: String,
+    /// Como a chave é enviada: "bearer" | "x-api-key".
+    pub howmanyfps_auth: String,
     pub last_tab: String,
     pub window: Option<WindowBounds>,
 }
@@ -62,7 +64,18 @@ pub struct OverlayConfig {
     pub size: String,
     /// 0.2 a 1.0
     pub opacity: f64,
+    /// Linhas do painel: fps, frametime, low1, graph, cpu, gpu, ram, vram.
     pub metrics: Vec<String>,
+    /// Colunas de CPU e GPU: load, temp, power, clock.
+    pub fields: Vec<String>,
+    /// Atalho Ctrl + Shift + O.
+    pub hotkey: bool,
+}
+
+impl OverlayConfig {
+    pub fn shows(&self, metric: &str) -> bool {
+        self.metrics.iter().any(|m| m == metric)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -109,6 +122,7 @@ impl Default for Config {
             serial: SerialConfig::default(),
             howmanyfps_key: String::new(),
             howmanyfps_url: String::new(),
+            howmanyfps_auth: "bearer".into(),
             last_tab: "overview.panel".into(),
             window: None,
         }
@@ -134,6 +148,8 @@ impl Default for OverlayConfig {
             size: "medium".into(),
             opacity: 0.8,
             metrics: ["fps", "frametime", "low1", "graph", "cpu", "gpu", "ram", "vram"].map(String::from).to_vec(),
+            fields: ["load", "temp", "power", "clock"].map(String::from).to_vec(),
+            hotkey: true,
         }
     }
 }

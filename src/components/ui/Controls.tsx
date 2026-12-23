@@ -82,7 +82,7 @@ export function Segmented<T extends string | number>({
           onClick={() => onChange(o.value)}
           className={cn(
             'num h-7 rounded-md px-3 text-[13px] whitespace-nowrap transition-colors disabled:opacity-40',
-            o.value === value ? 'bg-pill font-medium text-ink' : 'text-mute hover:text-ink',
+            o.value === value ? 'bg-chosen font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,.12)]' : 'text-mute hover:text-ink',
           )}
         >
           {o.label}
@@ -269,7 +269,8 @@ export function Slider({
       onChange={(e) => onChange(Number(e.target.value))}
       onPointerUp={(e) => onCommit?.(Number(e.currentTarget.value))}
       onKeyUp={(e) => onCommit?.(Number(e.currentTarget.value))}
-      style={{ background: `linear-gradient(to right, var(--fill) ${p}%, var(--track) ${p}%)` }}
+      // A origem na borda evita que o degradê recomece na ponta direita.
+      style={{ background: `linear-gradient(to right, var(--fill) ${p}%, var(--track) ${p}%) border-box` }}
       className={cn('slider h-1.5 w-full appearance-none rounded-full border border-line-soft disabled:opacity-45', className)}
     />
   )

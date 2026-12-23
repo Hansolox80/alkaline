@@ -39,5 +39,16 @@
   {"cmd": "bench.status"},
   {"cmd": "bench.results"},
   {"cmd": "snapshots.status"},
-  {"cmd": "snapshots.list"}
+  {"cmd": "snapshots.list"},
+  {"cmd": "estimate.options"},
+  {"cmd": "estimate.table", "args": {"cpu": "Core i7-11800H", "gpu": "GeForce RTX 3060 Laptop", "resolution": "1080p", "quality": "high"}},
+  {"cmd": "overlay.status"},
+  {"cmd": "bottleneck.now"},
+  {"cmd": "bottleneck.now", "wait": 1200},
+  {"cmd": "bottleneck.status"},
+  {"cmd": "bottleneck.history"},
+  {"cmd": "library.list"},
+  {"cmd": "library.status"},
+  {"cmd": "profiles.status"},
+  {"cmd": "profiles.apps"}
 ]

@@ -116,14 +116,18 @@ const close = async () => {
 }
 
 let code = 0
+/** Registra uma falha sem interromper o roteiro; o processo termina com código 1. */
+const fail = (text) => {
+  log('FALHOU', text)
+  code = 1
+}
 try {
   await connect()
   await sleep(2500)
   const run = (await import(pathToFileURL(resolve(script)))).default
-  await run({ api, go, shot, usage, close, sleep, log, save, evaluate })
+  await run({ api, go, shot, usage, close, sleep, log, save, evaluate, fail })
 } catch (e) {
-  log('FALHOU', e.stack ?? String(e))
-  code = 1
+  fail(e.stack ?? String(e))
 } finally {
   app.kill()
   save('relatorio.txt', lines.join('\n'))

@@ -81,18 +81,34 @@ pub fn list() -> Vec<Scheme> {
     out
 }
 
+/// Identificador da cópia que o alkaline cria de um modelo. É sempre o mesmo: a cópia é reaproveitada e, ao
+/// desfazer, pode ser apagada sem confundir com um plano da pessoa.
+pub fn copy_of(template: &str) -> Res<String> {
+    let mut g = parse_guid(template)?;
+    g.data1 ^= u32::from_be_bytes(*b"alka");
+    Ok(fmt_guid(&g))
+}
+
 /// Garante que o plano existe; em alguns PCs o Alto Desempenho vem oculto e precisa ser duplicado do modelo.
 pub fn ensure_scheme(template: &str) -> Res<String> {
-    if list().iter().any(|s| s.guid == template) {
-        return Ok(template.to_string());
+    let copy = copy_of(template)?;
+    if let Some(s) = list().into_iter().find(|s| s.guid == template || s.guid == copy) {
+        return Ok(s.guid);
     }
-    let src = parse_guid(template)?;
-    unsafe {
-        let mut dest: *mut GUID = std::ptr::null_mut();
-        PowerDuplicateScheme(None, &src, &mut dest).ok()?;
-        let s = fmt_guid(&*dest);
-        LocalFree(Some(HLOCAL(dest as *mut _)));
-        Ok(s)
+    let (src, mut own) = (parse_guid(template)?, parse_guid(&copy)?);
+    let mut dest: *mut GUID = &mut own;
+    unsafe { PowerDuplicateScheme(None, &src, &mut dest).ok()? };
+    Ok(copy)
+}
+
+/// Apaga uma cópia criada por `ensure_scheme`. Qualquer outro plano fica como está.
+pub fn drop_copy(guid: &str) {
+    if [HIGH_PERFORMANCE, ULTIMATE].iter().any(|t| copy_of(t).is_ok_and(|c| c == guid)) {
+        if let Ok(g) = parse_guid(guid) {
+            unsafe {
+                let _ = PowerDeleteScheme(None, &g);
+            }
+        }
     }
 }
 
@@ -184,6 +200,9 @@ mod tests {
         for g in [HIGH_PERFORMANCE, BALANCED, POWER_SAVER, ULTIMATE] {
             assert_eq!(fmt_guid(&parse_guid(g).unwrap()), g);
         }
+        let copy = copy_of(HIGH_PERFORMANCE).unwrap();
+        assert!(copy != HIGH_PERFORMANCE && copy[8..] == HIGH_PERFORMANCE[8..]);
+        assert_eq!(copy, copy_of(HIGH_PERFORMANCE).unwrap());
         assert!(parse_guid("xyz").is_err());
         assert!(parse_guid("{381b4222-f694-41f0-9685-ff5bb260df2e}").is_ok());
     }

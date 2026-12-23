@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Badge, cn, DeltaText, Meter, Table, Td, Term, Th, Tr, type BadgeTone } from '@/components/ui'
 import { delta } from '@/lib/compare'
 import { num } from '@/lib/format'
-import { benchFrame } from '@/lib/ipc'
+import { liveFrame } from '@/lib/ipc'
 import { metricText, parts } from '@/lib/measure'
 import type { AiModel, BenchEntry, BenchStatus, Metric } from '@/types/ipc'
 import { metric } from './meta'
@@ -18,7 +18,7 @@ export function FrameView({ version, children }: { version: number; children: Re
       return
     }
     let alive = true
-    benchFrame()
+    liveFrame('bench')
       .then((img) => {
         const c = canvas.current
         if (!alive || !c) return

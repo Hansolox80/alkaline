@@ -53,6 +53,8 @@ export function useStress() {
 
 export function LimitFields({ disabled }: { disabled: boolean }) {
   const p = useStore(prefs)
+  // Sem sensor, prometer um corte seria enganoso.
+  const blind = useSnapshot()?.cpu.temp.state === 'requires_admin'
   const field = (key: 'cpuLimit' | 'gpuLimit', what: string, max: number) => (
     <NumberInput label={`Temperatura de corte da ${what}`} value={p[key]} min={60} max={max} unit="°C" width="w-24" disabled={disabled} onCommit={(v) => prefs.set((s) => ({ ...s, [key]: v }))} />
   )
@@ -63,7 +65,7 @@ export function LimitFields({ disabled }: { disabled: boolean }) {
           <ShieldCheck size={16} strokeWidth={1.75} className="text-ok-2" aria-hidden /> Corte térmico
         </span>
       }
-      hint="O teste para na hora se a temperatura chegar aqui. Não pode ser desligado."
+      hint={`O teste para na hora se a temperatura chegar aqui. O ponto mais quente da GPU (hotspot) pode ficar até 17 °C acima do corte.${blind ? ' A temperatura da CPU só aparece no modo completo: sem ela, o corte da CPU não age e o teste fica limitado a 2 minutos.' : ''}`}
     >
       <span className="text-[13px] text-mute">CPU</span>
       {field('cpuLimit', 'CPU', 105)}

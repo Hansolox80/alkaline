@@ -30,6 +30,19 @@ export interface PingTarget {
   host: string
 }
 
+export type OverlayMetric = 'fps' | 'frametime' | 'low1' | 'graph' | 'cpu' | 'gpu' | 'ram' | 'vram'
+export type OverlayField = 'load' | 'temp' | 'power' | 'clock'
+
+export interface OverlayConfig {
+  corner: 'tl' | 'tr' | 'bl' | 'br'
+  size: 'small' | 'medium' | 'large'
+  opacity: number
+  metrics: OverlayMetric[]
+  /** Colunas mostradas nas linhas de CPU e GPU. */
+  fields: OverlayField[]
+  hotkey: boolean
+}
+
 export interface Config {
   theme: 'dark' | 'light'
   sidebarCollapsed: boolean
@@ -44,12 +57,13 @@ export interface Config {
   otherWatts: number | null
   wakeDgpu: boolean
   pingTargets: PingTarget[]
-  overlay: { corner: 'tl' | 'tr' | 'bl' | 'br'; size: 'small' | 'medium' | 'large'; opacity: number; metrics: string[] }
+  overlay: OverlayConfig
   widget: { opacity: number; x: number | null; y: number | null; alwaysOnTop: boolean; restoreOnStart: boolean }
   remote: { port: number }
   serial: { port: string; baud: number }
   howmanyfpsKey: string
   howmanyfpsUrl: string
+  howmanyfpsAuth: 'bearer' | 'x-api-key'
   lastTab: string
   window: { x: number; y: number; width: number; height: number; maximized: boolean } | null
 }
@@ -1002,6 +1016,161 @@ export interface Report {
   audit: Section<Audit>
 }
 
+/* ───────────── Jogos ───────────── */
+
+export type Resolution = '1080p' | '1440p' | '4k'
+export type Quality = 'low' | 'medium' | 'high' | 'ultra'
+export type Genre = 'competitive' | 'aaa' | 'open' | 'sim'
+
+export interface EstimateOptions {
+  /** `known` = modelo equivalente na base local; `null` quando não há. */
+  cpu: { name: string; known: string | null }
+  gpu: { name: string; known: string | null }
+  cpus: string[]
+  gpus: string[]
+}
+
+export interface Estimate {
+  id: string
+  name: string
+  genre: Genre
+  fps: number
+  low: number
+  high: number
+  /** `game` = limite do próprio jogo. */
+  limit: 'gpu' | 'cpu' | 'game'
+  /** O preset pede mais memória de vídeo do que a placa tem. */
+  vram: boolean
+  lock: number | null
+}
+
+export interface OverlayStatus {
+  on: boolean
+  fpsError: ApiError | null
+  hotkeyTaken: boolean
+  fps: Fps | null
+}
+
+export type Verdict = 'cpu' | 'gpu' | 'vram' | 'none' | 'unknown'
+
+export interface BottleneckNow {
+  process: string | null
+  fps: Fps | null
+  fpsError: ApiError | null
+  /** Thread mais ocupada do programa, em % de um núcleo. */
+  thread: number | null
+  monitorHz: number | null
+  verdict: Verdict
+  text: string
+  tips: string[]
+}
+
+export interface BottleneckSession {
+  running: boolean
+  seconds: number
+  phase: '' | 'waiting' | 'measuring'
+  process: string | null
+  elapsed: number
+  fpsError: ApiError | null
+  /** Identificador do relatório pronto. */
+  done: number | null
+  error: string | null
+}
+
+export interface AvgMax {
+  avg: number
+  max: number
+}
+
+export interface Smoothness {
+  avg: number
+  low1: number
+  low01: number
+}
+
+export interface BottleneckReport {
+  id: number
+  process: string
+  seconds: number
+  verdict: Verdict
+  mixed: boolean
+  title: string
+  text: string
+  tips: string[]
+  shares: [Verdict, number][]
+  fps: Smoothness | null
+  cpu: AvgMax | null
+  core: AvgMax | null
+  thread: AvgMax | null
+  gpu: AvgMax | null
+  vram: AvgMax | null
+  ram: AvgMax | null
+  cpuTemp: AvgMax | null
+  gpuTemp: AvgMax | null
+}
+
+export type StoreId = 'steam' | 'epic' | 'gog' | 'ea' | 'ubisoft' | 'rockstar' | 'battlenet' | 'riot' | 'xbox'
+
+export interface Game {
+  id: string
+  name: string
+  store: StoreId
+  path: string
+  /** Tamanho informado pela loja. */
+  declared: number | null
+  lastPlayed: number | null
+  launch: string | null
+}
+
+export interface GameSizes {
+  running: boolean
+  sizes: Record<string, { bytes: number; files: number }>
+  current: string | null
+}
+
+export interface GameDetail {
+  saves: { path: string; bytes: number; files: number; modified: number; source: string; certain: boolean }[]
+  junk: { id: string; kind: 'logs' | 'crashes' | 'shaders' | 'webcache'; title: string; path: string; bytes: number; files: number }[]
+  executables: string[]
+  running: boolean
+}
+
+export interface Freed {
+  bytes: number
+  files: number
+  /** Arquivos em uso ou protegidos, mantidos no lugar. */
+  kept: number
+  keptBytes: number
+}
+
+export interface GameProfile {
+  id: number
+  name: string
+  exe: string
+  enabled: boolean
+  /** GUID do plano de energia; `null` = não mexer. */
+  power: string | null
+  close: string[]
+  reopen: boolean
+  overlay: boolean
+}
+
+export interface ProfilesStatus {
+  profiles: GameProfile[]
+  active: { profile: number; name: string; exe: string; since: number; plan: number | null; closed: string[]; reopen: boolean; overlay: boolean } | null
+  log: { ts: number; profile: string; text: string }[]
+  plans: { guid: string; name: string; active: boolean }[]
+}
+
+export interface RunningApp {
+  exe: string
+  title: string
+  path: string
+  memory: number
+  processes: number
+  window: boolean
+}
+
 /* ───────────── Tabela de comandos ───────────── */
 
 export interface Commands {
@@ -1068,6 +1237,31 @@ export interface Commands {
   'snapshots.stop': { args: void; res: null }
   'snapshots.rename': { args: { id: string; name: string; note: string }; res: null }
   'snapshots.delete': { args: { id: string }; res: null }
+
+  'estimate.options': { args: void; res: EstimateOptions }
+  'estimate.table': { args: { cpu: string | null; gpu: string | null; resolution: Resolution; quality: Quality }; res: Estimate[] }
+  'estimate.online': { args: { cpu: string; gpu: string; game: string; resolution: Resolution; quality: Quality }; res: { avg: number; low1: number | null } }
+  'library.list': { args: void; res: Game[] }
+  'library.measure': { args: { force?: boolean } | void; res: GameSizes }
+  'library.status': { args: void; res: GameSizes }
+  'library.stop': { args: void; res: GameSizes }
+  'library.detail': { args: { id: string }; res: GameDetail }
+  'library.clean': { args: { id: string; items: string[] }; res: Freed }
+  'library.launch': { args: { id: string }; res: null }
+  'profiles.status': { args: void; res: ProfilesStatus }
+  'profiles.save': { args: GameProfile; res: ProfilesStatus }
+  'profiles.delete': { args: { id: number }; res: ProfilesStatus }
+  'profiles.apps': { args: void; res: RunningApp[] }
+  'profiles.pickExe': { args: void; res: string | null }
+  'bottleneck.now': { args: void; res: BottleneckNow }
+  'bottleneck.start': { args: { seconds: number }; res: BottleneckSession }
+  'bottleneck.status': { args: void; res: BottleneckSession }
+  'bottleneck.stop': { args: void; res: BottleneckSession }
+  'bottleneck.history': { args: void; res: BottleneckReport[] }
+  'bottleneck.delete': { args: { id: number }; res: BottleneckReport[] }
+  'overlay.status': { args: void; res: OverlayStatus }
+  'overlay.set': { args: { on: boolean }; res: OverlayStatus }
+  'overlay.hotkey': { args: { on: boolean }; res: OverlayStatus }
 
   'network.info': { args: void; res: { adapter: NetAdapter | null } }
   'network.lagStart': { args: void; res: null }

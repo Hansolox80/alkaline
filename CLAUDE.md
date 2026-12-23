@@ -22,7 +22,9 @@ src-tauri/src/
   core/              infraestrutura: value, error, ctx, config, paths, rollback, elevation, telemetry,
                      wmi (thread COM própria), etw, reg, http, providers/* (fontes de sensores),
                      worker (trabalhos longos), heavy (um teste pesado por vez), load (carga de CPU),
-                     hwwatch (erros WHEA), frames (imagem ao vivo), frametimes (1% low), sys/* (Windows)
+                     hwwatch (erros WHEA), frames (imagem ao vivo), frametimes (1% low), sys/* (Windows),
+                     fps (medidor por ETW), hud (painel nativo em camadas), scan (varredura paralela de pastas),
+                     wipe (limpeza que preserva arquivos em uso), folders, fmt
   modules/<modulo>/  um diretório por funcionalidade; não importam uns aos outros, só `core`
                      (exceção documentada: módulos agregadores `overview`, `export`, `snapshots`, `profiles`, `assistant`)
 src/
@@ -42,7 +44,7 @@ scripts/build-release.ps1   gera portátil e instalador
 - Para adicionar um comando: escreva o handler `fn(&Ctx, Args) -> Res<T>` no módulo, registre em `routes.rs` e declare em `src/types/ipc.ts`.
 - Trabalhos longos seguem o padrão `start` / `status` / `stop`; a UI consulta `status` enquanto a tela está visível (`usePoll`).
 - Estado de execução de cada módulo fica em um `static` do próprio módulo. Estado compartilhado fica em `Ctx`.
-- O segundo comando, `frame()`, devolve a última imagem dos benchmarks em bytes (largura, altura, RGBA).
+- O segundo comando, `frame(source)`, devolve uma imagem em bytes (largura, altura, RGBA): `bench` (benchmarks) ou `overlay` (prévia).
 - Comando novo de leitura entra também em `scripts/contract-steps.json`, usado para conferir o contrato no hardware real.
 - O mesmo `dispatch` atende `alkaline.exe --cli <cmd> [json]`, usado em testes no hardware real.
 
@@ -86,6 +88,8 @@ scripts/build-release.ps1   gera portátil e instalador
 - **SMBIOS** usa 0 e 0xFFFF para "desconhecido"; tamanho 0x7FFF indica campo estendido.
 - **Sidecar**: vive dentro de um Job Object com `KILL_ON_JOB_CLOSE`; ao perder o stdin ele devolve as ventoinhas ao automático.
 - **PawnIO**: sem esse driver assinado, nenhum programa de usuário lê MSR (temperatura por núcleo Intel/AMD). O app informa isso.
+- **FPS**: só com Admin (sessão ETW `alkaline-fps`). `core::fps::watch` renova o prazo; sem consultas por 4 s a sessão fecha.
+- **Alto Desempenho oculto**: `power::ensure_scheme` cria uma cópia com GUID fixo do alkaline; o rollback a apaga.
 - **Runtime C estático** (`+crt-static`): o usuário não precisa do VC++ Redistributable.
 
 ## Verificações

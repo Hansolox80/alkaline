@@ -1,8 +1,8 @@
 //! Estatísticas de fluidez a partir da duração de cada quadro.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Smoothness {
     pub avg: f64,

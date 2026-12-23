@@ -60,11 +60,11 @@ export async function api<K extends Command>(cmd: K, ...rest: OptionalArgs<K>): 
   }
 }
 
-/** Imagem mais recente de um benchmark. Vem como bytes puros: largura, altura e pixels RGBA. */
-export async function benchFrame(): Promise<ImageData | null> {
+/** Imagem ao vivo gerada pelo backend. Vem como bytes puros: largura, altura e pixels RGBA. */
+export async function liveFrame(source: 'bench' | 'overlay'): Promise<ImageData | null> {
   let raw: ArrayBuffer
-  if (useBridge) raw = await (await fetch(`${bridgeUrl()}/frame`)).arrayBuffer()
-  else raw = await (await import('@tauri-apps/api/core')).invoke<ArrayBuffer>('frame')
+  if (useBridge) raw = await (await fetch(`${bridgeUrl()}/frame/${source}`)).arrayBuffer()
+  else raw = await (await import('@tauri-apps/api/core')).invoke<ArrayBuffer>('frame', { source })
   if (raw.byteLength < 8) return null
   const [w, h] = new Uint32Array(raw, 0, 2)
   return new ImageData(new Uint8ClampedArray(raw, 8), w!, h!)
