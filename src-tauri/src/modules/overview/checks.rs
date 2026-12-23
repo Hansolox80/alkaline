@@ -5,7 +5,6 @@ use crate::core::error::Res;
 use crate::core::eventlog::{self, Event};
 use crate::core::providers::battery::Battery;
 use crate::core::smbios::Smbios;
-use crate::core::sys::devices::Device;
 use crate::core::sys::display::Monitor;
 use crate::core::sys::power::{self, PowerMode};
 use crate::core::sys::storage::{Health, Volume};
@@ -435,20 +434,47 @@ pub fn batteries(b: &[Battery]) -> Vec<Finding> {
         .collect()
 }
 
-pub fn drivers(d: &[Device]) -> Vec<Finding> {
-    if d.is_empty() {
-        return vec![];
+/// `failing`: dispositivos com erro e se foram criados por um programa.
+/// `old`: placas de vídeo com versão mais nova na última consulta, com a instalada e a disponível.
+pub fn drivers(failing: &[(String, bool)], old: &[(String, String, String)]) -> Vec<Finding> {
+    let open = || Action::tab("Ver drivers", "tools.drivers");
+    let mut out: Vec<Finding> = old
+        .iter()
+        .map(|(name, now, latest)| {
+            let text = format!("{name}: {now} instalado, {latest} disponível.");
+            Finding::new(format!("drivers.gpu.{name}"), Info, "Há um driver de vídeo mais novo", text)
+                .why("Versões novas trazem ajustes para jogos recentes e correções de travamentos.")
+                .act(open())
+        })
+        .collect();
+    let list = |software: bool| {
+        let names: Vec<&str> = failing.iter().filter(|f| f.1 == software).map(|f| f.0.as_str()).collect();
+        let more = if names.len() > 3 { format!(" e mais {}", names.len() - 3) } else { String::new() };
+        (names.len(), format!("{}{more}", names[..names.len().min(3)].join(", ")))
+    };
+    let (parts, names) = list(false);
+    out.push(if parts == 0 {
+        Finding::new("drivers", Ok, "Drivers funcionando", "Nenhuma peça do PC com erro no Windows.")
+    } else {
+        let title = if parts == 1 { "1 dispositivo com erro".into() } else { format!("{parts} dispositivos com erro") };
+        Finding::new("drivers", Warn, title, names)
+            .why("Sem driver correto o dispositivo não funciona ou trabalha em modo básico.")
+            .act(open())
+    });
+    let (virtuals, names) = list(true);
+    if virtuals > 0 {
+        let title = if virtuals == 1 {
+            "1 dispositivo virtual com erro".into()
+        } else {
+            format!("{virtuals} dispositivos virtuais com erro")
+        };
+        out.push(
+            Finding::new("drivers.software", Info, title, names)
+                .why("São criados por programas. Não atrapalham o PC, mas o programa que os criou pode falhar.")
+                .act(open()),
+        );
     }
-    let names: Vec<&str> = d.iter().take(3).map(|d| d.name.as_str()).collect();
-    let more = if d.len() > 3 { format!(" e mais {}", d.len() - 3) } else { String::new() };
-    vec![Finding::new(
-        "drivers",
-        Warn,
-        if d.len() == 1 { "1 dispositivo com erro".into() } else { format!("{} dispositivos com erro", d.len()) },
-        format!("{}{more}", names.join(", ")),
-    )
-    .why("Sem driver correto o dispositivo não funciona ou trabalha em modo básico.")
-    .act(Action::tab("Ver drivers", "tools.drivers"))]
+    out
 }
 
 pub fn ram_pressure(load: f64, total: f64) -> Vec<Finding> {
@@ -470,6 +496,19 @@ mod tests {
     use super::*;
     use crate::core::smbios::Dimm;
     use crate::core::sys::display::Mode;
+
+    #[test]
+    fn drivers_com_erro_e_desatualizados() {
+        let ok = drivers(&[], &[]);
+        assert!(ok.len() == 1 && ok[0].severity == Ok);
+        let old = [("RTX 3060".to_string(), "610.47".to_string(), "621.47".to_string())];
+        let names = ["A", "B", "C", "D"].map(|n| (n.to_string(), false));
+        let f = drivers(&names, &old);
+        assert_eq!((f[0].severity, f[0].summary.as_str()), (Info, "RTX 3060: 610.47 instalado, 621.47 disponível."));
+        assert_eq!((f[1].title.as_str(), f[1].summary.as_str()), ("4 dispositivos com erro", "A, B, C e mais 1"));
+        let f = drivers(&[("Microfone virtual".into(), true)], &[]);
+        assert_eq!((f[0].severity, f[1].severity, f[1].title.as_str()), (Ok, Info, "1 dispositivo virtual com erro"));
+    }
 
     fn dimm(ch: char, speed: u32, conf: u32, part: &str) -> Dimm {
         Dimm {

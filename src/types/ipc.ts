@@ -1407,6 +1407,100 @@ export interface FansStatus {
   critical: { cpu: number; gpu: number }
 }
 
+/* ───────────── Drivers ───────────── */
+
+export interface OfficialLink {
+  label: string
+  url: string
+}
+
+export interface LatestDriver {
+  version: string
+  /** AAAA-MM-DD */
+  date: string | null
+  url: string
+  size: string | null
+}
+
+interface Checked {
+  /** Da última consulta à internet. */
+  latest: LatestDriver | null
+  newer: boolean | null
+  /** Por que não há versão para comparar. */
+  note: string | null
+}
+
+export interface GpuDriver extends Checked {
+  id: string
+  name: string
+  vendor: GpuVendor
+  version: string | null
+  dateMs: number | null
+  /** O Windows está usando o driver de vídeo básico. */
+  basic: boolean
+  link: OfficialLink
+}
+
+export interface BoardDriver extends Checked {
+  maker: string | null
+  model: string | null
+  notebook: boolean
+  version: string | null
+  date: string | null
+  serviceTag: string | null
+  links: OfficialLink[]
+}
+
+export interface DeviceProblem {
+  id: string
+  name: string
+  maker: string | null
+  kind: string
+  code: number
+  what: string
+  fix: string
+  /** Criado por um programa, não é uma peça do PC. */
+  software: boolean
+  disabled: boolean
+  hardwareId: string | null
+  link: OfficialLink | null
+}
+
+export interface DriverPackage {
+  name: string
+  kind: string
+  provider: string
+  version: string | null
+  dateMs: number | null
+  devices: number
+  link: OfficialLink | null
+}
+
+export interface DriverOffer {
+  name: string
+  provider: string | null
+  kind: string
+  version: string | null
+  dateMs: number | null
+  bytes: number | null
+}
+
+export interface DriversInfo {
+  gpus: GpuDriver[]
+  board: BoardDriver
+  problems: DeviceProblem[]
+  packages: DriverPackage[]
+  offers: DriverOffer[] | null
+  offersError: string | null
+  checkedAt: number | null
+}
+
+export interface DriversCheck {
+  running: boolean
+  step: string | null
+  percent: number
+}
+
 /* ───────────── BIOS e assistente ───────────── */
 
 export interface BiosInfo {
@@ -1574,6 +1668,10 @@ export interface Commands {
 
   'tuning.status': { args: void; res: GpuTuning[] }
   'tuning.set': { args: { gpu: string; value: number | null; keep: boolean }; res: GpuTuning[] }
+  'drivers.info': { args: void; res: DriversInfo }
+  'drivers.check': { args: void; res: DriversCheck }
+  'drivers.status': { args: void; res: DriversCheck }
+  'drivers.stop': { args: void; res: null }
   'eco.status': { args: void; res: EcoStatus }
   'eco.set': { args: { on: boolean; level?: EcoLevel }; res: EcoStatus }
   'fans.status': { args: void; res: FansStatus }

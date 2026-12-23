@@ -2,7 +2,7 @@
 
 use crate::core::providers::d3dkmt;
 use crate::core::providers::gpu::{Adapter, GpuHub, Vendor};
-use crate::core::providers::nvml::{clock, PowerLimits};
+use crate::core::providers::nvml::{clock, public_version, PowerLimits};
 use crate::core::sys::storage::{self, PcieLink};
 use crate::core::sys::{devices, tweaks::Tweak};
 use crate::core::{Ctx, Res};
@@ -107,7 +107,7 @@ fn base_sheet(a: &Adapter) -> Sheet {
         bus_width: None,
         bandwidth_gbs: None,
         clocks: Clocks::default(),
-        driver_public: ver.as_deref().filter(|_| a.vendor == Vendor::Nvidia).and_then(nvidia_public),
+        driver_public: ver.as_deref().filter(|_| a.vendor == Vendor::Nvidia).and_then(public_version),
         driver_version: ver,
         driver_date_ms: dev.and_then(|d| d.driver_date_ms),
         wddm: d3dkmt::wddm(a.luid),
@@ -166,13 +166,6 @@ fn bandwidth(mem_mhz: f64, bus_bits: u32, kind: &str) -> Option<f64> {
         _ => return None,
     };
     Some(mem_mhz * per_clock * bus_bits as f64 / 8.0 / 1000.0)
-}
-
-/// "32.0.15.8142" → "581.42": os cinco últimos dígitos formam a versão pública.
-pub fn nvidia_public(v: &str) -> Option<String> {
-    let d: String = v.chars().filter(char::is_ascii_digit).collect();
-    let t = d.get(d.len().checked_sub(5)?..)?;
-    Some(format!("{}.{}", t[..3].trim_start_matches('0'), &t[3..]))
 }
 
 fn board_maker(id: u32) -> Option<&'static str> {
@@ -252,13 +245,6 @@ fn feature_level(a: &Adapter) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn versao_publica_nvidia() {
-        assert_eq!(nvidia_public("32.0.15.8142").as_deref(), Some("581.42"));
-        assert_eq!(nvidia_public("31.0.15.5222").as_deref(), Some("552.22"));
-        assert_eq!(nvidia_public("9.1"), None);
-    }
 
     #[test]
     fn largura_de_banda() {

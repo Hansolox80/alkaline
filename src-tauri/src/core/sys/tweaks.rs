@@ -39,7 +39,7 @@ impl Tweak {
         match self {
             Self::HighPerformance => "Plano Alto Desempenho",
             Self::GameMode => "Modo de Jogo",
-            Self::DisableGameDvr => "Gravação em segundo plano desativada (Game DVR)",
+            Self::DisableGameDvr => "Captura da Game Bar desativada (Game DVR)",
             Self::Hags => "Agendamento de GPU acelerado por hardware (HAGS)",
             Self::WindowedOptimizations => "Otimizações para jogos em janela",
             Self::DisableMouseAccel => "Aceleração do mouse desativada",
@@ -51,7 +51,9 @@ impl Tweak {
                 "Mantém a CPU pronta para subir o clock sem atraso. Aumenta o consumo em repouso; em notebooks, use na tomada."
             }
             Self::GameMode => "Prioriza o jogo em primeiro plano e adia tarefas do Windows Update durante a partida.",
-            Self::DisableGameDvr => "Impede a captura contínua de vídeo em segundo plano, que ocupa GPU e disco.",
+            Self::DisableGameDvr => {
+                "Desliga a gravação de jogos do Windows, que reserva GPU e disco. Win + Alt + R deixa de gravar."
+            }
             Self::Hags => {
                 "Passa o agendamento da fila de quadros para a própria GPU. É requisito do DLSS Frame Generation."
             }

@@ -4,7 +4,7 @@ use crate::core::sys::devices::{self, Device};
 use crate::core::sys::display::Mode;
 use crate::core::sys::power::{self, PowerMode};
 use crate::core::sys::tweaks;
-use crate::core::win::local_date;
+use crate::core::win::utc_date;
 use crate::core::Ctx;
 use crate::modules::{bench, gpu, stress, system};
 use serde::{Deserialize, Serialize};
@@ -146,7 +146,7 @@ pub fn hardware(ctx: &Arc<Ctx>) -> Vec<Fact> {
     }
     for (i, g) in gpus.iter().enumerate() {
         if let Some(v) = g.driver_public.as_ref().or(g.driver_version.as_ref()) {
-            let date = g.driver_date_ms.map(|d| format!(" ({})", local_date(d))).unwrap_or_default();
+            let date = g.driver_date_ms.map(|d| format!(" ({})", utc_date(d))).unwrap_or_default();
             out.push(Fact::text(
                 Versions,
                 format!("gpu.{i}.driver"),

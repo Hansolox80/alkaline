@@ -1,5 +1,5 @@
 import { Badge, Card, Donut, KV, Note, Page, Resolve, SectionTitle, Table, Td, Term, Th, Tr, toneFor, type Row } from '@/components/ui'
-import { bits, clock, date, dateTime, diskSize, duration, hertz, isoDate, mem, num, pct, plural } from '@/lib/format'
+import { bits, clock, date, dateTime, diskSize, driverDate, duration, hertz, isoDate, mem, num, pct, plural } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { useNow } from '@/lib/telemetry'
 import type { SystemInfo, Volume } from '@/types/ipc'
@@ -91,7 +91,7 @@ function Content({ d }: { d: SystemInfo }) {
                 rows={[
                   ['Memória dedicada', g.vram ? mem(g.vram) : 'Compartilhada com a RAM'],
                   ['Driver', g.driverVersion],
-                  ['Data do driver', g.driverDateMs && date(g.driverDateMs)],
+                  ['Data do driver', g.driverDateMs && driverDate(g.driverDateMs)],
                 ]}
               />
             </div>

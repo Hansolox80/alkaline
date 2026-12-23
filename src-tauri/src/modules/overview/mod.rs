@@ -3,9 +3,9 @@
 mod checks;
 
 use crate::core::sys::tweaks::{records_background, Tweak};
-use crate::core::sys::{devices, display, power};
+use crate::core::sys::{display, power};
 use crate::core::{rollback::Change, ApiError, Ctx, Res};
-use crate::modules::{disks, gpu, system};
+use crate::modules::{disks, drivers, gpu, system};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -142,22 +142,11 @@ fn run(ctx: &Arc<Ctx>) -> Audit {
     f.extend(checks::power_plan(&checks::PlanState::read(), notebook));
     f.extend(checks::temperatures(&ctx.hub.history(), notebook));
     f.extend(checks::batteries(&ctx.hub.batteries()));
-    f.extend(checks::drivers(&problem_devices()));
+    f.extend(checks::drivers(&drivers::failing(), &drivers::outdated(ctx)));
     f.extend(checks::ram_pressure(snap.ram.load, snap.ram.total));
     // Mais graves primeiro; a ordem interna de cada nível é preservada.
     f.sort_by_key(|x| x.severity);
     Audit { ts: crate::core::win::now_ms(), score: score(&f), findings: f }
-}
-
-fn problem_devices() -> Vec<devices::Device> {
-    devices::instance_ids(None, None, true)
-        .into_iter()
-        .filter_map(|id| {
-            let (_, problem) = devices::status(devices::locate(&id, false)?)?;
-            // 22 = desativado de propósito; 45 = desconectado.
-            (problem != 0 && problem != 22 && problem != 45).then(|| devices::describe(&id)).flatten()
-        })
-        .collect()
 }
 
 #[derive(Deserialize)]

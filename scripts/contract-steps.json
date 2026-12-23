@@ -65,5 +65,7 @@
   {"cmd": "eco.status"},
   {"cmd": "fans.status"},
   {"cmd": "bios.info"},
-  {"cmd": "assistant.status"}
+  {"cmd": "assistant.status"},
+  {"cmd": "drivers.info"},
+  {"cmd": "drivers.status"}
 ]

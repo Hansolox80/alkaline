@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ago, bits, clock, duration, fold, isoDate, mem, money, num, size, timer } from './format'
+import { ago, bits, clock, driverDate, duration, fold, isoDate, mem, money, num, size, timer } from './format'
 
 // O Intl usa espaço inseparável entre "R$" e o número.
 const plain = (s: string) => s.replace(/\u00a0/g, ' ')
@@ -25,6 +25,7 @@ describe('formatação em português', () => {
     expect(ago(1000, 1000 + 86_400_000)).toBe('ontem')
     expect(isoDate('2025-08-20')).toBe('20/08/2025')
     expect(isoDate('antiga')).toBe('antiga')
+    expect(driverDate(Date.UTC(2026, 11, 1))).toBe('01/12/2026')
     const at = (d: number, h: number) => new Date(2026, 11, d, h).getTime()
     expect(ago(at(21, 20), at(23, 8))).toBe('há 2 dias')
     expect(ago(at(19, 13), at(23, 8))).toBe('há 4 dias')

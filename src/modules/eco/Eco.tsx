@@ -80,6 +80,7 @@ function Body({ d, refresh }: { d: EcoStatus; refresh: () => Promise<void> }) {
                   <dd className="text-[17px] font-semibold">{l.gpuPercent}%</dd>
                 </div>
               </dl>
+              {!d.on && d.cpu && d.cpu[0] <= l.cpuPercent && <p className="num mt-2 text-[12.5px] text-mute">O plano atual já limita a CPU a {d.cpu[0]}% na tomada.</p>}
             </button>
           )
         })}

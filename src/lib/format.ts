@@ -82,9 +82,12 @@ export function timer(sec: number): string {
 const dt = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 const dOnly = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' })
 const tOnly = new Intl.DateTimeFormat('pt-BR', { timeStyle: 'medium' })
+const utcDay = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' })
 export const dateTime = (ms: number) => dt.format(ms)
 export const date = (ms: number) => dOnly.format(ms)
 export const time = (ms: number) => tOnly.format(ms)
+/** Data de um driver: o Windows guarda a meia-noite em UTC, que no fuso do Brasil cairia no dia anterior. */
+export const driverDate = (ms: number) => utcDay.format(ms)
 /** "2025-08-20" vira "20/08/2025", sem passar por fuso horário. */
 export const isoDate = (d: string) => (/^\d{4}-\d\d-\d\d$/.test(d) ? d.split('-').reverse().join('/') : d)
 

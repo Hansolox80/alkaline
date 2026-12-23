@@ -10,6 +10,7 @@ pub mod shortcut;
 pub mod storage;
 pub mod tasks;
 pub mod tweaks;
+pub mod wua;
 
 pub use protected::{is_protected, is_windows_process};
 

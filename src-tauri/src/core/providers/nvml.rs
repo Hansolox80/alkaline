@@ -389,3 +389,22 @@ fn check(r: Ret, what: &str) -> Res<()> {
         c => Err(ApiError::new(format!("{what}: a NVML retornou o erro {c}."))),
     }
 }
+
+/// "32.0.15.8142" → "581.42": os cinco últimos dígitos formam a versão que a NVIDIA divulga.
+pub fn public_version(v: &str) -> Option<String> {
+    let d: String = v.chars().filter(char::is_ascii_digit).collect();
+    let t = d.get(d.len().checked_sub(5)?..)?;
+    Some(format!("{}.{}", t[..3].trim_start_matches('0'), &t[3..]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versao_publica() {
+        assert_eq!(public_version("32.0.15.8142").as_deref(), Some("581.42"));
+        assert_eq!(public_version("31.0.15.5222").as_deref(), Some("552.22"));
+        assert_eq!(public_version("9.1"), None);
+    }
+}

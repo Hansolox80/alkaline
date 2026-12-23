@@ -138,6 +138,65 @@ pub fn parent_id(dev: u32) -> Option<String> {
     prop_str(dev, &DEVPKEY_Device_Parent).or_else(|| prop_str(dev, &LAST_KNOWN_PARENT))
 }
 
+/// Código hexadecimal que vem depois de `tag` no ID: `code(r"USB\VID_046D&PID_C52B\1", "VID_")` = 0x046D.
+pub fn code(id: &str, tag: &str) -> Option<u32> {
+    let i = id.find(tag)? + tag.len();
+    u32::from_str_radix(id.get(i..i + 4)?, 16).ok()
+}
+
+/// Fabricante pelo código que o aparelho informa. O campo "fabricante" do Windows costuma trazer só o autor do driver.
+pub fn vendor(id: &str) -> Option<&'static str> {
+    let v = code(id, "VID_").or_else(|| code(id, "VEN_").filter(|_| id.starts_with("PCI")))?;
+    let known: &[(&[u32], &str)] = &[
+        (&[0x8086, 0x8087], "Intel"),
+        (&[0x10DE, 0x0955], "NVIDIA"),
+        (&[0x1002, 0x1022, 0x0438], "AMD"),
+        (&[0x10EC, 0x0BDA], "Realtek"),
+        (&[0x14E4, 0x0A5C], "Broadcom"),
+        (&[0x168C, 0x17CB, 0x0CF3], "Qualcomm"),
+        (&[0x14C3, 0x0E8D], "MediaTek"),
+        (&[0x1B21, 0x174C], "ASMedia"),
+        (&[0x144D, 0x04E8], "Samsung"),
+        (&[0x15B7, 0x0781], "SanDisk"),
+        (&[0x1987], "Phison"),
+        (&[0x0951, 0x2646], "Kingston"),
+        (&[0x090C], "Silicon Motion"),
+        (&[0x05E3], "Genesys Logic"),
+        (&[0x058F], "Alcor Micro"),
+        (&[0x045E], "Microsoft"),
+        (&[0x046D], "Logitech"),
+        (&[0x1532], "Razer"),
+        (&[0x1B1C], "Corsair"),
+        (&[0x1038], "SteelSeries"),
+        (&[0x187C], "Alienware"),
+        (&[0x413C, 0x1028], "Dell"),
+        (&[0x0B05, 0x1043], "ASUS"),
+        (&[0x1462, 0x0DB0], "MSI"),
+        (&[0x1458, 0x0414], "Gigabyte"),
+        (&[0x03F0, 0x103C], "HP"),
+        (&[0x17EF, 0x17AA], "Lenovo"),
+        (&[0x0D62], "Darfon"),
+        (&[0x054C], "Sony"),
+        (&[0x057E], "Nintendo"),
+        (&[0x2DC8], "8BitDo"),
+        (&[0x28DE], "Valve"),
+        (&[0x05AC], "Apple"),
+        (&[0x18D1], "Google"),
+        (&[0x2717], "Xiaomi"),
+        (&[0x22B8], "Motorola"),
+        (&[0x0403], "FTDI"),
+        (&[0x1A86], "WCH"),
+        (&[0x10C4], "Silicon Labs"),
+        (&[0x2341], "Arduino"),
+        (&[0x303A], "Espressif"),
+        (&[0x0483], "STMicroelectronics"),
+        (&[0x0D8C], "C-Media"),
+        (&[0x04F2], "Chicony"),
+        (&[0x04CA], "Lite-On"),
+    ];
+    known.iter().find(|(codes, _)| codes.contains(&v)).map(|k| k.1)
+}
+
 /// Serviço que atende o dispositivo, ex.: `USBHUB3`.
 pub fn service(dev: u32) -> Option<String> {
     prop_str(dev, &DEVPKEY_Device_Service)
@@ -313,7 +372,7 @@ fn load_key(path: &str, file: &Path) -> Res<()> {
 }
 
 /// Chave de driver do dispositivo dentro de `Control\Class`: "{guid}\0007".
-fn driver_key(instance_id: &str) -> Option<String> {
+pub fn driver_key(instance_id: &str) -> Option<String> {
     let d = reg::read_str(Hive::Hklm, &format!(r"{ENUM}\{instance_id}"), "Driver")?;
     Some(format!(r"{CLASS}\{d}"))
 }

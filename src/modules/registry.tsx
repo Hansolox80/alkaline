@@ -30,6 +30,7 @@ import {
   Monitor,
   MonitorSmartphone,
   Mouse,
+  PackageCheck,
   PieChart,
   Radar,
   Rocket,
@@ -446,6 +447,14 @@ export const PILLARS: Pillar[] = [
         icon: Rocket,
         words: 'iniciar startup boot lento tarefas agendadas run desativar abrir com o windows',
         view: lazy(() => import('./startup/Startup')),
+      },
+      {
+        id: 'tools.drivers',
+        title: 'Drivers',
+        about: 'Confere drivers, BIOS e dispositivos com erro, com as páginas oficiais',
+        icon: PackageCheck,
+        words: 'driver placa de video atualizar nvidia amd intel bios dispositivo erro codigo gerenciador windows update chipset',
+        view: lazy(() => import('./drivers/Drivers')),
       },
       {
         id: 'tools.usbcom',

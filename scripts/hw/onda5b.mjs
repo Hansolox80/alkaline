@@ -8,8 +8,10 @@ const ps = (c) => spawnSync('powershell', ['-NoProfile', '-Command', `[Console]:
 const RUN = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
 const TWEAKS = ['HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences', 'HKCU\\System\\GameConfigStore', 'HKCU\\Software\\Microsoft\\GameBar', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR', 'HKCU\\Control Panel\\Mouse']
 const cpuPlan = () => run1('powercfg', ['/qh', 'SCHEME_CURRENT', 'SUB_PROCESSOR'])
-const autostart = () => run1('reg', ['query', RUN])
-const tweaks = () => TWEAKS.map((k) => run1('reg', ['query', k])).join('\n')
+// O Registro não garante a ordem dos valores: comparar em ordem fixa.
+const values = (key) => run1('reg', ['query', key]).split(/\r?\n/).sort().join('\n')
+const autostart = () => values(RUN)
+const tweaks = () => TWEAKS.map(values).join('\n')
 const gb = (b) => `${(b / 1024 ** 3).toFixed(2)} GB`
 
 export default async function run({ api, go, shot, usage, sleep, log, save, fail }) {

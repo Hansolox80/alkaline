@@ -232,8 +232,18 @@ fn kids(t: &Tree, of: u32) -> impl Iterator<Item = (u32, &Dir)> {
     (d.first..d.first + d.count).filter_map(|i| Some((i, t.dirs.get(i as usize)?)))
 }
 
+const BIN: &str = "$RECYCLE.BIN";
+
+/// A Lixeira guarda tudo com nomes internos ("$RZ5B5T1"), que não dizem nada.
+fn is_bin(t: &Tree, id: u32) -> bool {
+    t.dirs[id as usize].name.eq_ignore_ascii_case(BIN)
+}
+
 /// Desce enquanto quase tudo estiver em uma única subpasta. Devolve a pasta final e o caminho até ela.
 fn chain(t: &Tree, mut id: u32) -> (u32, String) {
+    if is_bin(t, id) {
+        return (id, "Lixeira".into());
+    }
     let mut name = t.dirs[id as usize].name.to_string();
     let whole = t.dirs[id as usize].size as f64;
     while let Some((i, d)) = kids(t, id).max_by_key(|(_, d)| d.size).filter(|(_, d)| d.size as f64 >= whole * CHAIN) {
@@ -245,6 +255,9 @@ fn chain(t: &Tree, mut id: u32) -> (u32, String) {
 
 /// Os blocos dentro de um bloco. `total` é o tamanho da tela inteira, para só detalhar o que vai aparecer.
 fn inside(t: &Tree, id: u32, size: u64, total: u64, depth: u8) -> Vec<Inner> {
+    if is_bin(t, id) {
+        return vec![];
+    }
     let mut l: Vec<(u32, String, u64)> = kids(t, id)
         .filter(|(_, d)| d.size * 100 >= size && d.size * 1000 >= total)
         .map(|(i, d)| {
@@ -263,7 +276,8 @@ fn inside(t: &Tree, id: u32, size: u64, total: u64, depth: u8) -> Vec<Inner> {
         })
         .collect();
     if left > 0 && !out.is_empty() {
-        out.push(Inner { id: None, name: String::new(), size: left, inner: vec![] });
+        let name = if t.dirs[id as usize].own * 2 > left { "Arquivos" } else { "Outros" };
+        out.push(Inner { id: None, name: name.into(), size: left, inner: vec![] });
     }
     out
 }

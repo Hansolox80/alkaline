@@ -179,11 +179,15 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     let snap = ctx.hub.latest();
     let mut sources =
         vec![Source { id: "cpu".into(), name: "CPU".into(), hw: snap.cpu.name.clone(), temp: snap.cpu.temp.clone() }];
+    // As duas primeiras já são estes sensores.
+    let mut listed = vec!["cpu/temp".to_string()];
     if let Some(g) = snap.gpu() {
         sources.push(Source { id: "gpu".into(), name: "GPU".into(), hw: g.name.clone(), temp: g.temp.clone() });
+        listed.push(format!("gpu/{}/temp", g.id));
     }
     let extra = ctx.hub.table.lock().of_kind(Kind::Temperature);
-    sources.extend(extra.into_iter().map(|r| Source { id: r.id, name: r.name, hw: r.hw, temp: r.value }));
+    let extra = extra.into_iter().filter(|r| !listed.contains(&r.id));
+    sources.extend(extra.map(|r| Source { id: r.id, name: r.name, hw: r.hw, temp: r.value }));
     let reason = fans.is_empty().then(|| {
         if !ctx.elevated {
             "O controle de ventoinhas exige o modo completo."

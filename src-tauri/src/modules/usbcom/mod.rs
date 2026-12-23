@@ -94,7 +94,8 @@ fn origin(id: &str) -> String {
         }
         at = up;
     }
-    at
+    // O Windows escreve o mesmo ID ora em maiúsculas, ora em minúsculas.
+    at.to_uppercase()
 }
 
 fn bus(id: &str) -> &str {
@@ -116,13 +117,10 @@ fn group(id: String, mut parts: Vec<(devices::Device, Option<String>)>) -> Optio
     let ports: Vec<u32> = parts.iter().filter_map(|(d, _)| devices::com_port(&d.instance_id)).collect();
     let bluetooth = parts.iter().any(|(d, _)| bus(&d.instance_id).starts_with("BTH"));
     Some(Group {
+        name: name(&id, &parts),
         id,
-        name: name(&parts),
         kind: kind(&parts),
-        manufacturer: parts.iter().find_map(|(d, _)| {
-            let m = d.manufacturer.as_deref()?.trim();
-            (!m.is_empty() && !m.starts_with('(')).then(|| m.to_string())
-        }),
+        manufacturer: manufacturer(&parts),
         present: parts.iter().any(|(d, _)| d.present),
         bluetooth,
         last_seen: parts.iter().filter_map(|(d, _)| d.last_arrival_ms).max(),
@@ -131,6 +129,17 @@ fn group(id: String, mut parts: Vec<(devices::Device, Option<String>)>) -> Optio
             .into_iter()
             .map(|(d, _)| Part { instance_id: d.instance_id, name: d.name, class: d.class, present: d.present })
             .collect(),
+    })
+}
+
+fn manufacturer(parts: &[(devices::Device, Option<String>)]) -> Option<String> {
+    let by_code = parts.iter().find_map(|(d, _)| devices::vendor(&d.instance_id));
+    by_code.map(String::from).or_else(|| {
+        parts.iter().find_map(|(d, _)| {
+            let m = d.manufacturer.as_deref()?.trim();
+            // Drivers genéricos trazem o autor do driver, não o fabricante do aparelho.
+            (!m.is_empty() && !m.starts_with('(') && m != "Microsoft" && !m.contains("WinUsb")).then(|| m.to_string())
+        })
     })
 }
 
@@ -170,8 +179,28 @@ fn kind(parts: &[(devices::Device, Option<String>)]) -> &'static str {
     }
 }
 
+fn name(id: &str, parts: &[(devices::Device, Option<String>)]) -> String {
+    let own = own_name(parts).map(|n| n.split_whitespace().collect::<Vec<_>>().join(" "));
+    own.unwrap_or_else(|| {
+        // Sem nome próprio: diz o que é. Peças internas são agrupadas pelo ID, e as externas por um código do Windows.
+        let place = if id.contains('\\') { " interno" } else { "" };
+        let has = |c: &str| parts.iter().any(|(d, _)| d.class == c);
+        let usb = parts
+            .iter()
+            .map(|(d, _)| d.instance_id.as_str())
+            .find_map(|i| Some(format!("{:04X}:{:04X}", devices::code(i, "VID_")?, devices::code(i, "PID_")?)));
+        if has("Keyboard") {
+            format!("Teclado{place}")
+        } else if has("Mouse") {
+            format!("Mouse{place}")
+        } else {
+            usb.map_or_else(|| "Aparelho sem nome".into(), |u| format!("Aparelho USB {u}"))
+        }
+    })
+}
+
 /// O nome que o fabricante gravou no aparelho diz mais que "Dispositivo de entrada USB".
-fn name(parts: &[(devices::Device, Option<String>)]) -> String {
+fn own_name(parts: &[(devices::Device, Option<String>)]) -> Option<String> {
     let by_class = |l: &[&str]| parts.iter().find(|(d, _)| l.contains(&d.class.as_str())).map(|(d, _)| d.name.clone());
     // Por Bluetooth a porta se chama "Serial Padrão por link Bluetooth (COM4)"; o nome do fone fica em outra entrada.
     let paired = |d: &devices::Device| {
@@ -181,11 +210,11 @@ fn name(parts: &[(devices::Device, Option<String>)]) -> String {
     if let Some((d, _)) = parts.iter().find(|(d, _)| paired(d) && d.name.len() > 2) {
         let ports: Vec<String> =
             parts.iter().filter_map(|(p, _)| devices::com_port(&p.instance_id)).map(|n| format!("COM{n}")).collect();
-        return if ports.is_empty() { d.name.clone() } else { format!("{} ({})", d.name, ports.join(", ")) };
+        return Some(if ports.is_empty() { d.name.clone() } else { format!("{} ({})", d.name, ports.join(", ")) });
     }
     // "USB-SERIAL CH340 (COM3)" já traz o número da porta.
     if let Some(n) = by_class(&["Ports"]) {
-        return n;
+        return Some(n);
     }
     let reported = parts
         .iter()
@@ -198,8 +227,11 @@ fn name(parts: &[(devices::Device, Option<String>)]) -> String {
         .map(|n| n.replace(" USB Device", ""))
         .or(reported)
         .or_else(|| by_class(&["WPD", "Camera", "Image", "MEDIA", "Printer", "Net", "AudioEndpoint"]))
-        .or_else(|| parts.last().map(|(d, _)| d.name.clone()))
-        .unwrap_or_else(|| "Dispositivo sem nome".into())
+        .or_else(|| {
+            // Um nome vindo de driver genérico ("(Dispositivos padrão)") não identifica o aparelho.
+            let own = |d: &devices::Device| d.manufacturer.as_deref().is_some_and(|m| !m.starts_with('('));
+            parts.last().filter(|(d, _)| own(d) || d.problem != 0).map(|(d, _)| d.name.clone())
+        })
 }
 
 fn is_generic(name: &str) -> bool {
@@ -426,7 +458,7 @@ mod tests {
         assert_eq!((g.name.as_str(), g.kind, g.present), ("Kingston DataTraveler 3.0", "storage", false));
         // Os filhos saem antes do aparelho.
         assert!(g.parts[0].instance_id.starts_with("STORAGE") && g.parts[2].instance_id.starts_with(r"USB\VID"));
-        assert_eq!(g.manufacturer, None);
+        assert_eq!(g.manufacturer.as_deref(), Some("Kingston"));
 
         let mouse = vec![
             dev(r"USB\VID_1&PID_2\5&1", "USB", "Dispositivo composto USB", true, Some("Gaming Mouse G502")),
@@ -434,6 +466,15 @@ mod tests {
         ];
         let g = group("c2".into(), mouse).unwrap();
         assert_eq!((g.name.as_str(), g.kind, g.present), ("Gaming Mouse G502", "input", true));
+        let inside = vec![
+            dev(r"USB\VID_0D62&PID_3740\5&2A83CFE&0&8", "USB", "USB Composite Device", true, None),
+            dev(r"USB\VID_0D62&PID_3740&MI_01\6&1", "HIDClass", "Dispositivo de Entrada USB", true, None),
+            dev(r"HID\VID_0D62&PID_3740&MI_01&COL01\7&1", "Keyboard", "Dispositivo de teclado HID", true, None),
+        ];
+        let g = group(r"USB\VID_0D62&PID_3740\5&2A83CFE&0&8".into(), inside).unwrap();
+        assert_eq!((g.name.as_str(), g.manufacturer.as_deref()), ("Teclado interno", Some("Darfon")));
+        let plain = vec![dev(r"USB\VID_1D57&PID_FA60\5&1", "USB", "USB Composite Device", false, None)];
+        assert_eq!(group("c6".into(), plain).unwrap().name, "Aparelho USB 1D57:FA60");
         let phone = vec![
             dev(r"BTHENUM\{00001101-0000}\7&1", "Ports", "Serial Padrão por link Bluetooth", true, None),
             dev(r"BTHENUM\DEV_001122334455\7&1", "Bluetooth", "Galaxy Buds2", true, None),

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Badge, Button, Card, Empty, KV, Meter, Note, Page, Resolve, Segmented, SensorText, Term, toneFor, type Row } from '@/components/ui'
 import { setConfig } from '@/lib/app'
-import { date, mem, num, pct, watts } from '@/lib/format'
+import { driverDate, mem, num, pct, watts } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { useSnapshot, val } from '@/lib/telemetry'
 import type { GpuLive, GpuSheet, Limit, SensorValue } from '@/types/ipc'
@@ -76,7 +76,7 @@ function Content({ s, g }: { s: GpuSheet; g: GpuLive | undefined }) {
   const driver: Row[] = [
     ['Versão', s.driverPublic ?? s.driverVersion],
     ['Versão no Windows', s.driverPublic ? s.driverVersion : undefined],
-    ['Data', s.driverDateMs && date(s.driverDateMs)],
+    ['Data', s.driverDateMs && driverDate(s.driverDateMs)],
     [<Term key="w" k="DWM/WDDM">WDDM</Term>, s.wddm],
     ['DirectX', s.featureLevel],
   ]

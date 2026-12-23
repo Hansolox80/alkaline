@@ -134,6 +134,10 @@ routes! {
 
     "tuning.status" => tuning::status,
     "tuning.set" => tuning::set,
+    "drivers.info" => drivers::info,
+    "drivers.check" => drivers::check,
+    "drivers.status" => drivers::status,
+    "drivers.stop" => drivers::stop,
     "eco.status" => eco::status,
     "eco.set" => eco::set,
     "fans.status" => fans::status,

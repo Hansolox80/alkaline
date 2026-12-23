@@ -108,7 +108,16 @@ pub fn local_day(ms: u64) -> i64 {
 
 /// "09/03/2025", no fuso do PC.
 pub fn local_date(ms: u64) -> String {
-    let (y, m, d) = civil(local_day(ms));
+    day(local_day(ms))
+}
+
+/// Datas de driver são guardadas à meia-noite em UTC: no fuso do Brasil cairiam no dia anterior.
+pub fn utc_date(ms: u64) -> String {
+    day((ms / 86_400_000) as i64)
+}
+
+fn day(days: i64) -> String {
+    let (y, m, d) = civil(days);
     format!("{d:02}/{m:02}/{y}")
 }
 

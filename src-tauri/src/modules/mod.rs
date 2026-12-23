@@ -12,6 +12,7 @@ pub mod cleaner;
 pub mod crashes;
 pub mod diskmap;
 pub mod disks;
+pub mod drivers;
 pub mod eco;
 pub mod energy;
 pub mod estimate;

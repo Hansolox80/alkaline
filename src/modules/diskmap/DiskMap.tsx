@@ -266,7 +266,7 @@ function Inside({ list, path, box, onOpen }: { list: DiskInner[]; path: string; 
           >
             {named && (
               <div className="flex items-baseline gap-2 px-1.5 text-[11.5px] leading-5">
-                <span className={cn('min-w-0 flex-1 truncate', id === null && 'text-mute')}>{x.name || 'Outros'}</span>
+                <span className={cn('min-w-0 flex-1 truncate', id === null && 'text-mute')}>{x.name}</span>
                 {q.w > 124 && <span className="num shrink-0 text-mute">{size(x.size)}</span>}
               </div>
             )}

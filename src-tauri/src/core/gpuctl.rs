@@ -164,6 +164,11 @@ fn missing() -> ApiError {
     ApiError::new("Esta placa de vídeo não está mais no PC.")
 }
 
+/// Alguns notebooks informam 1 W como mínimo, valor em que a placa quase para. Abaixo de 40% do padrão não há ganho.
+fn watts_floor(min: f64, default: f64) -> f64 {
+    min.max((default * 0.4).round())
+}
+
 fn describe(l: &Libs, a: &Adapter) -> GpuCtl {
     let mut g =
         GpuCtl { key: key(a), name: a.name.clone(), vendor: a.vendor, limit: None, enforced_w: None, note: None };
@@ -173,6 +178,7 @@ fn describe(l: &Libs, a: &Adapter) -> GpuCtl {
         let ranged = p.and_then(|p| Some((p, p.range_w.filter(|r| r.1 > r.0)?)));
         if let Some((p, (min, max))) = ranged {
             let default = p.default_w.unwrap_or(max);
+            let min = watts_floor(min, default);
             g.limit = Some(Limit { unit: Unit::Watts, min, max, default, current: p.current_w, step: 1.0 });
         } else if let Some(max) = n.max_clock(i, clock::GRAPHICS).filter(|m| *m > 600.0 && n.can_limit_clock()) {
             let current = CLOCKS.lock().as_ref().and_then(|c| c.get(&g.key).copied()).unwrap_or(max);
@@ -297,6 +303,12 @@ pub fn release_fan(k: &str, fan: u32, original: Option<&FanState>) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn piso_seguro_em_watts() {
+        assert_eq!(watts_floor(1.0, 115.0), 46.0);
+        assert_eq!(watts_floor(100.0, 200.0), 100.0);
+    }
 
     fn limit(unit: Unit, min: f64, max: f64, default: f64, step: f64) -> Limit {
         Limit { unit, min, max, default, current: default, step }

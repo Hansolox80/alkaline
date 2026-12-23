@@ -1,6 +1,6 @@
 import { HEALTH } from '@/modules/disks/Disks'
 import { busLabel } from '@/modules/system/System'
-import { date, dateTime, diskSize, duration, hertz, isoDate, mem, num, watts } from '@/lib/format'
+import { dateTime, diskSize, driverDate, duration, hertz, isoDate, mem, num, watts } from '@/lib/format'
 import type { Report, Section, SensorValue } from '@/types/ipc'
 
 export const ok = <T extends object>(s: Section<T>): T | null => ('error' in s ? null : s)
@@ -78,7 +78,7 @@ export function blocks(r: Report): Block[] {
       rows: [
         ['Arquitetura', g.architecture],
         ['VRAM', g.vramBytes ? [mem(g.vramBytes), g.vramType, g.busWidth && `${g.busWidth} bits`].filter(Boolean).join(' ') : 'Compartilhada'],
-        ['Driver', [g.driverPublic ?? g.driverVersion, g.driverDateMs && `de ${date(g.driverDateMs)}`].filter(Boolean).join(' ')],
+        ['Driver', [g.driverPublic ?? g.driverVersion, g.driverDateMs && `de ${driverDate(g.driverDateMs)}`].filter(Boolean).join(' ')],
         ['VBIOS', g.vbios],
         ['Barramento', pcie(g.link)],
         ['Resizable BAR', g.rebar === null ? null : g.rebar ? 'Ativo' : 'Desativado'],
