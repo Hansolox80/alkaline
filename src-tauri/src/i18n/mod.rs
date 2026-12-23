@@ -553,6 +553,7 @@ mod tests {
                 assert!(!text.trim().is_empty() && !text.contains("  "), "{}: {text:?}", key.name());
                 assert!(!text.contains("Alkaline") && !text.contains("ALKALINE"), "{}: {text:?}", key.name());
                 assert_eq!(text.matches('{').count(), text.matches('}').count(), "{}: {text:?}", key.name());
+                assert!(!text.contains('\\'), "an escape was escaped twice in {}: {text:?}", key.name());
                 for slot in text.split('{').skip(1).filter_map(|s| s.split('}').next()) {
                     assert!([0, 2].contains(&slot.matches('|').count()), "{}: {text:?}", key.name());
                 }

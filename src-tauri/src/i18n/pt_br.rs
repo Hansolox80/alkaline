@@ -82,7 +82,7 @@ super::translation! {
     audit_hags = "Sua GPU oferece o recurso, mas ele está desligado.";
     audit_plan_why = "Planos restritivos seguram o clock da CPU mesmo com temperatura e energia de sobra.";
     audit_plan_saver = "Plano de energia econômico ativo";
-    audit_plan_limits = "O plano \\\"{name}\\\" limita o estado máximo do processador na tomada.";
+    audit_plan_limits = "O plano \"{name}\" limita o estado máximo do processador na tomada.";
     audit_cpu_limited = "CPU limitada a {p}%";
     audit_efficiency = "O modo de energia do Windows está em \"Melhor eficiência\".";
     audit_eco_mode = "Modo de energia econômico";
@@ -1349,7 +1349,7 @@ super::translation! {
     tweak_hags_name = "HAGS";
 
     uninstall_more = "e mais {n}";
-    uninstall_left = "Estes ajustes não voltaram ao valor original:\\n\\n{list}\\n\\nRemover o alkaline mesmo assim? O histórico com os valores originais continua guardado neste PC.";
+    uninstall_left = "Estes ajustes não voltaram ao valor original:\n\n{list}\n\nRemover o alkaline mesmo assim? O histórico com os valores originais continua guardado neste PC.";
     uninstall_title = "Remover o alkaline";
 
     usb_hub = "Hub USB";
@@ -1428,9 +1428,9 @@ super::translation! {
     web_frame_time = "{ms} ms por quadro";
     web_no_temp = "Temperatura: {why}";
 
-    webview_ask = "O alkaline usa o WebView2, da Microsoft, para desenhar a interface, e ele não está instalado neste PC.\\n\\nBaixar e instalar agora? O download passa de 100 MB e vem direto da Microsoft.";
+    webview_ask = "O alkaline usa o WebView2, da Microsoft, para desenhar a interface, e ele não está instalado neste PC.\n\nBaixar e instalar agora? O download passa de 100 MB e vem direto da Microsoft.";
     webview_nothing = "O instalador terminou sem instalar o componente.";
-    webview_failed = "Não foi possível instalar o WebView2.\\n\\n{why}\\n\\nAbrir a página oficial da Microsoft?";
+    webview_failed = "Não foi possível instalar o WebView2.\n\n{why}\n\nAbrir a página oficial da Microsoft?";
     webview_code = "O instalador da Microsoft devolveu o código {code}.";
     webview_status = "O servidor da Microsoft respondeu com o erro {status}.";
     webview_too_big = "O arquivo baixado é maior que o esperado.";

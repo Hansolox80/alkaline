@@ -82,9 +82,9 @@ super::messages! {
     audit_hags() = "Your GPU offers the feature, but it's turned off.";
     audit_plan_why() = "Restrictive plans hold the CPU clock back even with temperature and power to spare.";
     audit_plan_saver() = "Power saver plan is active";
-    audit_plan_limits(name) = "The plan \\\"{name}\\\" limits the maximum processor state when plugged in.";
+    audit_plan_limits(name) = "The plan \"{name}\" limits the maximum processor state when plugged in.";
     audit_cpu_limited(p) = "CPU limited to {p}%";
-    audit_efficiency() = "Windows' power mode is set to \\\"Best power efficiency\\\".";
+    audit_efficiency() = "Windows' power mode is set to \"Best power efficiency\".";
     audit_eco_mode() = "Economical power mode";
     audit_plan_ok() = "Power plan without restrictions";
     audit_temp_high(name, t) = "{name} at {t} when idle";
@@ -675,7 +675,7 @@ super::messages! {
     hint_anticheat() = "Anti-cheat: verify the game files and reinstall the anti-cheat.";
     hint_directx() = "DirectX: update the graphics driver and Windows.";
     hint_vcredist() = "Repair the Visual C++ Redistributable and the program's files.";
-    hint_dpc_nvidia() = "NVIDIA graphics driver. Update the driver; if the problem started after an update, go back to the previous version. In the NVIDIA Control Panel, try the power mode \\\"Prefer maximum performance\\\".";
+    hint_dpc_nvidia() = "NVIDIA graphics driver. Update the driver; if the problem started after an update, go back to the previous version. In the NVIDIA Control Panel, try the power mode \"Prefer maximum performance\".";
     hint_dpc_amd() = "AMD graphics driver. Update Adrenalin with the clean installation option and turn off the recording overlays.";
     hint_dpc_intel() = "Intel graphics driver. Update it from the website of Intel or of the laptop's maker.";
     hint_dpc_graphics() = "Windows graphics kernel. It usually reflects the graphics driver: update it and test with HAGS on and off.";
@@ -1349,7 +1349,7 @@ super::messages! {
     tweak_hags_name() = "HAGS";
 
     uninstall_more(n) = "and {n} more";
-    uninstall_left(list) = "These settings didn't go back to their original value:\\n\\n{list}\\n\\nRemove alkaline anyway? The history with the original values is still kept on this PC.";
+    uninstall_left(list) = "These settings didn't go back to their original value:\n\n{list}\n\nRemove alkaline anyway? The history with the original values is still kept on this PC.";
     uninstall_title() = "Remove alkaline";
 
     usb_hub() = "USB hub";
@@ -1428,9 +1428,9 @@ super::messages! {
     web_frame_time(ms) = "{ms} ms per frame";
     web_no_temp(why) = "Temperature: {why}";
 
-    webview_ask() = "alkaline uses Microsoft's WebView2 to draw its interface, and it isn't installed on this PC.\\n\\nDownload and install it now? The download is over 100 MB and comes straight from Microsoft.";
+    webview_ask() = "alkaline uses Microsoft's WebView2 to draw its interface, and it isn't installed on this PC.\n\nDownload and install it now? The download is over 100 MB and comes straight from Microsoft.";
     webview_nothing() = "The installer finished without installing the component.";
-    webview_failed(why) = "Couldn't install WebView2.\\n\\n{why}\\n\\nOpen Microsoft's official page?";
+    webview_failed(why) = "Couldn't install WebView2.\n\n{why}\n\nOpen Microsoft's official page?";
     webview_code(code) = "Microsoft's installer returned the code {code}.";
     webview_status(status) = "Microsoft's server answered with the error {status}.";
     webview_too_big() = "The downloaded file is larger than expected.";
