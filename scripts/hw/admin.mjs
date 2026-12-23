@@ -123,6 +123,11 @@ async function events() {
   log('latência:', l?.level, '| DPC máx.', l?.maxDpcUs, 'µs | ISR máx.', l?.maxIsrUs, 'µs | despertar', l?.maxWakeUs, 'µs |', l?.drivers.length, 'drivers')
   for (const d of l?.drivers.slice(0, 6) ?? []) log(' ', d.name, '|', d.description, '|', d.count, 'vezes, máx.', d.maxUs, 'µs')
   if (!l?.detailed || !l.drivers.length) fail('a latência por driver não apareceu')
+  // O Windows entrega os eventos em lotes: se cada um não entrar na hora em que aconteceu, o gráfico alterna com zeros.
+  const dpc = l?.series.dpc.slice(1) ?? []
+  const empty = dpc.filter((v) => !v).length
+  log('gráfico de latência:', dpc.length, 'intervalos,', empty, 'sem nenhum DPC')
+  if (empty > dpc.length / 4) fail('o gráfico de latência tem buracos')
 
   // Uma gravação conhecida: 128 MB em cerca de 4 s, na pasta deste teste.
   await read('activity.status')
@@ -174,7 +179,8 @@ async function fps() {
   await read('overlay.set', { on: false })
 }
 
-const smi = () => run('nvidia-smi', ['--query-gpu=name,power.limit,enforced.power.limit,power.default_limit,clocks.max.graphics', '--format=csv,noheader'])
+// Sem o limite em vigor (`enforced.power.limit`): nos notebooks ele varia sozinho com o Dynamic Boost.
+const smi = () => run('nvidia-smi', ['--query-gpu=name,power.limit,power.default_limit,clocks.max.graphics', '--format=csv,noheader'])
 
 /** Maior clock e consumo típico da placa NVIDIA com a GPU ocupada por inteiro durante alguns segundos. */
 async function fullLoad() {
@@ -213,6 +219,7 @@ async function gpu() {
     const after = await fullLoad()
     const text = (x) => `${x.mhz} MHz e ${x.w} W`
     log('  com carga total:', text(free), 'antes,', text(held), 'com o limite,', text(after), 'depois')
+    if (![free, held, after].every((x) => x.mhz > 0)) fail(`${g.name}: o nvidia-smi não informou o clock`)
     if (now && held.mhz > level.value + g.limit.step) fail(`${g.name}: a placa passou do limite de clock`)
     if (free.mhz <= level.value) log('  a placa não passa do limite nem sem ele: a conferência não prova nada')
     else if (after.mhz <= held.mhz + g.limit.step) fail(`${g.name}: o clock não voltou a subir`)
@@ -265,7 +272,7 @@ async function changes() {
   await trip('Modo Eco', power, ['eco.set', { on: true, level: 'light' }], ['eco.set', { on: false }])
 }
 
-console.log('Teste do modo completo do alkaline. Leva cerca de 2 minutos e devolve tudo ao original. Não feche esta janela.\n')
+console.log('Teste do modo completo do alkaline. Leva cerca de 3 minutos e devolve tudo ao original. Não feche esta janela.\n')
 try {
   const info = await read('app.info')
   if (!info?.elevated) throw new Error('abra o terminal como Administrador')
