@@ -40,6 +40,7 @@ interface Props {
   className?: string
 }
 
+const MIN_WINDOW = 60_000
 const DEFAULT_COLORS = ['series-1', 'series-2', 'series-3', 'series-4']
 // Sem matiz para diferenciar, a partir da terceira série o traço também muda.
 const DEFAULT_DASH: (number[] | undefined)[] = [undefined, undefined, [6, 4], [2, 4]]
@@ -142,7 +143,8 @@ export function LineChart({
     const top = 8
     const right = width - 5
     const t1 = times.at(-1) ?? 0
-    const t0 = windowMs ? t1 - windowMs : (times[0] ?? 0)
+    // Enquanto há poucos dados, a janela acompanha: uma curva espremida no canto não diz nada.
+    const t0 = windowMs ? t1 - Math.min(windowMs, Math.max(MIN_WINDOW, t1 - (times[0] ?? t1))) : (times[0] ?? 0)
     geo.current = { left, right, top, bottom, t0, t1, min: y0, max: y1 }
     const X = (t: number) => left + ((t - t0) / (t1 - t0 || 1)) * (right - left)
     const Y = (v: number) => bottom - ((v - y0) / (y1 - y0 || 1)) * (bottom - top)

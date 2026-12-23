@@ -23,6 +23,9 @@ describe('formatação em português', () => {
     expect(duration(90_061_000)).toBe('1 d 1 h')
     expect(timer(125)).toBe('02:05')
     expect(ago(1000, 1000 + 86_400_000)).toBe('ontem')
+    const at = (d: number, h: number) => new Date(2026, 11, d, h).getTime()
+    expect(ago(at(21, 20), at(23, 8))).toBe('há 2 dias')
+    expect(ago(at(19, 13), at(23, 8))).toBe('há 4 dias')
   })
   it('busca sem acento', () => {
     expect(fold('Visão Geral')).toBe('visao geral')

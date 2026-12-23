@@ -129,6 +129,12 @@ impl Tweak {
     }
 }
 
+/// A captura contínua ("gravar o que aconteceu") está ligada. Vem desligada de fábrica.
+pub fn records_background() -> bool {
+    reg::read_u32(Hive::Hkcu, GAME_DVR, "HistoricalCaptureEnabled").unwrap_or(0) != 0
+        && Tweak::DisableGameDvr.is_on().is_ok_and(|off| !off)
+}
+
 /// Cópias do Alto Desempenho criadas por `powercfg -duplicatescheme` têm outro GUID e o mesmo nome.
 fn is_performance_copy(guid: &str) -> bool {
     power::list().iter().any(|s| {

@@ -25,13 +25,23 @@ use windows::core::PCWSTR;
 use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONWARNING, MB_YESNO};
 
 const MAIN: &str = "main";
+/// Testes de monitor em tela cheia.
 const LAB: &str = "lab";
+/// Cenas 3D de stress e benchmark.
+const SCENE: &str = "scene";
 
 /// Reduz processos e serviços do WebView2 que o app não usa.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msEdgeSidebarV2,\
-SpareRendererForSitePerProcess,Translate,MediaRouter,OptimizationHints --renderer-process-limit=1 \
+SpareRendererForSitePerProcess,Translate,MediaRouter,OptimizationHints,CalculateNativeWinOcclusion --renderer-process-limit=1 \
 --disable-extensions --disable-background-networking --disable-component-update --disable-sync --no-pings \
 --autoplay-policy=no-user-gesture-required";
+
+/// Só na janela principal, que não tem 3D. Medido em um PC real: de 218 para 116 MB com a janela aberta.
+const LEAN_ARGS: &str = "--disable-gpu --enable-low-end-device-mode";
+
+/// Para as cenas 3D: usa a GPU dedicada em PCs híbridos e não reduz o ritmo com a janela coberta.
+const GPU_ARGS: &str = "--force_high_performance_gpu --ignore-gpu-blocklist --disable-backgrounding-occluded-windows \
+--disable-renderer-backgrounding --disable-background-timer-throttling";
 
 #[derive(Default)]
 pub struct Launch {
@@ -112,6 +122,12 @@ pub fn run(launch: Launch) {
                     }
                 }
                 WindowEvent::Destroyed => {
+                    match w.label() {
+                        // Nenhum teste pesado continua sem a tela que o controla.
+                        MAIN => drop(std::thread::spawn(modules::stop_tests)),
+                        SCENE => modules::scene_closed(),
+                        _ => {}
+                    }
                     std::thread::spawn(|| {
                         // O WebView2 ainda libera recursos por alguns instantes.
                         std::thread::sleep(Duration::from_secs(3));
@@ -196,7 +212,7 @@ fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
         .background_color(tauri::window::Color(bg.0, bg.1, bg.2, 255))
         .zoom_hotkeys_enabled(false)
         .disable_drag_drop_handler()
-        .additional_browser_args(BROWSER_ARGS_OVERRIDE.get().map_or(BROWSER_ARGS, String::as_str))
+        .additional_browser_args(&BROWSER_ARGS_OVERRIDE.get().cloned().unwrap_or(format!("{BROWSER_ARGS} {LEAN_ARGS}")))
         .initialization_script(format!("window.__ALKALINE__ = {boot};"))
         .on_page_load(|w, p| {
             // Só aparece depois de carregar, para não piscar uma janela vazia.
@@ -216,36 +232,37 @@ fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Janela separada para o que precisa da GPU: testes de monitor e cenas 3D. Ver `src/lab/Lab.tsx`.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Lab {
-    /// Tela que a janela vai abrir. Ver `src/lab/Lab.tsx`.
     view: String,
     /// Monitor de destino, ex.: `\\.\DISPLAY1`. Sem ele, usa o principal.
+    #[serde(default)]
     device: Option<String>,
+    /// Opções da cena, repassadas à página.
+    #[serde(default)]
+    options: Value,
 }
 
-/// Janela em tela cheia para testes de monitor. Usa um perfil próprio do WebView2 porque precisa da GPU ligada,
-/// o que a janela principal dispensa para economizar memória.
-pub fn open_lab(app: &AppHandle, ctx: &Arc<Ctx>, lab: Lab) -> Res<()> {
-    if let Some(w) = app.get_webview_window(LAB) {
-        let _ = w.set_focus();
-        return Ok(());
-    }
+/// Cada tipo usa um perfil próprio do WebView2: argumentos diferentes não podem dividir a mesma pasta de dados.
+fn lab_window(app: &AppHandle, ctx: &Arc<Ctx>, label: &str, lab: &Lab, args: &str) -> Res<tauri::WebviewWindow> {
     let err = |e: tauri::Error| ApiError::new(e.to_string());
+    let monitor = label == LAB;
     let boot = json!({ "theme": ctx.config().theme, "tab": "", "elevated": ctx.elevated, "lab": lab });
-    let w = WebviewWindowBuilder::new(app, LAB, WebviewUrl::App("index.html".into()))
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title("alkaline")
-        .inner_size(1280.0, 720.0)
+        .inner_size(1280.0, 760.0)
+        .center()
         .decorations(false)
-        .shadow(false)
-        .skip_taskbar(true)
-        .always_on_top(true)
+        .shadow(!monitor)
+        .skip_taskbar(monitor)
+        .always_on_top(monitor)
         .visible(false)
         .background_color(tauri::window::Color(0, 0, 0, 255))
         .zoom_hotkeys_enabled(false)
         .disable_drag_drop_handler()
-        .data_directory(app.path().app_local_data_dir().map_err(err)?.join("lab"))
-        .additional_browser_args(BROWSER_ARGS)
+        .data_directory(app.path().app_local_data_dir().map_err(err)?.join(label))
+        .additional_browser_args(args)
         .initialization_script(format!("window.__ALKALINE__ = {boot};"))
         .on_page_load(|w, p| {
             if p.event() == PageLoadEvent::Finished {
@@ -254,17 +271,59 @@ pub fn open_lab(app: &AppHandle, ctx: &Arc<Ctx>, lab: Lab) -> Res<()> {
             }
         })
         .build()
-        .map_err(err)?;
+        .map_err(err)
+}
+
+pub fn open_lab(app: &AppHandle, ctx: &Arc<Ctx>, lab: Lab) -> Res<()> {
+    if let Some(w) = app.get_webview_window(LAB) {
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let w = lab_window(app, ctx, LAB, &lab, BROWSER_ARGS)?;
     let monitors = w.available_monitors().unwrap_or_default();
     if let Some(m) = monitors.iter().find(|m| m.name() == lab.device.as_ref()) {
         let _ = w.set_position(*m.position());
     }
-    w.set_fullscreen(true).map_err(err)
+    w.set_fullscreen(true).map_err(|e| ApiError::new(e.to_string()))
 }
 
 pub fn close_lab(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(LAB) {
         let _ = w.close();
+    }
+}
+
+/// Janela 3D aberta por um teste. Fecha junto com ele.
+pub struct Scene(Option<AppHandle>);
+
+impl Scene {
+    pub fn open(ctx: &Arc<Ctx>, view: &str, options: Value) -> Res<Self> {
+        let Some(app) = ctx.app() else {
+            // Na ponte de desenvolvimento, a página é aberta à parte.
+            return if cfg!(debug_assertions) {
+                Ok(Self(None))
+            } else {
+                Err(ApiError::unsupported("O teste de GPU precisa da janela do aplicativo."))
+            };
+        };
+        // A janela do teste anterior pode ainda estar terminando de fechar.
+        for _ in 0..50 {
+            if app.get_webview_window(SCENE).is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let lab = Lab { view: view.into(), device: None, options };
+        lab_window(app, ctx, SCENE, &lab, &format!("{BROWSER_ARGS} {GPU_ARGS}"))?;
+        Ok(Self(Some(app.clone())))
+    }
+}
+
+impl Drop for Scene {
+    fn drop(&mut self) {
+        if let Some(w) = self.0.as_ref().and_then(|a| a.get_webview_window(SCENE)) {
+            let _ = w.destroy();
+        }
     }
 }
 

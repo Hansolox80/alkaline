@@ -11,12 +11,10 @@ use crate::core::sys::power::{self, PowerMode};
 use crate::core::sys::storage::{Health, Volume};
 use crate::core::sys::tweaks::Tweak;
 use crate::core::telemetry::Point;
-use crate::core::win::now_ms;
+use crate::core::win::{local_day, now_ms};
 use crate::modules::disks::DiskReport;
 use crate::modules::gpu::Sheet;
 use Severity::*;
-
-const DAY: u64 = 86_400_000;
 
 pub fn ram(s: &Smbios, notebook: bool) -> Vec<Finding> {
     let sticks: Vec<_> = s.memory.iter().filter(|m| m.size.is_some()).collect();
@@ -345,7 +343,7 @@ pub fn events(ev: &Option<Vec<Event>>) -> Vec<Finding> {
         )];
     };
     let mut out = vec![];
-    let age = |e: &Event| (now_ms().saturating_sub(e.ts)) / DAY;
+    let age = |e: &Event| (local_day(now_ms()) - local_day(e.ts)).max(0) as u64;
     let when = |d: u64| match d {
         0 => "hoje".to_string(),
         1 => "ontem".to_string(),
@@ -378,7 +376,7 @@ pub fn events(ev: &Option<Vec<Event>>) -> Vec<Finding> {
                 plural(lost.len(), "desligamento inesperado", "desligamentos inesperados"),
                 format!("O mais recente foi {}. Também conta quando o botão de energia é segurado.", when(age(e))),
             )
-            .why("Sem tela azul, a causa costuma ser queda de energia, fonte de alimentação ou superaquecimento.")
+            .why("Sem tela azul, a causa costuma ser queda de energia, fonte com defeito ou superaquecimento.")
             .act(Action::tab("Ver eventos", "hw.crashes")),
         );
     }

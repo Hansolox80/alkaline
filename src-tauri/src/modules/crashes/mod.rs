@@ -260,7 +260,7 @@ fn power_loss(e: &Event) -> Item {
             &[
                 "Abra a Caixa-Preta e veja temperatura e consumo antes da queda",
                 "Rode o Stress Test de CPU e GPU para reproduzir o problema",
-                "Teste outra tomada e outro cabo e confira a potência da fonte",
+                "Teste outra tomada e outro cabo. Em PC de mesa, confira também a potência da fonte",
             ],
         )
     };
@@ -364,11 +364,14 @@ fn pci_name(ven: u32, dev: u32) -> Option<String> {
         .map(|d| d.name)
 }
 
+const RESET: &str =
+    "O driver de vídeo parou de responder e foi reiniciado pelo Windows. O jogo costuma fechar ou congelar.";
+
 fn video(events: &[Event], live: &[Event]) -> Vec<Item> {
     let mut out: Vec<Item> = vec![];
-    let mut add = |ts: u64, title: String, code: String, driver: Option<String>| {
-        // Um único travamento gera vários registros em sequência.
-        if let Some(i) = out.iter_mut().find(|i| i.ts.abs_diff(ts) < 60_000) {
+    let mut add = |ts: u64, title: String, what: &str, code: String, driver: Option<String>| {
+        // Um único travamento gera vários registros em sequência, às vezes por alguns minutos.
+        if let Some(i) = out.iter_mut().find(|i| i.ts.abs_diff(ts) < 600_000) {
             i.count += 1;
             i.driver = i.driver.take().or(driver);
             return;
@@ -379,9 +382,7 @@ fn video(events: &[Event], live: &[Event]) -> Vec<Item> {
             kind: Kind::Video,
             severity: "warn",
             title,
-            what:
-                "O driver de vídeo parou de responder e foi reiniciado pelo Windows. O jogo costuma fechar ou congelar."
-                    .into(),
+            what: what.into(),
             code: Some(code),
             name: None,
             driver,
@@ -394,23 +395,26 @@ fn video(events: &[Event], live: &[Event]) -> Vec<Item> {
     };
     for e in events.iter().filter(|e| e.provider == "Display") {
         let driver = e.data.get("0").or_else(|| e.data.values().next()).filter(|d| !d.is_empty()).cloned();
-        add(e.ts, "A placa de vídeo travou e se recuperou".into(), "Display 4101 (TDR)".into(), driver);
+        add(e.ts, "A placa de vídeo travou e se recuperou".into(), RESET, "Display 4101 (TDR)".into(), driver);
     }
     for e in live {
         let code = e.data.get("P1").or_else(|| e.data.get("5")).cloned().unwrap_or_default();
         // 117, 141 e 193: travamentos de vídeo registrados sem derrubar o Windows.
         if matches!(code.as_str(), "117" | "141" | "193") {
             let what = codes::lookup(u32::from_str_radix(&code, 16).unwrap_or(0)).map_or("Falha de vídeo", |c| c.what);
-            add(e.ts, what.into(), format!("LiveKernelEvent {code}"), None);
+            add(e.ts, what.into(), RESET, format!("LiveKernelEvent {code}"), None);
         }
     }
     for e in events.iter().filter(|e| e.provider == "nvlddmkm") {
-        add(
-            e.ts,
-            "O driver NVIDIA registrou um erro na GPU".into(),
-            format!("nvlddmkm {}", e.id),
-            Some("nvlddmkm".into()),
-        );
+        let (title, what) = if e.id == 153 {
+            ("A placa NVIDIA travou e foi reiniciada", RESET)
+        } else {
+            (
+                "O driver NVIDIA registrou um erro na GPU",
+                "Um programa provocou um erro dentro da GPU. O driver registrou o problema; se nada travou nesse horário, não há o que corrigir.",
+            )
+        };
+        add(e.ts, title.into(), what, format!("Evento {}", e.id), Some("nvlddmkm".into()));
     }
     out
 }

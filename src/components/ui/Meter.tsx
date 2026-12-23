@@ -29,7 +29,7 @@ export function Meter({
       className={cn('h-2.5 w-full overflow-hidden rounded-full border border-line-soft bg-track', className)}
     >
       <div
-        className={cn('h-full rounded-full transition-[width] duration-500 ease-out', fill[tone])}
+        className={cn('h-full rounded-full', fill[tone])}
         style={{ width: `${p}%` }}
       />
     </div>

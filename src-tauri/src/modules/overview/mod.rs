@@ -2,7 +2,8 @@
 
 mod checks;
 
-use crate::core::sys::{devices, display, power, tweaks::Tweak};
+use crate::core::sys::tweaks::{records_background, Tweak};
+use crate::core::sys::{devices, display, power};
 use crate::core::{rollback::Change, ApiError, Ctx, Res};
 use crate::modules::{disks, gpu, system};
 use parking_lot::Mutex;
@@ -132,7 +133,9 @@ fn run(ctx: &Arc<Ctx>) -> Audit {
         f.extend(checks::disks(&d.disks));
     }
     for t in [Tweak::GameMode, Tweak::Hags, Tweak::DisableGameDvr] {
-        f.extend(checks::tweak(t, t.is_on()));
+        // A gravação só custa desempenho quando a captura contínua está ligada, não por estar disponível.
+        let on = if t == Tweak::DisableGameDvr { Ok(!records_background()) } else { t.is_on() };
+        f.extend(checks::tweak(t, on));
     }
     f.extend(checks::power_plan(&checks::PlanState::read(), notebook));
     f.extend(checks::temperatures(&ctx.hub.history(), notebook));

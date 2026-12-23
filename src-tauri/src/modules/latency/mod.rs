@@ -214,16 +214,17 @@ pub enum Level {
     Bad,
 }
 
+const SETTLE_MS: u64 = 20_000;
+
 /// Limites usuais para áudio em tempo real: buffers de 2 a 5 ms toleram rotinas de até cerca de 1 ms.
 fn classify(elapsed_ms: u64, dpc: Option<f64>, wake: f64) -> Level {
-    if elapsed_ms < 5000 {
-        return Level::Measuring;
-    }
     let (v, [great, good, warn]) = match dpc {
         Some(d) => (d, [500.0, 1000.0, 2000.0]),
         None => (wake, [1000.0, 2000.0, 4000.0]),
     };
     match v {
+        // Um problema aparece na hora; para dizer que está tudo bem é preciso observar um pouco.
+        v if v < good && elapsed_ms < SETTLE_MS => Level::Measuring,
         v if v < great => Level::Great,
         v if v < good => Level::Good,
         v if v < warn => Level::Warn,
@@ -353,9 +354,10 @@ mod tests {
     #[test]
     fn classifica() {
         assert_eq!(classify(1000, Some(9.0), 0.0), Level::Measuring);
-        assert_eq!(classify(6000, Some(120.0), 9e9), Level::Great);
+        assert_eq!(classify(6000, Some(120.0), 0.0), Level::Measuring);
+        assert_eq!(classify(26_000, Some(120.0), 9e9), Level::Great);
         assert_eq!(classify(6000, Some(1500.0), 0.0), Level::Warn);
-        assert_eq!(classify(6000, None, 900.0), Level::Great);
+        assert_eq!(classify(26_000, None, 900.0), Level::Great);
         assert_eq!(classify(6000, None, 9000.0), Level::Bad);
     }
 

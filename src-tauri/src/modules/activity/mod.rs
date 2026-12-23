@@ -51,6 +51,7 @@ struct Live {
     gpu: Option<Query>,
     c_gpu: Option<Counter>,
     c_vram: Option<Counter>,
+    c_shared: Option<Counter>,
     net: Option<(Instant, netmon::Totals)>,
     last: Option<(Instant, Status)>,
     titles: HashMap<u32, Option<String>>,
@@ -68,6 +69,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
             sampler: Sampler::default(),
             c_gpu: add(r"\GPU Engine(*)\Utilization Percentage"),
             c_vram: add(r"\GPU Process Memory(*)\Dedicated Usage"),
+            c_shared: add(r"\GPU Process Memory(*)\Shared Usage"),
             gpu,
             net: None,
             last: None,
@@ -85,7 +87,9 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     let (engines, vram) = match l.gpu.as_mut().map(|q| q.collect()) {
         Some(true) => {
             let q = l.gpu.as_ref().unwrap();
-            (by_engine(&q.array(l.c_gpu)), by_pid(&q.array(l.c_vram)))
+            let shared: Vec<String> =
+                ctx.hub.latest().gpus.iter().filter(|g| g.integrated).map(|g| g.id.to_lowercase()).collect();
+            (by_engine(&q.array(l.c_gpu)), video_memory(&q.array(l.c_vram), &q.array(l.c_shared), &shared))
         }
         _ => Default::default(),
     };
@@ -133,8 +137,14 @@ fn parse_instance(i: &str) -> Option<(u32, Option<&str>)> {
     Some((pid, i.split_once("engtype_").map(|(_, e)| e)))
 }
 
-fn by_pid(rows: &[(String, f64)]) -> HashMap<u32, f64> {
+/// Memória de vídeo por processo: a própria nas placas dedicadas e a emprestada da RAM nas integradas.
+fn video_memory(own: &[(String, f64)], shared: &[(String, f64)], integrated: &[String]) -> HashMap<u32, f64> {
+    let on_integrated = |i: &str| {
+        let i = i.to_lowercase();
+        integrated.iter().any(|l| i.contains(l.as_str()))
+    };
     let mut m = HashMap::new();
+    let rows = own.iter().filter(|r| !on_integrated(&r.0)).chain(shared.iter().filter(|r| on_integrated(&r.0)));
     for (i, v) in rows {
         if let Some((pid, _)) = parse_instance(i) {
             *m.entry(pid).or_insert(0.0) += v;
@@ -219,7 +229,10 @@ mod tests {
             r("_Total", 99.0),
         ]);
         assert_eq!(e[&10], (45.0, "VideoDecode".to_string()));
-        assert_eq!(by_pid(&[r("pid_7_luid_0x0_0x1_phys_0", 5.0), r("pid_7_luid_0x0_0x2_phys_0", 2.0)])[&7], 7.0);
+        let own = [r("pid_7_luid_0x0_0xA1_phys_0", 5.0), r("pid_7_luid_0x0_0xB2_phys_0", 1.0)];
+        let shared = [r("pid_7_luid_0x0_0xA1_phys_0", 90.0), r("pid_7_luid_0x0_0xB2_phys_0", 40.0)];
+        assert_eq!(video_memory(&own, &shared, &["0x0_0xb2".into()])[&7], 45.0);
+        assert_eq!(video_memory(&own, &shared, &[])[&7], 6.0);
     }
 
     #[test]

@@ -16,8 +16,8 @@ const LEVEL: Record<LatencyStatus['level'], { label: string; tone: BadgeTone; au
   bad: { label: 'RUIM', tone: 'crit', audio: 'Estalos e falhas prováveis', games: 'Engasgos perceptíveis são prováveis' },
 }
 
-/** Microssegundos até 1 ms; depois, milissegundos. */
-const us = (v: number) => (v >= 1000 ? `${num(v / 1000, 2)} ms` : `${num(v)} µs`)
+/** Microssegundos até 10 ms, como no eixo do gráfico; depois, milissegundos. */
+const us = (v: number) => (v >= 10_000 ? `${num(v / 1000, 1)} ms` : `${num(v)} µs`)
 
 export default function Latency() {
   const q = useApi('latency.status', undefined, { every: 1000 })
@@ -97,7 +97,7 @@ function View({ d }: { d: LatencyStatus }) {
         </div>
       </Card>
 
-      <Card title="Ao vivo" subtitle="Maior valor a cada meio segundo" action={series.length > 1 && <Legend series={series} format={us} />}>
+      <Card title="Ao vivo" subtitle="Maior valor a cada meio segundo, em microssegundos (1.000 µs = 1 ms)" action={series.length > 1 && <Legend series={series} format={us} />}>
         <LineChart
           times={d.series.ts}
           series={series}

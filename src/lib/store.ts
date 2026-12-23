@@ -28,3 +28,16 @@ export function createStore<T>(initial: T): Store<T> {
 export function useStore<T>(s: Store<T>): T {
   return useSyncExternalStore(s.subscribe, s.get)
 }
+
+/** Valor lembrado entre aberturas do app. Serve para preferências de tela, não para dados. */
+export function persisted<T extends object>(key: string, initial: T): Store<T> {
+  let saved: Partial<T> = {}
+  try {
+    saved = JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<T>
+  } catch {
+    // Conteúdo inválido: volta ao padrão.
+  }
+  const s = createStore<T>({ ...initial, ...saved })
+  s.subscribe(() => localStorage.setItem(key, JSON.stringify(s.get())))
+  return s
+}

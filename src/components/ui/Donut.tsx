@@ -23,7 +23,6 @@ export function Donut({ value, size = 92, tone = 'neutral', children, label }: {
             strokeWidth={w}
             strokeLinecap="round"
             strokeDasharray={`${len * p} ${len}`}
-            className="transition-[stroke-dasharray] duration-500"
           />
         )}
       </svg>

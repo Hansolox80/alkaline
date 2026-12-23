@@ -17,6 +17,11 @@ export const LIMIT_TEXT: Record<Limit, { name: string; about: string }> = {
   policy: { name: 'Configuração do sistema', about: 'Um ajuste do driver ou do fabricante fixou o clock.' },
 }
 
+function powerLimit(l: NonNullable<GpuSheet['limits']>): string {
+  const extra = [l.defaultW !== null && l.defaultW !== l.currentW && `padrão ${num(l.defaultW)} W`, l.rangeW && `ajustável de ${num(l.rangeW[0])} a ${num(l.rangeW[1])} W`].filter(Boolean)
+  return `${num(l.currentW)} W${extra.length ? ` (${extra.join(', ')})` : ''}`
+}
+
 export default function Gpu() {
   const q = useApi('gpu.list')
   const snap = useSnapshot()
@@ -79,7 +84,7 @@ function Content({ s, g }: { s: GpuSheet; g: GpuLive | undefined }) {
     [<Term key="p" k="PCIe" />, s.link && `${s.link.gen}.0 x${s.link.width} (máximo ${s.link.maxGen}.0 x${s.link.maxWidth})`],
     [<Term key="r" k="Resizable BAR" />, s.rebar === null ? null : s.rebar ? 'Ativo' : 'Desativado'],
     [<Term key="h" k="HAGS" />, s.hags === null ? null : s.hags ? 'Ativo' : 'Desativado'],
-    ['Limite de energia', s.limits && `${num(s.limits.currentW)} W (padrão ${num(s.limits.defaultW)} W, de ${num(s.limits.minW)} a ${num(s.limits.maxW)} W)`],
+    ['Limite de energia', s.limits && powerLimit(s.limits)],
     ['Temperatura de redução', s.tempSlowdown && `${num(s.tempSlowdown)} °C`],
     ['Temperatura de desligamento', s.tempShutdown && `${num(s.tempShutdown)} °C`],
   ]

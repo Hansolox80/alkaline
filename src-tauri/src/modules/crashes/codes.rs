@@ -77,7 +77,7 @@ impl Group {
             Self::Video => &[
                 "Reinstale o driver de vídeo com a opção de instalação limpa",
                 "Volte clocks e tensão da GPU ao padrão",
-                "Confira temperaturas no Stress Test e os cabos de energia da placa",
+                "Confira as temperaturas no Stress test e, em PC de mesa, os cabos de energia da placa",
             ],
             Self::Disk => &[
                 "Veja a saúde do disco na aba Discos e faça backup se houver alerta",

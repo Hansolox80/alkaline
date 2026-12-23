@@ -22,7 +22,7 @@ const TEXT: Record<Limit, { label: string; cpu: string; gpu: string }> = {
   current: {
     label: 'Corrente (EDP)',
     cpu: 'A corrente elétrica chegou ao máximo permitido (EDP na Intel, EDC na AMD).',
-    gpu: 'Proteção de corrente. Se for frequente, confira os cabos de energia da placa.',
+    gpu: 'Proteção de corrente. Se for frequente em um PC de mesa, confira os cabos de energia da placa.',
   },
   vrm: {
     label: 'VRM',
@@ -35,7 +35,7 @@ const TEXT: Record<Limit, { label: string; cpu: string; gpu: string }> = {
     gpu: 'A tensão máxima segura foi atingida. É o limite normal quando sobra energia e temperatura.',
   },
   policy: {
-    label: 'Windows ou firmware',
+    label: 'Plano ou BIOS',
     cpu: 'O plano de energia ou a BIOS limitou a frequência.',
     gpu: 'O clock foi fixado ou reduzido por um programa.',
   },
@@ -50,7 +50,7 @@ export default function ThrottlingPage() {
       title="Raio-X de throttling"
       subtitle={
         <>
-          Mostra quando CPU e GPU reduzem o clock e por quê (<Term k="Throttling" />)
+          Quando e por que a CPU e a GPU <Term k="Throttling">reduzem o clock</Term>
         </>
       }
     >

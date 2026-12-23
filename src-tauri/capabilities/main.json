@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Permissões da janela principal: arrastar e maximizar pela barra de título própria.",
-  "windows": ["main"],
+  "description": "Janelas com barra de título própria: arrastar e maximizar.",
+  "windows": ["main", "scene"],
   "permissions": ["core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize"]
 }

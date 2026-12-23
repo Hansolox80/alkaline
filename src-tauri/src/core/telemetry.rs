@@ -16,7 +16,7 @@ use super::wmi::Wmi;
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
@@ -24,6 +24,7 @@ use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTAT
 const HISTORY: usize = 900;
 const SENSOR_HISTORY: usize = 300;
 const GB: f64 = 1_073_741_824.0;
+const MIN_INTERVAL: u64 = 500;
 
 #[derive(Clone, Debug, Serialize, Default)]
 pub struct Ram {
@@ -222,6 +223,8 @@ pub struct Hub {
     pub fps: RwLock<Option<Fps>>,
     subscribers: RwLock<Vec<Subscriber>>,
     interval_ms: AtomicU64,
+    /// Quantos testes pedem leituras no ritmo mais rápido agora.
+    fast: AtomicUsize,
     stop: AtomicBool,
     running: AtomicBool,
 }
@@ -241,6 +244,7 @@ impl Hub {
             fps: RwLock::default(),
             subscribers: RwLock::default(),
             interval_ms: AtomicU64::new(cfg.interval_ms),
+            fast: AtomicUsize::new(0),
             stop: AtomicBool::new(false),
             running: AtomicBool::new(false),
         }
@@ -264,9 +268,29 @@ impl Hub {
     }
 
     pub fn set_interval(&self, ms: u64) {
-        self.interval_ms.store(ms.clamp(500, 10_000), Ordering::Relaxed);
+        self.interval_ms.store(ms.clamp(MIN_INTERVAL, 10_000), Ordering::Relaxed);
+        self.apply_interval();
+    }
+
+    fn interval(&self) -> u64 {
+        if self.fast.load(Ordering::Relaxed) > 0 {
+            MIN_INTERVAL
+        } else {
+            self.interval_ms.load(Ordering::Relaxed)
+        }
+    }
+
+    fn apply_interval(&self) {
+        let ms = self.interval();
         self.sidecar.lock().set_interval(ms);
         self.vendor.lock().set_interval(ms * 2);
+    }
+
+    /// Lê no ritmo mais rápido enquanto o retorno existir. Um corte térmico não pode esperar 10 s pela leitura.
+    pub fn fast(self: &Arc<Self>) -> Fast {
+        self.fast.fetch_add(1, Ordering::Relaxed);
+        self.apply_interval();
+        Fast(self.clone())
     }
 
     pub fn statuses(&self) -> Vec<ProviderStatus> {
@@ -305,7 +329,7 @@ impl Hub {
                     for f in hub.subscribers.read().iter() {
                         f(&snap);
                     }
-                    next += Duration::from_millis(hub.interval_ms.load(Ordering::Relaxed));
+                    next += Duration::from_millis(hub.interval());
                     let now = Instant::now();
                     if next <= now {
                         // O PC suspendeu ou uma fonte atrasou: retoma o ritmo sem disparar leituras em rajada.
@@ -322,6 +346,16 @@ impl Hub {
 
     pub fn shutdown(&self) {
         self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Ver [`Hub::fast`].
+pub struct Fast(Arc<Hub>);
+
+impl Drop for Fast {
+    fn drop(&mut self) {
+        self.0.fast.fetch_sub(1, Ordering::Relaxed);
+        self.0.apply_interval();
     }
 }
 

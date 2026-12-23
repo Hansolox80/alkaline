@@ -90,7 +90,9 @@ export function ago(ms: number, now = Date.now()): string {
   if (s < 60) return 'agora há pouco'
   if (s < 3600) return `há ${Math.floor(s / 60)} min`
   if (s < 86400) return `há ${Math.floor(s / 3600)} h`
-  const d = Math.floor(s / 86400)
+  // Dias do calendário: às 8h, algo das 20h de anteontem não foi "ontem".
+  const day = (t: number) => new Date(t).setHours(0, 0, 0, 0)
+  const d = Math.max(1, Math.round((day(now) - day(ms)) / 86_400_000))
   return d === 1 ? 'ontem' : `há ${d} dias`
 }
 

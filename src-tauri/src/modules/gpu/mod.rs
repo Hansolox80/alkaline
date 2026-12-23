@@ -22,9 +22,9 @@ pub struct Clocks {
 #[serde(rename_all = "camelCase")]
 pub struct Limits {
     pub current_w: f64,
-    pub default_w: f64,
-    pub min_w: f64,
-    pub max_w: f64,
+    pub default_w: Option<f64>,
+    /// Menor e maior limite que o driver aceita.
+    pub range_w: Option<(f64, f64)>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -132,8 +132,7 @@ fn vendor_sheet(h: &GpuHub, a: &Adapter, s: &mut Sheet) {
         s.limits = n.power_limits(i).map(|p: PowerLimits| Limits {
             current_w: p.current_w,
             default_w: p.default_w,
-            min_w: p.min_w,
-            max_w: p.max_w,
+            range_w: p.range_w,
         });
         // NVML_TEMPERATURE_THRESHOLD_SHUTDOWN = 0, SLOWDOWN = 1
         s.temp_shutdown = n.threshold(i, 0);

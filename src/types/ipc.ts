@@ -11,17 +11,18 @@ export type SensorValue =
   | { state: 'unavailable'; value: string }
 
 export interface ApiError {
-  code: 'error' | 'requires_admin' | 'unsupported' | 'invalid'
+  code: 'error' | 'requires_admin' | 'unsupported' | 'invalid' | 'no_sensor'
   message: string
 }
 
 /* ───────────── Aplicativo ───────────── */
 
-/** Janela em tela cheia para testes de monitor. */
+/** Janela à parte com a GPU ligada. As cenas 3D são abertas pelo próprio teste. */
 export interface LabBoot {
-  view: 'monitor'
+  view: 'monitor' | 'stress' | 'bench'
   /** `\\.\DISPLAY1`; `null` = monitor principal. */
   device: string | null
+  options?: unknown
 }
 
 export interface PingTarget {
@@ -498,7 +499,7 @@ export interface GpuSheet {
   link: PcieLink | null
   rebar: boolean | null
   hags: boolean | null
-  limits: { currentW: number; defaultW: number; minW: number; maxW: number } | null
+  limits: { currentW: number; defaultW: number | null; rangeW: [number, number] | null } | null
   tempSlowdown: number | null
   tempShutdown: number | null
   instanceId: string | null
@@ -739,6 +740,115 @@ export interface KeysStatus {
   events: { seq: number; code: number; up: boolean; repeat: boolean; ms: number | null }[]
 }
 
+/* ───────────── Stress ───────────── */
+
+export type LoadKind = 'mixed' | 'avx' | 'float' | 'integer'
+export type StressOutcome = 'passed' | 'failed' | 'stopped'
+
+export interface StressArgs {
+  cpu: boolean
+  gpu: boolean
+  kind?: LoadKind
+  /** 0 = todos os processadores lógicos. */
+  threads?: number
+  /** 0 = até a pessoa parar. */
+  seconds: number
+  cpuLimit: number
+  gpuLimit: number
+  /** Aceita um teste curto sem leitura de temperatura. */
+  allowBlind?: boolean
+}
+
+export interface StressEnd {
+  outcome: StressOutcome
+  title: string
+  text: string
+}
+
+export interface StressPeak {
+  cpuTemp: number | null
+  gpuTemp: number | null
+  gpuHotspot: number | null
+  cpuW: number | null
+  gpuW: number | null
+  cpuMhzMin: number | null
+  gpuMhzMin: number | null
+}
+
+export interface HwEvent {
+  ts: number
+  text: string
+}
+
+export interface StressStatus {
+  running: boolean
+  starting: boolean
+  elapsed: number
+  seconds: number
+  cpuLimit: number
+  gpuLimit: number
+  blind: boolean
+  cpu: { kind: LoadKind; threads: number; checks: number; errors: number } | null
+  gpu: { renderer: string | null; fps: number; frameMs: number; checks: number; artifacts: number } | null
+  peak: StressPeak
+  cpuLimits: Limit[]
+  gpuLimits: Limit[]
+  events: HwEvent[]
+  series: Record<'cpuTemp' | 'gpuTemp' | 'cpuMhz' | 'gpuMhz' | 'cpuW' | 'gpuW', Track> & { ts: number[] }
+  end: StressEnd | null
+}
+
+export interface StressHud {
+  elapsed: number
+  seconds: number
+  cpuTemp: SensorValue
+  gpuTemp: SensorValue
+  gpuW: SensorValue
+}
+
+export interface StressEntry {
+  ts: number
+  cpu: boolean
+  gpu: boolean
+  kind: LoadKind
+  planned: number
+  elapsed: number
+  peak: StressPeak
+  end: StressEnd
+}
+
+/* ───────────── Teste de RAM ───────────── */
+
+export interface RamFault {
+  ts: number
+  test: string
+  /** Posição dentro da área testada, em bytes. */
+  offset: number
+  expected: string
+  found: string
+  bits: number
+}
+
+export interface RamStatus {
+  running: boolean
+  starting: boolean
+  elapsed: number
+  bytes: number
+  locked: boolean
+  threads: number
+  pass: number
+  passes: number
+  test: number
+  tests: string[]
+  progress: number
+  processed: number
+  rate: number
+  errors: number
+  faults: RamFault[]
+  events: HwEvent[]
+  end: StressEnd | null
+}
+
 /** Uma seção que falhou traz `error` no lugar dos dados. */
 export type Section<T> = T | { error: string }
 
@@ -798,6 +908,18 @@ export interface Commands {
   'latency.reset': { args: void; res: null }
   'throttling.status': { args: void; res: Throttling }
   'activity.status': { args: void; res: ActivityStatus }
+
+  'stress.start': { args: StressArgs; res: null }
+  'stress.status': { args: void; res: StressStatus }
+  'stress.stop': { args: void; res: null }
+  'stress.beat': { args: { renderer: string; fps: number; frameMs: number; checks: number; artifacts: number; error: string | null }; res: StressHud | null }
+  'stress.history': { args: void; res: StressEntry[] }
+  'stress.clearHistory': { args: void; res: null }
+
+  'ramtest.room': { args: void; res: { total: number; free: number; usable: number } }
+  'ramtest.start': { args: { percent: number; passes: number }; res: null }
+  'ramtest.status': { args: void; res: RamStatus }
+  'ramtest.stop': { args: void; res: null }
 
   'network.info': { args: void; res: { adapter: NetAdapter | null } }
   'network.lagStart': { args: void; res: null }

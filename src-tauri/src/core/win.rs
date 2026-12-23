@@ -97,6 +97,15 @@ pub fn ioctl(h: &Handle, code: u32, input: &[u8], out: &mut [u8]) -> windows::co
     Ok(n as usize)
 }
 
+/// Número do dia no fuso local. A diferença entre dois deles conta dias do calendário, não blocos de 24 h.
+pub fn local_day(ms: u64) -> i64 {
+    use windows::Win32::System::Time::{GetDynamicTimeZoneInformation, DYNAMIC_TIME_ZONE_INFORMATION};
+    let mut z = DYNAMIC_TIME_ZONE_INFORMATION::default();
+    let summer = unsafe { GetDynamicTimeZoneInformation(&mut z) } == 2;
+    let bias = z.Bias + if summer { z.DaylightBias } else { z.StandardBias };
+    (ms as i64 / 60_000 - bias as i64).div_euclid(1440)
+}
+
 pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
@@ -217,6 +226,16 @@ pub struct ProcEntry {
     pub pid: u32,
     pub parent: u32,
     pub name: String,
+}
+
+/// Processadores lógicos ativos como `(grupo, posição)`. PCs com mais de 64 threads têm vários grupos.
+pub fn processors() -> Vec<(u16, u8)> {
+    use windows::Win32::System::Threading::{GetActiveProcessorCount, GetActiveProcessorGroupCount};
+    unsafe {
+        (0..GetActiveProcessorGroupCount())
+            .flat_map(|g| (0..GetActiveProcessorCount(g) as u8).map(move |b| (g, b)))
+            .collect()
+    }
 }
 
 pub fn processes() -> Vec<ProcEntry> {

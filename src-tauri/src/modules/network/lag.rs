@@ -78,11 +78,12 @@ pub fn lag_stop(_: &Arc<Ctx>, _: ()) -> Res<()> {
     Ok(())
 }
 
-/// Primeiro equipamento depois do roteador que responde. Alguns provedores escondem os primeiros saltos.
+/// Primeiro equipamento fora de casa que responde. Endereços privados depois do roteador são outros roteadores
+/// da própria casa; a faixa 100.64.0.0/10 (CGNAT) já é do provedor.
 fn provider_hop(p: &Pinger, gateway: Option<Ipv4Addr>) -> Option<(u8, Ipv4Addr)> {
     (2..=6).find_map(|ttl| {
         (0..2).find_map(|_| match p.ping(TARGET, ttl, 700) {
-            Echo::Hop(ip, _) if Some(ip) != gateway => Some((ttl, ip)),
+            Echo::Hop(ip, _) if Some(ip) != gateway && !ip.is_private() && !ip.is_link_local() => Some((ttl, ip)),
             _ => None,
         })
     })

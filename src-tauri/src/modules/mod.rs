@@ -13,7 +13,9 @@ pub mod latency;
 pub mod network;
 pub mod overview;
 pub mod peripherals;
+pub mod ramtest;
 pub mod sensors;
+pub mod stress;
 pub mod system;
 pub mod throttling;
 
@@ -26,8 +28,20 @@ pub fn start_background(ctx: &Arc<Ctx>) {
     throttling::start(ctx);
 }
 
+/// Interrompe cargas pesadas quando a janela principal fecha.
+pub fn stop_tests() {
+    stress::shutdown();
+    ramtest::shutdown();
+}
+
+/// A janela 3D foi fechada pela pessoa.
+pub fn scene_closed() {
+    stress::scene_closed();
+}
+
 /// Encerramento ordenado: devolve hardware e sessões ao estado normal.
 pub fn shutdown(_ctx: &Arc<Ctx>) {
+    stop_tests();
     blackbox::stop();
     latency::stop();
     activity::stop();

@@ -64,7 +64,7 @@ function Line({ l }: { l: PingLine }) {
             <Item label="Média" value={ms(s.avg)} />
             <Item label="Mínimo" value={ms(s.min)} />
             <Item label="Máximo" value={ms(s.max)} />
-            <Item label="Jitter" value={ms(s.jitter)} cls={toneText[jitterTone(s.jitter)]} />
+            <Item label="Jitter" value={ms(s.jitter)} cls={s.sent < 10 ? undefined : toneText[jitterTone(s.jitter)]} />
             <Item label="Perda" value={loss(s)} cls={toneText[lossTone(s)]} />
           </dl>
         </>

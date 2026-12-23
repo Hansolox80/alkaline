@@ -117,7 +117,7 @@ pub fn resolve(host: &str) -> Res<Ipv4Addr> {
     rx.recv_timeout(Duration::from_secs(5))
         .ok()
         .flatten()
-        .ok_or_else(|| ApiError::new(format!("Não foi possível encontrar o endereço {host}. Verifique a conexão.")))
+        .ok_or_else(|| ApiError::new(format!("O endereço {host} não foi encontrado. Confira se está escrito certo.")))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

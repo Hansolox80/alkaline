@@ -101,9 +101,9 @@ unsafe impl Sync for Nvml {}
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PowerLimits {
     pub current_w: f64,
-    pub default_w: f64,
-    pub min_w: f64,
-    pub max_w: f64,
+    pub default_w: Option<f64>,
+    /// Faixa aceita para alteração. Notebooks costumam não informar.
+    pub range_w: Option<(f64, f64)>,
 }
 
 pub mod clock {
@@ -251,16 +251,15 @@ impl Nvml {
 
     pub fn power_limits(&self, i: usize) -> Option<PowerLimits> {
         let d = self.devices.get(i)?.0;
+        let w = |mw: c_uint| mw as f64 / 1000.0;
         let (mut lo, mut hi) = (0, 0);
-        let f = self.f.limit_range.as_ref()?;
-        if unsafe { f(d, &mut lo, &mut hi) } != OK || hi == 0 {
-            return None;
-        }
+        let ranged = self.f.limit_range.as_ref().is_some_and(|f| unsafe { f(d, &mut lo, &mut hi) } == OK) && hi > 0;
+        let read = |f| self.uint(i, f).filter(|v| *v > 0).map(w);
         Some(PowerLimits {
-            current_w: self.uint(i, &self.f.limit)? as f64 / 1000.0,
-            default_w: self.uint(i, &self.f.limit_default)? as f64 / 1000.0,
-            min_w: lo as f64 / 1000.0,
-            max_w: hi as f64 / 1000.0,
+            // Em notebooks só o limite efetivo é legível; o configurável responde "não suportado".
+            current_w: read(&self.f.limit).or_else(|| read(&self.f.enforced_limit))?,
+            default_w: read(&self.f.limit_default),
+            range_w: ranged.then(|| (w(lo), w(hi))),
         })
     }
 

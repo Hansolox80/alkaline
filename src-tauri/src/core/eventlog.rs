@@ -119,8 +119,13 @@ pub fn iso_to_ms(s: &str) -> Option<u64> {
     u64::try_from(((days * 24 + h) * 60 + mi) * 60_000 + se * 1000 + ms).ok()
 }
 
-/// Filtro XPath para provedores e janela de tempo.
+/// Filtro XPath para provedores nos últimos `days` dias.
 pub fn xpath(providers: &[(&str, &[u32])], days: u32) -> String {
+    xpath_ms(providers, days as u64 * 86_400_000)
+}
+
+/// Filtro XPath para provedores e janela de tempo em ms.
+pub fn xpath_ms(providers: &[(&str, &[u32])], ms: u64) -> String {
     let p: Vec<String> = providers
         .iter()
         .map(|(name, ids)| {
@@ -132,7 +137,6 @@ pub fn xpath(providers: &[(&str, &[u32])], days: u32) -> String {
             }
         })
         .collect();
-    let ms = days as u64 * 86_400_000;
     format!("*[System[({}) and TimeCreated[timediff(@SystemTime) <= {ms}]]]", p.join(" or "))
 }
 
