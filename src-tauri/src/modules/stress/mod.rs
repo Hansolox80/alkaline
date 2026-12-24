@@ -35,11 +35,9 @@ const GPU_COMPILE: Duration = Duration::from_secs(90);
 const GPU_LOST: Duration = Duration::from_secs(6);
 /// Idle GPUs only show the temperature a few seconds after waking up.
 const GPU_WAKE: Duration = Duration::from_secs(12);
-/// The clock takes a few seconds to settle under load.
-const SETTLE: Duration = Duration::from_secs(5);
-/// Power is an average of the last second and the telemetry has its own pace: the first readings still carry what the PC
-/// was doing before, such as a 3D benchmark that has just finished.
-const LEFTOVER: Duration = Duration::from_secs(3);
+/// The clock takes a few seconds to settle under load, and the power of a load that has just ended takes about 5 s to
+/// leave the readings of the graphics card.
+const SETTLE: Duration = Duration::from_secs(6);
 const MAX_POINTS: usize = 600;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -521,17 +519,20 @@ fn note(x: &mut State, s: &Snapshot, t: Duration, a: &StartArgs) {
     };
     let g = s.gpu();
     let p = &mut x.peak;
-    max(&mut p.cpu_temp, s.cpu.temp.get());
-    max(&mut p.gpu_temp, g.and_then(|g| g.temp.get()));
-    max(&mut p.gpu_hotspot, g.and_then(|g| g.hotspot.get()));
-    if t >= LEFTOVER {
-        max(&mut p.cpu_w, s.cpu.power_w.get());
-        max(&mut p.gpu_w, g.and_then(|g| g.power_w.get()));
+    // Only the part under test has a peak: on the other one it would be what the PC was doing before, such as the heat of
+    // a 3D benchmark that has just finished.
+    if a.cpu {
+        max(&mut p.cpu_temp, s.cpu.temp.get());
+    }
+    if a.gpu {
+        max(&mut p.gpu_temp, g.and_then(|g| g.temp.get()));
+        max(&mut p.gpu_hotspot, g.and_then(|g| g.hotspot.get()));
     }
     if t < SETTLE {
         return;
     }
     if a.cpu {
+        max(&mut p.cpu_w, s.cpu.power_w.get());
         min(&mut p.cpu_mhz_min, s.cpu.clock_avg_mhz.get());
         for l in &s.cpu.limits {
             if !x.cpu_limits.contains(l) {
@@ -540,6 +541,7 @@ fn note(x: &mut State, s: &Snapshot, t: Duration, a: &StartArgs) {
         }
     }
     if a.gpu {
+        max(&mut p.gpu_w, g.and_then(|g| g.power_w.get()));
         min(&mut p.gpu_mhz_min, g.and_then(|g| g.core_mhz.get()));
         // Voltage at the limit is the normal state of a GPU at full load.
         for l in g.iter().flat_map(|g| &g.limits).filter(|l| **l != Limit::Reliability) {
@@ -608,6 +610,31 @@ mod tests {
         let seen = Seen::new(&s(1, None, Some(60.0), false), t0);
         assert_eq!(seen.lost(true, false, at(60)), None);
         assert_eq!(seen.lost(true, true, at(60)), Some("GPU"));
+    }
+
+    #[test]
+    fn peaks_leave_out_what_ran_before_the_test() {
+        use crate::core::providers::gpu::GpuLive;
+        // Seconds, watts and °C of a laptop GPU after a 3D scene ends, as measured on an RTX 3060.
+        let after_3d = [(0.4, 102.1, 79.0), (1.4, 48.4, 70.0), (3.4, 25.9, 65.0), (5.4, 12.6, 62.0), (8.0, 12.0, 60.0)];
+        let run = |cpu: bool, gpu: bool| {
+            let args = serde_json::json!({ "cpu": cpu, "gpu": gpu, "cpuLimit": 95, "gpuLimit": 88 });
+            let (a, mut x) = (serde_json::from_value(args).unwrap(), State::default());
+            for (t, watts, temp) in after_3d {
+                let mut s = Snapshot::default();
+                (s.cpu.temp, s.cpu.power_w) = (SensorValue::of(90.0), SensorValue::of(45.0));
+                let live =
+                    GpuLive { temp: SensorValue::of(temp), power_w: SensorValue::of(watts), ..GpuLive::for_test() };
+                s.gpus = vec![live];
+                note(&mut x, &s, Duration::from_secs_f64(t), &a);
+            }
+            x.peak
+        };
+        let cpu = run(true, false);
+        assert_eq!((cpu.cpu_temp, cpu.cpu_w), (Some(90.0), Some(45.0)));
+        assert_eq!((cpu.gpu_temp, cpu.gpu_w), (None, None));
+        let gpu = run(false, true);
+        assert_eq!((gpu.cpu_temp, gpu.gpu_temp, gpu.gpu_w), (None, Some(79.0), Some(12.0)));
     }
 
     #[test]

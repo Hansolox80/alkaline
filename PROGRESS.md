@@ -46,7 +46,23 @@ Known limits of the environment: no AMD hardware, no PawnIO driver and no RGB co
 - The notices about WebView2 and about what the removal couldn't undo showed `\n` instead of a new line.
 - Stress test and fan curve showed a temperature difference in °F without the unit and with loose decimals.
 
-**Not validated yet**: this build on a real Windows (see the end of this file).
+**Validated on the Alienware, without Administrator and without changing Windows**
+- The 73 commands against the contract, the 48 screens, the wizard and the five window scripts. Nine problems found.
+- After the fixes: 78 interface tests and 415 backend tests passed there. The only ones left out turn on the remote dashboard or are
+  disabled by default. The active power plan was the same before and after.
+- The person's own history (a copy) with titles in both languages and the changes made outside alkaline marked, the same as in the Registry.
+
+**Bugs fixed after that round**
+- Restore showed a tweak as in effect even when Windows already had another value. Now it says "Changed outside alkaline".
+- Temperatures with the unit twice in Portuguese. A test now compares the units of both languages.
+- A test that undid a failed change set the power plan of the PC to Balanced. In tests, `core::rollback` now refuses every change
+  outside the in-memory Registry.
+- PCIe & USB warned about the lanes of the laptop GPU, which the audit considers normal, and said that its audio was at maximum.
+- The audit said that Win + Alt + R no longer records with that tweak off; VRAM in use counted 150 MB reserved by the driver; the store
+  filter left its card; repeated maker in the name of the PC; Minecraft without translation; save paths with mixed slashes; history of
+  the Portuguese-only version always in Portuguese.
+- A CPU-only stress test recorded a GPU peak of 82 W left over from the 3D scene before it. Measured: the power takes about 5 s to leave
+  the readings and the heat takes longer. Now only the part under test has peaks, and power counts after 6 s.
 
 ## Stage 1 — Foundation, design system and base telemetry
 
@@ -209,8 +225,8 @@ Known limits of the environment: no AMD hardware, no PawnIO driver and no RGB co
 
 ## Not validated on hardware yet
 
-- **The English build of 1.0.0 on the Alienware**: installer with windows, benchmarks, stress and games
-  (`scripts/hw/installer.ps1`, `benchmarks.mjs`, `games.mjs` and `control.mjs`), with the PC free for about 30 minutes.
+- **The English build of 1.0.0 on the Alienware**: the installer (`scripts/hw/installer.ps1`), Full Mode (`admin.mjs`) and turning
+  tweaks on and off. All of them change Windows or ask for Administrator, so they wait for the person's go-ahead.
   The scripts skip whatever changes Windows unless they get `--allow-changes`, so that a test never touches the person's settings.
 - The PawnIO driver (temperature of each core and RAM timings).
 - AMD cards, iCUE and Chroma with hardware, an external display on a serial port and the installation of WebView2 on a Windows 10 without it.
