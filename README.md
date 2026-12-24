@@ -14,7 +14,7 @@
 
 [Download](#download) · [Features](#features) · [Principles](#principles) · [Status](#project-status) · [Build](#build-from-source) · [Contributing](CONTRIBUTING.md) · [Docs](#documentation)
 
-<img src="docs/fps.png" width="100%" alt="FPS estimate for each game with a given CPU and graphics card">
+<img src="docs/overview.png" width="100%" alt="The Overview, in dark mode: temperatures over time, the Health Audit and cards for the CPU, graphics card and storage">
 
 </div>
 
