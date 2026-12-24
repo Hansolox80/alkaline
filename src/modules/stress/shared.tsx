@@ -1,6 +1,6 @@
 import { CircleCheck, CircleX, OctagonMinus, ShieldCheck } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { ask, Card, cn, Legend, LineChart, Meter, SensorText, SettingRow, TempInput, toneFor, type ChartSeries, type Tone } from '@/components/ui'
+import { ask, Card, cn, Legend, LineChart, Meter, sensorReason, SensorText, SettingRow, TempInput, toneFor, type ChartSeries, type Tone } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
 import { clock, num, temp, timer, watts } from '@/lib/format'
 import { api, errorCode, errorText } from '@/lib/ipc'
@@ -58,7 +58,8 @@ export function LimitFields({ disabled }: { disabled: boolean }) {
   const { t } = useI18n()
   const p = useStore(prefs)
   // Without a sensor, promising a cutoff would be misleading.
-  const blind = useSnapshot()?.cpu.temp.state === 'requires_admin'
+  const cpu = useSnapshot()?.cpu.temp
+  const blind = cpu && cpu.state !== 'available' ? t('stress.cutoffBlind', { why: sensorReason(cpu).replace(/\.?$/, '.') }) : ''
   const field = (key: 'cpuLimit' | 'gpuLimit', what: string, max: number) => (
     <TempInput label={t('stress.cutoffOf', { what })} value={p[key]} min={60} max={max} width="w-24" disabled={disabled} onCommit={(v) => prefs.set((s) => ({ ...s, [key]: v }))} />
   )
@@ -69,7 +70,7 @@ export function LimitFields({ disabled }: { disabled: boolean }) {
           <ShieldCheck size={16} strokeWidth={1.75} className="text-ok-2" aria-hidden /> {t('stress.cutoff')}
         </span>
       }
-      hint={t('stress.cutoffHint', { gap: `${num(degreesApart(17))} ${tempUnit()}`, blind: blind ? t('stress.cutoffBlind') : '' })}
+      hint={t('stress.cutoffHint', { gap: `${num(degreesApart(17))} ${tempUnit()}`, blind })}
     >
       <span className="text-[13px] text-mute">CPU</span>
       {field('cpuLimit', 'CPU', 105)}

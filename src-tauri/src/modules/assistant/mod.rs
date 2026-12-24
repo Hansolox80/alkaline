@@ -215,12 +215,12 @@ fn thermal(history: &[stress::Entry]) -> Step {
     };
     if let Some(e) = last {
         let t = |n: &str, v: Option<f64>| v.map(|v| msg::newpc_reached(Text::plain(n), temp(v)));
-        let temps: Vec<Text> = [t("CPU", e.peak.cpu_temp), t("GPU", e.peak.gpu_temp)].into_iter().flatten().collect();
-        s.state = if e.end.outcome == Outcome::Failed { State::Todo } else { State::Done };
-        s.found = match temps[..] {
-            [] => e.end.title.clone(),
-            _ => Text::join(&[e.end.title.clone(), Text::join(&temps, ", ")], ". "),
-        };
+        // A test without the CPU temperature says nothing about the cooling.
+        let cpu = t("CPU", e.peak.cpu_temp).unwrap_or_else(msg::newpc_thermal_unread);
+        let temps: Vec<Text> = [Some(cpu), t("GPU", e.peak.gpu_temp)].into_iter().flatten().collect();
+        let done = e.end.outcome != Outcome::Failed && e.peak.cpu_temp.is_some();
+        s.state = if done { State::Done } else { State::Todo };
+        s.found = Text::join(&[e.end.title.clone(), Text::join(&temps, ", ")], ". ");
     }
     s
 }
@@ -295,20 +295,22 @@ pub fn mark(ctx: &Arc<Ctx>, a: MarkArgs) -> Res<()> {
 pub fn validate(ctx: &Arc<Ctx>, _: ()) -> Res<()> {
     let notebook = power::status().has_battery;
     let gpu = ctx.hub.gpus.lock().adapters.iter().any(|a| !a.integrated);
-    stress::start(
-        ctx,
-        stress::StartArgs {
-            cpu: true,
-            gpu,
-            kind: Kind::default(),
-            threads: 0,
-            seconds: THERMAL,
-            // Laptop CPUs work near 95 °C by design; there, the cutoff only catches what goes beyond that.
-            cpu_limit: if notebook { 101.0 } else { 95.0 },
-            gpu_limit: 90.0,
-            allow_blind: true,
-        },
-    )
+    stress::start(ctx, validation(notebook, gpu))
+}
+
+fn validation(notebook: bool, gpu: bool) -> stress::StartArgs {
+    stress::StartArgs {
+        cpu: true,
+        gpu,
+        kind: Kind::default(),
+        threads: 0,
+        seconds: THERMAL,
+        // Laptop CPUs work near 95 °C by design; there, the cutoff only catches what goes beyond that.
+        cpu_limit: if notebook { 101.0 } else { 95.0 },
+        gpu_limit: 90.0,
+        // Without a temperature there is nothing to validate, and nobody agreed to a test without the cutoff.
+        allow_blind: false,
+    }
 }
 
 #[cfg(test)]
@@ -371,5 +373,16 @@ mod tests {
         assert_eq!(s.found, "Test finished. CPU up to 88 °C, GPU up to 70 °C");
         // A thermal cutoff needs attention even if it was quick.
         assert_eq!(thermal(&[e(12.0, Outcome::Failed, 101.0)]).state, State::Todo);
+        // Passing without having read the CPU temperature validates nothing.
+        let mut blind = e(120.0, Outcome::Passed, 0.0);
+        blind.peak.cpu_temp = None;
+        let s = thermal(&[blind]);
+        assert_eq!(s.state, State::Todo);
+        assert_eq!(s.found, "Test finished. CPU temperature not read, GPU up to 70 °C");
+    }
+
+    #[test]
+    fn the_thermal_validation_never_runs_without_a_sensor() {
+        assert!(!validation(true, true).allow_blind && !validation(false, false).allow_blind);
     }
 }

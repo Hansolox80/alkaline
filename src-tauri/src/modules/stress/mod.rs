@@ -420,7 +420,12 @@ fn run(w: &'static Worker<State>, ctx: &Arc<Ctx>, a: &StartArgs) -> Res<End> {
             break End::new(Outcome::Failed, msg::ramtest_whea(), msg::stress_whea(e.text));
         }
         if a.seconds > 0 && t.as_secs() >= a.seconds as u64 {
-            break End::new(Outcome::Passed, msg::stress_passed(), msg::stress_passed_text(span(a.seconds as f64)));
+            let time = span(a.seconds as f64);
+            let text = match seen.blind(a.cpu, a.gpu) {
+                Some(part) => msg::stress_passed_blind(time, part),
+                None => msg::stress_passed_text(time),
+            };
+            break End::new(Outcome::Passed, msg::stress_passed(), text);
         }
     };
     drop(load);
@@ -468,6 +473,17 @@ impl Seen {
             (self.gpu, self.waking) = (Some(at), false);
         }
         true
+    }
+
+    /// Part under test whose temperature never arrived.
+    fn blind(&self, cpu: bool, gpu: bool) -> Option<&'static str> {
+        if cpu && self.cpu.is_none() {
+            Some("CPU")
+        } else if gpu && self.gpu.is_none() {
+            Some("GPU")
+        } else {
+            None
+        }
     }
 
     fn lost(&self, cpu: bool, gpu: bool, now: Instant) -> Option<&'static str> {
@@ -556,6 +572,7 @@ fn note(x: &mut State, s: &Snapshot, t: Duration, a: &StartArgs) {
 mod tests {
     use super::*;
     use crate::core::paths::{temp_dir, Paths};
+    use crate::i18n::Key;
 
     #[test]
     fn name_of_the_gpu() {
@@ -610,6 +627,7 @@ mod tests {
         let seen = Seen::new(&s(1, None, Some(60.0), false), t0);
         assert_eq!(seen.lost(true, false, at(60)), None);
         assert_eq!(seen.lost(true, true, at(60)), Some("GPU"));
+        assert_eq!((seen.blind(true, true), seen.blind(false, true)), (Some("CPU"), None));
     }
 
     #[test]
@@ -684,6 +702,7 @@ mod tests {
         let s = W.get();
         let end = s.end.unwrap();
         assert_eq!(end.outcome, Outcome::Passed, "{end:?}");
+        assert!(end.text.is(Key::stress_passed_blind), "{end:?}");
         assert!(s.cpu.unwrap().checks > 0);
         let h = log::read(&ctx);
         assert_eq!(h.len(), 1);

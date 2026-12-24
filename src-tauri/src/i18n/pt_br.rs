@@ -376,7 +376,6 @@ super::translation! {
     cpu_no_counters = "contadores de desempenho do Windows desativados";
     cpu_no_clock = "o Windows não informa o clock efetivo";
     cpu_no_power = "o Windows não expõe o medidor de energia desta CPU";
-    cpu_acpi_zone = "Zona térmica ACPI ({name})";
     cpu_unknown = "Processador não identificado";
 
     crash_no_event_log = "Não foi possível ler o Visualizador de Eventos";
@@ -861,6 +860,7 @@ super::translation! {
     newpc_thermal = "Validação térmica de 2 minutos";
     newpc_thermal_why = "CPU e placa de vídeo no máximo ao mesmo tempo. Mostra na hora um cooler mal encaixado ou sem pasta térmica.";
     newpc_thermal_todo = "Ainda não foi feita neste PC";
+    newpc_thermal_unread = "temperatura da CPU não lida";
     newpc_reached = "{n} até {t}";
     newpc_bad_fix = "Correção desconhecida";
     newpc_bad_test = "Teste desconhecido";
@@ -1293,6 +1293,7 @@ super::translation! {
     stress_whea = "{what}. O sistema não está estável sob carga.";
     stress_passed = "Aprovado";
     stress_passed_text = "{time} sob carga, sem erros de cálculo nem de hardware.";
+    stress_passed_blind = "{time} sob carga, sem erros de cálculo nem de hardware. A temperatura da {part} não foi informada, então o calor não foi verificado.";
     stress_too_hot = "Corte térmico: {what} a {temp}";
     stress_too_hot_text = "O teste parou sozinho ao chegar ao limite de {limit}, depois de {time}. Verifique poeira, pasta térmica e ventoinhas.";
     stress_gpu_lost = "A GPU parou de responder";

@@ -376,7 +376,6 @@ super::messages! {
     cpu_no_counters() = "Windows performance counters disabled";
     cpu_no_clock() = "Windows doesn't report the effective clock";
     cpu_no_power() = "Windows doesn't expose the energy meter of this CPU";
-    cpu_acpi_zone(name) = "ACPI thermal zone ({name})";
     cpu_unknown() = "Unknown processor";
 
     crash_no_event_log() = "Couldn't read the Event Viewer";
@@ -861,6 +860,7 @@ super::messages! {
     newpc_thermal() = "2-minute thermal validation";
     newpc_thermal_why() = "CPU and graphics card at full load at the same time. Shows right away a badly seated cooler or missing thermal paste.";
     newpc_thermal_todo() = "Not done on this PC yet";
+    newpc_thermal_unread() = "CPU temperature not read";
     newpc_reached(n, t) = "{n} up to {t}";
     newpc_bad_fix() = "Unknown fix";
     newpc_bad_test() = "Unknown test";
@@ -1293,6 +1293,7 @@ super::messages! {
     stress_whea(what) = "{what}. The system isn't stable under load.";
     stress_passed() = "Passed";
     stress_passed_text(time) = "{time} under load, without calculation or hardware errors.";
+    stress_passed_blind(time, part) = "{time} under load, without calculation or hardware errors. The {part} temperature wasn't reported, so the heat wasn't checked.";
     stress_too_hot(what, temp) = "Thermal cutoff: {what} at {temp}";
     stress_too_hot_text(limit, time) = "The test stopped by itself on reaching the limit of {limit}, after {time}. Check dust, thermal paste and fans.";
     stress_gpu_lost() = "The GPU stopped responding";

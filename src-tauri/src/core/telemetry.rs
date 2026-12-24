@@ -13,7 +13,7 @@ use super::sys::power;
 use super::value::{SensorValue, WARMING_UP};
 use super::win::{self, now_ms};
 use super::wmi::Wmi;
-use crate::i18n::{msg, Key, Text};
+use crate::i18n::{msg, Text};
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
@@ -476,7 +476,8 @@ impl Sampler {
     }
 }
 
-/// Picks the best CPU temperature: sidecar (core) → manufacturer's firmware → ACPI zone.
+/// Picks the best CPU temperature: sidecar (core) → manufacturer's firmware. Without either there is no reading: the ACPI
+/// zones measure the motherboard, and trusting one would blind the thermal cutoffs.
 fn merge_cpu(c: &mut CpuLive, side: &Sidecar, vendor: &Vendor, _cfg: &Config) {
     if let Some(t) = side.cpu_temp() {
         c.temp = SensorValue::of(t);
@@ -484,12 +485,9 @@ fn merge_cpu(c: &mut CpuLive, side: &Sidecar, vendor: &Vendor, _cfg: &Config) {
     } else if let Some(t) = vendor.cpu_temp() {
         c.temp = SensorValue::of(t);
         c.temp_source = Some(msg::sensor_firmware("Alienware"));
-    } else if !c.temp.is_available() {
-        c.temp = match side.status().state {
-            ProviderState::RequiresAdmin => SensorValue::RequiresAdmin,
-            ProviderState::MissingComponent => SensorValue::unavailable(msg::sensor_no_pawnio()),
-            _ => SensorValue::unavailable(msg::sensor_no_temp()),
-        };
+    } else {
+        c.temp = no_cpu_temp(side.status().state);
+        c.temp_source = None;
     }
     if let Some(w) = side.cpu_power() {
         c.power_w = SensorValue::of(w);
@@ -497,6 +495,15 @@ fn merge_cpu(c: &mut CpuLive, side: &Sidecar, vendor: &Vendor, _cfg: &Config) {
     if let Some(l) = side.cpu_limits() {
         c.limits_known = true;
         c.limits = l;
+    }
+}
+
+/// Why there is no CPU temperature, from the state of the deep sensors.
+fn no_cpu_temp(sidecar: ProviderState) -> SensorValue {
+    match sidecar {
+        ProviderState::RequiresAdmin => SensorValue::RequiresAdmin,
+        ProviderState::MissingComponent => SensorValue::unavailable(msg::sensor_no_pawnio()),
+        _ => SensorValue::unavailable(msg::sensor_no_temp()),
     }
 }
 
@@ -568,14 +575,7 @@ fn native_rows(s: &Snapshot, cpu: &CpuSampler, bats: &[Battery]) -> Vec<Reading>
     let mut v = vec![];
     let c = &s.cpu;
     let hw = &c.name;
-    v.push(Reading::new(
-        "cpu/temp",
-        hw,
-        Text::plain("CPU"),
-        Kind::Temperature,
-        c.temp.clone(),
-        if c.temp_source.as_ref().is_some_and(|x| x.is(Key::cpu_acpi_zone)) { "ACPI" } else { W },
-    ));
+    v.push(Reading::new("cpu/temp", hw, Text::plain("CPU"), Kind::Temperature, c.temp.clone(), W));
     v.push(Reading::new("cpu/load", hw, msg::sensor_load_total(), Kind::Load, c.load.clone(), W));
     v.push(Reading::new("cpu/clock", hw, msg::sensor_clock_max(), Kind::Clock, c.clock_mhz.clone(), W));
     v.push(Reading::new("cpu/clockavg", hw, msg::sensor_clock_avg(), Kind::Clock, c.clock_avg_mhz.clone(), W));
@@ -718,6 +718,22 @@ mod tests {
         let mut s = Snapshot::default();
         s.cpu.power_w = SensorValue::from_opt(cpu, SensorValue::Unsupported);
         s
+    }
+
+    /// Motherboards whose ACPI zone is stuck (27.85 °C on a B760M, idle or at 125 W) looked like a cold CPU.
+    #[test]
+    fn a_thermal_zone_never_passes_as_the_cpu_temperature() {
+        let side = Sidecar::start(false);
+        let vendor = Vendor::start(Arc::default(), false);
+        let mut c = CpuLive { temp: SensorValue::of(27.85), ..Default::default() };
+        merge_cpu(&mut c, &side, &vendor, &Config::default());
+        assert_eq!(c.temp, SensorValue::RequiresAdmin);
+        assert!(c.temp_source.is_none());
+        // In Full Mode, each state of the deep sensors gives its own reason.
+        assert_eq!(no_cpu_temp(ProviderState::MissingComponent), SensorValue::unavailable(msg::sensor_no_pawnio()));
+        for s in [ProviderState::Active, ProviderState::Failed, ProviderState::NotPresent] {
+            assert_eq!(no_cpu_temp(s), SensorValue::unavailable(msg::sensor_no_temp()));
+        }
     }
 
     #[test]

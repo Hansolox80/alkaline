@@ -41,7 +41,7 @@ export default function StressPage() {
             <div className="min-w-0 flex-1">
               <Meter label={t('common.progress')} value={s.seconds ? s.elapsed : null} max={s.seconds || 1} />
               <p className="num mt-2 text-[13px] text-mute">
-                {t('stress.activeCutoff', { left: s.seconds ? t('stress.left', { t: timer(s.seconds - s.elapsed) }) : t('stress.endless'), blind: s.blind ? t('stress.partial') : '' })}
+                {t(s.blind ? 'stress.blindCutoff' : 'stress.activeCutoff', { left: s.seconds ? t('stress.left', { t: timer(s.seconds - s.elapsed) }) : t('stress.endless') })}
               </p>
             </div>
           </div>

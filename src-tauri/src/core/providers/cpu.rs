@@ -156,8 +156,7 @@ impl CpuSampler {
             let e = SensorValue::unavailable(msg::cpu_no_counters());
             c.clock_mhz = e.clone();
             c.clock_avg_mhz = e.clone();
-            c.power_w = e.clone();
-            c.temp = e;
+            c.power_w = e;
             return c;
         };
         if !q.collect() {
@@ -184,14 +183,6 @@ impl CpuSampler {
         if c.perf_limit.get().is_some_and(|l| l < 99.0) {
             c.limits.push(Limit::Policy);
         }
-        let zones = q.array(self.zones);
-        match hottest_zone(&zones) {
-            Some((name, t)) => {
-                c.temp = SensorValue::of(t);
-                c.temp_source = Some(msg::cpu_acpi_zone(name));
-            }
-            None => c.temp = SensorValue::Unsupported,
-        }
         c
     }
 
@@ -209,6 +200,8 @@ impl CpuSampler {
             .unwrap_or_default()
     }
 
+    /// ACPI zones: `(name, °C)`. They are places on the motherboard, some with a fixed value, so they never stand in for
+    /// the CPU temperature.
     pub fn thermal_zones(&self) -> Vec<(String, f64)> {
         self.pdh
             .as_ref()
@@ -272,13 +265,6 @@ fn zone_celsius(dk: f64) -> Option<f64> {
     (5.0..125.0).contains(&c).then_some(c)
 }
 
-fn hottest_zone(items: &[(String, f64)]) -> Option<(String, f64)> {
-    items
-        .iter()
-        .filter_map(|(n, v)| zone_celsius(*v).map(|c| (n.trim_start_matches(r"\_TZ.").to_string(), c)))
-        .max_by(|a, b| a.1.total_cmp(&b.1))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,11 +298,8 @@ mod tests {
 
     #[test]
     fn invalid_thermal_zones_are_ignored() {
-        let z = [(r"\_TZ.THM0", 3231.5), (r"\_TZ.BAD", 0.0), (r"\_TZ.HOT", 9999.0)].map(|(n, x)| (n.to_string(), x));
-        let (n, t) = hottest_zone(&z).unwrap();
-        assert_eq!(n, "THM0");
-        assert!((t - 50.0).abs() < 0.01);
-        assert!(hottest_zone(&z[1..]).is_none());
+        assert!((zone_celsius(3231.5).unwrap() - 50.0).abs() < 0.01);
+        assert_eq!((zone_celsius(0.0), zone_celsius(9999.0)), (None, None));
     }
 
     #[test]
