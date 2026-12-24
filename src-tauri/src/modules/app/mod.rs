@@ -2,7 +2,7 @@
 
 use crate::core::branding::{brand, Brand};
 use crate::core::config::Config;
-use crate::core::rollback::Entry;
+use crate::core::rollback::Listed;
 use crate::core::telemetry::{Point, Snapshot};
 use crate::core::win::{reveal, shell_open};
 use crate::core::{autostart, dialogs, elevation, errlog, restore, ApiError, Ctx, Res};
@@ -215,8 +215,8 @@ pub fn create_restore_point(ctx: &Arc<Ctx>, a: PointArgs) -> Res<restore::Point>
     restore::create(ctx, &a.name)
 }
 
-pub fn changes(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Entry>> {
-    Ok(ctx.rollback.list())
+pub fn changes(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Listed>> {
+    Ok(ctx.rollback.compared())
 }
 
 #[derive(Deserialize)]

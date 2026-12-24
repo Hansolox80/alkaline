@@ -42,7 +42,7 @@ pub enum LimitedBy {
 #[derive(Clone, Debug, Serialize)]
 pub struct Estimate {
     id: &'static str,
-    name: &'static str,
+    name: Text,
     genre: Genre,
     fps: f64,
     /// Likely range.
@@ -82,7 +82,7 @@ fn estimate(g: &Game, m: &Machine, res: Resolution, quality: Quality) -> Estimat
     let lock = g.lock.map_or(f64::INFINITY, f64::from);
     Estimate {
         id: g.id,
-        name: g.name,
+        name: g.title(),
         genre: g.genre,
         fps: free.min(lock).round(),
         low: (free * (1.0 - spread)).min(lock).round(),

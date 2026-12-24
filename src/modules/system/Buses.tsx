@@ -3,7 +3,7 @@ import { Badge, Card, Empty, Note, Page, Resolve, SearchInput, Segmented, Table,
 import { useI18n } from '@/i18n'
 import { byName, fold, num } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
-import type { PciDevice, PcieLink, UsbDevice } from '@/types/ipc'
+import type { LinkState, PciDevice, PcieLink, UsbDevice } from '@/types/ipc'
 
 export const linkText = (l: PcieLink) => `${l.gen}.0 x${l.width}`
 const usbSpeed = (m: number) => (m >= 1000 ? `${num(m / 1000, 1, 0)} Gb/s` : `${num(m, 1, 0)} Mb/s`)
@@ -45,9 +45,9 @@ function Pcie({ list, find }: { list: PciDevice[]; find: string }) {
     const f = fold(find)
     return list
       .filter((d) => fold(`${d.name} ${d.class}`).includes(f))
-      .sort((a, b) => Number(b.narrow) - Number(a.narrow) || b.link.maxWidth - a.link.maxWidth || byName(a.name, b.name))
+      .sort((a, b) => Number(b.state === 'narrow') - Number(a.state === 'narrow') || b.link.maxWidth - a.link.maxWidth || byName(a.name, b.name))
   }, [list, find])
-  const narrow = list.filter((d) => d.narrow)
+  const narrow = list.filter((d) => d.state === 'narrow')
   return (
     <>
       {narrow.length > 0 && (
@@ -84,13 +84,7 @@ function Pcie({ list, find }: { list: PciDevice[]; find: string }) {
                     {d.link.maxGen}.0 x{d.link.maxWidth}
                   </Td>
                   <Td>
-                    {d.narrow ? (
-                      <Badge tone="warn">{t('buses.fewerLanes')}</Badge>
-                    ) : d.slow ? (
-                      <Badge tip={t('buses.powerSavingTip')}>{t('buses.powerSaving')}</Badge>
-                    ) : (
-                      <span className="text-mute">{t('buses.atMax')}</span>
-                    )}
+                    <PcieState state={d.state} />
                   </Td>
                 </Tr>
               ))}
@@ -100,6 +94,20 @@ function Pcie({ list, find }: { list: PciDevice[]; find: string }) {
       </Card>
     </>
   )
+}
+
+function PcieState({ state }: { state: LinkState }) {
+  const { t } = useI18n()
+  switch (state) {
+    case 'narrow':
+      return <Badge tone="warn">{t('buses.fewerLanes')}</Badge>
+    case 'laptop':
+      return <Badge tip={t('buses.laptopTip')}>{t('buses.laptop')}</Badge>
+    case 'saving':
+      return <Badge tip={t('buses.powerSavingTip')}>{t('buses.powerSaving')}</Badge>
+    default:
+      return <span className="text-mute">{t(({ max: 'buses.atMax', shared: 'buses.shared', port: 'buses.port' } as const)[state])}</span>
+  }
 }
 
 function Usb({ list, find }: { list: UsbDevice[]; find: string }) {

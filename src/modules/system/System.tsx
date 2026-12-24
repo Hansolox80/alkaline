@@ -6,6 +6,8 @@ import { useNow } from '@/lib/telemetry'
 import type { SystemInfo, Volume } from '@/types/ipc'
 
 const yes = (v: boolean | null, on = t('common.on'), off = t('common.offState')) => (v === null ? null : v ? on : off)
+/** Maker and model, without repeating the maker when the model already starts with it. */
+export const fullName = (maker: string | null, model: string | null) => (maker && model?.toLowerCase().startsWith(`${maker.toLowerCase()} `) ? model : join(maker, model))
 export const join = (...p: (string | null | undefined)[]) => p.filter(Boolean).join(' ') || null
 
 export default function System() {
@@ -40,7 +42,7 @@ function Content({ d }: { d: SystemInfo }) {
   const board: Row[] = [
     [t('common.maker'), b.boardMaker ?? b.systemMaker],
     [t('system.boardModel'), join(b.boardProduct, b.boardVersion)],
-    ['PC', join(b.systemMaker, b.systemProduct)],
+    ['PC', fullName(b.systemMaker, b.systemProduct)],
     [t('common.type'), b.chassis],
     ['BIOS', join(b.biosVendor, b.biosVersion)],
     [t('system.biosDate'), b.biosDate && isoDate(b.biosDate)],

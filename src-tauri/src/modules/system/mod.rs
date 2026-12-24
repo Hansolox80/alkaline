@@ -8,7 +8,7 @@ use crate::core::providers::{gpu::Adapter, net};
 use crate::core::reg::{self, Hive};
 use crate::core::smbios::{self, Smbios};
 use crate::core::sys::storage::{self, PcieLink, PhysicalDisk, Volume};
-use crate::core::sys::{devices, display, firmware};
+use crate::core::sys::{devices, display, firmware, power};
 use crate::core::win::{boot_time_ms, from_wide, system_dll, uptime_ms};
 use crate::core::wmi::Wmi;
 use crate::core::{Ctx, Res};
@@ -237,10 +237,37 @@ pub struct PciDevice {
     pub class: Text,
     pub location: Option<String>,
     pub link: PcieLink,
-    /// Negotiated width smaller than the device's own.
-    pub narrow: bool,
+    pub state: LinkState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkState {
+    Max,
     /// Current generation lower than the maximum; may be just power saving at idle.
-    pub slow: bool,
+    Saving,
+    /// Fewer lanes than the device supports: worth checking the slot.
+    Narrow,
+    /// Fewer lanes on the graphics card of a laptop: that is how the manufacturer wired it.
+    Laptop,
+    /// Another function of the same device, such as the HDMI audio of the GPU: there is only one link.
+    Shared,
+    /// A port or bridge: the width comes from what is connected to it.
+    Port,
+}
+
+impl LinkState {
+    fn of(l: &PcieLink, bridge: bool, gpu: bool, shared: bool, notebook: bool) -> Self {
+        let narrow = l.width < l.max_width;
+        match () {
+            _ if shared => Self::Shared,
+            _ if bridge && narrow => Self::Port,
+            _ if narrow && gpu && notebook => Self::Laptop,
+            _ if narrow => Self::Narrow,
+            _ if l.gen < l.max_gen => Self::Saving,
+            _ => Self::Max,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -254,6 +281,8 @@ pub fn buses(_: &Arc<Ctx>, _: ()) -> Res<Buses> {
 }
 
 pub fn pcie_devices() -> Vec<PciDevice> {
+    let notebook = static_info().0.is_portable || power::status().has_battery;
+    let mut gpus = vec![];
     let mut v: Vec<PciDevice> = devices::instance_ids(Some("PCI"), None, true)
         .into_iter()
         .filter_map(|id| {
@@ -261,27 +290,44 @@ pub fn pcie_devices() -> Vec<PciDevice> {
             let link = storage::pcie_link(dev)?;
             let d = devices::describe(&id)?;
             let location = devices::prop_str(dev, &DEVPKEY_Device_LocationInfo).map(|l| tidy_location(&l));
-            // Secondary functions (the GPU's HDMI audio, for example) use the same bus as the main one.
-            let main = !location.as_deref().is_some_and(|l| l.contains('.') && !l.ends_with(".0"));
+            if d.class == "Display" {
+                gpus.push(id.clone());
+            }
             Some(PciDevice {
                 name: d.name,
                 class: pci_class(&devices::prop_list(dev, &DEVPKEY_Device_CompatibleIds))
                     .map(Text::from)
                     .unwrap_or_else(|| class_label(&d.class)),
-                narrow: main && link.width < link.max_width,
-                slow: main && link.gen < link.max_gen,
+                state: LinkState::Max,
                 location,
                 link,
                 instance_id: id,
             })
         })
         .collect();
+    let mains: Vec<String> = v
+        .iter()
+        .filter(|d| !d.class.is(BRIDGE))
+        .filter_map(|d| Some(slot(d.location.as_deref()?, true)?.into()))
+        .collect();
+    for d in &mut v {
+        let bridge = d.class.is(BRIDGE);
+        let other = d.location.as_deref().and_then(|l| slot(l, false));
+        let shared = !bridge && other.is_some_and(|s| mains.iter().any(|m| m == s));
+        d.state = LinkState::of(&d.link, bridge, gpus.contains(&d.instance_id), shared, notebook);
+    }
     // Devices before the bridges and ports of the chipset.
     v.sort_by_key(|d| (d.class.is(BRIDGE), d.name.to_lowercase()));
     v
 }
 
 const BRIDGE: Key = Key::class_bridge;
+
+/// "1:0.1" -> "1:0", either for the main function (0) or for the others.
+fn slot(location: &str, main: bool) -> Option<&str> {
+    let (slot, function) = location.rsplit_once('.')?;
+    ((function == "0") == main).then_some(slot)
+}
 
 /// Function of the device from the PCI class code ("PCI\\CC_0403"), which doesn't depend on the installed driver.
 fn pci_class(compatible: &[String]) -> Option<Key> {
@@ -323,16 +369,8 @@ fn tidy_location(l: &str) -> String {
 
 /// Raw value used by modules that need the model of the motherboard.
 pub fn board_name(s: &Smbios) -> String {
-    let j = |a: &Option<String>, b: &Option<String>| {
-        let v: Vec<&str> = [a, b].into_iter().filter_map(|x| x.as_deref()).collect();
-        v.join(" ")
-    };
-    let b = j(&s.board_maker, &s.board_product);
-    if b.is_empty() {
-        j(&s.system_maker, &s.system_product)
-    } else {
-        b
-    }
+    let board = smbios::full_name(&s.board_maker, &s.board_product);
+    board.or_else(|| smbios::full_name(&s.system_maker, &s.system_product)).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -360,6 +398,23 @@ mod tests {
         assert_eq!(tidy_location("PCI bus 1, device 0, function 0"), "1:0.0");
         assert_eq!(tidy_location("PCI-Bus 3, Gerät 0, Funktion 1"), "3:0.1");
         assert_eq!(tidy_location("Internal slot"), "Internal slot");
+    }
+
+    #[test]
+    fn state_of_each_pcie_link() {
+        let l = |gen, width| PcieLink { gen, width, max_gen: 4, max_width: 16 };
+        let of = |l: PcieLink, bridge, gpu, notebook| LinkState::of(&l, bridge, gpu, false, notebook);
+        assert_eq!(of(l(4, 16), false, true, false), LinkState::Max);
+        assert_eq!(of(l(1, 16), false, true, false), LinkState::Saving);
+        assert_eq!(of(l(4, 8), false, true, false), LinkState::Narrow);
+        // The same answer as the audit: on a laptop nobody can move the card to another slot.
+        assert_eq!(of(l(1, 8), false, true, true), LinkState::Laptop);
+        assert_eq!(of(l(4, 8), false, false, true), LinkState::Narrow);
+        assert_eq!(of(l(4, 8), true, false, false), LinkState::Port);
+        assert_eq!(LinkState::of(&l(4, 8), false, false, true, true), LinkState::Shared);
+        assert_eq!((slot("1:0.0", true), slot("1:0.1", true)), (Some("1:0"), None));
+        assert_eq!((slot("1:0.1", false), slot("1:0.0", false)), (Some("1:0"), None));
+        assert_eq!(slot("Internal slot", false), None);
     }
 
     #[test]

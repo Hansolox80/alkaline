@@ -213,6 +213,8 @@ export interface ChangeEntry {
   status: 'pending' | 'applied' | 'reverted'
   revertedTs: number | null
   needsReboot: boolean
+  /** Windows has another value now: something outside alkaline changed it afterwards. */
+  drifted: boolean
 }
 
 /* ───────────── Overview ───────────── */
@@ -469,9 +471,11 @@ export interface PciDevice {
   class: string
   location: string | null
   link: PcieLink
-  narrow: boolean
-  slow: boolean
+  state: LinkState
 }
+
+/** `shared` = another function of the same device; `port` = the width comes from what is connected. */
+export type LinkState = 'max' | 'saving' | 'narrow' | 'laptop' | 'shared' | 'port'
 
 export interface UsbDevice {
   instanceId: string | null

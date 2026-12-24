@@ -21,6 +21,12 @@ describe('dictionaries', () => {
     expect(wrong).toEqual([])
   })
 
+  it('write the unit next to a value in both languages or in neither', () => {
+    // Values that already carry their unit would show "95 °C °C".
+    const units = (s: string) => (s.match(/\} ?(°[CF]|%|[MG]Hz|[KMG]B|W\b|ms\b|FPS\b)/g) ?? []).map((u) => u.replace(/[} ]/g, '')).sort().join()
+    expect(keys.filter((k) => units(english[k]) !== units(portuguese[k]))).toEqual([])
+  })
+
   it('have no empty text, double space or broken placeholder', () => {
     for (const [name, dictionary] of Object.entries({ en: english, 'pt-BR': portuguese })) {
       const wrong = keys.filter((k) => {

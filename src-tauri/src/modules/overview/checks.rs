@@ -197,8 +197,12 @@ pub fn tweak(t: Tweak, on: Res<bool>) -> Vec<Finding> {
         // A feature missing from the hardware isn't a problem to fix.
         Err(_) => vec![],
         Result::Ok(true) => {
-            let s = if t == Tweak::DisableGameDvr { Key::state_off } else { Key::state_on };
-            vec![Finding::new(id, Ok, short, s).why(t.detail())]
+            // The audit only looks at continuous capture: recording on demand may well still be available.
+            let (s, why) = match t {
+                Tweak::DisableGameDvr => (Key::state_off, Key::audit_dvr),
+                _ => (Key::state_on, t.detail()),
+            };
+            vec![Finding::new(id, Ok, short, s).why(why)]
         }
         Result::Ok(false) => {
             let (title, label) = if t == Tweak::DisableGameDvr {

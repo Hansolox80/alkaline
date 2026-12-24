@@ -487,6 +487,7 @@ super::translation! {
     display_refused = "O monitor recusou {w}×{h} a {hz} Hz";
     display_failed = "O Windows não aplicou o modo de vídeo (código {code})";
     display_built_in = "Tela integrada";
+    display_rate = "{name} a {hz} Hz";
 
     drivers_asking = "Consultando a {site}";
     drivers_amd_retired = "A AMD não lança mais versões para esta placa. A última foi a 22.6.1, de 2022.";
@@ -520,6 +521,7 @@ super::translation! {
     estimate_bad_key = "A chave da API contém caracteres inválidos.";
     estimate_not_json = "O HowManyFPS devolveu uma resposta que não é JSON.";
     estimate_no_data = "O HowManyFPS não tem dados para esta combinação.";
+    estimate_minecraft = "Minecraft (Java, sem shaders)";
 
     etw_what = "Leitura de eventos do Windows";
 

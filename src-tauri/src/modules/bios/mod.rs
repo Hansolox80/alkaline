@@ -57,14 +57,9 @@ pub fn info(ctx: &Arc<Ctx>, _: ()) -> Res<Info> {
     let (s, c) = S.get_or_init(|| (smbios::read(), cpuinfo::read()));
     let notebook = s.is_portable || power::status().has_battery;
     let adapters = ctx.hub.gpus.lock().adapters.clone();
-    let join = |a: &Option<String>, b: &Option<String>| match (a, b) {
-        (Some(a), Some(b)) if b.starts_with(a.as_str()) => Some(b.clone()),
-        (Some(a), Some(b)) => Some(format!("{a} {b}")),
-        (a, b) => a.clone().or_else(|| b.clone()),
-    };
     Ok(Info {
-        system: join(&s.system_maker, &s.system_product),
-        board: join(&s.board_maker, &s.board_product),
+        system: smbios::full_name(&s.system_maker, &s.system_product),
+        board: smbios::full_name(&s.board_maker, &s.board_product),
         version: s.bios_version.clone(),
         date: s.bios_date.clone(),
         notebook,

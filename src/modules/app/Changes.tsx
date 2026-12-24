@@ -118,6 +118,11 @@ export default function Changes() {
                             {t('restore.incomplete')}
                           </Badge>
                         )}
+                        {c.drifted && (
+                          <Badge tone="warn" tip={t('restore.driftedTip')}>
+                            {t('restore.drifted')}
+                          </Badge>
+                        )}
                         <Button size="sm" icon={Undo2} busy={busy === c.id} disabled={busy !== null} onClick={() => void revert(c)}>
                           {t('restore.undo')}
                         </Button>

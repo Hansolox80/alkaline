@@ -252,12 +252,14 @@ impl Text {
         Self::Joined(out)
     }
 
-    /// A name that came from alkaline goes back to being a message, whatever the language it was written in. A name
-    /// that the person typed stays as it is.
+    /// A text that came from alkaline goes back to being a message, whatever the language it was written in. What the
+    /// person typed stays as it is. The first key that fits counts.
     pub fn recognize(self, ours: &[Key]) -> Self {
         let Self::Plain(s) = &self else { return self };
-        let same = |k: &&Key| [Lang::En, Lang::PtBr].iter().any(|l| k.text(*l) == s);
-        ours.iter().find(same).map_or(self.clone(), |k| Self::from(*k))
+        let read = |k: &Key| {
+            [Lang::En, Lang::PtBr].iter().find_map(|l| Some(Self::Message(*k, values(k.text(*l), k.args(), s)?)))
+        };
+        ours.iter().find_map(read).unwrap_or(self)
     }
 
     /// Is this the message `key`, whatever its values?
@@ -348,6 +350,26 @@ fn fill(f: &mut fmt::Formatter<'_>, text: &str, names: &[&str], args: &[Arg]) ->
         rest = after;
     }
     f.write_str(rest)
+}
+
+/// The opposite of [`fill`]: takes the values back out of a text that was already written.
+fn values(template: &str, names: &[&str], written: &str) -> Option<Vec<Arg>> {
+    let mut found = vec![None; names.len()];
+    let (start, mut rest) = template.split_once('{').unwrap_or((template, ""));
+    let mut written = written.strip_prefix(start)?;
+    while !rest.is_empty() {
+        let (slot, after) = rest.split_once('}')?;
+        let (next, tail) = after.split_once('{').unwrap_or((after, ""));
+        let end = if tail.is_empty() { written.strip_suffix(next)?.len() } else { written.find(next)? };
+        let at = names.iter().position(|n| *n == slot)?;
+        found[at] = Some(Arg::Text(Text::plain(&written[..end])));
+        written = &written[end + next.len()..];
+        rest = tail;
+    }
+    if !written.is_empty() || found.iter().flatten().any(|a| a.to_string().is_empty()) {
+        return None;
+    }
+    found.into_iter().collect()
 }
 
 #[derive(Serialize)]

@@ -156,7 +156,36 @@ impl Change {
         }
     }
 
+    /// Is the value that alkaline wrote still there? `None` when checking would wake up a sleeping graphics card or
+    /// there is nothing to compare.
+    fn holds(&self) -> Option<bool> {
+        match self {
+            Self::Registry { hive, path, name, after, .. } => Some(reg::read(*hive, path, name).ok()? == *after),
+            Self::PowerScheme { after, .. } => Some(power::active().ok()? == *after),
+            Self::PowerSetting { scheme, subgroup, setting, after, .. } => {
+                Some(power::read_setting(scheme, subgroup, setting).ok()? == *after)
+            }
+            Self::Mouse { after, .. } => Some(mouse::get().ok()? == *after),
+            Self::DisplayMode { device, after, .. } => Some(display::current_mode(device).ok()? == *after),
+            Self::ScheduledTask { path, after, .. } => Some(tasks::is_enabled(path).ok()? == *after),
+            // Windows rewrites the XML in its own way: only whether the task exists can be compared.
+            Self::TaskDefinition { path, after, .. } => Some(tasks::definition(path).is_some() == after.is_some()),
+            Self::Device { .. } | Self::GpuLimit { .. } | Self::Firewall { .. } => None,
+        }
+    }
+
+    /// A test only writes to the Registry of its own process: anything else would reach the Windows of whoever runs it.
+    #[cfg(test)]
+    fn only_in_memory(&self) -> Res<()> {
+        match self {
+            Self::Registry { hive: Hive::Hkcu, .. } => Ok(()),
+            _ => Err(ApiError::new(Text::plain(format!("a test tried to change Windows: {self:?}")))),
+        }
+    }
+
     fn apply(&self) -> Res<()> {
+        #[cfg(test)]
+        self.only_in_memory()?;
         match self {
             Self::Registry { hive, path, name, after, .. } => set_reg(*hive, path, name, after),
             Self::PowerScheme { after, .. } => power::set_active(after),
@@ -177,6 +206,8 @@ impl Change {
     }
 
     fn revert(&self) -> Res<()> {
+        #[cfg(test)]
+        self.only_in_memory()?;
         match self {
             Self::Registry { hive, path, name, before, .. } => set_reg(*hive, path, name, before),
             Self::PowerScheme { before, after } => {
@@ -260,6 +291,41 @@ impl Entry {
     }
 }
 
+/// An entry as the Restore screen shows it.
+#[derive(Clone, Debug, Serialize)]
+pub struct Listed {
+    #[serde(flatten)]
+    pub entry: Entry,
+    /// Still not undone, but Windows has another value now: the person or another program changed it afterwards.
+    pub drifted: bool,
+}
+
+/// Titles of the changes. Versions before the English one saved the words instead of the message.
+const TITLES: &[Key] = &[
+    Key::tweak_high_performance,
+    Key::tweak_game_mode,
+    Key::tweak_game_dvr,
+    Key::tweak_hags,
+    Key::tweak_windowed,
+    Key::tweak_mouse,
+    Key::autostart_off,
+    Key::autostart_on,
+    Key::restore_allow,
+    Key::remote_firewall,
+    // The ones with values come last, and "doesn't start" before "starts": in Portuguese one text contains the other.
+    Key::startup_off,
+    Key::startup_on,
+    Key::eco_cpu,
+    Key::eco_gpu,
+    Key::profile_plan_title,
+    Key::profile_gpu_title,
+    Key::tuning_factory,
+    Key::tuning_limited,
+    Key::usb_removed,
+    Key::usb_freed,
+    Key::display_rate,
+];
+
 #[derive(Default, Serialize, Deserialize)]
 struct History {
     version: u32,
@@ -286,7 +352,10 @@ impl Rollback {
                 Ok(h) => {
                     data = h;
                     // Written in the language of the time; two changes to the same target have to match.
-                    data.entries.iter_mut().for_each(|e| e.target = e.change.target());
+                    for e in &mut data.entries {
+                        e.target = e.change.target();
+                        e.title = std::mem::take(&mut e.title).recognize(TITLES);
+                    }
                 }
                 // An unreadable history may still hold original values: keeps a copy instead of overwriting it.
                 Err(_) => {
@@ -381,6 +450,23 @@ impl Rollback {
         let mut v = self.data.lock().entries.clone();
         v.reverse();
         v
+    }
+
+    /// The history compared with what Windows has now. Only the newest change of each target can be compared: the
+    /// older ones were already replaced by it.
+    pub fn compared(&self) -> Vec<Listed> {
+        let mut seen: Vec<Text> = vec![];
+        self.list()
+            .into_iter()
+            .map(|entry| {
+                let newest = entry.is_active() && !seen.contains(&entry.target);
+                if newest {
+                    seen.push(entry.target.clone());
+                }
+                let drifted = newest && entry.status == Status::Applied && entry.change.holds() == Some(false);
+                Listed { entry, drifted }
+            })
+            .collect()
     }
 
     pub fn active_count(&self) -> usize {
@@ -559,9 +645,83 @@ mod tests {
         let (rb, _) = engine("rb4");
         reg::write(Hive::Hkcu, K, "w", &RegValue::Dword(1)).unwrap();
         assert!(rb.apply("t", "w", change("w", set(1))).unwrap().is_none());
-        let bad = Change::PowerScheme { before: power::BALANCED.into(), after: "invalid".into() };
+        let bad = Change::PowerScheme { before: power::BALANCED.into(), after: power::HIGH_PERFORMANCE.into() };
         assert!(rb.apply("t", "bad", bad).is_err());
         assert!(rb.list().is_empty());
+    }
+
+    #[test]
+    fn a_test_cannot_reach_the_real_windows() {
+        let plan = power::active().ok();
+        let after = [4, 8, 1];
+        let all = [
+            Change::PowerScheme { before: power::BALANCED.into(), after: power::POWER_SAVER.into() },
+            Change::Mouse { before: after, after },
+            Change::ScheduledTask { path: r"\alkaline-test".into(), before: false, after: true },
+            Change::Registry {
+                hive: Hive::Hklm,
+                path: K.into(),
+                name: "x".into(),
+                before: None,
+                after: Some(RegValue::Dword(1)),
+            },
+        ];
+        for c in all {
+            assert!(c.apply().is_err() && c.revert().is_err(), "{c:?}");
+        }
+        assert_eq!(power::active().ok(), plan);
+    }
+
+    #[test]
+    fn notices_a_value_changed_outside_the_app() {
+        let (rb, _) = engine("rb-drift");
+        reg::write(Hive::Hkcu, K, "drift", &RegValue::Dword(0)).unwrap();
+        for v in [1, 2] {
+            rb.apply("t", "drift", change("drift", set(v))).unwrap();
+        }
+        let drifted = || rb.compared().iter().map(|l| l.drifted).collect::<Vec<_>>();
+        assert_eq!(drifted(), [false, false], "the older layer was replaced by alkaline itself");
+        reg::write(Hive::Hkcu, K, "drift", &RegValue::Dword(7)).unwrap();
+        assert_eq!(drifted(), [true, false]);
+        reg::delete_value(Hive::Hkcu, K, "drift").unwrap();
+        assert_eq!(drifted(), [true, false], "deleting the value also counts");
+        rb.revert_all(None);
+        assert_eq!(drifted(), [false, false]);
+        assert_eq!(reg::read_u32(Hive::Hkcu, K, "drift"), Some(0));
+    }
+
+    #[test]
+    fn titles_written_in_portuguese_follow_the_language() {
+        use crate::i18n::{with, Lang, TempUnit};
+        let p = Paths::at(temp_dir("rb-old"));
+        let old = [
+            ("Modo de Jogo", "Game Mode"),
+            ("Otimizações para jogos em janela", "Optimizations for windowed games"),
+            ("Não abrir o alkaline com o Windows", "Don't open alkaline with Windows"),
+            ("Steam não inicia com o Windows", "Steam doesn't start with Windows"),
+            ("Steam inicia com o Windows", "Steam starts with Windows"),
+            ("Modo Eco: CPU até 80%", "Eco Mode: CPU up to 80%"),
+            ("Modo Eco: RTX 3060 até 60 W", "Eco Mode: RTX 3060 up to 60 W"),
+            ("DELL S2721 a 165 Hz", "DELL S2721 at 165 Hz"),
+            ("Something else", "Something else"),
+        ];
+        let entries: Vec<_> = old
+            .iter()
+            .enumerate()
+            .map(|(i, (title, _))| {
+                let change = serde_json::to_value(change("old", set(i as u32 + 1))).unwrap();
+                serde_json::json!({
+                    "id": i, "ts": 0, "module": "t", "title": title, "target": "x", "status": "applied",
+                    "revertedTs": null, "change": change,
+                })
+            })
+            .collect();
+        let file = serde_json::json!({ "version": 1, "entries": entries });
+        std::fs::write(p.file("rollback_history.json"), file.to_string()).unwrap();
+        let rb = Rollback::load(&p);
+        let titles = || rb.list().iter().rev().map(|e| e.title.to_string()).collect::<Vec<_>>();
+        assert_eq!(titles(), old.map(|(_, en)| en));
+        assert_eq!(with(Lang::PtBr, TempUnit::C, titles), old.map(|(pt, _)| pt));
     }
 
     #[test]

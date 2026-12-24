@@ -487,6 +487,7 @@ super::messages! {
     display_refused(w, h, hz) = "The monitor refused {w}×{h} at {hz} Hz";
     display_failed(code) = "Windows didn't apply the display mode (code {code})";
     display_built_in() = "Built-in display";
+    display_rate(name, hz) = "{name} at {hz} Hz";
 
     drivers_asking(site) = "Asking {site}";
     drivers_amd_retired() = "AMD no longer releases versions for this card. The last one was 22.6.1, from 2022.";
@@ -520,6 +521,7 @@ super::messages! {
     estimate_bad_key() = "The API key contains invalid characters.";
     estimate_not_json() = "HowManyFPS returned an answer that isn't JSON.";
     estimate_no_data() = "HowManyFPS has no data for this combination.";
+    estimate_minecraft() = "Minecraft (Java, no shaders)";
 
     etw_what() = "Reading Windows events";
 

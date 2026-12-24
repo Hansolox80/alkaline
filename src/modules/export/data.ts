@@ -2,7 +2,7 @@ import { t } from '@/i18n'
 import { dateTime, diskSize, driverDate, duration, hertz, isoDate, mem, num, temp, watts } from '@/lib/format'
 import { degrees, tempUnit } from '@/lib/units'
 import { HEALTH } from '@/modules/disks/Disks'
-import { busLabel } from '@/modules/system/System'
+import { busLabel, fullName } from '@/modules/system/System'
 import type { Report, Section, SensorValue } from '@/types/ipc'
 
 export const ok = <T extends object>(s: Section<T>): T | null => ('error' in s ? null : s)
@@ -47,7 +47,7 @@ export function blocks(r: Report): Block[] {
         ['Windows', t('export.osLine', { name: s.os.name, version: s.os.version ?? '', build: s.os.build })],
         [t('system.pcName'), s.os.hostname],
         [t('system.uptime'), duration(s.os.uptimeMs)],
-        [t('export.board'), [s.smbios.boardMaker, s.smbios.boardProduct].filter(Boolean).join(' ')],
+        [t('export.board'), fullName(s.smbios.boardMaker, s.smbios.boardProduct)],
         ['BIOS', [s.smbios.biosVersion, s.smbios.biosDate && t('export.driverFrom', { date: isoDate(s.smbios.biosDate) })].filter(Boolean).join(' ')],
         [t('system.cpu'), s.cpu.name],
         [t('system.cores'), `${chip.cores} / ${chip.threads}`],

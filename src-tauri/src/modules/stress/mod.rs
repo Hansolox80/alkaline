@@ -37,6 +37,9 @@ const GPU_LOST: Duration = Duration::from_secs(6);
 const GPU_WAKE: Duration = Duration::from_secs(12);
 /// The clock takes a few seconds to settle under load.
 const SETTLE: Duration = Duration::from_secs(5);
+/// Power is an average of the last second and the telemetry has its own pace: the first readings still carry what the PC
+/// was doing before, such as a 3D benchmark that has just finished.
+const LEFTOVER: Duration = Duration::from_secs(3);
 const MAX_POINTS: usize = 600;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -521,8 +524,10 @@ fn note(x: &mut State, s: &Snapshot, t: Duration, a: &StartArgs) {
     max(&mut p.cpu_temp, s.cpu.temp.get());
     max(&mut p.gpu_temp, g.and_then(|g| g.temp.get()));
     max(&mut p.gpu_hotspot, g.and_then(|g| g.hotspot.get()));
-    max(&mut p.cpu_w, s.cpu.power_w.get());
-    max(&mut p.gpu_w, g.and_then(|g| g.power_w.get()));
+    if t >= LEFTOVER {
+        max(&mut p.cpu_w, s.cpu.power_w.get());
+        max(&mut p.gpu_w, g.and_then(|g| g.power_w.get()));
+    }
     if t < SETTLE {
         return;
     }

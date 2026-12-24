@@ -258,6 +258,18 @@ fn dimm(t: &Table) -> Dimm {
     }
 }
 
+/// Maker and model, without repeating the maker when the model already starts with it ("Alienware m15 R6").
+pub fn full_name(maker: &Option<String>, model: &Option<String>) -> Option<String> {
+    match (maker, model) {
+        (Some(a), Some(b)) => {
+            let repeated = b.get(..a.len()).is_some_and(|s| s.eq_ignore_ascii_case(a))
+                && !b[a.len()..].starts_with(char::is_alphanumeric);
+            Some(if repeated { b.clone() } else { format!("{a} {b}") })
+        }
+        (a, b) => a.clone().or_else(|| b.clone()),
+    }
+}
+
 /// Some module manufacturers write the JEDEC code instead of the name.
 fn maker(m: &str) -> String {
     let code = m.trim_start_matches("0x").to_uppercase();
@@ -424,6 +436,19 @@ pub(crate) mod tests {
         r.extend((d.len() as u32).to_le_bytes());
         r.extend(d);
         r
+    }
+
+    #[test]
+    fn the_maker_is_not_repeated() {
+        let n = |a: &str, b: &str| {
+            let o = |s: &str| (!s.is_empty()).then(|| s.to_string());
+            full_name(&o(a), &o(b)).unwrap_or_default()
+        };
+        assert_eq!(n("Alienware", "Alienware m15 R6"), "Alienware m15 R6");
+        assert_eq!(n("ASUS", "Asus PRIME B550"), "Asus PRIME B550");
+        assert_eq!(n("Dell Inc.", "XPS 15"), "Dell Inc. XPS 15");
+        assert_eq!(n("HP", "HPE Server"), "HP HPE Server");
+        assert_eq!((n("", "X570"), n("MSI", ""), n("", "")), ("X570".into(), "MSI".into(), String::new()));
     }
 
     #[test]

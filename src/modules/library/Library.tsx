@@ -90,7 +90,7 @@ export default function LibraryPage() {
               <Card>
                 <div className="mb-4 flex flex-wrap items-center gap-3">
                   <SearchInput className="w-56" value={text} onChange={setText} placeholder={t('estimate.search')} />
-                  {stores.length > 1 && <Segmented label={t('library.store')} value={store} onChange={setStore} options={[{ value: 'all' as const, label: t('library.allStores') }, ...stores.map((s) => ({ value: s, label: STORES[s] }))]} />}
+                  {stores.length > 1 && <Segmented className="max-w-full flex-wrap" label={t('library.store')} value={store} onChange={setStore} options={[{ value: 'all' as const, label: t('library.allStores') }, ...stores.map((s) => ({ value: s, label: STORES[s] }))]} />}
                 </div>
                 <Table className="max-h-[calc(100vh-330px)] min-h-[260px]">
                   <thead>

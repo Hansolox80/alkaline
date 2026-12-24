@@ -175,7 +175,7 @@ pub fn apply_fix(ctx: &Arc<Ctx>, module: &str, target: &str) -> Res<Fixed> {
         "display" => {
             let m = display::monitors().into_iter().find(|m| m.device == arg).ok_or_else(bad)?;
             let mode = display::Mode { hz: m.max_hz, ..m.current };
-            let title = format!("{} a {} Hz", m.name, m.max_hz);
+            let title = msg::display_rate(&m.name, m.max_hz);
             let id = ctx.rollback.apply(module, &title, Change::display(arg, mode)?)?;
             Fixed { changed: id.is_some() as usize, needs_reboot: false }
         }

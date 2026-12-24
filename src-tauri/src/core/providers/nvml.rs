@@ -40,6 +40,19 @@ struct Memory {
     used: c_ulonglong,
 }
 
+/// Same reading with what the driver reserves for itself apart; in the first version it counts as used.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Memory2 {
+    version: c_uint,
+    total: c_ulonglong,
+    reserved: c_ulonglong,
+    free: c_ulonglong,
+    used: c_ulonglong,
+}
+
+const MEMORY2: c_uint = std::mem::size_of::<Memory2>() as c_uint | 2 << 24;
+
 /// Declares the table of optional functions: an old driver without one symbol only loses that feature.
 macro_rules! table {
     ($( $field:ident : $sym:literal => fn($($a:ty),*) ),* $(,)?) => {
@@ -81,6 +94,7 @@ table! {
     lock_clocks: "nvmlDeviceSetGpuLockedClocks" => fn(Dev, c_uint, c_uint),
     unlock_clocks: "nvmlDeviceResetGpuLockedClocks" => fn(Dev),
     memory: "nvmlDeviceGetMemoryInfo" => fn(Dev, *mut Memory),
+    memory2: "nvmlDeviceGetMemoryInfo_v2" => fn(Dev, *mut Memory2),
     bar1: "nvmlDeviceGetBAR1MemoryInfo" => fn(Dev, *mut Memory),
     reasons: "nvmlDeviceGetCurrentClocksThrottleReasons" => fn(Dev, *mut c_ulonglong),
     pcie_gen: "nvmlDeviceGetCurrPcieLinkGeneration" => fn(Dev, *mut c_uint),
@@ -328,11 +342,18 @@ impl Nvml {
         Ok((d.0, f))
     }
 
-    /// (used, total) in bytes.
+    /// (used, total) in bytes. Old drivers, before the 510, also count what they reserve as used.
     pub fn memory(&self, i: usize) -> Option<(f64, f64)> {
+        let d = self.devices.get(i)?.0;
+        if let Some(f) = self.f.memory2.as_ref() {
+            let mut m = Memory2 { version: MEMORY2, ..Default::default() };
+            if unsafe { f(d, &mut m) } == OK && m.total > 0 {
+                return Some((m.used as f64, m.total as f64));
+            }
+        }
         let mut m = Memory::default();
         let f = self.f.memory.as_ref()?;
-        (unsafe { f(self.devices.get(i)?.0, &mut m) } == OK).then_some((m.used as f64, m.total as f64))
+        (unsafe { f(d, &mut m) } == OK).then_some((m.used as f64, m.total as f64))
     }
 
     /// Size of the BAR1 window in bytes. With Resizable BAR active it covers the whole VRAM.

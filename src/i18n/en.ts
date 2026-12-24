@@ -747,6 +747,10 @@ export const en = {
   'buses.id': 'ID',
   'buses.below': 'Below what it supports',
   'buses.normal': 'Normal',
+  'buses.laptop': 'Normal on this laptop',
+  'buses.laptopTip': 'The manufacturer wires the card with fewer lanes than the chip supports. There is nothing to adjust.',
+  'buses.shared': 'Same link as the card',
+  'buses.port': 'Set by the connected device',
 
   'cleaner.shaders': 'Shader caches',
   'cleaner.shadersHint': 'Graphics effects already compiled. Cleaning helps when a game has visual glitches or stutters after a driver change.',
@@ -1876,6 +1880,8 @@ export const en = {
   'restore.noPoints': 'No restore point stored.',
   'restore.noName': 'No name',
   'restore.noDate': 'Date not reported',
+  'restore.drifted': 'Changed outside alkaline',
+  'restore.driftedTip': 'Windows has another value now: you or another program changed it after alkaline did. Undoing still brings back the original value.',
 
   'rgb.fixed': 'Solid color',
   'rgb.breathing': 'Breathing',

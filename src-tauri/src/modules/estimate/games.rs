@@ -11,6 +11,7 @@
 //!
 //! * `vram`: video memory that Ultra asks for, in GB, at the three resolutions.
 
+use crate::i18n::{msg, Text};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -35,6 +36,16 @@ pub struct Game {
     pub vram: [f32; 3],
     /// FPS cap imposed by the game itself.
     pub lock: Option<u16>,
+}
+
+impl Game {
+    /// Names are the same in every language, except the one that explains how the game was measured.
+    pub fn title(&self) -> Text {
+        match self.id {
+            "minecraft" => msg::estimate_minecraft(),
+            _ => Text::plain(self.name),
+        }
+    }
 }
 
 type Spec = (&'static str, &'static str, [f32; 3], f32, [f32; 3], [f32; 3], Option<u16>);

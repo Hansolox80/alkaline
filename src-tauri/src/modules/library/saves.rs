@@ -153,7 +153,8 @@ fn steam_cloud(steam: &Path, app: &str, install: &Path, h: &Homes) -> Vec<PathBu
                 let file = Path::new(name);
                 let safe = file.components().all(|c| matches!(c, std::path::Component::Normal(_)));
                 if let (Some(b), true) = (base, safe) {
-                    let p = b.join(file);
+                    // Steam writes "/" and Windows shows "\\": rebuilt from the parts, the path has only one of them.
+                    let p: PathBuf = b.join(file).components().collect();
                     // A loose file directly in Documents doesn't identify a saves folder.
                     if let Some(parent) = p.parent().filter(|d| *d != b && p.exists()) {
                         if !out.contains(&parent.to_path_buf()) {
@@ -513,6 +514,7 @@ mod tests {
         let l = find(&g, &pc.homes);
         assert_eq!(l.len(), 1, "{l:?}");
         assert!(l[0].path.ends_with(r"Roaming\Studio\Slot1") && l[0].source == CLOUD);
+        assert!(!l[0].path.to_string_lossy().contains('/'), "{:?}", l[0].path);
         std::fs::remove_dir_all(pc.root).unwrap();
     }
 
