@@ -2,7 +2,8 @@
   Tests the installer on the validation PC and leaves Windows as it was.
     powershell -ExecutionPolicy Bypass -File scripts\hw\installer.ps1 -Setup release\alkaline-1.0.0-setup.exe -AllowChanges [-Out folder] [-Quiet]
   Installing creates shortcuts and an entry in the list of programs, so it takes -AllowChanges and the go-ahead of the owner of the PC.
-  The data of the app stays in the output folder: the person's own data isn't touched. With -Quiet, no window shows up.
+  The data of the app stays in the output folder: the person's own data isn't touched, apart from
+  the cache of the interface (%LOCALAPPDATA%\app.alkaline.desktop), which every copy of the app shares. With -Quiet, no window shows up.
 #>
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Setup, [string]$Out = "$env:TEMP\alkaline-val\installer", [switch]$Quiet, [switch]$AllowChanges)

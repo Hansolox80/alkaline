@@ -1,8 +1,9 @@
 // Full Mode: checks on the validation PC what only works as Administrator.
-//   node scripts/hw/admin.mjs <alkaline.exe> <frames.exe> [output folder] [--allow-changes]     in an Administrator terminal
+//   node scripts/hw/admin.mjs <alkaline.exe> <frames.exe> [output folder] [--allow-changes] [--only=fps]     in an Administrator terminal
 // `frames.exe` comes from `cargo build --release --example frames`.
 // With --allow-changes and the go-ahead of the owner of the PC, four changes, all undone and checked here: the limit of each GPU, one fan at a time at 100% for 6 s, HAGS in the
 // Registry (which would only take effect after a restart) and Eco Mode.
+// --only=<part> runs a single part: sensors, disks, history, events, fps, gpu, fans or changes.
 // It talks to the app through standard input and output: no port is open while the app runs as Admin.
 import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, rmSync, writeFileSync, writeSync } from 'node:fs'
@@ -12,6 +13,7 @@ import { createInterface } from 'node:readline'
 const words = process.argv.slice(2)
 const [exe, frames, out = 'alkaline-admin'] = words.filter((w) => !w.startsWith('--'))
 const allowed = words.includes('--allow-changes')
+const only = words.find((w) => w.startsWith('--only='))?.slice(7)
 const dir = resolve(out)
 const DATA = join(dir, 'data')
 const REPORT = join(dir, 'report.txt')
@@ -156,6 +158,7 @@ async function events() {
 
 async function fps() {
   log('\n== FPS meter')
+  console.log('Click on the small window that opens and leave it in front for about 20 seconds.')
   const p = spawn(resolve(frames), ['144', '16'], { stdio: ['ignore', 'pipe', 'inherit'] })
   let text = ''
   p.stdout.on('data', (d) => (text += d))
@@ -176,7 +179,8 @@ async function fps() {
   const real = text ? JSON.parse(text) : null
   log('delivered by the program:', real, '| measured:', last && { fps: +last.fps.toFixed(2), low1: last.low1 && +last.low1.toFixed(2) })
   log('verdict:', verdict?.verdict, verdict?.text)
-  if (!real || !last) fail('the meter did not see the test program')
+  if (real && real.front < 0.9) fail(`the test window was in front only ${Math.round(real.front * 100)}% of the time: click on it when it opens. This says nothing about the meter`)
+  else if (!real || !last) fail('the meter did not see the test program')
   else if (!near(last.fps, real.fps, real.fps * 0.05) || !near(last.low1 ?? 0, real.low1, real.low1 * 0.15)) fail('the measured FPS differs from the delivered one')
   await read('overlay.set', { on: false })
 }
@@ -285,6 +289,7 @@ try {
   log('version', info.brand.version, '|', new Date().toISOString())
   if (!allowed) log('skipped: the GPU limit, the fans and the Windows tweaks change the PC (--allow-changes)')
   for (const part of [sensors, disks, history, events, fps, ...(allowed ? [gpu, fans, changes] : [])]) {
+    if (only && part.name !== only) continue
     const t = performance.now()
     await part().catch((e) => fail(e.stack ?? String(e)))
     log(`(${((performance.now() - t) / 1000).toFixed(0)} s)`)

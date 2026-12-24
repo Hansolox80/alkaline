@@ -4,7 +4,8 @@
 //!
 //! A window with a known frame rate, for the FPS meter. One frame in every 50 takes four times longer, so that the 1%
 //! low also has a known value. At the end, it writes in JSON what it delivered, calculated the way the meter
-//! calculates.
+//! calculates, and how much of the time its window was in front: the meter only follows the program in front.
+//! Windows doesn't always let a program put itself there, so it waits up to 30 s for somebody to click on it.
 //!
 //! cargo run --release --example frames -- load [seconds]
 //!
@@ -25,14 +26,22 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, PeekMessageW, RegisterClassW, SetForegroundWindow, MSG,
-    PM_REMOVE, WINDOW_EX_STYLE, WNDCLASSW, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, PeekMessageW, RegisterClassW,
+    SetForegroundWindow, MSG, PM_REMOVE, WNDCLASSW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 
 const SLOW_EVERY: usize = 50;
+const PATIENCE: Duration = Duration::from_secs(30);
 
 unsafe extern "system" fn window(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     DefWindowProcW(h, m, w, l)
+}
+
+unsafe fn pump() {
+    let mut m = MSG::default();
+    while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+        DispatchMessageW(&m);
+    }
 }
 
 /// Precise wait: sleeps until close to the time and spins at the end.
@@ -113,10 +122,10 @@ fn main() -> Result<()> {
             ..Default::default()
         };
         RegisterClassW(&c);
-        let title = w!("alkaline: FPS meter test");
+        let title = w!("alkaline: click on this window (FPS meter test)");
         let style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
         let h = CreateWindowExW(
-            WINDOW_EX_STYLE(0),
+            WS_EX_TOPMOST,
             class,
             title,
             style,
@@ -130,6 +139,11 @@ fn main() -> Result<()> {
             None,
         )?;
         let _ = SetForegroundWindow(h);
+        let asked = Instant::now();
+        while GetForegroundWindow() != h && asked.elapsed() < PATIENCE {
+            pump();
+            std::thread::sleep(Duration::from_millis(50));
+        }
 
         let mut desc = DXGI_SWAP_CHAIN_DESC {
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
@@ -159,12 +173,10 @@ fn main() -> Result<()> {
 
         let step = Duration::from_secs_f64(1.0 / fps);
         let (start, mut next, mut last) = (Instant::now(), Instant::now(), None::<Instant>);
-        let mut frames: Vec<f32> = vec![];
+        let (mut frames, mut front) = (Vec::<f32>::new(), 0);
         while start.elapsed().as_secs_f64() < seconds {
-            let mut m = MSG::default();
-            while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
-                DispatchMessageW(&m);
-            }
+            pump();
+            front += (GetForegroundWindow() == h) as usize;
             let back: ID3D11Texture2D = chain.GetBuffer(0)?;
             let mut view = None;
             device.CreateRenderTargetView(&back, None, Some(&mut view))?;
@@ -182,10 +194,11 @@ fn main() -> Result<()> {
         let s = smoothness(&frames);
         let total: f32 = frames.iter().sum();
         println!(
-            "{{\"fps\":{:.2},\"low1\":{:.2},\"frames\":{}}}",
+            "{{\"fps\":{:.2},\"low1\":{:.2},\"frames\":{},\"front\":{:.2}}}",
             frames.len() as f32 * 1000.0 / total,
             s.map_or(0.0, |s| s.low1),
-            frames.len()
+            frames.len(),
+            front as f32 / frames.len().max(1) as f32
         );
     }
     Ok(())
