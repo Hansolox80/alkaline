@@ -52,6 +52,13 @@ Known limits of the environment: no AMD hardware, no PawnIO driver and no RGB co
   disabled by default. The active power plan was the same before and after.
 - The person's own history (a copy) with titles in both languages and the changes made outside alkaline marked, the same as in the Registry.
 
+**Validated on the Alienware, with the owner's go-ahead for each change**
+- Installer (`installer.ps1`): 20 checks, no failure. Silent and with windows, update with the app open, removal undoing the tweaks.
+- Full Mode (`admin.mjs`): FPS meter with 135.1 measured for 135.9 delivered and the same 1% low (36); GPU at 1470 MHz with the limit and
+  1965 once given back; fans up and back to automatic; HAGS and Eco Mode undone; health of both drives.
+- Windows compared before and after: 20 of 20 items the same. The PC was busy, so the latency numbers say nothing about it.
+- In the first run the meter showed nothing. The test window was probably covered, which the script didn't record; now it does.
+
 **Bugs fixed after that round**
 - Restore showed a tweak as in effect even when Windows already had another value. Now it says "Changed outside alkaline".
 - Temperatures with the unit twice in Portuguese. A test now compares the units of both languages.
@@ -225,9 +232,6 @@ Known limits of the environment: no AMD hardware, no PawnIO driver and no RGB co
 
 ## Not validated on hardware yet
 
-- **The English build of 1.0.0 on the Alienware**: the installer (`scripts/hw/installer.ps1`), Full Mode (`admin.mjs`) and turning
-  tweaks on and off. All of them change Windows or ask for Administrator, so they wait for the person's go-ahead.
-  The scripts skip whatever changes Windows unless they get `--allow-changes`, so that a test never touches the person's settings.
 - The PawnIO driver (temperature of each core and RAM timings).
 - AMD cards, iCUE and Chroma with hardware, an external display on a serial port and the installation of WebView2 on a Windows 10 without it.
 - Without a digital signature, SmartScreen warns on the first run.
