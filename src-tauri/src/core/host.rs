@@ -159,8 +159,14 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
     LRESULT(0)
 }
 
-/// Starts the native thread and waits for the hidden window to exist.
+/// Starts the native thread and waits for the hidden window to exist. Only the first call counts: a second thread would
+/// receive the requests for windows that belong to the first one.
 pub fn start() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(spawn);
+}
+
+fn spawn() {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("native-windows".into())
@@ -218,6 +224,9 @@ mod tests {
     #[test]
     fn runs_tasks_on_the_native_thread() {
         start();
+        let window = WINDOW.load(Ordering::SeqCst);
+        start();
+        assert_eq!(WINDOW.load(Ordering::SeqCst), window, "a second start keeps the same thread");
         let (tx, rx) = std::sync::mpsc::channel();
         post(move || {
             let _ = tx.send(std::thread::current().name().map(String::from));
