@@ -39,7 +39,7 @@ On first run, a short setup asks for your language, theme and preferences. You c
 To check that a file is the original one, compare its hash with `SHA256SUMS.txt`:
 
 ```powershell
-Get-FileHash .\alkaline-1.0.0-setup.exe
+Get-FileHash .\alkaline-1.0.1-setup.exe
 ```
 
 ## Features

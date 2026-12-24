@@ -1,6 +1,6 @@
 [package]
 name = "alkaline"
-version = "1.0.0"
+version = "1.0.1"
 description = "Minimalist diagnostics, performance, control and optimization suite for Windows"
 authors = ["Rafael"]
 license = "MIT"

@@ -14,6 +14,22 @@
 
 Known limits of the environment: no AMD hardware, no PawnIO driver and no RGB controller to validate those paths.
 
+## 1.0.1 — Lithium
+
+**Fixed**
+- On some motherboards (seen on a Gigabyte B760M) the CPU temperature stayed at 28 °C, even at full load. It was the ACPI thermal zone,
+  used when there was no CPU sensor. The app now says that there is no reading, and why.
+- With that false value, the thermal cutoff of the stress test could never act. Without a CPU sensor, the test now asks first and lasts
+  2 minutes at most, and its result says that the heat wasn't checked.
+- The thermal validation for new PCs ran without the CPU temperature and still counted as done. Now it refuses to start.
+
+**In the code**: the checks pass with the clippy of Rust 1.99. The test that drags the mini-widget failed now and then because two tests
+started a native thread each; only the first start counts now.
+
+**Checked on the Alienware, without Administrator**: 420 backend tests and 78 interface tests, with the startup list, Game Bar and power
+plan the same before and after. The sensors component is the file of 1.0.0, because its source didn't change and there is no .NET SDK here.
+Not checked yet on the PC with the Gigabyte motherboard.
+
 ## International release — English, i18n, Setup Wizard and versioning
 
 **Built**
