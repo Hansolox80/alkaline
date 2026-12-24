@@ -8,3 +8,21 @@ sidecar/**/bin/
 sidecar/**/obj/
 *.log
 .DS_Store
+
+# Secrets and signing keys
+.env
+.env.*
+*.pfx
+*.p12
+*.pem
+*.key
+
+# Editors and operating systems
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Test and type-check output
+coverage/
+*.tsbuildinfo

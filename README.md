@@ -6,12 +6,13 @@
 
 **Diagnostics, performance and control for your Windows PC, in one small app.**
 
-![Version 1.0.0](https://img.shields.io/badge/version-1.0.0-4a5058)
+[![Latest release](https://img.shields.io/github/v/release/Hansolox80/alkaline?label=release&color=4a5058)](https://github.com/Hansolox80/alkaline/releases/latest)
+[![Checks](https://github.com/Hansolox80/alkaline/actions/workflows/ci.yml/badge.svg)](https://github.com/Hansolox80/alkaline/actions/workflows/ci.yml)
 ![Windows 10 and 11, 64-bit](https://img.shields.io/badge/Windows-10%20%7C%2011%20(64--bit)-4a5058)
 ![English and Portuguese (Brazil)](https://img.shields.io/badge/languages-en%20%7C%20pt--BR-4a5058)
 [![MIT license](https://img.shields.io/badge/license-MIT-4a5058)](LICENSE)
 
-[Download](#download) · [Features](#features) · [Principles](#principles) · [Architecture](#architecture) · [Build](#build-from-source) · [Docs](#documentation)
+[Download](#download) · [Features](#features) · [Principles](#principles) · [Status](#project-status) · [Build](#build-from-source) · [Contributing](CONTRIBUTING.md) · [Docs](#documentation)
 
 <img src="docs/fps.png" width="100%" alt="FPS estimate for each game with a given CPU and graphics card">
 
@@ -54,9 +55,9 @@ Get-FileHash .\alkaline-1.0.0-setup.exe
 
 Press `Ctrl + K` to jump to any of them. [ROADMAP.md](ROADMAP.md) lists all 32 features.
 
-| BIOS Guide | Setup Wizard |
-|:---:|:---:|
-| <img src="docs/bios.png" alt="The BIOS Guide, in dark mode"> | <img src="docs/setup.png" alt="The Setup Wizard, in light mode"> |
+<div align="center">
+<img src="docs/setup.png" width="80%" alt="The first-run Setup Wizard, in light mode">
+</div>
 
 ### Standard Mode and Full Mode
 
@@ -93,6 +94,19 @@ Rust (Tauri v2)                sensors, tests, tweaks, overlay and mini-widget a
 There is no chart library, no UI kit and no background service. [CLAUDE.md](CLAUDE.md) has the full architecture, the
 conventions and the Windows pitfalls we found along the way.
 
+## Project status
+
+Version 1.0 is stable and has been tested on one laptop, with an Intel Core i7-11800H and an NVIDIA RTX 3060. These
+paths **have not been tested on real hardware yet**:
+
+- AMD graphics cards
+- RGB through Corsair iCUE and Razer Chroma
+- External display on a serial port
+- The PawnIO driver (temperature of each CPU core and RAM timings)
+
+If you have one of these, a [bug report](https://github.com/Hansolox80/alkaline/issues/new/choose) or a note saying that
+it works is very welcome.
+
 ## Build from source
 
 **Requirements**
@@ -117,6 +131,11 @@ powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -Check    # t
 | [VERSIONING.md](VERSIONING.md) | Version numbers, channels and codenames |
 | [ROADMAP.md](ROADMAP.md) | The 32 features |
 | [PROGRESS.md](PROGRESS.md) | What was built, checked on real hardware and fixed |
+
+## Contributing
+
+Bug reports, hardware reports and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md). To report a
+security problem, follow [SECURITY.md](SECURITY.md) instead of opening an issue.
 
 ## License
 

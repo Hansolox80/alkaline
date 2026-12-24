@@ -1,0 +1,20 @@
+name: Hardware report
+description: Say what works or fails on your hardware
+labels: [hardware]
+body:
+  - type: input
+    attributes:
+      label: Hardware
+      description: Especially AMD cards, Corsair or Razer devices, serial displays and PawnIO.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: alkaline and Windows versions
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What works and what doesn't
+    validations:
+      required: true
