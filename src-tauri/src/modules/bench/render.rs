@@ -649,9 +649,9 @@ fn tone(sum: &[f32; 3], samples: u32) -> [u8; 4] {
 /// Copies a block to the RGBA image.
 pub fn paint(tile: usize, sum: &[[f32; 3]], samples: u32, image: &mut [u8]) {
     let (tx, ty) = (tile % (WIDTH / TILE) * TILE, tile / (WIDTH / TILE) * TILE);
-    for (y, row) in sum.chunks_exact(TILE).enumerate() {
+    for (y, row) in sum.as_chunks::<TILE>().0.iter().enumerate() {
         let at = ((ty + y) * WIDTH + tx) * 4;
-        for (px, c) in image[at..at + TILE * 4].chunks_exact_mut(4).zip(row) {
+        for (px, c) in image[at..at + TILE * 4].as_chunks_mut::<4>().0.iter_mut().zip(row) {
             px.copy_from_slice(&tone(c, samples));
         }
     }

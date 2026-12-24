@@ -75,7 +75,7 @@ fn parse(b: &[u8], full: bool) -> Vec<Proc> {
         // The name is in the buffer itself; the address is absolute.
         let at = (u64_at(64) as usize).wrapping_sub(b.as_ptr() as usize);
         let name = b.get(at..at.wrapping_add(len)).filter(|_| len > 0).map(|n| {
-            let w: Vec<u16> = n.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let w: Vec<u16> = n.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
             String::from_utf16_lossy(&w)
         });
         let disk = full.then(|| {

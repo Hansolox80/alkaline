@@ -32,7 +32,7 @@ fn latest() -> Option<PathBuf> {
 fn decode(b: &[u8]) -> String {
     match b {
         [0xff, 0xfe, rest @ ..] => String::from_utf16_lossy(
-            &rest.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>(),
+            &rest.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>(),
         ),
         _ => String::from_utf8_lossy(b).trim_start_matches('\u{feff}').to_string(),
     }

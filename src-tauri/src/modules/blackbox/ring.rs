@@ -156,7 +156,8 @@ pub fn load(path: &Path) -> Option<(Header, Vec<Record>)> {
     let mut b = vec![];
     File::open(path).ok()?.read_to_end(&mut b).ok()?;
     let head = read_pod::<Header>(&b, 0).filter(|h| h.valid())?;
-    let mut recs: Vec<Record> = b.get(HEADER as usize..)?.chunks_exact(REC).filter_map(Record::decode).collect();
+    let mut recs: Vec<Record> =
+        b.get(HEADER as usize..)?.as_chunks::<REC>().0.iter().filter_map(|r| Record::decode(r)).collect();
     recs.sort_by_key(|r| r.ts);
     recs.dedup_by_key(|r| r.ts);
     Some((head, recs))

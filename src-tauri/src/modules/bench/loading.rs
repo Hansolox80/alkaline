@@ -91,7 +91,11 @@ fn prepare(pool: &Pool, dir: &Scratch, on: &mut dyn FnMut(f64) -> bool) -> Res<O
     }
     let mut seed = 0xF11E;
     let mut junk = Buf::new(16 * PAGE);
-    junk.bytes_mut().chunks_exact_mut(8).for_each(|c| c.copy_from_slice(&splitmix(&mut seed).to_le_bytes()));
+    junk.bytes_mut()
+        .as_chunks_mut::<8>()
+        .0
+        .iter_mut()
+        .for_each(|c| c.copy_from_slice(&splitmix(&mut seed).to_le_bytes()));
     let mut files = Vec::with_capacity(FILES);
     for i in 0..FILES {
         let len = PAGE << (splitmix(&mut seed) % 5);

@@ -58,7 +58,8 @@ impl RegValue {
     }
 
     fn decode(kind: u32, data: &[u8]) -> Self {
-        let words = || -> Vec<u16> { data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect() };
+        let words =
+            || -> Vec<u16> { data.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect() };
         match (REG_VALUE_TYPE(kind), data.len()) {
             (REG_DWORD, 4) => Self::Dword(u32::from_le_bytes(data.try_into().unwrap())),
             (REG_QWORD, 8) => Self::Qword(u64::from_le_bytes(data.try_into().unwrap())),

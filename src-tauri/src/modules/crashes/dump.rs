@@ -142,7 +142,7 @@ fn pool_string(b: &[u8], at: usize) -> Option<String> {
         return None;
     }
     let raw = b.get(at + 4..at + 4 + len * 2)?;
-    let s: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let s: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     let s = String::from_utf16(&s).ok()?;
     let name = s.rsplit('\\').next()?.trim_end_matches('\0').to_string();
     (!name.is_empty() && name.chars().all(|c| !c.is_control())).then_some(name)

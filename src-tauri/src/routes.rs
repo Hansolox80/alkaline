@@ -283,7 +283,8 @@ mod tests {
         let r = unsafe { NtQuerySystemInformation(EXTENDED_HANDLES, buf.as_mut_ptr().cast(), size, &mut len) };
         assert!(r.is_ok(), "handle table: {r:?}");
         // Header of 2 words and entries of 5: address, process, handle, access and attributes.
-        buf[2..].chunks_exact(5).take(buf[0] as usize).filter(|e| e[1] == std::process::id() as u64).count() as u32
+        buf[2..].as_chunks::<5>().0.iter().take(buf[0] as usize).filter(|e| e[1] == std::process::id() as u64).count()
+            as u32
     }
 
     /// Handles, threads and graphic objects of this process.

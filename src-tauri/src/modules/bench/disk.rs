@@ -195,7 +195,11 @@ impl Target {
         let mut slots: Vec<Box<Slot>> = (0..t.queue)
             .map(|_| {
                 let mut buf = Buf::new(t.block);
-                buf.bytes_mut().chunks_exact_mut(8).for_each(|c| c.copy_from_slice(&splitmix(&mut seed).to_le_bytes()));
+                buf.bytes_mut()
+                    .as_chunks_mut::<8>()
+                    .0
+                    .iter_mut()
+                    .for_each(|c| c.copy_from_slice(&splitmix(&mut seed).to_le_bytes()));
                 Box::new(Slot { ov: OVERLAPPED::default(), buf, start: 0 })
             })
             .collect();

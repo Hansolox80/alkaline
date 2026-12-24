@@ -130,7 +130,7 @@ fn driver_key(h: &Handle, port: u32) -> Option<String> {
     b[..4].copy_from_slice(&port.to_le_bytes());
     let input = b;
     ioctl(h, IOCTL_USB_GET_NODE_CONNECTION_DRIVERKEY_NAME, &input, &mut b).ok()?;
-    let w: Vec<u16> = b[8..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let w: Vec<u16> = b[8..].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     Some(from_wide(&w)).filter(|s| !s.is_empty())
 }
 

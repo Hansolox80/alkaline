@@ -63,7 +63,7 @@ fn parse(b: &[u8], each: &mut impl FnMut(Entry)) {
         let u64_at = |x: usize| read_pod::<u64>(b, o + x).unwrap_or(0);
         let (next, attrs, len, tag) = (u32_at(0), u32_at(56), u32_at(60) as usize, u32_at(64));
         let name = b.get(o + NAME..o + NAME + len).unwrap_or_default();
-        let name: Vec<u16> = name.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let name: Vec<u16> = name.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         let name = String::from_utf16_lossy(&name);
         let has = |f: FILE_FLAGS_AND_ATTRIBUTES| attrs & f.0 != 0;
         // OneDrive folders also use reparse points, but their content is right there.

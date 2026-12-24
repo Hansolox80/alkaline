@@ -76,7 +76,7 @@ fn prop_raw(dev: u32, key: &DEVPROPKEY) -> Option<(DEVPROPTYPE, Vec<u8>)> {
 }
 
 fn utf16(buf: &[u8]) -> Vec<u16> {
-    buf.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+    buf.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
 }
 
 pub fn prop_str(dev: u32, key: &DEVPROPKEY) -> Option<String> {

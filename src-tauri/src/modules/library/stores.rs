@@ -358,7 +358,7 @@ fn gaming_roots(b: &[u8]) -> Vec<String> {
     if !b.starts_with(b"RGBX") || b.len() < 8 {
         return vec![];
     }
-    let w: Vec<u16> = b[8..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let w: Vec<u16> = b[8..].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     w.split(|c| *c == 0)
         .filter(|s| !s.is_empty())
         .map(String::from_utf16_lossy)
