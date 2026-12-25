@@ -148,26 +148,26 @@ pub struct Stat {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
-    id: u64,
-    process: String,
-    seconds: f64,
-    verdict: Verdict,
+    pub id: u64,
+    pub process: String,
+    pub seconds: f64,
+    pub verdict: Verdict,
     /// The limit changed a lot during the match.
-    mixed: bool,
-    title: Text,
-    text: Text,
-    tips: Vec<Text>,
+    pub mixed: bool,
+    pub title: Text,
+    pub text: Text,
+    pub tips: Vec<Text>,
     /// % of the time in each situation.
-    shares: Vec<(Verdict, f64)>,
-    fps: Option<Smoothness>,
-    cpu: Option<Stat>,
-    core: Option<Stat>,
-    thread: Option<Stat>,
-    gpu: Option<Stat>,
-    vram: Option<Stat>,
-    ram: Option<Stat>,
-    cpu_temp: Option<Stat>,
-    gpu_temp: Option<Stat>,
+    pub shares: Vec<(Verdict, f64)>,
+    pub fps: Option<Smoothness>,
+    pub cpu: Option<Stat>,
+    pub core: Option<Stat>,
+    pub thread: Option<Stat>,
+    pub gpu: Option<Stat>,
+    pub vram: Option<Stat>,
+    pub ram: Option<Stat>,
+    pub cpu_temp: Option<Stat>,
+    pub gpu_temp: Option<Stat>,
 }
 
 struct Sample {

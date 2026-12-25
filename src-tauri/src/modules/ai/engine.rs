@@ -71,6 +71,9 @@ pub fn resolve(ctx: &Arc<Ctx>, o: &Options) -> Res<Launch> {
     let build = build(ctx, o.backend)?;
     let h = hardware::read(ctx);
     let mut l = decide(&info.model, info.bytes as f64, o, build.backend, &h)?;
+    if o.threads.is_none() && super::mode::is_quiet(ctx) {
+        (l.threads, l.batch_threads) = ((l.threads / 2).max(1), (l.batch_threads / 2).max(1));
+    }
     (l.name, l.model, l.tag, l.exe) = (name, path, build.tag.clone(), build.exe(runtime::SERVER));
     Ok(l)
 }

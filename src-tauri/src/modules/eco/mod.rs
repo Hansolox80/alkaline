@@ -93,6 +93,19 @@ pub fn is_on(ctx: &Ctx) -> bool {
     is_active(ctx, &read(ctx))
 }
 
+/// Level in effect. `None` = off.
+pub fn level(ctx: &Ctx) -> Option<Level> {
+    let s = read(ctx);
+    is_active(ctx, &s).then_some(s.level)
+}
+
+pub fn turn(ctx: &Arc<Ctx>, level: Option<Level>) -> Res<()> {
+    if level.is_none() && !is_on(ctx) {
+        return Ok(());
+    }
+    set(ctx, SetArgs { on: level.is_some(), level }).map(|_| ())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Cut {

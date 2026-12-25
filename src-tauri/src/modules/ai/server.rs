@@ -85,6 +85,8 @@ struct State {
     hot: Option<Hot>,
     /// Bytes that didn't fit on the card and went to the RAM.
     spill: Option<f64>,
+    /// Part of `session` already in the totals of the disk.
+    counted: Session,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
@@ -188,8 +190,8 @@ pub fn close() {
         let _ = t.join();
     }
     let mut s = STATE.lock();
+    // After a failure, the reason and the log stay for the person to read.
     if s.phase != Phase::Failed {
-        // The log stays readable after a failure, and only then.
         *s = State::default();
     }
 }
@@ -392,8 +394,6 @@ struct Watch {
     fever: Fever,
     hot: Option<Hot>,
     meter: Option<Meter>,
-    /// Already in the totals of the disk.
-    counted: Session,
     saved: Instant,
 }
 
@@ -407,7 +407,6 @@ impl Watch {
             fever: Fever::default(),
             hot: None,
             meter: (engine.launch.gpu_layers > 0).then(|| Meter::of(engine.pid())).flatten(),
-            counted: Session::default(),
             saved: Instant::now(),
         }
     }
@@ -474,23 +473,37 @@ impl Watch {
 
     fn save(&mut self, ctx: &Ctx) {
         self.saved = Instant::now();
-        let (now, before) = (STATE.lock().session, self.counted);
-        if now == before {
+        let new = unsaved();
+        if new == Session::default() {
             return;
         }
         let add = |t: &mut Totals| {
             if t.since == 0 {
                 t.since = win::now_ms();
             }
-            t.prompt += now.prompt - before.prompt;
-            t.tokens += now.tokens - before.tokens;
-            t.seconds += now.seconds - before.seconds;
-            t.wh += now.wh - before.wh;
-            t.measured += now.measured - before.measured;
+            t.prompt += new.prompt;
+            t.tokens += new.tokens;
+            t.seconds += new.seconds;
+            t.wh += new.wh;
+            t.measured += new.measured;
         };
         if settings::update(ctx, |s| add(&mut s.totals)).is_ok() {
-            self.counted = now;
+            let mut s = STATE.lock();
+            s.counted = s.session;
         }
+    }
+}
+
+/// What the server has done since the last time that the totals were saved.
+pub fn unsaved() -> Session {
+    let s = STATE.lock();
+    let (now, before) = (s.session, s.counted);
+    Session {
+        prompt: now.prompt - before.prompt,
+        tokens: now.tokens - before.tokens,
+        seconds: now.seconds - before.seconds,
+        wh: now.wh - before.wh,
+        measured: now.measured - before.measured,
     }
 }
 

@@ -302,6 +302,11 @@ pub fn curves(ctx: &Ctx) -> Vec<(u32, Text)> {
     config(ctx).curves.into_iter().map(|c| (c.id, c.name)).collect()
 }
 
+/// Is there any fan that alkaline can control?
+pub fn ready(ctx: &Arc<Ctx>) -> bool {
+    !fan_ids(ctx).is_empty()
+}
+
 /// Swaps the curve of all the fans while a game is open. `None` gives back the usual choice.
 pub fn set_game(ctx: &Arc<Ctx>, curve: Option<u32>) -> Res<()> {
     if let Some(id) = curve {

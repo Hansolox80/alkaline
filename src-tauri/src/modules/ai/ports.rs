@@ -6,7 +6,7 @@ use super::settings;
 use crate::core::sys::firewall::{self, Access};
 use crate::core::{ip, local, win, Ctx, Res};
 use crate::i18n::{msg, Key, Text};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 const EXTRA: [u16; 3] = [8081, 8088, 5000];
 const WAIT: Duration = Duration::from_secs(2);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Ollama,
@@ -93,6 +93,24 @@ fn text(v: &Value) -> Option<String> {
     v.as_str().map(str::to_string).filter(|s| !s.is_empty())
 }
 
+/// Models that Ollama runs on this PC. It also lists models of its online service, which receive everything that the
+/// person writes: those stay out.
+pub fn ollama_models(port: u16) -> Vec<String> {
+    let tags = ask(port, "/api/tags").unwrap_or_default();
+    let all = tags["models"].as_array().map(Vec::as_slice).unwrap_or_default();
+    all.iter()
+        .filter(|m| text(&m["remote_host"]).is_none())
+        .filter_map(|m| text(&m["name"]))
+        .filter(|n| !online(n))
+        .collect()
+}
+
+/// Same rule as Ollama's: the tag is "cloud" or ends with "-cloud".
+fn online(model: &str) -> bool {
+    let tag = model.rsplit_once(':').map_or("", |(_, t)| t).trim().to_lowercase();
+    tag == "cloud" || (!tag.contains('/') && tag.ends_with("-cloud"))
+}
+
 /// What a server is, by the pages that only it has.
 fn identify(port: u16) -> Endpoint {
     let e = |kind: Kind| Endpoint {
@@ -119,7 +137,7 @@ fn identify(port: u16) -> Endpoint {
                     context: m["context_length"].as_u64(),
                 })
                 .collect(),
-            models: ask(port, "/api/tags").map(|v| names(&v, "models", "name")).unwrap_or_default(),
+            models: ollama_models(port),
             ..e(Kind::Ollama)
         };
     }
@@ -184,6 +202,13 @@ fn identify(port: u16) -> Endpoint {
         return Endpoint { models: names(&v, "data", "id"), ..e(Kind::Openai) };
     }
     Endpoint { healthy: false, ..e(Kind::Other) }
+}
+
+/// What the server says about the model that is answering.
+pub fn loaded(port: u16, model: &str) -> Option<Loaded> {
+    let e = identify(port);
+    let i = e.loaded.iter().position(|l| l.name == model).or((e.loaded.len() == 1).then_some(0))?;
+    e.loaded.into_iter().nth(i)
 }
 
 /// Time of a complete question and answer, in milliseconds.

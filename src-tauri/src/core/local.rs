@@ -226,14 +226,14 @@ pub fn json<T: DeserializeOwned>(port: u16, path: &str, wait: Duration) -> Res<T
     Ok(serde_json::from_str(&text)?)
 }
 
+/// A server of a single conversation, for the tests of who talks to programs.
 #[cfg(test)]
-mod tests {
+pub mod sample {
     use super::*;
     use std::net::TcpListener;
-    use std::sync::atomic::{AtomicBool, Ordering};
 
-    /// A server for one connection, which sends the pieces with a pause between them.
-    fn server(pieces: Vec<&'static str>, pause: u64) -> (u16, std::thread::JoinHandle<String>) {
+    /// Sends the pieces with a pause between them and returns what was asked.
+    pub fn server(pieces: Vec<&'static str>, pause: u64) -> (u16, std::thread::JoinHandle<String>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         let t = std::thread::spawn(move || {
@@ -264,6 +264,14 @@ mod tests {
         });
         (port, t)
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sample::server;
+    use super::*;
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     const WAIT: Duration = Duration::from_secs(20);
 

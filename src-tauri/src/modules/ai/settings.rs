@@ -76,6 +76,8 @@ pub struct Sampling {
     pub max_tokens: u32,
     /// The same seed gives the same answer again.
     pub seed: Option<u32>,
+    /// Lets the models that reason do it before answering.
+    pub think: bool,
     pub system: String,
 }
 
@@ -89,6 +91,7 @@ impl Default for Sampling {
             repeat_penalty: 1.0,
             max_tokens: 1024,
             seed: None,
+            think: true,
             system: String::new(),
         }
     }

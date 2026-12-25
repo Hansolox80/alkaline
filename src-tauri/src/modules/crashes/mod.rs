@@ -33,36 +33,36 @@ pub enum Kind {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Item {
-    id: String,
-    ts: u64,
-    kind: Kind,
+    pub id: String,
+    pub ts: u64,
+    pub kind: Kind,
     /// "critical", "warn" or "info"
-    severity: &'static str,
-    title: Text,
-    what: Text,
+    pub severity: &'static str,
+    pub title: Text,
+    pub what: Text,
     /// Technical code, to search for or send to support.
-    code: Option<Text>,
-    name: Option<String>,
-    driver: Option<String>,
+    pub code: Option<Text>,
+    pub name: Option<String>,
+    pub driver: Option<String>,
     /// Third-party drivers on the stack of the crash.
-    stack: Vec<String>,
-    causes: Vec<Text>,
-    steps: Vec<Text>,
-    details: Vec<(Text, String)>,
+    pub stack: Vec<String>,
+    pub causes: Vec<Text>,
+    pub steps: Vec<Text>,
+    pub details: Vec<(Text, String)>,
     /// How many equal records this item sums up.
-    count: usize,
+    pub count: usize,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
 pub struct AppCrash {
-    app: String,
-    module: Option<String>,
-    code: Option<String>,
-    what: Key,
-    hint: Option<Key>,
-    count: usize,
-    last: u64,
-    hang: bool,
+    pub app: String,
+    pub module: Option<String>,
+    pub code: Option<String>,
+    pub what: Key,
+    pub hint: Option<Key>,
+    pub count: usize,
+    pub last: u64,
+    pub hang: bool,
 }
 
 #[derive(Serialize)]
@@ -75,11 +75,11 @@ pub enum DumpAccess {
 
 #[derive(Serialize)]
 pub struct Report {
-    days: u32,
+    pub days: u32,
     /// State of the minidump folder, which shows the driver responsible.
-    dumps: DumpAccess,
-    items: Vec<Item>,
-    apps: Vec<AppCrash>,
+    pub dumps: DumpAccess,
+    pub items: Vec<Item>,
+    pub apps: Vec<AppCrash>,
 }
 
 fn own(s: &[Key]) -> Vec<Text> {

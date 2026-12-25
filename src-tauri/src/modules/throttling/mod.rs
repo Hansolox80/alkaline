@@ -83,10 +83,10 @@ pub fn start(ctx: &Arc<Ctx>) {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Reason {
-    limit: Limit,
-    active: bool,
+    pub limit: Limit,
+    pub active: bool,
     /// Time limited in the last 15 minutes.
-    seconds: f64,
+    pub seconds: f64,
 }
 
 /// Continuous stretch of limiting, for the timeline.
@@ -100,20 +100,20 @@ pub struct Span {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Part {
-    name: String,
+    pub name: String,
     /// The hardware reports the reasons. When false, `why` explains what is missing.
-    known: bool,
-    why: Option<SensorValue>,
-    reasons: Vec<Reason>,
-    spans: Vec<Span>,
+    pub known: bool,
+    pub why: Option<SensorValue>,
+    pub reasons: Vec<Reason>,
+    pub spans: Vec<Span>,
     /// Seconds with the clock below base under high load (CPU only).
-    below_base_seconds: f64,
-    base_mhz: Option<f64>,
-    temp: SensorValue,
-    clock: SensorValue,
-    load: SensorValue,
-    power: SensorValue,
-    power_limit: SensorValue,
+    pub below_base_seconds: f64,
+    pub base_mhz: Option<f64>,
+    pub temp: SensorValue,
+    pub clock: SensorValue,
+    pub load: SensorValue,
+    pub power: SensorValue,
+    pub power_limit: SensorValue,
 }
 
 #[derive(Serialize)]
@@ -131,11 +131,11 @@ pub struct Series {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
-    cpu: Part,
-    gpu: Option<Part>,
+    pub cpu: Part,
+    pub gpu: Option<Part>,
     /// Maximum processor state in the power plan, when it's below 100%.
-    plan_cap: Option<u32>,
-    series: Series,
+    pub plan_cap: Option<u32>,
+    pub series: Series,
 }
 
 fn plan_cap(on_ac: Option<bool>) -> Option<u32> {
