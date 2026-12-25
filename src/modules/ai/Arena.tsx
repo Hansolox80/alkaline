@@ -53,7 +53,7 @@ export function ArenaView() {
   }
   const saveJson = () => void saveFile('json', `alkaline_arena_${stamp()}`, toJson('arena', { prompt: r!.prompt, seed: r!.seed, sides }))
   return (
-    <Card title={t('ai.arena.title')} subtitle={t('ai.arena.about')} action={!job.running && sides.some((s) => s.text) && <Export disabled={false} onMd={saveMd} onJson={saveJson} />}>
+    <Card title={t('ai.arena.title')} info={t('ai.arena.about')} action={!job.running && sides.some((s) => s.text) && <Export disabled={false} onMd={saveMd} onJson={saveJson} />}>
       <div className="flex flex-col gap-4">
         <Needs engine={engine} />
         <Field label={t('ai.arena.question')}>

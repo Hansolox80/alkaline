@@ -37,7 +37,7 @@ export function DiagnosisView({ onSent }: { onSent: () => void }) {
     onSent()
   }
   return (
-    <Card title={t('ai.diag.title')} subtitle={t('ai.diag.about')}>
+    <Card title={t('ai.diag.title')} info={t('ai.diag.about')}>
       <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_290px]">
         <div className="flex min-w-0 flex-col">
           <div className="mb-1.5 flex items-center justify-between gap-4 text-[13px] text-mute">

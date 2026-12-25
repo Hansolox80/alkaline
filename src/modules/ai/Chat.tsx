@@ -20,7 +20,7 @@ import { taken, toJson, toMarkdown, type Turn } from './transcript'
 
 /** Who answers, shared by the views of the Playground. */
 export const target = createStore<Target | null>(null)
-const prefs = persisted('aiChat', { panel: true })
+const prefs = persisted('ai-chat', { panel: false })
 /** What was being written, for when the person goes to another tab and comes back. */
 const draft = createStore('')
 
@@ -61,7 +61,7 @@ export function ChatView() {
     <div className={cn('grid items-start gap-5', panel && 'xl:grid-cols-[minmax(0,1fr)_320px]')}>
       <Card
         title={t('ai.chat.title')}
-        subtitle={t('ai.chat.about')}
+        info={t('ai.chat.about')}
         className="h-[calc(100vh-268px)] min-h-[460px]"
         action={
           <>

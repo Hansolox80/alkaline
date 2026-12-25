@@ -50,7 +50,7 @@ function CommandsView() {
     l.flash ? t('ai.cmd.flash', { format: cacheName(l.cache) }) : t('ai.cmd.noFlash'),
   ]
   return (
-    <Card title={t('ai.cmd.title')} subtitle={t('ai.cmd.about')}>
+    <Card title={t('ai.cmd.title')} info={t('ai.cmd.about')}>
       <div className="flex flex-col gap-5">
         <Needs engine={engine} />
         <Field label={t('ai.calc.model')} className="max-w-xl">
@@ -125,7 +125,7 @@ function TokensView() {
   const model = settings?.server.model
   const speed = (runs.data ?? []).findLast((r) => r.speed.pp512 !== null && model?.includes(r.model))?.speed.pp512
   return (
-    <Card title={t('ai.tok.title')} subtitle={t('ai.tok.about')}>
+    <Card title={t('ai.tok.title')} info={t('ai.tok.about')}>
       <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_300px]">
         <TextArea aria-label={t('ai.tok.placeholder')} placeholder={t('ai.tok.placeholder')} className="h-[400px]" value={text} onChange={(e) => pasted.set(e.target.value)} />
         <div className="flex flex-col gap-5">

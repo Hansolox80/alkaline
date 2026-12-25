@@ -1,6 +1,6 @@
 import { Gauge, Play, Square } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { Badge, Button, Card, Empty, Meter, Note, Page, Resolve, Segmented, Select, Table, Td, Th, Toggle, Tr } from '@/components/ui'
+import { Badge, Button, Card, Empty, Fold, Folds, Meter, Note, Page, Resolve, Segmented, Select, Table, Td, Th, Toggle, Tr } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { useConfig } from '@/lib/app'
 import { ago, list, money, num, watts } from '@/lib/format'
@@ -30,6 +30,8 @@ const prefs = persisted('aiBench', {
   full: false,
   largest: 16384,
   minutes: 5,
+  /** The options that few people change. */
+  more: false,
 })
 const set = (p: Partial<ReturnType<typeof prefs.get>>) => prefs.set((s) => ({ ...s, ...p }))
 
@@ -44,11 +46,19 @@ export default function BenchPage() {
   return (
     <Page title={t('ai.bench.title')} subtitle={t('ai.bench.subtitle')}>
       <Test runs={runs} picked={picked} setPicked={setPicked} />
-      <div className="grid gap-5 xl:grid-cols-2">
-        <Memories />
-        <Efficiency runs={runs.data ?? []} />
-      </div>
-      {(runs.data?.length ?? 0) > 0 && <History runs={runs.data!} shown={picked} onShow={show} refresh={runs.refresh} />}
+      <Folds>
+        {(runs.data?.length ?? 0) > 0 && (
+          <Fold id="history" title={t('ai.hist.title')} hint={t('ai.hist.hint', { n: runs.data!.length })}>
+            <History runs={runs.data!} shown={picked} onShow={show} refresh={runs.refresh} />
+          </Fold>
+        )}
+        <Fold id="memories" title={t('ai.mem.title')} hint={t('ai.mem.hint')}>
+          <Memories />
+        </Fold>
+        <Fold id="efficiency" title={t('ai.eff.title')} hint={t('ai.eff.hint')}>
+          <Efficiency runs={runs.data ?? []} />
+        </Fold>
+      </Folds>
     </Page>
   )
 }
@@ -93,10 +103,10 @@ function Test({ runs, picked, setPicked }: { runs: Query<AiRun[]>; picked: strin
   return (
     <Card
       title={t('ai.bench.card')}
-      subtitle={t('ai.bench.cardAbout')}
+      info={`${t('ai.bench.cardAbout')} ${t(`ai.bench.${p.kind}About`)}`}
       action={<Segmented label={t('ai.bench.kinds')} value={p.kind} onChange={(kind) => (setPicked(null), set({ kind }))} options={KINDS.map((k) => ({ value: k, label: t(`ai.bench.${k}`) }))} />}
     >
-      <div className="grid gap-7 xl:grid-cols-[minmax(0,1fr)_290px]">
+      <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_280px]">
         <div className="flex min-w-0 flex-col gap-5">
           <Needs engine={engine} />
           {mine && s && <Running s={s} />}
@@ -118,10 +128,33 @@ function Test({ runs, picked, setPicked }: { runs: Query<AiRun[]>; picked: strin
           )}
         </div>
         <div className="flex flex-col gap-4">
-          <p className="text-[13px] leading-5 text-mute">{t(`ai.bench.${p.kind}About`)}</p>
           <Field label={t('ai.calc.model')}>
             <ModelSelect label={t('ai.calc.model')} value={model} disabled={off} onChange={(model) => set({ model })} />
           </Field>
+          {p.kind === 'context' && (
+            <Field label={t('ai.bench.largest')}>
+              <Segmented label={t('ai.bench.largest')} value={p.largest} onChange={(largest) => set({ largest })} options={[4096, 8192, 16384, 32768].map((v) => ({ value: v, label: kilo(v), disabled: off }))} />
+            </Field>
+          )}
+          {p.kind === 'sustained' && (
+            <Field label={t('ai.bench.minutes')}>
+              <Segmented label={t('ai.bench.minutes')} value={p.minutes} onChange={(minutes) => set({ minutes })} options={[2, 5, 10, 20].map((n) => ({ value: n, label: t('ai.bench.min', { n }), disabled: off }))} />
+            </Field>
+          )}
+          {running ? (
+            <Button variant="danger" icon={Square} onClick={() => void job.stop()}>
+              {t('common.stop')}
+            </Button>
+          ) : (
+            <Button variant="primary" icon={Play} busy={job.busy} disabled={!model || !engine.ready} onClick={() => void start()}>
+              {t('common.start')}
+            </Button>
+          )}
+          <button type="button" className="self-start text-[13px] text-mute hover:text-ink" aria-expanded={p.more} onClick={() => set({ more: !p.more })}>
+            {p.more ? t('ai.common.lessOptions') : t('ai.common.options')}
+          </button>
+          {p.more && (
+            <>
           <Field label={t('ai.bench.engine')}>
             <Select
               label={t('ai.bench.engine')}
@@ -152,24 +185,7 @@ function Test({ runs, picked, setPicked }: { runs: Query<AiRun[]>; picked: strin
               <Toggle label={t('ai.bench.full')} checked={p.full} disabled={off} onChange={(full) => set({ full })} />
             </div>
           )}
-          {p.kind === 'context' && (
-            <Field label={t('ai.bench.largest')}>
-              <Segmented label={t('ai.bench.largest')} value={p.largest} onChange={(largest) => set({ largest })} options={[4096, 8192, 16384, 32768].map((v) => ({ value: v, label: kilo(v), disabled: off }))} />
-            </Field>
-          )}
-          {p.kind === 'sustained' && (
-            <Field label={t('ai.bench.minutes')}>
-              <Segmented label={t('ai.bench.minutes')} value={p.minutes} onChange={(minutes) => set({ minutes })} options={[2, 5, 10, 20].map((n) => ({ value: n, label: t('ai.bench.min', { n }), disabled: off }))} />
-            </Field>
-          )}
-          {running ? (
-            <Button variant="danger" icon={Square} onClick={() => void job.stop()}>
-              {t('common.stop')}
-            </Button>
-          ) : (
-            <Button variant="primary" icon={Play} busy={job.busy} disabled={!model || !engine.ready} onClick={() => void start()}>
-              {t('common.start')}
-            </Button>
+            </>
           )}
         </div>
       </div>
@@ -218,7 +234,7 @@ function Engines({ runs, shown, onShow }: { runs: AiRun[]; shown: string; onShow
           {runs.map((r) => (
             <Tr key={r.id} selected={r.id === shown} onClick={() => onShow(r.id)} className="cursor-pointer">
               <Td className="font-medium">{r.label}</Td>
-              <Td>{r.speed.tg128 === best && <Badge tone="ok">{t('ai.run.best')}</Badge>}</Td>
+              <Td>{r.speed.tg128 === best && <Badge>{t('ai.run.best')}</Badge>}</Td>
               <Td right>
                 <span className="text-mute">{t('ai.m.writing')}</span> {r.speed.tg128 === null ? '—' : tokens(r.speed.tg128)}
               </Td>
@@ -254,7 +270,7 @@ function Memories() {
   return (
     <Card
       title={t('ai.mem.title')}
-      subtitle={t('ai.mem.about')}
+      info={t('ai.mem.about')}
       action={
         <Button size="sm" icon={Gauge} busy={mine || job.busy} disabled={job.running} onClick={() => void job.start({ id: 'ai' })}>
           {t('ai.mem.measure')}
@@ -320,7 +336,7 @@ function Efficiency({ runs }: { runs: AiRun[] }) {
   const tested = runs.some((r) => r.kind === 'speed')
   const without = ['CPU', 'GPU'].filter((part) => rows.some((r) => unread(r.energy!.missing).includes(part)))
   return (
-    <Card title={t('ai.eff.title')} subtitle={t('ai.eff.about')}>
+    <Card title={t('ai.eff.title')} info={t('ai.eff.about')}>
       {rows.length === 0 ? (
         <p className="text-[13px] text-mute">{tested ? t('ai.eff.noReading') : t('ai.eff.none')}</p>
       ) : (

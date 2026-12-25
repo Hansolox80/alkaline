@@ -1,7 +1,7 @@
 import { Copy, FileText, Image as ImageIcon, KeyRound, Plus, RefreshCw, RotateCcw, Smartphone, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { FirewallNote, QrCode } from '@/components/Lan'
-import { ask, Badge, Button, Card, cn, IconButton, KV, Meter, Note, NumberInput, Page, Resolve, Select, Stat, Table, Td, Th, Toggle, Tr } from '@/components/ui'
+import { ask, Button, Card, cn, Fold, Folds, IconButton, KV, Meter, Note, NumberInput, Page, Resolve, Select, Stat, Table, Td, Th, Toggle, Tr } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { useApp } from '@/lib/app'
 import { copy } from '@/lib/copy'
@@ -28,13 +28,22 @@ export default function ApiPage() {
   const server = useApi('ai.server', undefined, { every: 1000 })
   return (
     <Page title={t('ai.api.title')} subtitle={t('ai.api.subtitle')}>
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <Endpoints own={server.data?.launch?.port ?? null} />
-        <Live s={server.data} />
-      </div>
+      <Endpoints own={server.data?.launch?.port ?? null} />
       <Share />
-      <Savings />
-      <Shareable />
+      <Folds>
+        <Fold id="live" title={t('ai.live.title')} hint={server.data?.phase === 'ready' ? server.data.launch?.name : t('ai.live.hint')}>
+          <Live s={server.data} />
+        </Fold>
+        <Fold id="savings" title={t('ai.save.title')} hint={t('ai.save.hint')}>
+          <Savings />
+        </Fold>
+        <Fold id="ai-ports" title={t('ai.ends.more')} hint={t('ai.ends.moreHint')}>
+          <Ports />
+        </Fold>
+        <Fold id="ai-card" title={t('ai.card.title')} hint={t('ai.card.hint')}>
+          <Shareable />
+        </Fold>
+      </Folds>
     </Page>
   )
 }
@@ -54,7 +63,7 @@ function Endpoints({ own }: { own: number | null }) {
   const { t } = useI18n()
   const q = useApi('ai.endpoints', undefined, { every: 5000 })
   return (
-    <Card title={t('ai.ends.title')} subtitle={t('ai.ends.about')} action={<IconButton icon={RefreshCw} label={t('ai.common.again')} onClick={() => void q.refresh()} />}>
+    <Card title={t('ai.ends.title')} info={t('ai.ends.about')} action={<IconButton icon={RefreshCw} label={t('ai.common.again')} onClick={() => void q.refresh()} />}>
       <Resolve q={q}>
         {(list) =>
           list.length === 0 ? (
@@ -78,7 +87,6 @@ function Endpoints({ own }: { own: number | null }) {
           )
         }
       </Resolve>
-      <Ports refresh={q.refresh} />
     </Card>
   )
 }
@@ -89,53 +97,40 @@ function Endpoint({ e, own }: { e: AiEndpoint; own: boolean }) {
   const name = e.kind === 'other' ? (e.process ?? t('ai.ends.odd')) : e.kind === 'openai' ? (e.process ?? SERVERS.openai) : SERVERS[e.kind]
   return (
     <Tr>
-      <Td>
-        <span className="block font-medium">{name}</span>
-        <span className="num block text-[12.5px] text-mute">{[own && t('ai.ends.own'), e.version].filter(Boolean).join(' · ')}</span>
+      <Td className="whitespace-nowrap">
+        {name} <span className="num ml-1 text-[13px] text-mute">{[own && t('ai.ends.own'), e.version].filter(Boolean).join(' · ')}</span>
       </Td>
       <Td>
         <span className="inline-flex items-center gap-1">
-          <span className="num selectable text-[13px]">{`127.0.0.1:${e.port}`}</span>
+          <span className="num selectable">{`127.0.0.1:${e.port}`}</span>
           <IconButton icon={Copy} size={14} label={t('ai.server.copyUrl')} onClick={() => void copy(url, t('ai.common.copied'))} />
         </span>
       </Td>
-      <Td>
-        {e.healthy ? <Badge tone="ok">{e.latency === null ? t('ai.server.ready') : wait(t, e.latency)}</Badge> : <Badge tip={t('ai.ends.oddTip')}>{t('ai.ends.odd')}</Badge>}
-      </Td>
-      <Td className="min-w-48">
-        {e.loaded.length > 0 ? (
-          e.loaded.map((l) => (
-            <span key={l.name} className="block">
-              <span className="block break-words">{l.name}</span>
-              <span className="num block text-[12.5px] text-mute">{[l.vram ? t('ai.ends.vram', { size: mem(l.vram) }) : l.size && mem(l.size), l.context && t('ai.ends.context', { n: kilo(l.context) })].filter(Boolean).join(' · ')}</span>
-            </span>
-          ))
-        ) : (
-          <span className="text-mute">{e.healthy ? t('ai.ends.empty') : '—'}</span>
-        )}
-        {e.models.length > 1 && <span className="num block text-[12.5px] text-mute">{t('ai.ends.models', { count: e.models.length })}</span>}
+      <Td className="num text-mute">{e.healthy ? (e.latency === null ? t('ai.server.ready') : wait(t, e.latency)) : <span data-tip={t('ai.ends.oddTip')}>{t('ai.ends.odd')}</span>}</Td>
+      <Td className="w-full max-w-0">
+        <span className={cn('num block truncate', !e.loaded.length && 'text-mute')}>
+          {e.loaded.length
+            ? list(e.loaded.map((l) => [l.name, l.vram ? t('ai.ends.vram', { size: mem(l.vram) }) : l.size && mem(l.size), l.context && t('ai.ends.context', { n: kilo(l.context) })].filter(Boolean).join(' · ')))
+            : !e.healthy
+              ? '—'
+              : e.models.length
+                ? t('ai.ends.models', { count: e.models.length })
+                : t('ai.ends.empty')}
+        </span>
       </Td>
     </Tr>
   )
 }
 
 /** Ports that the person added to the usual ones. */
-function Ports({ refresh }: { refresh: () => Promise<void> }) {
+function Ports() {
   const { t } = useI18n()
   const settings = useAiSettings()
   const [port, setPort] = useState(8000)
   if (!settings) return null
-  const save = async (ports: number[]) => {
-    await saveAi({ ports })
-    await refresh()
-  }
+  const save = (ports: number[]) => saveAi({ ports })
   return (
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-line-soft pt-4">
-      <div className="min-w-0">
-        <div className="text-[13px] font-medium">{t('ai.ends.more')}</div>
-        <div className="text-[12.5px] text-mute">{t('ai.ends.moreHint')}</div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
         {settings.ports.map((p) => (
           <span key={p} className="num inline-flex h-7 items-center gap-1 rounded-md border border-line bg-pill pr-0.5 pl-2.5 text-[12.5px]">
             {p}
@@ -146,7 +141,6 @@ function Ports({ refresh }: { refresh: () => Promise<void> }) {
         <Button size="sm" icon={Plus} disabled={settings.ports.includes(port)} onClick={() => void save([...settings.ports, port])}>
           {t('ai.ends.add')}
         </Button>
-      </div>
     </div>
   )
 }
@@ -157,7 +151,7 @@ function Live({ s }: { s: AiServer | undefined }) {
   const now = useNow()
   const l = s?.launch
   return (
-    <Card title={t('ai.live.title')} subtitle={t('ai.live.about')}>
+    <Card title={t('ai.live.title')} info={t('ai.live.about')}>
       {!s || !l || s.phase !== 'ready' ? (
         s && <Note action={<OpenEngines />}>{s.phase === 'loading' ? t('ai.server.loading') : t('ai.live.off')}</Note>
       ) : (
@@ -210,11 +204,12 @@ function Share() {
   const set = (args: Commands['ai.setShare']['args'], done?: string) => void run(() => api('ai.setShare', args), done)
   const s = q.data
   return (
-    <Card title={t('ai.share.title')} subtitle={t('ai.share.about')} action={<Toggle label={t('ai.share.on')} checked={s?.on ?? false} disabled={busy || !s} onChange={(on) => set({ on })} />}>
+    <Card title={t('ai.share.title')} info={t('ai.share.about')} action={<Toggle label={t('ai.share.on')} checked={s?.on ?? false} disabled={busy || !s} onChange={(on) => set({ on })} />}>
       <Resolve q={q}>
         {(s) => (
           <>
             {s.on && <Shared s={s} onAllow={() => void run(() => api('ai.allowShare'), t('remote.allowed'))} />}
+            {!s.on && <p className="mb-3 text-[13.5px] text-mute">{t('ai.share.offHint')}</p>}
             <div className={cn('flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-[13px]', s.on && 'mt-5 border-t border-line-soft pt-4')}>
               <span className="flex items-center gap-3">
                 <span className="text-mute">{t('common.port')}</span>
@@ -267,7 +262,7 @@ function Shared({ s, onAllow }: { s: AiShare; onAllow: () => void }) {
             <ul className="mt-1.5 flex flex-col gap-1.5 text-[13px]">
               {s.guests.map((g) => (
                 <li key={`${g.ip} ${g.device}`} className="flex items-center gap-2">
-                  <Smartphone size={15} className="shrink-0 text-ok-2" aria-hidden />
+                  <Smartphone size={15} className="shrink-0 text-mute" aria-hidden />
                   <span className="shrink-0 font-medium">{g.device}</span>
                   <span className="num truncate text-mute">{`${g.ip}, ${t('ai.share.guest', { count: g.questions, when: ago(g.last, now) })}`}</span>
                 </li>
@@ -335,7 +330,7 @@ function Savings() {
   return (
     <Card
       title={t('ai.save.title')}
-      subtitle={t('ai.save.about')}
+      info={t('ai.save.about')}
       action={q.data && q.data.totals.since > 0 && <IconButton icon={RotateCcw} label={t('ai.save.reset')} onClick={() => void reset(q.data!.totals.since)} />}
     >
       <Resolve q={q}>
@@ -434,7 +429,7 @@ function Shareable() {
     setBusy(false)
   }
   return (
-    <Card title={t('ai.card.title')} subtitle={t('ai.card.about')}>
+    <Card title={t('ai.card.title')} info={t('ai.card.about')}>
       <div className="grid items-start gap-x-8 gap-y-5 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <canvas ref={canvas} width={1600} height={900} role="img" aria-label={t('ai.card.preview')} className="aspect-video w-full rounded-lg border border-line bg-track" />
         <div className="flex flex-col items-start gap-3">

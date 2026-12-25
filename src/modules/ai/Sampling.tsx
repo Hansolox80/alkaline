@@ -30,7 +30,7 @@ export function SamplingPanel({ saved, className }: { saved: AiSampling; classNa
   }
   const preset = !s.system.trim() ? 'none' : (PRESETS.find((p) => t(`ai.preset.${p}Text`) === s.system) ?? '')
   return (
-    <Card title={t('ai.sample.title')} subtitle={t('ai.sample.about')} {...(className && { className })}>
+    <Card title={t('ai.sample.title')} info={t('ai.sample.about')} {...(className && { className })}>
       <div className="flex flex-col gap-4 text-[13px]">
         {KNOBS.map((k) => {
           const name = t(`ai.sample.${k.id}`)

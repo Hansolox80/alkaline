@@ -198,7 +198,7 @@ export function Needs({ engine }: { engine: EngineState }) {
   const none = (scan.data?.at ?? 0) > 0 && !scan.running && !scan.data!.items.some(canChat)
   if (engine.known && !engine.ready)
     return (
-      <Note tone="warn" action={<Button size="sm" onClick={() => go('ai.engines')}>{t('ai.need.engineGo')}</Button>}>
+      <Note tone="warn" action={<Button size="sm" onClick={() => go('ai.engines', 'builds')}>{t('ai.need.engineGo')}</Button>}>
         {t('ai.need.engine')}
       </Note>
     )

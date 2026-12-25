@@ -7,23 +7,28 @@ import { copy } from '@/lib/copy'
 import { mem, num } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
-import { persisted, useStore } from '@/lib/store'
+import { createStore, persisted, useStore } from '@/lib/store'
 import { primaryGpu, useReading, val } from '@/lib/telemetry'
 import type { AiMedia, AiMediaFormat, AiPicked, AiStep, AiTask } from '@/types/ai'
 import type { TabId } from '../registry'
-import { kilo, speedText } from './format'
+import { kilo } from './format'
 import { example, TYPICAL, WHERE, type Facts } from './glossary'
-import { Code, Field, FitBadge, TERMS, type TermId } from './shared'
+import { Code, Field, FitCell, TERMS, type TermId } from './shared'
+
+const VIEWS = ['choose', 'solve', 'images', 'speech', 'words'] as const
+const view = createStore<(typeof VIEWS)[number]>('choose')
 
 export default function GuidesPage() {
   const { t } = useI18n()
+  const v = useStore(view)
   return (
     <Page title={t('ai.guides.title')} subtitle={t('ai.guides.subtitle')}>
-      <Picker />
-      <Trouble />
-      <Images />
-      <Speech />
-      <Glossary />
+      <Segmented label={t('ai.guides.title')} className="flex-wrap self-start" value={v} onChange={view.set} options={VIEWS.map((id) => ({ value: id, label: t(`ai.guides.${id}`) }))} />
+      {v === 'choose' && <Picker />}
+      {v === 'solve' && <Trouble />}
+      {v === 'images' && <Images />}
+      {v === 'speech' && <Speech />}
+      {v === 'words' && <Glossary />}
     </Page>
   )
 }
@@ -51,37 +56,20 @@ function Picker() {
   const w = useStore(wish)
   const q = useApi('ai.pick', { task: w.task, priority: w.priority })
   return (
-    <Card title={t('ai.pick.title')} subtitle={t('ai.pick.about')}>
+    <Card title={t('ai.pick.title')} info={t('ai.pick.about')}>
       <div className="flex flex-wrap gap-x-10 gap-y-4">
-        <Click n={1} label={t('ai.pick.task')}>
+        <Field label={t('ai.pick.task')}>
           <Segmented className="flex-wrap" label={t('ai.pick.task')} value={w.task} onChange={(task) => setWish({ task })} options={TASKS.map((value) => ({ value, label: t(`ai.task.${value}`) }))} />
-        </Click>
-        <Click n={2} label={t('ai.pick.priority')}>
+        </Field>
+        <Field label={t('ai.pick.priority')}>
           <Segmented label={t('ai.pick.priority')} value={w.priority} onChange={(priority) => setWish({ priority })} options={PRIORITIES.map((value) => ({ value, label: t(`ai.pick.${value}`) }))} />
-        </Click>
-        <Click n={3} label={t('ai.pick.app')}>
+        </Field>
+        <Field label={t('ai.pick.app')}>
           <Segmented label={t('ai.pick.app')} value={w.app} onChange={(app) => setWish({ app })} options={APPS} />
-        </Click>
+        </Field>
       </div>
       <Resolve q={q}>{(d) => <Suggestions d={d} app={w.app} />}</Resolve>
     </Card>
-  )
-}
-
-function Click({ n, label, children }: { n: number; label: string; children: ReactNode }) {
-  return (
-    <Field
-      label={
-        <span className="flex items-center gap-2">
-          <span className="num grid size-5 place-items-center rounded-full bg-pill text-[12px] font-semibold text-ink" aria-hidden>
-            {n}
-          </span>
-          {label}
-        </span>
-      }
-    >
-      {children}
-    </Field>
   )
 }
 
@@ -101,16 +89,14 @@ function Suggestions({ d, app }: { d: AiPicked; app: Wish['app'] }) {
         {d.list.map((s, i) => (
           <li key={s.model.id} className="grid gap-x-8 gap-y-3 py-4 last:pb-0 lg:grid-cols-2">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="text-[15px] font-semibold">{s.model.name}</span>
-                <span className="text-[12.5px] text-mute">{`${s.model.maker} · ${s.model.license}`}</span>
-                {i === 0 && <Badge tone="ok">{t('ai.pick.first')}</Badge>}
+              <div className="flex items-baseline gap-2">
+                <span className="font-medium">{s.model.name}</span>
+                <span className="truncate text-[12.5px] text-faint">{[i === 0 && t('ai.pick.first'), s.model.license].filter(Boolean).join(' · ')}</span>
               </div>
-              <p className="mt-1 text-[13px] text-mute">{s.model.about}</p>
-              <div className="num mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px]">
-                <FitBadge fit={s.plan.fit} />
-                {s.plan.tokens && <span className="font-medium">{speedText(s.plan.tokens)}</span>}
-                <span>{`${s.quant} · ${mem(s.bytes)}`}</span>
+              <p className="mt-0.5 text-[13px] text-mute">{s.model.about}</p>
+              <div className="num mt-1.5 flex flex-wrap gap-x-4 text-[13px]">
+                <FitCell plan={s.plan} />
+                <span className="text-mute">{`${s.quant} · ${mem(s.bytes)}`}</span>
                 <span className="text-mute">{t('ai.pick.context', { n: kilo(s.model.context) })}</span>
               </div>
             </div>
@@ -323,7 +309,7 @@ function Speech() {
   const minutes = ([low, high]: readonly [number, number]) => (high < 1 ? t('ai.audio.under', { n: 1 }) : t('ai.audio.minutes', { low: num(low, low < 10 ? 1 : 0, 0), high: num(high, high < 10 ? 1 : 0, 0) }))
   const columns = ['FP16', 'Q8', 'Q5'] as const
   return (
-    <Card title={t('ai.audio.title')} subtitle={t('ai.audio.about')}>
+    <Card title={t('ai.audio.title')} info={t('ai.audio.about')}>
       <Resolve q={q}>
         {(d: AiMedia) => (
           <Table>
@@ -382,7 +368,7 @@ function Glossary() {
   const { t } = useI18n()
   const facts = useFacts()
   return (
-    <Card title={t('ai.words.title')} subtitle={t('ai.words.about')}>
+    <Card title={t('ai.words.title')} info={t('ai.words.about')}>
       <dl className="grid gap-x-10 lg:grid-cols-2">
         {TERMS.map((k) => (
           <Word key={k} k={k} here={example(t, k, facts)} />

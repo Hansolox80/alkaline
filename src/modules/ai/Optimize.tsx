@@ -1,6 +1,6 @@
 import { Check, RefreshCw, X } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ask, Badge, Button, Card, cn, IconButton, Legend, LineChart, Note, Page, Resolve, Segmented, Select, SensorText, SettingRow, Stat, Table, Td, TempInput, Th, Toggle, Tr, type BadgeTone, type ChartSeries } from '@/components/ui'
+import { ask, Badge, Button, Card, cn, Fold, Folds, IconButton, Legend, LineChart, Note, Page, Resolve, Segmented, Select, SensorText, SettingRow, Stat, Table, Td, TempInput, Th, Toggle, Tr, type BadgeTone, type ChartSeries } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { fail } from '@/lib/fail'
 import { dateTime, list, mem, num, temp } from '@/lib/format'
@@ -20,6 +20,7 @@ export default function OptimizePage() {
   const { t } = useI18n()
   const server = useApi('ai.server', undefined, { every: 2000 })
   const mode = useApi('ai.mode', undefined, { every: 5000 })
+  const settings = useAiSettings()
   const [busy, setBusy] = useState(false)
   const set: SetMode = async (args) => {
     setBusy(true)
@@ -33,23 +34,31 @@ export default function OptimizePage() {
       <ServerAlerts s={server.data && { hot: server.data.hot, spill: null }} />
       <Resolve q={mode}>
         {(m) => (
-          <div className="grid items-start gap-5 xl:grid-cols-2">
-            <Dedicated m={m} set={set} busy={busy} />
-            <div className="flex min-w-0 flex-col gap-5">
+          <>
+            <div className="grid gap-5 xl:grid-cols-2">
+              <Dedicated m={m} set={set} busy={busy} />
               <Quiet m={m} set={set} busy={busy} />
-              <Threads quiet={m.mode === 'quiet'} />
             </div>
-          </div>
+            <Folds>
+              <Fold id="guard" title={t('ai.guard.title')} hint={settings && (settings.guard.on ? t('ai.guard.hintOn', { gpu: temp(settings.guard.gpu), cpu: temp(settings.guard.cpu) }) : t('ai.guard.hintOff'))}>
+                <Guard />
+              </Fold>
+              <Fold id="spill" title={t('ai.spill.title')} hint={t('ai.spill.hint')}>
+                <Spill />
+              </Fold>
+              <Fold id="threads" title={t('ai.threads.title')} hint={t('ai.threads.hint')}>
+                <Threads quiet={m.mode === 'quiet'} />
+              </Fold>
+              <Fold id="ports" title={t('ai.ports.title')} hint={t('ai.ports.hint')}>
+                <Ports />
+              </Fold>
+              <Fold id="ai-drivers" title={t('ai.drv.title')} hint={t('ai.drv.hint')}>
+                <Drivers />
+              </Fold>
+            </Folds>
+          </>
         )}
       </Resolve>
-      <div className="grid items-start gap-5 xl:grid-cols-2">
-        <Spill />
-        <Guard />
-      </div>
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-        <Ports />
-        <Drivers />
-      </div>
     </Page>
   )
 }
@@ -80,24 +89,28 @@ function Dedicated({ m, set, busy }: ModeProps) {
     if (ok) await set({ mode: 'dedicated', power: p.power, curve, close: chosen.map((u) => u.exe), reopen: p.reopen })
   }
   return (
-    <Card title={t('ai.mode.dedicated')} subtitle={t('ai.mode.dedicatedAbout')}>
+    <Card
+      title={t('ai.mode.dedicated')}
+      info={t('ai.mode.dedicatedAbout')}
+      action={<Switch label={t('ai.mode.dedicated')} on={on} busy={busy} disabled={nothing} tip={nothing ? t('ai.mode.nothing') : m.mode === 'quiet' ? t('ai.mode.other') : undefined} onChange={(v) => void (v ? start() : set({ mode: 'off' }))} />}
+    >
       {on ? (
-        <On m={m} set={set} busy={busy} />
+        <On m={m} />
       ) : (
         <>
           <SettingRow title={t('ai.mode.power')} hint={t('ai.mode.powerHint')}>
             <Toggle label={t('ai.mode.power')} checked={p.power} onChange={(power) => prefs.set((s) => ({ ...s, power }))} />
           </SettingRow>
-          <SettingRow title={t('ai.mode.fans')} hint={m.curves.length ? t('ai.mode.fansHint') : t('ai.mode.noFans')}>
-            {m.curves.length > 0 && (
+          {m.curves.length > 0 && (
+            <SettingRow title={t('ai.mode.fans')} hint={t('ai.mode.fansHint')}>
               <Select
                 label={t('ai.mode.fans')}
                 value={curve ?? 0}
                 onChange={(id) => prefs.set((s) => ({ ...s, curve: id || null }))}
                 options={[{ value: 0, label: t('ai.mode.sameFans') }, ...m.curves.map((c) => ({ value: c.id, label: c.name }))]}
               />
-            )}
-          </SettingRow>
+            </SettingRow>
+          )}
           <div className="pt-3.5">
             <div className="font-medium">{t('ai.mode.close')}</div>
             {users.length ? (
@@ -112,38 +125,26 @@ function Dedicated({ m, set, busy }: ModeProps) {
               </label>
             )}
           </div>
-          <Start other={m.mode === 'quiet'}>
-            <Button variant="primary" busy={busy} disabled={nothing} tip={nothing ? t('ai.mode.nothing') : undefined} onClick={() => void start()}>
-              {t('ai.mode.turnOn')}
-            </Button>
-          </Start>
         </>
       )}
     </Card>
   )
 }
 
-function Start({ other, children }: { other: boolean; children: ReactNode }) {
-  const { t } = useI18n()
+function Switch({ label, on, busy, disabled, tip, onChange }: { label: string; on: boolean; busy: boolean; disabled?: boolean; tip?: string | undefined; onChange: (on: boolean) => void }) {
   return (
-    <div className="mt-5 flex items-center justify-end gap-4">
-      {other && <span className="text-[12.5px] text-mute">{t('ai.mode.other')}</span>}
-      {children}
-    </div>
+    <span data-tip={on ? undefined : tip}>
+      <Toggle label={label} checked={on} disabled={busy || (!on && disabled)} onChange={onChange} />
+    </span>
   )
 }
 
-/** A mode that is on: since when, what it did and how to go back. */
-function On({ m, set, busy, children }: ModeProps & { children?: ReactNode }) {
+/** A mode that is on: since when and what it did. */
+function On({ m, children }: { m: AiMode; children?: ReactNode }) {
   const { t } = useI18n()
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-4">
-        <Badge tone="ok">{t('ai.mode.on', { when: dateTime(m.since ?? 0) })}</Badge>
-        <Button busy={busy} onClick={() => void set({ mode: 'off' })}>
-          {t('ai.mode.turnOff')}
-        </Button>
-      </div>
+      <p className="text-[13px] text-mute">{t('ai.mode.on', { when: dateTime(m.since ?? 0) })}</p>
       {children}
       {m.closed.length > 0 && <p className="text-[13px] text-mute">{t('ai.mode.closed', { names: list(m.closed) })}</p>}
       {m.notes.map((n) => (
@@ -174,25 +175,21 @@ function Quiet({ m, set, busy }: ModeProps) {
     </div>
   )
   return (
-    <Card title={t('ai.mode.quiet')} subtitle={t('ai.mode.quietAbout')}>
+    <Card
+      title={t('ai.mode.quiet')}
+      info={t('ai.mode.quietAbout')}
+      action={<Switch label={t('ai.mode.quiet')} on={on} busy={busy} tip={m.mode === 'dedicated' ? t('ai.mode.other') : undefined} onChange={(v) => void set(v ? { mode: 'quiet', level } : { mode: 'off' })} />}
+    >
       {on ? (
-        <On m={m} set={set} busy={busy}>
+        <On m={m}>
           {numbers}
           <p className="text-[13px] text-mute">{t('ai.mode.threadsNext')}</p>
         </On>
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-[13px] text-mute">{t('ai.mode.level')}</span>
-            <Segmented label={t('ai.mode.level')} value={level} onChange={(v) => prefs.set((s) => ({ ...s, level: v }))} options={LEVELS.map((v) => ({ value: v, label: t(`eco.${v}`), tip: t(`eco.${v}Hint`) }))} />
-          </div>
-          <div className="mt-4">{numbers}</div>
+          <Segmented label={t('ai.mode.level')} value={level} onChange={(v) => prefs.set((s) => ({ ...s, level: v }))} options={LEVELS.map((v) => ({ value: v, label: t(`eco.${v}`), tip: t(`eco.${v}Hint`) }))} />
+          <div className="mt-5">{numbers}</div>
           {!m.elevated && <p className="mt-3 text-[13px] text-mute">{t('ai.mode.cpuOnly')}</p>}
-          <Start other={m.mode === 'dedicated'}>
-            <Button busy={busy} onClick={() => void set({ mode: 'quiet', level })}>
-              {t('ai.mode.turnOn')}
-            </Button>
-          </Start>
         </>
       )}
     </Card>
@@ -211,7 +208,7 @@ function Threads({ quiet }: { quiet: boolean }) {
   const settings = useAiSettings()
   const own = settings?.server.threads ?? null
   return (
-    <Card title={<AiTerm k="cores">{t('ai.threads.title')}</AiTerm>} subtitle={t('ai.threads.about')}>
+    <Card title={<AiTerm k="cores">{t('ai.threads.title')}</AiTerm>} info={t('ai.threads.about')}>
       <Resolve q={q}>
         {({ cpu }) => {
           const cores = coreMap(cpu)
@@ -294,7 +291,7 @@ function Spill() {
   const g = useReading(primaryGpu)
   const [used, total, shared] = [val(g?.vramUsed), val(g?.vramTotal), val(g?.vramShared)]
   return (
-    <Card title={<AiTerm k="spill">{t('ai.spill.title')}</AiTerm>} subtitle={t('ai.spill.about')}>
+    <Card title={<AiTerm k="spill">{t('ai.spill.title')}</AiTerm>} info={t('ai.spill.about')}>
       {!g || g.integrated ? (
         <p className="text-[13px] text-mute">{t('ai.layers.noCard')}</p>
       ) : g.asleep ? (
@@ -337,7 +334,7 @@ function SpillChart({ total }: { total: number | null }) {
     const gb = (v: number | null) => v && v / GB
     const series: ChartSeries[] = [
       { id: 'card', label: t('ai.spill.card'), values: trail.map((r) => gb(r.used)), area: true },
-      { id: 'ram', label: t('ai.spill.ram'), values: trail.map((r) => gb(r.shared)), color: 'warn' },
+      { id: 'ram', label: t('ai.spill.ram'), values: trail.map((r) => gb(r.shared)), color: 'series-3' },
     ]
     return { times: trail.map((r) => r.t), series }
     // The names change with the language.
@@ -357,7 +354,7 @@ function SpillChart({ total }: { total: number | null }) {
 function Guard() {
   const { t } = useI18n()
   const settings = useAiSettings()
-  if (!settings) return <Card title={t('ai.guard.title')} subtitle={t('ai.guard.about')} />
+  if (!settings) return <Card title={t('ai.guard.title')} info={t('ai.guard.about')} />
   const g = settings.guard
   const set = (patch: Partial<AiGuard>) => void saveAi({ guard: { ...g, ...patch } })
   const limit = (key: 'gpu' | 'cpu') => (
@@ -366,7 +363,7 @@ function Guard() {
     </SettingRow>
   )
   return (
-    <Card title={t('ai.guard.title')} subtitle={t('ai.guard.about')}>
+    <Card title={t('ai.guard.title')} info={t('ai.guard.about')}>
       <SettingRow title={t('ai.guard.on')} hint={t('ai.guard.onHint')}>
         <Toggle label={t('ai.guard.on')} checked={g.on} onChange={(on) => set({ on })} />
       </SettingRow>
@@ -389,7 +386,7 @@ function Now({ part }: { part: 'gpu' | 'cpu' }) {
 // ---------------------------------------------------------------- ports
 
 const REACH: Record<AiPorts['rows'][number]['reach'], { label: PlainKey; tip: PlainKey; tone: BadgeTone }> = {
-  local: { label: 'ai.ports.local', tip: 'ai.ports.localTip', tone: 'ok' },
+  local: { label: 'ai.ports.local', tip: 'ai.ports.localTip', tone: 'neutral' },
   blocked: { label: 'ai.ports.blocked', tip: 'ai.ports.blockedTip', tone: 'neutral' },
   network: { label: 'ai.ports.network', tip: 'ai.ports.networkTip', tone: 'warn' },
 }
@@ -401,10 +398,10 @@ function Ports() {
   return (
     <Card
       title={t('ai.ports.title')}
-      subtitle={t('ai.ports.about')}
+      info={t('ai.ports.about')}
       action={
         <>
-          {q.data && <Badge tone={exposed ? 'warn' : 'ok'}>{exposed ? t('ai.ports.exposed', { count: exposed }) : t('ai.ports.safe')}</Badge>}
+          {q.data && <Badge tone={exposed ? 'warn' : 'neutral'}>{exposed ? t('ai.ports.exposed', { count: exposed }) : t('ai.ports.safe')}</Badge>}
           <IconButton icon={RefreshCw} label={t('ai.common.again')} onClick={() => void q.refresh()} />
         </>
       }
@@ -459,7 +456,7 @@ function Drivers() {
   return (
     <Card
       title={t('ai.drv.title')}
-      subtitle={t('ai.drv.about')}
+      info={t('ai.drv.about')}
       action={
         <Button size="sm" onClick={() => go('tools.drivers')}>
           {t('ai.drv.open')}

@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { DeltaText, Legend, LineChart, Note, Stat, Table, Td, Th, Tr, type ChartSeries } from '@/components/ui'
+import { DeltaText, KV, Legend, LineChart, Note, Stat, Table, Td, Th, Tr, type ChartSeries } from '@/components/ui'
 import { useI18n, type I18n } from '@/i18n'
 import { delta } from '@/lib/compare'
 import { ago, mem, money, num, pct, temp, watts } from '@/lib/format'
@@ -51,26 +51,38 @@ export function RunLine({ r }: { r: AiRun }) {
   )
 }
 
-const SPEEDS = ['tg128', 'tg512', 'pp512', 'pp2048', 'ttft', 'tpot', 'p95', 'p99'] as const
+/** What the person feels, large, and then the rest of the measurements. */
+const MAIN = ['tg128', 'pp512', 'ttft', 'tpot'] as const
+const REST = ['tg512', 'pp2048', 'p95', 'p99'] as const
 
 export function SpeedView({ r, running }: { r: AiRun; running: boolean }) {
   const { t } = useI18n()
+  const value = (id: (typeof MAIN)[number] | (typeof REST)[number]) => {
+    const v = r.speed[id]
+    return v === null ? null : measureText(t, id, v, 0)
+  }
+  const missing = (id: string) => (!running && (id === 'tg512' || id === 'pp2048') ? <span className="text-mute">{t('ai.m.long')}</span> : '—')
   return (
-    <div className="grid grid-cols-2 gap-x-6 gap-y-5 xl:grid-cols-4">
-      {SPEEDS.map((id) => {
-        const v = r.speed[id]
-        const long = id === 'tg512' || id === 'pp2048'
-        const name = t(`ai.m.${id}`)
-        return (
+    <>
+      <div className="grid grid-cols-2 gap-x-6 gap-y-5 xl:grid-cols-4">
+        {MAIN.map((id) => (
           <Stat
             key={id}
-            label={id === 'ttft' || id === 'tpot' ? <AiTerm k={id}>{name}</AiTerm> : name}
-            value={v === null ? '—' : measureText(t, id, v, 0)}
-            hint={v === null && long && !running ? t('ai.m.long') : t(`ai.m.${id}Hint`)}
+            label={id === 'ttft' || id === 'tpot' ? <AiTerm k={id}>{t(`ai.m.${id}`)}</AiTerm> : <span data-tip={t(`ai.m.${id}Hint`)}>{t(`ai.m.${id}`)}</span>}
+            value={value(id) ?? '—'}
           />
-        )
-      })}
-    </div>
+        ))}
+      </div>
+      <KV
+        cols={2}
+        rows={REST.map((id) => [
+          <span key={id} data-tip={t(`ai.m.${id}Hint`)} tabIndex={0}>
+            {t(`ai.m.${id}`)}
+          </span>,
+          value(id) ?? missing(id),
+        ])}
+      />
+    </>
   )
 }
 

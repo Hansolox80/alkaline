@@ -29,7 +29,7 @@ export function History({ runs, shown, onShow, refresh }: { runs: AiRun[]; shown
   return (
     <Card
       title={t('ai.hist.title')}
-      subtitle={t('ai.hist.about')}
+      info={t('ai.hist.about')}
       action={
         marked.length > 0 && (
           <Button size="sm" icon={X} onClick={() => setMarked([])}>
