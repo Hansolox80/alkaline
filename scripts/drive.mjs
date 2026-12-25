@@ -1,8 +1,9 @@
 // Opens the real alkaline, with WebView2 debugging turned on, and runs a script against it.
 //   node scripts/drive.mjs <alkaline.exe> <script.mjs> [output folder] [--allow-changes]
-// The script receives { api, go, shot, usage, close, sleep, log, save, evaluate, fail, changes }. The steps that change
-// Windows, even the ones undone right after, only run with --allow-changes and the go-ahead of the owner of the PC. The data of the app stays in the
-// output folder, so the history of the person using the PC isn't touched.
+// The script receives { api, go, shot, usage, close, sleep, log, save, evaluate, fail, changes, data }, where `data` is
+// the data folder of the app. The steps that change Windows, even the ones undone right after, only run with
+// --allow-changes and the go-ahead of the owner of the PC. The data of the app stays in the output folder, so the history
+// of the person using the PC isn't touched.
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { cpus } from 'node:os'
@@ -138,7 +139,7 @@ try {
   await connect()
   await sleep(2500)
   const run = (await import(pathToFileURL(resolve(script)))).default
-  await run({ api, go, shot, usage, close, sleep, log, save, evaluate, fail, changes })
+  await run({ api, go, shot, usage, close, sleep, log, save, evaluate, fail, changes, data })
 } catch (e) {
   fail(e.stack ?? String(e))
 } finally {

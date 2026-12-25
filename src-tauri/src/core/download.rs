@@ -6,7 +6,7 @@ use super::paths::insist;
 use super::{fmt, win, ApiError, Res};
 use crate::i18n::msg;
 use std::fs::{File, OpenOptions};
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -125,8 +125,10 @@ fn attempt(url: &str, to: &Path, max: u64, on: &mut dyn FnMut(u64, Option<u64>) 
     if start == 0 {
         let _ = std::fs::write(&tag, version_of(&r).map(|v| format!("{url}\n{v}")).unwrap_or_default());
     }
-    let mut f = OpenOptions::new().create(true).append(true).open(&part).map_err(disk)?;
+    // Not `append`: Windows only lets a file opened for plain writing change its size.
+    let mut f = OpenOptions::new().create(true).write(true).truncate(false).open(&part).map_err(disk)?;
     f.set_len(start).map_err(disk)?;
+    f.seek(SeekFrom::Start(start)).map_err(disk)?;
     let done = copy(&mut r, &mut f, start, max, total, on);
     // What arrived is worth keeping, whatever happened.
     let _ = f.sync_all();
