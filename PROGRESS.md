@@ -115,8 +115,9 @@ numbers come from 1.0.1, which reads and draws like 1.0.0, measured on the same 
 
 **Validated on the Alienware, without Administrator**
 - 687 backend tests and 170 interface tests, with the settings of Windows compared before and after: the only difference was a service that the
-  owner turned on. The rounds were made on the way (last one: ed1ecd8). The commits after it change the verdict of the long AI test, the
-  estimate of the opening time and one badge, and were only tested in the build container.
+  owner turned on. The app itself was last opened there in ed1ecd8. The
+  commits after it change the verdict of the long AI test, the estimate of the opening time and one badge: the tests passed there, and the
+  screens were only seen in the build container.
 - Real models, qwen3:4b and gemma2:9b: video memory predicted 3.30 and 5.51 GB, measured 3.08 and 5.44; speed predicted 67 to 108 and 13 to 21
   tokens per second, measured 91.0 and 19.6. Opening predicted 2.24 s and measured 2.19 s for the first one. For the second one, which
   doesn't fit on the card, 5.80 s predicted and 8.3 s real until a benchmark is made.
