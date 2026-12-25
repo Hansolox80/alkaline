@@ -5,18 +5,19 @@ use super::pdh::{Counter, Query};
 use super::providers::battery::{self, Battery};
 use super::providers::cpu::{CpuLive, CpuSampler};
 use super::providers::gpu::{GpuHub, GpuLive};
-use super::providers::net::{self, Rate};
+use super::providers::net::Traffic;
 use super::providers::sidecar::Sidecar;
 use super::providers::vendor::Vendor;
-use super::providers::{HardwareSensorProvider, Kind, ProviderState, ProviderStatus, Reading};
+use super::providers::{Hardware, HardwareSensorProvider, Kind, ProviderState, ProviderStatus, Reading};
 use super::sys::power;
 use super::value::{SensorValue, WARMING_UP};
 use super::win::{self, now_ms};
 use super::wmi::Wmi;
-use crate::i18n::{msg, Text};
+use crate::i18n::{msg, Key, Text};
 use parking_lot::{Mutex, MutexGuard, RwLock};
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
+use std::fmt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -187,15 +188,64 @@ struct Track {
 }
 
 /// Lowest, highest and short history of each sensor since the app opened (or since the last reset).
+///
+/// The rows barely change from one second to the next. Each one keeps its texts, and only the value is new.
 #[derive(Default)]
 pub struct SensorTable {
     rows: Vec<Reading>,
+    /// Where the next reading goes, while the table is being filled in.
+    at: usize,
     tracks: HashMap<String, Track>,
 }
 
+/// Is `id` what `wanted` writes? Without writing it anywhere.
+fn is_same(id: &str, wanted: fmt::Arguments) -> bool {
+    struct Left<'a>(&'a str);
+    impl fmt::Write for Left<'_> {
+        fn write_str(&mut self, s: &str) -> fmt::Result {
+            self.0 = self.0.strip_prefix(s).ok_or(fmt::Error)?;
+            Ok(())
+        }
+    }
+    let mut left = Left(id);
+    fmt::write(&mut left, wanted).is_ok() && left.0.is_empty()
+}
+
 impl SensorTable {
-    fn update(&mut self, rows: Vec<Reading>) {
-        for r in &rows {
+    fn start(&mut self) {
+        self.at = 0;
+    }
+
+    /// Next row of the table. `name` is only asked for when the row is new.
+    pub fn put<'a>(
+        &mut self,
+        id: fmt::Arguments,
+        hw: impl Into<Hardware<'a>>,
+        kind: Kind,
+        value: SensorValue,
+        source: &'static str,
+        name: impl FnOnce() -> Text,
+    ) {
+        let (at, hw) = (self.at, hw.into());
+        self.at += 1;
+        match self.rows[at..].iter().position(|r| is_same(&r.id, id)) {
+            Some(i) => self.rows.swap(at, at + i),
+            None => {
+                let r = Reading { id: id.to_string(), hw: hw.into(), name: name(), kind, value, source };
+                return self.rows.insert(at, r);
+            }
+        }
+        let r = &mut self.rows[at];
+        r.value = value;
+        if !hw.is(&r.hw) {
+            r.hw = hw.into();
+        }
+    }
+
+    /// Drops the rows of what is gone and keeps the values of the others.
+    fn end(&mut self) {
+        self.rows.truncate(self.at);
+        for r in &self.rows {
             let v = r.value.get();
             match self.tracks.get_mut(&r.id) {
                 Some(t) => {
@@ -215,7 +265,6 @@ impl SensorTable {
                 }
             }
         }
-        self.rows = rows;
     }
 
     pub fn list(&self) -> Vec<SensorRow> {
@@ -305,7 +354,14 @@ impl Hub {
     }
 
     pub fn history(&self) -> Vec<Point> {
-        self.history.lock().iter().copied().collect()
+        self.history_since(0)
+    }
+
+    /// The points after a moment, from oldest to newest.
+    pub fn history_since(&self, ts: u64) -> Vec<Point> {
+        let h = self.history.lock();
+        let new = h.iter().rev().take_while(|p| p.ts > ts).count();
+        h.range(h.len() - new..).copied().collect()
     }
 
     pub fn batteries(&self) -> Vec<Battery> {
@@ -379,7 +435,7 @@ impl Hub {
         v
     }
 
-    pub fn start(self: &Arc<Self>, config: impl Fn() -> Config + Send + 'static) {
+    pub fn start(self: &Arc<Self>, config: impl Fn() -> Arc<Config> + Send + 'static) {
         if self.running.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -451,7 +507,7 @@ impl Drop for Fast {
 
 struct Sampler {
     cpu: CpuSampler,
-    net: Rate,
+    net: Traffic,
     disk: Option<Query>,
     c_read: Option<Counter>,
     c_write: Option<Counter>,
@@ -465,7 +521,7 @@ impl Sampler {
         let mut add = |p: &str| disk.as_mut().and_then(|q| q.add(p));
         Self {
             cpu: CpuSampler::new(),
-            net: Rate::default(),
+            net: Traffic::default(),
             c_read: add(r"\PhysicalDisk(_Total)\Disk Read Bytes/sec"),
             c_write: add(r"\PhysicalDisk(_Total)\Disk Write Bytes/sec"),
             c_idle: add(r"\PhysicalDisk(_Total)\% Idle Time"),
@@ -487,22 +543,14 @@ impl Sampler {
             ai: hub.ai.read().clone(),
             ..Default::default()
         };
-        let mut extra: Vec<Reading> = vec![];
-        {
-            let mut side = hub.sidecar.lock();
-            let mut vendor = hub.vendor.lock();
-            side.poll(&mut extra);
-            vendor.poll(&mut extra);
-            merge_cpu(&mut s.cpu, &side, &vendor, cfg);
-        }
+        merge_cpu(&mut s.cpu, &hub.sidecar.lock(), &hub.vendor.lock());
         {
             let mut g = hub.gpus.lock();
             g.wake_dgpu = cfg.wake_dgpu;
             s.gpus = g.sample();
             s.primary_gpu = GpuHub::primary(&s.gpus);
         }
-        let (down, up) = net::totals();
-        if let Some((d, u)) = self.net.update(down, up) {
+        if let Some((d, u)) = self.net.read() {
             s.net = Io { down: SensorValue::of(d), up: SensorValue::of(u) };
         }
         if let Some(q) = self.disk.as_mut() {
@@ -515,19 +563,22 @@ impl Sampler {
         let ps = power::status();
         s.on_ac = ps.on_ac;
         s.battery_percent = ps.battery_percent;
-        let bats = hub.batteries.read().clone();
+        let bats = hub.batteries.read();
         s.power = estimate_power(&s, &bats, cfg);
 
-        let mut rows = native_rows(&s, &self.cpu, &bats);
-        rows.extend(extra);
-        hub.table.lock().update(rows);
+        let (mut side, mut vendor, mut table) = (hub.sidecar.lock(), hub.vendor.lock(), hub.table.lock());
+        table.start();
+        native_rows(&mut table, &s, &self.cpu, &bats);
+        side.poll(&mut table);
+        vendor.poll(&mut table);
+        table.end();
         s
     }
 }
 
 /// Picks the best CPU temperature: sidecar (core) → manufacturer's firmware. Without either there is no reading: the ACPI
 /// zones measure the motherboard, and trusting one would blind the thermal cutoffs.
-fn merge_cpu(c: &mut CpuLive, side: &Sidecar, vendor: &Vendor, _cfg: &Config) {
+fn merge_cpu(c: &mut CpuLive, side: &Sidecar, vendor: &Vendor) {
     if let Some(t) = side.cpu_temp() {
         c.temp = SensorValue::of(t);
         c.temp_source = Some(msg::sensor_cpu_internal());
@@ -620,122 +671,48 @@ pub fn cost_per_hour(watts: f64, kwh_price: f64) -> f64 {
     watts / 1000.0 * kwh_price
 }
 
-fn native_rows(s: &Snapshot, cpu: &CpuSampler, bats: &[Battery]) -> Vec<Reading> {
+fn native_rows(t: &mut SensorTable, s: &Snapshot, cpu: &CpuSampler, bats: &[Battery]) {
     const W: &str = "Windows";
-    let mut v = vec![];
     let c = &s.cpu;
     let hw = &c.name;
-    v.push(Reading::new("cpu/temp", hw, Text::plain("CPU"), Kind::Temperature, c.temp.clone(), W));
-    v.push(Reading::new("cpu/load", hw, msg::sensor_load_total(), Kind::Load, c.load.clone(), W));
-    v.push(Reading::new("cpu/clock", hw, msg::sensor_clock_max(), Kind::Clock, c.clock_mhz.clone(), W));
-    v.push(Reading::new("cpu/clockavg", hw, msg::sensor_clock_avg(), Kind::Clock, c.clock_avg_mhz.clone(), W));
-    v.push(Reading::new("cpu/power", hw, msg::sensor_cpu_package(), Kind::Power, c.power_w.clone(), W));
+    t.put(format_args!("cpu/temp"), hw, Kind::Temperature, c.temp.clone(), W, || Text::plain("CPU"));
+    t.put(format_args!("cpu/load"), hw, Kind::Load, c.load.clone(), W, msg::sensor_load_total);
+    t.put(format_args!("cpu/clock"), hw, Kind::Clock, c.clock_mhz.clone(), W, msg::sensor_clock_max);
+    t.put(format_args!("cpu/clockavg"), hw, Kind::Clock, c.clock_avg_mhz.clone(), W, msg::sensor_clock_avg);
+    t.put(format_args!("cpu/power"), hw, Kind::Power, c.power_w.clone(), W, msg::sensor_cpu_package);
     for (i, l) in c.cores.iter().enumerate() {
-        v.push(Reading::new(
-            format!("cpu/load/{i}"),
-            hw,
-            msg::sensor_logical_core(i),
-            Kind::Load,
-            SensorValue::of(*l as f64),
-            W,
-        ));
+        let v = SensorValue::of(*l as f64);
+        t.put(format_args!("cpu/load/{i}"), hw, Kind::Load, v, W, || msg::sensor_logical_core(i));
     }
     for (i, m) in c.core_clocks.iter().enumerate() {
-        v.push(Reading::new(
-            format!("cpu/clock/{i}"),
-            hw,
-            msg::sensor_logical_core(i),
-            Kind::Clock,
-            SensorValue::of(*m as f64),
-            W,
-        ));
+        let v = SensorValue::of(*m as f64);
+        t.put(format_args!("cpu/clock/{i}"), hw, Kind::Clock, v, W, || msg::sensor_logical_core(i));
     }
     for (n, w) in cpu.rails.iter() {
-        v.push(Reading::new(format!("cpu/rail/{n}"), hw, rail_name(n), Kind::Power, rail_power(n, w), W));
+        t.put(format_args!("cpu/rail/{n}"), hw, Kind::Power, rail_power(n, w), W, || rail_name(n));
     }
-    for (n, t) in cpu.thermal.iter() {
-        let short = n.trim_start_matches(r"\_TZ.").to_string();
-        v.push(Reading::new(
-            format!("acpi/{short}"),
-            msg::sensor_acpi_zones(),
-            short,
-            Kind::Temperature,
-            SensorValue::of(t),
-            "ACPI",
-        ));
+    for (n, v) in cpu.thermal.iter() {
+        let (n, v) = (n.trim_start_matches(r"\_TZ."), SensorValue::of(v));
+        t.put(format_args!("acpi/{n}"), Key::sensor_acpi_zones, Kind::Temperature, v, "ACPI", || Text::plain(n));
     }
     for g in &s.gpus {
-        v.extend(g.readings());
+        g.rows(t);
     }
-    v.push(Reading::new(
-        "ram/used",
-        msg::sensor_ram(),
-        msg::sensor_in_use(),
-        Kind::Data,
-        SensorValue::of(s.ram.used / GB),
-        W,
-    ));
-    v.push(Reading::new(
-        "ram/load",
-        msg::sensor_ram(),
-        msg::sensor_occupied(),
-        Kind::Load,
-        SensorValue::of(s.ram.load),
-        W,
-    ));
+    let ram = Key::sensor_ram;
+    t.put(format_args!("ram/used"), ram, Kind::Data, SensorValue::of(s.ram.used / GB), W, msg::sensor_in_use);
+    t.put(format_args!("ram/load"), ram, Kind::Load, SensorValue::of(s.ram.load), W, msg::sensor_occupied);
     let mb = |x: &SensorValue| x.clone().map(|b| b / 1e6);
-    v.push(Reading::new(
-        "net/down",
-        msg::sensor_network(),
-        msg::sensor_receiving(),
-        Kind::Throughput,
-        mb(&s.net.down),
-        W,
-    ));
-    v.push(Reading::new("net/up", msg::sensor_network(), msg::sensor_sending(), Kind::Throughput, mb(&s.net.up), W));
-    v.push(Reading::new(
-        "disk/read",
-        msg::sensor_drives(),
-        msg::sensor_reading(),
-        Kind::Throughput,
-        mb(&s.disk.down),
-        W,
-    ));
-    v.push(Reading::new(
-        "disk/write",
-        msg::sensor_drives(),
-        msg::sensor_writing(),
-        Kind::Throughput,
-        mb(&s.disk.up),
-        W,
-    ));
-    v.push(Reading::new(
-        "disk/active",
-        msg::sensor_drives(),
-        msg::sensor_active_time(),
-        Kind::Load,
-        s.disk_active.clone(),
-        W,
-    ));
+    let (network, drives) = (Key::sensor_network, Key::sensor_drives);
+    t.put(format_args!("net/down"), network, Kind::Throughput, mb(&s.net.down), W, msg::sensor_receiving);
+    t.put(format_args!("net/up"), network, Kind::Throughput, mb(&s.net.up), W, msg::sensor_sending);
+    t.put(format_args!("disk/read"), drives, Kind::Throughput, mb(&s.disk.down), W, msg::sensor_reading);
+    t.put(format_args!("disk/write"), drives, Kind::Throughput, mb(&s.disk.up), W, msg::sensor_writing);
+    t.put(format_args!("disk/active"), drives, Kind::Load, s.disk_active.clone(), W, msg::sensor_active_time);
     for (i, b) in bats.iter().enumerate() {
-        v.push(Reading::new(
-            format!("bat/{i}/rate"),
-            &b.name,
-            msg::sensor_battery_rate(),
-            Kind::Power,
-            b.rate_w.clone(),
-            W,
-        ));
-        v.push(Reading::new(
-            format!("bat/{i}/volt"),
-            &b.name,
-            msg::sensor_voltage(),
-            Kind::Voltage,
-            b.voltage_v.clone(),
-            W,
-        ));
+        let (hw, rate, volt) = (&b.name, b.rate_w.clone(), b.voltage_v.clone());
+        t.put(format_args!("bat/{i}/rate"), hw, Kind::Power, rate, W, msg::sensor_battery_rate);
+        t.put(format_args!("bat/{i}/volt"), hw, Kind::Voltage, volt, W, msg::sensor_voltage);
     }
-    v
 }
 
 /// Memory that is on always uses energy: zero means that the processor doesn't measure this channel.
@@ -776,7 +753,7 @@ mod tests {
         let side = Sidecar::start(false);
         let vendor = Vendor::start(Arc::default(), false);
         let mut c = CpuLive { temp: SensorValue::of(27.85), ..Default::default() };
-        merge_cpu(&mut c, &side, &vendor, &Config::default());
+        merge_cpu(&mut c, &side, &vendor);
         assert_eq!(c.temp, SensorValue::RequiresAdmin);
         assert!(c.temp_source.is_none());
         // In Full Mode, each state of the deep sensors gives its own reason.
@@ -824,20 +801,110 @@ mod tests {
         assert_eq!(p.missing, vec!["CPU"]);
     }
 
+    fn row(t: &mut SensorTable, id: &str, v: SensorValue) {
+        t.put(format_args!("{id}"), "h", Kind::Load, v, "t", || Text::plain("n"));
+    }
+
     #[test]
     fn min_max_and_history() {
         let mut t = SensorTable::default();
-        let r = |v: SensorValue| vec![Reading::new("a", "h", "n", Kind::Load, v, "t")];
-        t.update(r(SensorValue::RequiresAdmin));
-        assert_eq!(t.list()[0].min, None);
+        let mut second = |v: SensorValue| {
+            t.start();
+            row(&mut t, "a", v);
+            t.end();
+            t.list().remove(0)
+        };
+        assert_eq!(second(SensorValue::RequiresAdmin).min, None);
         for v in [5.0, 9.0, 1.0] {
-            t.update(r(SensorValue::of(v)));
+            second(SensorValue::of(v));
         }
-        t.update(r(SensorValue::Unsupported));
-        let l = &t.list()[0];
-        assert_eq!((l.min, l.max), (Some(1.0), Some(9.0)));
+        let l = second(SensorValue::Unsupported);
+        assert_eq!((l.min, l.max, l.reading.value), (Some(1.0), Some(9.0), SensorValue::Unsupported));
         assert_eq!(t.history("a"), vec![Some(5.0), Some(9.0), Some(1.0), None]);
         t.reset();
         assert_eq!(t.list()[0].max, None);
+    }
+
+    /// The graphics card falls asleep, a USB sensor leaves, another arrives in the middle.
+    #[test]
+    fn rows_come_and_go() {
+        let mut t = SensorTable::default();
+        for ids in [&["a", "b", "c", "d"][..], &["a", "c", "d"], &["x", "a", "d", "c", "b"], &[], &["b", "a"]] {
+            t.start();
+            for (i, id) in ids.iter().enumerate() {
+                row(&mut t, id, SensorValue::of(i as f64));
+            }
+            t.end();
+            let l: Vec<_> = t.list().into_iter().map(|r| (r.reading.id, r.reading.value)).collect();
+            let want: Vec<_> =
+                ids.iter().enumerate().map(|(i, id)| (id.to_string(), SensorValue::of(i as f64))).collect();
+            assert_eq!(l, want);
+        }
+    }
+
+    /// "Battery 0" is another one after the first was taken out.
+    #[test]
+    fn a_row_follows_the_name_of_its_hardware() {
+        let mut t = SensorTable::default();
+        for hw in ["Main", "Dock"] {
+            t.start();
+            t.put(format_args!("bat/0/volt"), hw, Kind::Voltage, SensorValue::of(12.0), "t", || Text::plain("n"));
+            t.end();
+            assert_eq!(t.list()[0].reading.hw, hw);
+        }
+        t.start();
+        let ours = Key::sensor_ram;
+        t.put(format_args!("bat/0/volt"), ours, Kind::Voltage, SensorValue::of(12.0), "t", || Text::plain("n"));
+        t.end();
+        assert!(t.list()[0].reading.hw.is(ours));
+    }
+
+    /// It runs every second for as long as the PC is on: what doesn't change isn't written again.
+    #[test]
+    fn a_reading_takes_little_new_memory() {
+        let cfg = Config::default();
+        let hub = Hub::new(Arc::default(), &cfg, false);
+        let mut s = Sampler::new();
+        let mut last = u64::MAX;
+        for _ in 0..4 {
+            std::thread::sleep(Duration::from_millis(60));
+            last = crate::core::heap::asked(|| drop(s.tick(&hub, &cfg))).0;
+        }
+        let rows = hub.table.lock().rows.len();
+        assert!(rows > 10, "{rows} rows");
+        assert!(last < 40, "{last} requests for {rows} rows");
+    }
+
+    #[test]
+    #[ignore = "prints the numbers of this PC"]
+    fn what_a_reading_costs() {
+        use crate::core::heap::cost;
+        let cfg = Config::default();
+        let hub = Hub::new(Arc::default(), &cfg, false);
+        let (mut s, mut cpu, mut gpus) = (Sampler::new(), CpuSampler::new(), GpuHub::new());
+        cost("whole reading", || drop(s.tick(&hub, &cfg)));
+        cost("processor", || drop(cpu.sample()));
+        cost("graphics cards", || drop(gpus.sample()));
+        cost("network", || _ = s.net.read());
+        cost("batteries", || drop(battery::read_all()));
+        cost("memory", || _ = ram());
+        cost("power state", || _ = power::status());
+        let snap = s.tick(&hub, &cfg);
+        cost("answer to the interface", || drop(serde_json::to_string(&snap)));
+        println!("answer to the interface: {} bytes of text", serde_json::to_string(&snap).unwrap().len());
+        for path in [
+            r"\Processor Information(*)\% Processor Performance",
+            r"\Processor Information(_Total)\% Performance Limit",
+            r"\Energy Meter(*)\Power",
+            r"\Thermal Zone Information(*)\High Precision Temperature",
+            r"\GPU Adapter Memory(*)\Dedicated Usage",
+            r"\GPU Engine(*)\Utilization Percentage",
+            r"\PhysicalDisk(_Total)\Disk Read Bytes/sec",
+        ] {
+            let mut q = Query::new().unwrap();
+            let c = q.add(path);
+            cost(path, || _ = q.collect());
+            println!("  {} instances", q.array(c).len());
+        }
     }
 }

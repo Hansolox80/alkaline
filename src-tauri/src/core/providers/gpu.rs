@@ -3,9 +3,10 @@
 use super::adl::Adl;
 use super::nvapi::{ExtraTemps, Nvapi};
 use super::nvml::{clock, reason, Nvml};
-use super::{d3dkmt, Kind, Limit, ProviderState, ProviderStatus, Reading};
+use super::{d3dkmt, Kind, Limit, ProviderState, ProviderStatus};
 use crate::core::pdh::{Counter, Query, Scratch};
 use crate::core::sys::{devices, power};
+use crate::core::telemetry::SensorTable;
 use crate::core::value::{SensorValue, WARMING_UP};
 use crate::core::win::from_wide;
 use crate::i18n::{msg, Key, Text};
@@ -148,35 +149,34 @@ impl GpuLive {
         }
     }
 
-    pub fn readings(&self) -> Vec<Reading> {
+    /// "Not supported" takes no row in the table; the other states show up with the reason.
+    pub fn rows(&self, t: &mut SensorTable) {
         let src = match self.vendor {
             Vendor::Nvidia => "NVML / NVAPI",
             Vendor::Amd => "ADL",
             _ => "Windows (WDDM)",
         };
-        const GB: f64 = 1_073_741_824.0;
-        let rows = [
-            ("temp", Key::gpu_core, Kind::Temperature, self.temp.clone()),
-            ("hotspot", Key::gpu_hotspot, Kind::Temperature, self.hotspot.clone()),
-            ("memtemp", Key::gpu_vram_junction, Kind::Temperature, self.mem_temp.clone()),
-            ("load", Key::gpu_core_load, Kind::Load, self.load.clone()),
-            ("memload", Key::gpu_memory_controller, Kind::Load, self.mem_load.clone()),
-            ("video", Key::gpu_video_engine, Kind::Load, self.video_load.clone()),
-            ("core", Key::gpu_core_clock, Kind::Clock, self.core_mhz.clone()),
-            ("mem", Key::gpu_memory_clock, Kind::Clock, self.mem_mhz.clone()),
-            ("power", Key::gpu_board_power, Kind::Power, self.power_w.clone()),
-            ("limit", Key::gpu_power_limit, Kind::Power, self.power_limit_w.clone()),
-            ("volt", Key::gpu_core_voltage, Kind::Voltage, self.voltage.clone()),
-            ("fanpct", Key::gpu_fan, Kind::Control, self.fan_pct.clone()),
-            ("fan", Key::gpu_fan, Kind::Fan, self.fan_rpm.clone()),
-            ("vram", Key::gpu_vram_used, Kind::Data, self.vram_used.clone().map(|b| b / GB)),
-            ("vramtotal", Key::gpu_vram_total, Kind::Data, self.vram_total.clone().map(|b| b / GB)),
-        ];
-        rows.into_iter()
-            // "Not supported" takes no row in the table; the other states show up with the reason.
-            .filter(|r| r.3 != SensorValue::Unsupported)
-            .map(|(k, n, kind, v)| Reading::new(format!("gpu/{}/{k}", self.id), &self.name, n, kind, v, src))
-            .collect()
+        let mut put = |k: &str, n: Key, kind, v: SensorValue| {
+            if v != SensorValue::Unsupported {
+                t.put(format_args!("gpu/{}/{k}", self.id), &self.name, kind, v, src, || n.into());
+            }
+        };
+        let gb = |v: &SensorValue| v.clone().map(|b| b / 1_073_741_824.0);
+        put("temp", Key::gpu_core, Kind::Temperature, self.temp.clone());
+        put("hotspot", Key::gpu_hotspot, Kind::Temperature, self.hotspot.clone());
+        put("memtemp", Key::gpu_vram_junction, Kind::Temperature, self.mem_temp.clone());
+        put("load", Key::gpu_core_load, Kind::Load, self.load.clone());
+        put("memload", Key::gpu_memory_controller, Kind::Load, self.mem_load.clone());
+        put("video", Key::gpu_video_engine, Kind::Load, self.video_load.clone());
+        put("core", Key::gpu_core_clock, Kind::Clock, self.core_mhz.clone());
+        put("mem", Key::gpu_memory_clock, Kind::Clock, self.mem_mhz.clone());
+        put("power", Key::gpu_board_power, Kind::Power, self.power_w.clone());
+        put("limit", Key::gpu_power_limit, Kind::Power, self.power_limit_w.clone());
+        put("volt", Key::gpu_core_voltage, Kind::Voltage, self.voltage.clone());
+        put("fanpct", Key::gpu_fan, Kind::Control, self.fan_pct.clone());
+        put("fan", Key::gpu_fan, Kind::Fan, self.fan_rpm.clone());
+        put("vram", Key::gpu_vram_used, Kind::Data, gb(&self.vram_used));
+        put("vramtotal", Key::gpu_vram_total, Kind::Data, gb(&self.vram_total));
     }
 }
 
@@ -803,5 +803,39 @@ mod tests {
         assert!(is_integrated(Vendor::Amd, "AMD Radeon(TM) Graphics", 512 << 20, pci1, false));
         assert!(!is_integrated(Vendor::Amd, "AMD Radeon RX 7800 XT", 16 << 30, pci1, false));
         assert!(!is_integrated(Vendor::Nvidia, "NVIDIA GeForce RTX 3060 Laptop GPU", 6 << 30, pci1, false));
+    }
+
+    #[test]
+    #[ignore = "prints the numbers of this PC"]
+    fn what_each_question_costs() {
+        use crate::core::heap::cost;
+        let mut h = GpuHub { wake_dgpu: true, ..GpuHub::new() };
+        h.load();
+        let list = h.adapters.clone();
+        let watch = Watch::new().unwrap();
+        cost("list changed", || _ = watch.changed());
+        for a in list.iter() {
+            println!("{}", a.name);
+            cost("  asleep", || _ = GpuHub::is_asleep(a));
+            cost("  Windows", || _ = d3dkmt::perf(a.luid));
+            if let (Some(n), Some(i)) = (&h.nvml, a.nvml) {
+                cost("  NVML temperature", || _ = n.temperature(i));
+                cost("  NVML load", || _ = n.utilization(i));
+                cost("  NVML video", || _ = n.video_utilization(i));
+                cost("  NVML clocks", || _ = (n.clock(i, clock::GRAPHICS), n.clock(i, clock::MEMORY)));
+                cost("  NVML power", || _ = n.power_w(i));
+                cost("  NVML limit", || _ = n.enforced_limit_w(i));
+                cost("  NVML fans", || _ = (n.fan_count(i), n.fan_percent(i, 0)));
+                cost("  NVML memory", || _ = n.memory(i));
+                cost("  NVML reasons", || _ = n.throttle_reasons(i));
+            }
+            if let (Some(n), Some(i)) = (&mut h.nvapi, a.nvapi) {
+                cost("  NVAPI temperatures", || _ = n.temps(i, &a.name));
+                cost("  NVAPI voltage", || _ = n.voltage(i));
+            }
+            if let (Some(n), Some(i)) = (&h.adl, a.adl) {
+                cost("  ADL", || _ = n.read(i));
+            }
+        }
     }
 }

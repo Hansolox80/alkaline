@@ -48,7 +48,7 @@ fn phone_from_start_to_finish() {
     assert!(status(&ctx, ()).unwrap().phone.addresses.is_empty());
 
     assert!(enable(&ctx, OnArgs { on: true }).unwrap().phone.on);
-    let code = ctx.config().remote.code;
+    let code = ctx.config().remote.code.clone();
     assert_eq!(code.len(), 32);
     let page = get(port, "/");
     assert!(page.starts_with("HTTP/1.1 200") && page.contains("Content-Security-Policy"), "{}", &page[..200]);

@@ -121,11 +121,11 @@ pub struct Line {
 }
 
 pub fn ping_status(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Line>> {
-    let targets = ctx.config().ping_targets;
-    if LIVE.peek().is_some_and(|l| l.targets != targets) {
+    let c = ctx.config();
+    if LIVE.peek().is_some_and(|l| l.targets != c.ping_targets) {
         LIVE.release();
     }
-    let l = LIVE.get(|| Live::start(targets))?;
+    let l = LIVE.get(|| Live::start(c.ping_targets.clone()))?;
     Ok(l.targets
         .iter()
         .zip(&l.tracks)

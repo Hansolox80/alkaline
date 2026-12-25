@@ -46,11 +46,13 @@ for (const [name, args] of VARIANTS) {
   await sleep(25000)
   const a = processes(app.pid)
   const t0 = performance.now()
-  await sleep(15000)
+  await sleep(30000)
   const b = processes(app.pid)
   const span = performance.now() - t0
-  const cpu = b.reduce((s, p) => s + p.cpu - (a.find((x) => x.pid === p.pid)?.cpu ?? p.cpu), 0) / 1e4 / span / cpus().length
-  console.log(`${name}: ${b.reduce((s, p) => s + p.mb, 0).toFixed(1)} MB, CPU ${(cpu * 100).toFixed(2)}% | ${b.map((p) => `${p.name} ${p.mb.toFixed(1)}`).join(' | ')}`)
+  // Share of the whole processor, as in Task Manager.
+  for (const p of b) p.cpu = ((p.cpu - (a.find((x) => x.pid === p.pid)?.cpu ?? p.cpu)) / 1e4 / span / cpus().length) * 100
+  const sum = (k) => b.reduce((s, p) => s + p[k], 0)
+  console.log(`${name}: ${sum('mb').toFixed(1)} MB, CPU ${sum('cpu').toFixed(2)}% | ${b.map((p) => `${p.name} ${p.mb.toFixed(1)} MB ${p.cpu.toFixed(3)}%`).join(' | ')}`)
   if (name === VARIANTS[0][0]) {
     console.log('  modules of alkaline.exe:', ps(`(Get-Process -Id ${app.pid}).Modules | Sort-Object ModuleMemorySize -Descending | Select-Object -First 45 | ForEach-Object { "$($_.ModuleName) $([math]::Round($_.ModuleMemorySize/1MB,1))" }`).trim().split(/\r?\n/).join(', '))
     console.log('  threads:', ps(`(Get-Process -Id ${app.pid}).Threads.Count`).trim(), 'handles:', ps(`(Get-Process -Id ${app.pid}).HandleCount`).trim())

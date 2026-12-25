@@ -4,11 +4,12 @@
 //! automatic control and ends. The process lives in a Job Object, used to kill it if it hangs. The sidecar itself keeps
 //! a reference to the job, so that a crash of the app doesn't kill it before it restores the fans.
 
-use super::{HardwareSensorProvider, Kind, Limit, ProviderState, ProviderStatus, Reading};
+use super::{HardwareSensorProvider, Kind, Limit, ProviderState, ProviderStatus};
 use crate::core::child::kill_on_close_job;
 use crate::core::error::{ApiError, Res};
 use crate::core::paths::beside_exe;
 use crate::core::reg::{self, Hive};
+use crate::core::telemetry::SensorTable;
 use crate::core::value::SensorValue;
 use crate::core::win::{now_ms, Handle, CREATE_NO_WINDOW};
 use crate::i18n::{msg, Text};
@@ -383,7 +384,7 @@ impl HardwareSensorProvider for Sidecar {
         ProviderStatus { id: "sidecar", name: msg::sidecar_name(), state: self.state, detail }
     }
 
-    fn poll(&mut self, out: &mut Vec<Reading>) {
+    fn poll(&mut self, out: &mut SensorTable) {
         if let Some(p) = self.proc.as_mut() {
             if let Ok(Some(_)) = p.child.try_wait() {
                 self.proc = None;
@@ -398,14 +399,8 @@ impl HardwareSensorProvider for Sidecar {
         let s = self.shared.lock();
         for r in &s.sensors {
             if let Some((kind, v)) = convert(&r.kind, r.value) {
-                out.push(Reading::new(
-                    format!("lhm{}", r.id),
-                    &r.hw,
-                    r.name.clone(),
-                    kind,
-                    SensorValue::from_opt(v, SensorValue::unavailable(msg::sensor_no_reading())),
-                    SRC,
-                ));
+                let v = SensorValue::from_opt(v, SensorValue::unavailable(msg::sensor_no_reading()));
+                out.put(format_args!("lhm{}", r.id), &r.hw, kind, v, SRC, || Text::plain(&r.name));
             }
         }
     }
@@ -452,14 +447,14 @@ mod tests {
             assert_eq!(s.starts(), starts);
             let c = std::cell::RefCell::new(&mut s);
             let ended = || {
-                c.borrow_mut().poll(&mut vec![]);
+                c.borrow_mut().poll(&mut SensorTable::default());
                 c.borrow().state == ProviderState::Failed
             };
             assert!(crate::core::until(20, ended), "the end of the helper wasn't noticed");
-            s.poll(&mut vec![]);
+            s.poll(&mut SensorTable::default());
             assert!(s.proc.is_none(), "it waits a little before trying again");
             s.since = Instant::now().checked_sub(PAUSE).unwrap();
-            s.poll(&mut vec![]);
+            s.poll(&mut SensorTable::default());
             if s.proc.is_none() {
                 break;
             }

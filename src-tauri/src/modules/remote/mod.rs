@@ -76,7 +76,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
             firewall: on.then(|| lan::firewall_now(c.remote.port, false)).flatten(),
         },
         display: Display {
-            port: c.serial.port,
+            port: c.serial.port.clone(),
             baud: c.serial.baud,
             restore_on_start: c.serial.restore_on_start,
             ports: serial::ports(),
@@ -93,10 +93,10 @@ pub struct OnArgs {
 
 pub fn enable(ctx: &Arc<Ctx>, a: OnArgs) -> Res<Status> {
     if a.on {
-        let mut c = ctx.config();
+        let c = ctx.config();
         if c.remote.code.is_empty() {
             let code = lan::new_code()?;
-            c = ctx.update_config(|c| c.remote.code = code)?;
+            ctx.update_config(|c| c.remote.code = code)?;
         }
         panel::start(ctx, c.remote.port)?;
     } else {

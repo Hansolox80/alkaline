@@ -113,7 +113,7 @@ fn draw(ctx: &Arc<Ctx>, stop: &AtomicBool) {
     let mut rows: Vec<Item> = vec![];
     let mut last = (0u32, OverlayConfig::default());
     while !stop.load(Ordering::Relaxed) {
-        let cfg = ctx.config().overlay;
+        let cfg = ctx.config().overlay.clone();
         let mut frames = vec![];
         if !wants_fps(&cfg) {
             *FPS_ERROR.lock() = None;
@@ -168,7 +168,7 @@ fn spec(cfg: &OverlayConfig, items: Vec<Item>) -> Spec {
 
 /// The panel as it would look on the screen now, for the settings page.
 pub fn preview(ctx: &Arc<Ctx>) -> Vec<u8> {
-    let cfg = ctx.config().overlay;
+    let cfg = ctx.config().overlay.clone();
     let fps = ctx.hub.fps.read().clone();
     let s = spec(&cfg, items(&cfg, &ctx.hub.latest(), fps.as_ref(), elevation::is_elevated()));
     // Twice the size, so that it's sharp on scaled displays.

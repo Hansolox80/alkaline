@@ -25,6 +25,8 @@ pub mod fps;
 pub mod frames;
 pub mod frametimes;
 pub mod gpuctl;
+#[cfg(test)]
+pub mod heap;
 pub mod heavy;
 pub mod host;
 pub mod http;

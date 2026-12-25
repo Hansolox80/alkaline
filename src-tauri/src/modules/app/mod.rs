@@ -23,7 +23,7 @@ pub struct Info {
     data_dir: String,
     started_ms: u64,
     webview: Option<String>,
-    config: Config,
+    config: Arc<Config>,
     /// Changes to Windows that can still be undone.
     active_changes: usize,
     /// Log of internal failures, if there was any.
@@ -62,9 +62,7 @@ pub struct Live {
 }
 
 pub fn live(ctx: &Arc<Ctx>, a: LiveArgs) -> Res<Live> {
-    let mut points = ctx.hub.history();
-    points.retain(|p| p.ts > a.since);
-    Ok(Live { snapshot: ctx.hub.latest(), points })
+    Ok(Live { snapshot: ctx.hub.latest(), points: ctx.hub.history_since(a.since) })
 }
 
 /// Merges only the fields that were sent, so that two screens don't overwrite each other.

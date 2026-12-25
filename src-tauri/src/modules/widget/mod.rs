@@ -76,7 +76,7 @@ fn act(ctx: &Arc<Ctx>, a: Act) {
 }
 
 fn show(ctx: &Ctx, s: &Snapshot) {
-    let c = ctx.config().widget;
+    let c = &ctx.config().widget;
     let px = match c.size.as_str() {
         "small" => 11.0,
         "large" => 16.0,
@@ -135,7 +135,7 @@ pub struct Status {
 }
 
 pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
-    let c = ctx.config().widget;
+    let c = ctx.config().widget.clone();
     Ok(Status {
         on: is_on(),
         size: c.size,

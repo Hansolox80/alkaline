@@ -16,6 +16,7 @@ pub mod nvml;
 pub mod sidecar;
 pub mod vendor;
 
+use super::telemetry::SensorTable;
 use super::value::SensorValue;
 use crate::i18n::{Key, Text};
 use serde::{Deserialize, Serialize};
@@ -62,16 +63,46 @@ pub struct Reading {
     pub source: &'static str,
 }
 
-impl Reading {
-    pub fn new(
-        id: impl Into<String>,
-        hw: impl Into<Text>,
-        name: impl Into<Text>,
-        kind: Kind,
-        value: SensorValue,
-        source: &'static str,
-    ) -> Self {
-        Self { id: id.into(), hw: hw.into(), name: name.into(), kind, value, source }
+/// What a reading belongs to: a part with a name of its own, or one that alkaline names.
+#[derive(Clone, Copy)]
+pub enum Hardware<'a> {
+    Named(&'a str),
+    Ours(Key),
+}
+
+impl<'a> From<&'a str> for Hardware<'a> {
+    fn from(s: &'a str) -> Self {
+        Self::Named(s)
+    }
+}
+
+impl<'a> From<&'a String> for Hardware<'a> {
+    fn from(s: &'a String) -> Self {
+        Self::Named(s)
+    }
+}
+
+impl From<Key> for Hardware<'_> {
+    fn from(k: Key) -> Self {
+        Self::Ours(k)
+    }
+}
+
+impl Hardware<'_> {
+    pub fn is(self, t: &Text) -> bool {
+        match self {
+            Self::Named(s) => matches!(t, Text::Plain(x) if x == s),
+            Self::Ours(k) => t.is(k),
+        }
+    }
+}
+
+impl From<Hardware<'_>> for Text {
+    fn from(h: Hardware<'_>) -> Self {
+        match h {
+            Hardware::Named(s) => Text::plain(s),
+            Hardware::Ours(k) => k.into(),
+        }
     }
 }
 
@@ -99,7 +130,7 @@ pub struct ProviderStatus {
 /// the last reading here.
 pub trait HardwareSensorProvider: Send {
     fn status(&self) -> ProviderStatus;
-    fn poll(&mut self, out: &mut Vec<Reading>);
+    fn poll(&mut self, out: &mut SensorTable);
 }
 
 /// Reasons for clock throttling, shared by CPU and GPU.

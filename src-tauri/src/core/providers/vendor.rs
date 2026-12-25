@@ -3,8 +3,9 @@
 //! Alienware / Dell G: WMI class `AWCCWmiMethodFunction` (Administrator). Operations follow the documentation of
 //! Linux's `alienware-wmi` driver.
 
-use super::{HardwareSensorProvider, Kind, ProviderState, ProviderStatus, Reading};
+use super::{HardwareSensorProvider, Kind, ProviderState, ProviderStatus};
 use crate::core::error::{ApiError, Res};
+use crate::core::telemetry::SensorTable;
 use crate::core::value::SensorValue;
 use crate::core::wmi::{Arg, RowExt, Wmi};
 use crate::i18n::{msg, Key, Text};
@@ -26,6 +27,13 @@ struct Layout {
     path: String,
     fans: Vec<(u8, f64)>,
     temps: Vec<u8>,
+}
+
+struct Reading {
+    what: &'static str,
+    id: u8,
+    kind: Kind,
+    value: SensorValue,
 }
 
 #[derive(Default)]
@@ -111,21 +119,15 @@ fn read(wmi: &Wmi, l: &Layout) -> Vec<Reading> {
         let v = val(info(0x04, *t));
         // 0 °C is the answer of sensors that are off (a sleeping GPU, for example).
         let v = if v.get() == Some(0.0) { SensorValue::unavailable(msg::vendor_sensor_asleep()) } else { v };
-        out.push(Reading::new(format!("awcc/temp/{t:02x}"), Text::plain(HW), temp_name(*t), Kind::Temperature, v, SRC));
+        out.push(Reading { what: "temp", id: *t, kind: Kind::Temperature, value: v });
     }
     for (f, max) in &l.fans {
         let rpm = val(info(0x05, *f));
         if *max > 0.0 {
-            out.push(Reading::new(
-                format!("awcc/fanpct/{f:02x}"),
-                Text::plain(HW),
-                fan_name(*f),
-                Kind::Control,
-                rpm.clone().map(|r| (r / max * 100.0).min(100.0)),
-                SRC,
-            ));
+            let value = rpm.clone().map(|r| (r / max * 100.0).min(100.0));
+            out.push(Reading { what: "fanpct", id: *f, kind: Kind::Control, value });
         }
-        out.push(Reading::new(format!("awcc/fan/{f:02x}"), Text::plain(HW), fan_name(*f), Kind::Fan, rpm, SRC));
+        out.push(Reading { what: "fan", id: *f, kind: Kind::Fan, value: rpm });
     }
     out
 }
@@ -206,8 +208,8 @@ impl Vendor {
     }
 
     fn temp(&self, id: u8) -> Option<f64> {
-        let key = format!("awcc/temp/{id:02x}");
-        self.shared.lock().readings.iter().find(|r| r.id == key).and_then(|r| r.value.get())
+        let s = self.shared.lock();
+        s.readings.iter().find(|r| r.kind == Kind::Temperature && r.id == id).and_then(|r| r.value.get())
     }
 
     /// Fans whose boost can be controlled: `(id, name)`.
@@ -258,8 +260,11 @@ impl HardwareSensorProvider for Vendor {
         }
     }
 
-    fn poll(&mut self, out: &mut Vec<Reading>) {
-        out.extend(self.shared.lock().readings.iter().cloned());
+    fn poll(&mut self, out: &mut SensorTable) {
+        for r in &self.shared.lock().readings {
+            let name = || if r.kind == Kind::Temperature { temp_name(r.id) } else { fan_name(r.id) };
+            out.put(format_args!("awcc/{}/{:02x}", r.what, r.id), HW, r.kind, r.value.clone(), SRC, name);
+        }
     }
 }
 

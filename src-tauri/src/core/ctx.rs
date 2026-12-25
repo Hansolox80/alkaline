@@ -14,7 +14,7 @@ use std::sync::{Arc, OnceLock};
 
 pub struct Ctx {
     pub paths: Paths,
-    config: RwLock<Config>,
+    config: RwLock<Arc<Config>>,
     pub elevated: bool,
     pub wmi: Arc<Wmi>,
     pub rollback: Rollback,
@@ -32,7 +32,7 @@ impl Ctx {
         Arc::new(Self {
             rollback: Rollback::load(&paths),
             hub: Arc::new(Hub::new(wmi.clone(), &config, elevated)),
-            config: RwLock::new(config),
+            config: RwLock::new(Arc::new(config)),
             elevated,
             wmi,
             started_ms: now_ms(),
@@ -46,20 +46,21 @@ impl Ctx {
         self.hub.start(move || weak.upgrade().map(|c| c.config()).unwrap_or_default());
     }
 
-    pub fn config(&self) -> Config {
+    /// The settings of this moment. Telemetry asks for them every second, so they aren't copied.
+    pub fn config(&self) -> Arc<Config> {
         self.config.read().clone()
     }
 
     /// Changes the settings and saves them, all or nothing.
     pub fn update_config(&self, f: impl FnOnce(&mut Config)) -> Res<Config> {
         let mut g = self.config.write();
-        let mut c = g.clone();
+        let mut c = Config::clone(&g);
         f(&mut c);
         let c = c.sanitized();
-        if c != *g {
+        if c != **g {
             c.save(&self.paths).map_err(|e| ApiError::from(e).context(Key::config_save_failed))?;
             c.speak();
-            *g = c.clone();
+            *g = Arc::new(c.clone());
         }
         Ok(c)
     }
