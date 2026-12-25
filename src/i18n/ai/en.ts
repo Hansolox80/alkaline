@@ -473,6 +473,7 @@ export const aiEn = {
   'ai.copies.hint': '{n} {n|thing to look at|things to look at}',
   'ai.models.folders': 'Search folders',
   'ai.cat.pages': 'Download',
+  'ai.models.foldersHint': 'Where alkaline looks for models',
 
   'ai.bench.title': 'Benchmarks & Efficiency',
   'ai.bench.subtitle': 'The real speed of a model on this PC, measured and not estimated',

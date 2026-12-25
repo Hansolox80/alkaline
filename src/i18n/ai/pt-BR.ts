@@ -474,6 +474,7 @@ export const aiPtBR: AiDictionary = {
   'ai.copies.hint': '{n} {n|item para ver|itens para ver}',
   'ai.models.folders': 'Pastas da busca',
   'ai.cat.pages': 'Baixar',
+  'ai.models.foldersHint': 'Onde o alkaline procura modelos',
 
   'ai.bench.title': 'Benchmarks & Eficiência',
   'ai.bench.subtitle': 'A velocidade real de um modelo neste PC, medida e não estimada',

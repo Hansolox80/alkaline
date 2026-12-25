@@ -24,7 +24,7 @@ The technical version is the only source of truth. The display version is always
 | **Reagent** *(RC)* | `alkaline 1.0-rc1 — Lithium` | `1.0.0-rc.1` | `v1.0.0-rc.1` | Yes |
 | **Base** *(Stable)* | `alkaline 1.0 — Lithium` | `1.0.0` | `v1.0.0` | No (*Latest*) |
 | **Base** *(Patch)* | `alkaline 1.0.1 — Lithium` | `1.0.1` | `v1.0.1` | No |
-| **Reagent** *(Next minor)* | `alkaline 1.1-b1 — Sodium` | `1.1.0-beta.1` | `v1.1.0-beta.1` | Yes |
+| **Reagent** *(Next minor)* | `alkaline 1.1-b2 — Sodium` | `1.1.0-beta.2` | `v1.1.0-beta.2` | Yes |
 | **Base** *(Stable)* | `alkaline 1.1 — Sodium` | `1.1.0` | `v1.1.0` | No |
 
 A patch of the current stable line is also marked *Latest* on GitHub. Only pre-releases never are.

@@ -14,6 +14,23 @@
 
 Known limits of the environment: no AMD hardware, no PawnIO driver and no RGB controller to validate those paths.
 
+## 1.1.0-beta.2 — Sodium
+
+What the owner asked for after using the first beta.
+
+- Overview: every card has a fixed height and fixed lines, so nothing moves when a number grows, and the whole screen fits in the default
+  window (1360×880). The Health Audit shows as many rows as fit.
+- What is using the RAM: a card on the Overview with the four largest programs, and the new screen Hardware & Sensors > Memory with every
+  program, what Windows keeps compressed, the kernel and what is committed. A program with many processes is one row. Its number is the
+  private working set, the same one of the Task Manager.
+- Local AI made again in the style of 1.0: one main card in each screen, with the rest in a list of rows that open on a click. Explanations
+  moved to an information icon beside the title. Nothing was removed.
+- Duller green, amber and red, in the app, the reports, the overlay and the dashboard of the phone, and badges without a tinted background.
+- Eleven more AI programs, 20 in all: TextGen, AnythingLLM, Lemonade, InvokeAI, SwarmUI, Fooocus, SD.Next, Stability Matrix, Pinokio,
+  SillyTavern and Msty, also when Stability Matrix or Pinokio installed them. Their model folders enter the search.
+- The Programs screen shows the model that each program has open, the queue of ComfyUI and a button to free the memory, for the six
+  programs that have an official way to do it: Ollama, LM Studio, ComfyUI, TextGen, Lemonade and Stable Diffusion WebUI.
+
 ## 1.1.0-beta.1 — Sodium
 
 **Built**

@@ -61,7 +61,7 @@ export default function ModelsPage() {
             </Fold>
           </>
         )}
-        <Fold id="folders" title={t('ai.models.folders')} hint={t('ai.models.places')}>
+        <Fold id="folders" title={t('ai.models.folders')} hint={t('ai.models.foldersHint')}>
           <Folders scan={scan} />
         </Fold>
       </Folds>

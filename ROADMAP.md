@@ -63,11 +63,13 @@ The number in parentheses is the one in the catalog of 32 features of 1.0. The L
 
 ## 1.1 — Sodium
 
-Everything below is in `1.1.0-beta.1`, the first beta of the line (Reagent channel).
+Everything below is in `1.1.0-beta.2`, a beta (Reagent channel).
 
 ### Everyday use
 - [x] Gear in the title bar: opens Settings and goes back to where you were
 - [x] RAM card on the Overview: in use, available, modules, channels, slots, timings
+- [x] What is using the RAM, program by program: on the Overview and in Hardware & Sensors > Memory
+- [x] The whole Overview in the default window, with cards that keep their size
 - [x] "Always start as Administrator", next to "Open with Windows"
 - [x] Components & Drivers: seven optional components, one by one or all at once, with a single permission request
 - [x] Setup Wizard in six steps, with the components
@@ -84,9 +86,9 @@ Everything below is in `1.1.0-beta.1`, the first beta of the line (Reagent chann
 - [x] (7) Upgrade simulator
 - [x] (8) Time to open a model
 
-**Engines & Acceleration**
+**Programs**
 - [x] (9) CUDA, Vulkan, DirectML, OpenCL, ROCm, NPU and CPU instructions
-- [x] (10) AI programs installed and open
+- [x] (10) AI programs installed and open: 20 of them, what each one is doing and a button to free its memory
 - [x] (11) Local model server, with live logs
 - [x] (12) One-click llama.cpp
 - [x] (13) CUDA, Vulkan or CPU, with the fastest one measured here

@@ -81,6 +81,8 @@ The seventh area is for language models that run on your own PC, with nothing se
   video memory, layers and formats.
 - **What you already have**: every model of Ollama, LM Studio, Hugging Face and others, what each file really is, and the copies
   that only take up space.
+- **Your AI programs**: alkaline recognizes 20 of them, such as Ollama, LM Studio, ComfyUI, Jan, Open WebUI, KoboldCpp, TextGen,
+  InvokeAI, SwarmUI and Stability Matrix. It shows what each one has open and, when the program allows it, frees its memory in one click.
 - **Running**: alkaline installs the official [llama.cpp](https://github.com/ggml-org/llama.cpp) for your card in one click, chooses the
   settings and opens a server that any program can use.
 - **Measuring**: tokens per second, time to the first word, tokens per watt, long conversations and sustained load.
