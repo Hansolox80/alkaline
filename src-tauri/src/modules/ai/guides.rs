@@ -6,7 +6,7 @@ use super::gguf::{Info, Integrity};
 use super::hardware::{self, Drive, Hardware};
 use super::server::{self, Phase};
 use super::settings::{self, Options, Sampling};
-use super::{accel, calc, diagnose, files};
+use super::{accel, calc, files};
 use crate::core::llm::{self, Cache, Fit, Plan, Room, Setup};
 use crate::core::providers::Limit;
 use crate::core::runtime::{self, Backend};
@@ -392,7 +392,7 @@ fn slow(f: &Facts) -> Vec<Step> {
         // Every card at full load stays at its power limit: only heat and the regulator are a problem.
         let hot = f.limits.iter().find(|l| matches!(l, Limit::Thermal | Limit::Vrm | Limit::Reliability));
         steps.push(match hot {
-            Some(l) => bad(title, msg::ai_fix_limits_bad(diagnose::limit_name(*l)), "hw.throttling"),
+            Some(l) => bad(title, msg::ai_fix_limits_bad(l.name()), "hw.throttling"),
             None => ok(title, msg::ai_fix_limits_ok()),
         });
     }

@@ -57,11 +57,23 @@ fn phone_from_start_to_finish() {
     assert!(get(port, "/icon.png").starts_with("HTTP/1.1 200"));
 
     let mut ws = open(port, &code);
-    let hello: serde_json::Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
-    assert!(hello["past"].is_array() && hello["cpu"].is_string());
-    assert_eq!(hello["words"]["t"]["web_live"], "Live");
-    let live: serde_json::Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+    // Each message brings one part, and the ones that rarely change don't come again.
+    let mut part = |name: &str| loop {
+        let m: serde_json::Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+        if !m[name].is_null() {
+            return m;
+        }
+    };
+    let hello = part("words");
+    assert!(hello["past"].is_array());
+    assert_eq!((&hello["words"]["t"]["web_live"], &hello["words"]["currency"]), (&"Live".into(), &"USD".into()));
+    let who = part("who")["who"].clone();
+    assert!(who["cpu"].is_string() && who["version"].as_str().unwrap().contains(" — "), "{who}");
+    let live = part("ram");
     assert!(live["ram"][1].as_f64().unwrap() > 0.0, "{live}");
+    // Another currency arrives without opening the page again.
+    ctx.update_config(|c| c.currency = crate::i18n::Currency::Eur).unwrap();
+    assert_eq!(part("words")["words"]["currency"], "EUR");
     assert_eq!(status(&ctx, ()).unwrap().phone.clients.len(), 1);
 
     // A wrong code receives nothing; changing the code drops whoever had the old one.

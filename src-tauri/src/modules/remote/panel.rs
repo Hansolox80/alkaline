@@ -3,15 +3,14 @@
 //! The page brings no data. The readings go out through a WebSocket, only to whoever has the code from the QR code and
 //! is on the same network.
 
-use super::data::{self, Live};
+use super::data::{self, Live, Who};
 use crate::core::httpd::{self, Reply, Request, Response};
 use crate::core::win::now_ms;
-use crate::core::{cpuinfo, lan, Ctx, Res};
-use crate::i18n::{self, msg, Key, TempUnit, Text};
+use crate::core::{lan, web, Ctx, Res};
+use crate::i18n::{self, Text};
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::net::{IpAddr, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -23,9 +22,6 @@ use tungstenite::protocol::CloseFrame;
 use tungstenite::{Error, Message, WebSocket};
 
 const PAGE: &str = include_str!("page.html");
-const ICON: &[u8] = include_bytes!("../../../icons/icon.png");
-/// Only its own address, without images, styles or programs from outside.
-const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' ws:; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 /// The code is no longer valid. The page asks for the QR code to be scanned again.
 const EXPIRED: u16 = 4001;
 /// The dashboard was turned off on the PC.
@@ -89,62 +85,34 @@ fn halt(s: Option<Server>) {
 }
 
 fn answer(ctx: &Arc<Ctx>, r: &Request, s: &TcpStream, stop: &AtomicBool) -> Reply {
-    let http = |mut x: Response| {
-        x.headers.push(("Content-Security-Policy", POLICY.into()));
-        x.headers.push(("Referrer-Policy", "no-referrer".into()));
-        Reply::Http(x)
-    };
+    let refuse = |status, why| web::reply(Response::text(status, why));
     let Ok(peer) = s.peer_addr() else {
-        return http(Response::text(400, "Invalid request"));
+        return refuse(400, "Invalid request");
     };
     if !lan::is_neighbor(peer.ip()) {
-        return http(Response::text(403, "The dashboard only serves the local network"));
+        return refuse(403, "The dashboard only serves the local network");
     }
     match (r.method.as_str(), r.path.as_str()) {
-        ("GET", "/") => http(Response::html(page())),
-        ("GET", "/icon.png") => http(Response::new(200, "image/png", ICON)),
+        ("GET", "/") => web::page(PAGE, &words(ctx)),
+        ("GET", "/icon.png") => web::icon(),
         ("GET", "/live") => match httpd::websocket(r, s) {
             Some(ws) => {
-                let device = device(r.headers.get("user-agent").map_or("", String::as_str));
+                let device = web::device(r.headers.get("user-agent").map_or("", String::as_str));
                 let code = r.query.get("k").cloned().unwrap_or_default();
                 let _ = follow(ctx, ws, stop, &code, peer.ip(), device);
                 Reply::Taken
             }
-            None => http(Response::text(400, "Expected a WebSocket")),
+            None => refuse(400, "Expected a WebSocket"),
         },
-        _ => http(Response::text(404, "Not found")),
+        _ => refuse(404, "Not found"),
     }
 }
 
-/// The page in the language of the app.
-fn page() -> String {
-    // Inside a script, `<` could close the tag.
-    PAGE.replacen("WORDS", &words().to_string().replace('<', "\\u003c"), 1)
-}
-
-/// Texts of the page, still with their gaps: the page fills them in at each reading.
-fn words() -> Value {
-    let lang = i18n::lang();
-    let web = Key::ALL.iter().filter(|k| k.name().starts_with("web_"));
-    json!({
-        "lang": lang,
-        "fahrenheit": i18n::temp_unit() == TempUnit::F,
-        "t": web.map(|k| (k.name(), k.text(lang))).collect::<BTreeMap<_, _>>(),
-    })
-}
-
-fn device(agent: &str) -> Text {
-    [
-        ("iPhone", Text::plain("iPhone")),
-        ("iPad", Text::plain("iPad")),
-        ("Android", Text::plain("Android")),
-        ("Windows", msg::remote_windows()),
-        ("Macintosh", Text::plain("Mac")),
-        ("Linux", msg::remote_linux()),
-    ]
-    .into_iter()
-    .find(|(k, _)| agent.contains(k))
-    .map_or_else(msg::remote_browser, |(_, v)| v)
+/// Texts, units and currency of the app.
+fn words(ctx: &Ctx) -> Value {
+    let mut w = web::words("web_");
+    w["currency"] = json!(ctx.config().currency);
+    w
 }
 
 /// Leaves the list of devices when the connection ends, whatever the reason.
@@ -170,7 +138,8 @@ fn close(ws: &mut WebSocket<TcpStream>, code: u16) -> Result<(), Error> {
     ws.flush()
 }
 
-/// Sends one reading per second until the phone leaves, the dashboard is turned off or the code changes.
+/// Sends one reading per second until the phone leaves, the dashboard is turned off or the code changes. What changes
+/// rarely goes apart, and only when it changes.
 fn follow(
     ctx: &Arc<Ctx>,
     mut ws: WebSocket<TcpStream>,
@@ -186,9 +155,12 @@ fn follow(
     let _listed = Listed::new(ip, device);
     let _steady = ctx.hub.steady();
     let feed = data::feed(ctx);
-    let spoken = || (i18n::lang(), i18n::temp_unit());
+    let spoken = || (i18n::lang(), i18n::temp_unit(), ctx.config().currency);
     let mut told = spoken();
-    ws.send(Message::text(hello(ctx)))?;
+    let mut who = Who::default();
+    let mut drive = None;
+    let past = data::past(&ctx.hub.history());
+    ws.send(Message::text(json!({ "words": words(ctx), "past": past }).to_string()))?;
     let mut seen = 0;
     loop {
         if stop.load(Ordering::Relaxed) {
@@ -200,9 +172,19 @@ fn follow(
         data::keep_fps(ctx);
         if told != spoken() {
             told = spoken();
-            ws.send(Message::text(json!({ "words": words() }).to_string()))?;
+            ws.send(Message::text(json!({ "words": words(ctx) }).to_string()))?;
         }
         if let Some(s) = feed.next(&mut seen, Duration::from_millis(500)) {
+            let now = Who::of(&s);
+            if now != who {
+                who = now;
+                ws.send(Message::text(json!({ "who": who }).to_string()))?;
+            }
+            let now = data::drive(ctx);
+            if now != drive {
+                drive = now;
+                ws.send(Message::text(json!({ "drive": drive }).to_string()))?;
+            }
             ws.send(Message::text(serde_json::to_string(&Live::of(&s)).unwrap_or_default()))?;
         }
         // Receives what arrived (a close or a ping) without waiting.
@@ -217,57 +199,13 @@ fn follow(
     }
 }
 
-/// Texts, names of the parts and the last two minutes, so that the charts start out filled in.
-fn hello(ctx: &Ctx) -> String {
-    let s = ctx.hub.latest();
-    let history = ctx.hub.history();
-    let recent = &history[history.len().saturating_sub(120)..];
-    let round = |v: Option<f32>| v.map(|v| v.round() as i32);
-    json!({
-        "words": words(),
-        "pc": std::env::var("COMPUTERNAME").unwrap_or_default(),
-        "cpu": cpuinfo::read().name,
-        "gpu": s.gpu().map(|g| &g.name),
-        "past": recent.iter().map(|p| [round(p.cpu_load), round(p.gpu_load)]).collect::<Vec<_>>(),
-    })
-    .to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::Lang;
 
     #[test]
     fn the_page_speaks_the_language_of_the_app() {
-        let first = |lang, unit| {
-            i18n::with(lang, unit, || {
-                let page = page();
-                let line = page.lines().find_map(|l| l.strip_prefix("let words = ")).unwrap().to_string();
-                serde_json::from_str::<Value>(&line).unwrap()
-            })
-        };
-        let (en, pt) = (first(Lang::En, TempUnit::F), first(Lang::PtBr, TempUnit::C));
-        assert_eq!(
-            (&en["lang"], &en["fahrenheit"], &en["t"]["web_drive"]),
-            (&json!("en"), &json!(true), &json!("Drive"))
-        );
-        assert_eq!(
-            (&pt["lang"], &pt["fahrenheit"], &pt["t"]["web_drive"]),
-            (&json!("pt-BR"), &json!(false), &json!("Disco"))
-        );
-        // Every text that the page asks for exists, and none is left over.
-        let mut asked: Vec<&str> =
-            PAGE.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').filter(|w| w.starts_with("web_")).collect();
-        asked.sort();
-        asked.dedup();
-        assert_eq!(asked, en["t"].as_object().unwrap().keys().collect::<Vec<_>>());
-    }
-
-    #[test]
-    fn recognizes_the_device() {
-        assert_eq!(device("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X)"), "iPhone");
-        assert_eq!(device("Mozilla/5.0 (Linux; Android 15; Pixel 9)"), "Android");
-        assert_eq!(device("curl/8"), "Browser");
+        web::check::texts(PAGE, "web_");
+        web::check::alone(PAGE);
     }
 }

@@ -110,7 +110,7 @@ pub struct Smart {
 }
 
 impl Smart {
-    fn blank(v: SensorValue) -> Self {
+    pub fn blank(v: SensorValue) -> Self {
         Self {
             status: Health::Unknown,
             reasons: vec![],

@@ -1851,7 +1851,7 @@ export const en = {
   'remote.title': 'Remote dashboard',
   'remote.subtitle': 'The PC on another screen: on your phone, in a mini-widget or on an external display',
   'remote.phone': 'On your phone',
-  'remote.phoneHint': 'A page with CPU, GPU, RAM, network and FPS. It only shows: the phone changes nothing on the PC.',
+  'remote.phoneHint': 'A page with the look of alkaline: temperatures, CPU, GPU, RAM, storage, network, energy, the game in focus and the local AI server. It only shows: the phone changes nothing on the PC.',
   'remote.phoneLabel': 'Dashboard on the phone',
   'remote.noLan': "This PC isn't on a local network now. Connect it to the Wi-Fi or to the router.",
   'remote.qr': 'Dashboard QR code',

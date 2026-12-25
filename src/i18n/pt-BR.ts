@@ -1853,7 +1853,7 @@ export const ptBR: Dictionary = {
   'remote.title': 'Painel remoto',
   'remote.subtitle': 'O PC em outra tela: no celular, em um mini-widget ou em um display externo',
   'remote.phone': 'No celular',
-  'remote.phoneHint': 'Uma página com CPU, GPU, RAM, rede e FPS. Ela só mostra: o celular não altera nada no PC.',
+  'remote.phoneHint': 'Uma página com a cara do alkaline: temperaturas, CPU, GPU, RAM, armazenamento, rede, energia, o jogo em foco e o servidor de IA local. Ela só mostra: o celular não altera nada no PC.',
   'remote.phoneLabel': 'Painel no celular',
   'remote.noLan': 'Este PC não está em uma rede local agora. Conecte-o ao Wi-Fi ou ao roteador.',
   'remote.qr': 'QR Code do painel',

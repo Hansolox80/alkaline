@@ -48,7 +48,7 @@ textarea::placeholder { color: var(--mute); }
   <span class="badge" data-t="chat_badge"></span>
   <div class="grow mute" id="model"></div>
   <span class="dot" id="dot"></span>
-  <button id="theme" data-label="chat_theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg></button>
+  <button id="theme" data-label="chat_theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>
   <button id="new" data-label="chat_new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6"/><path d="M17.6 3.4a1.9 1.9 0 0 1 2.9 2.7L13 14l-4 1 1-4Z"/></svg></button>
 </header>
 <main id="scroll">
@@ -63,24 +63,12 @@ textarea::placeholder { color: var(--mute); }
   </form>
 </footer>
 <script>
-'use strict'
-const $ = (id) => document.getElementById(id)
-const code = location.hash.slice(1)
-let words = WORDS
-const t = (key, args = {}) => words.t[key].replace(/\{(\w+)\}/g, (_, a) => args[a])
-const num = (v, d) => v.toLocaleString(words.lang, { minimumFractionDigits: d, maximumFractionDigits: d })
+/* SCRIPT */
 /** The whole conversation. It exists only in this page. */
 let talk = []
 /** Ends the answer in progress. */
 let busy = null
 let ready = false
-
-function el(tag, name, text) {
-  const e = document.createElement(tag)
-  if (name) e.className = name
-  if (text) e.textContent = text
-  return e
-}
 
 /** Bold and code inside a line. Everything becomes text, never a page of its own. */
 function line(to, text) {
@@ -254,21 +242,7 @@ $('new').addEventListener('click', () => {
   $('text').focus()
 })
 
-const store = { get: () => { try { return localStorage.theme } catch { return null } }, set: (v) => { try { localStorage.theme = v } catch { /* private window */ } } }
-function theme(v) {
-  document.documentElement.dataset.theme = v
-  document.querySelector('meta[name=theme-color]').content = v === 'light' ? '#eceef1' : '#1f2327'
-}
-theme(store.get() === 'light' ? 'light' : 'dark')
-$('theme').addEventListener('click', () => {
-  const v = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'
-  theme(v)
-  store.set(v)
-})
-
-document.documentElement.lang = words.lang
-for (const e of document.querySelectorAll('[data-t]')) e.textContent = t(e.dataset.t)
-for (const e of document.querySelectorAll('[data-label]')) e.setAttribute('aria-label', t(e.dataset.label))
+speak()
 $('text').placeholder = t('chat_write')
 document.addEventListener('visibilitychange', () => document.hidden || check())
 paint()

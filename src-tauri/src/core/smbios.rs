@@ -385,6 +385,24 @@ impl Smbios {
         (!known.is_empty() && sticks().all(|m| m.channel.is_some())).then_some(known.len() as u32)
     }
 
+    /// "2×8 GB DDR4 · 3200 MT/s", as in the card of the Overview.
+    pub fn ram_kit(&self) -> Option<String> {
+        let mut sizes: Vec<u64> = self.memory.iter().filter_map(|m| m.size).map(|b| b >> 30).collect();
+        let kind = self.memory.iter().find_map(|m| m.kind);
+        // The chips soldered to the motherboard show up as many small modules that nobody can count or replace.
+        if kind.is_some_and(|k| k.starts_with("LP")) {
+            sizes = vec![sizes.iter().sum()];
+        }
+        sizes.sort_by(|a, b| b.cmp(a));
+        let kit: Vec<String> = sizes
+            .chunk_by(|a, b| a == b)
+            .map(|c| if c.len() > 1 { format!("{}×{} GB", c.len(), c[0]) } else { format!("{} GB", c[0]) })
+            .collect();
+        let name = [kit.join(" + ").as_str(), kind.unwrap_or_default()].join(" ").trim().to_string();
+        let speed = self.ram_speed().map(|(now, _)| format!(" · {now} MT/s"));
+        (!kit.is_empty()).then(|| name + &speed.unwrap_or_default())
+    }
+
     /// `(in use, nominal)` in MT/s. The nominal one is the higher of what the BIOS reports and what the kit's part
     /// number advertises.
     pub fn ram_speed(&self) -> Option<(u32, u32)> {
@@ -577,6 +595,24 @@ pub(crate) mod tests {
         assert_eq!(mode("DDR5", 5600, 5600, 1.1, ""), Some(RamMode::Rated));
         assert_eq!(mode("LPDDR5", 6400, 6400, 0.5, ""), Some(RamMode::Rated));
         assert_eq!(Smbios::default().ram_mode(), None);
+    }
+
+    #[test]
+    fn the_kit_reads_like_a_box_of_memory() {
+        let kit = |kind, sizes: &[u64]| {
+            let dimm = |gb: &u64| Dimm {
+                size: (*gb > 0).then_some(gb << 30),
+                kind: (*gb > 0).then_some(kind),
+                speed: Some(3200),
+                configured: Some(3200),
+                ..Default::default()
+            };
+            Smbios { memory: sizes.iter().map(dimm).collect(), ..Default::default() }.ram_kit()
+        };
+        assert_eq!(kit("DDR4", &[8, 8]).as_deref(), Some("2×8 GB DDR4 · 3200 MT/s"));
+        assert_eq!(kit("DDR4", &[8, 0, 16]).as_deref(), Some("16 GB + 8 GB DDR4 · 3200 MT/s"));
+        assert_eq!(kit("LPDDR5", &[2, 2, 2, 2]).as_deref(), Some("8 GB LPDDR5 · 3200 MT/s"));
+        assert_eq!(Smbios::default().ram_kit(), None);
     }
 
     #[test]

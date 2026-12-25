@@ -7,9 +7,10 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 const STYLE: &str = include_str!("web.css");
+const SCRIPT: &str = include_str!("web.js");
 const ICON: &[u8] = include_bytes!("../../icons/icon.png");
 /// Only its own address, without images, styles or programs from outside.
-const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' ws:; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' ws:; img-src 'self' data:; media-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// Adds the headers that keep the page inside this PC.
 pub fn reply(mut r: Response) -> Reply {
@@ -28,8 +29,9 @@ pub fn page(html: &str, words: &Value) -> Reply {
 }
 
 fn fill(html: &str, words: &Value) -> String {
+    let page = html.replacen("/* STYLE */", STYLE, 1).replacen("/* SCRIPT */", SCRIPT, 1);
     // Inside a script, `<` could close the tag.
-    html.replacen("/* STYLE */", STYLE, 1).replacen("WORDS", &words.to_string().replace('<', "\\u003c"), 1)
+    page.replacen("WORDS", &words.to_string().replace('<', "\\u003c"), 1)
 }
 
 /// Texts of a page, still with their gaps: the page fills them in at each reading.
@@ -68,7 +70,7 @@ pub mod check {
         let first = |lang, unit| {
             i18n::with(lang, unit, || {
                 let page = fill(html, &words(prefix));
-                assert!(!page.contains("/* STYLE */") && page.contains("--canvas: #1a1d20"));
+                assert!(!page.contains("/* S") && page.contains("--canvas: #1a1d20") && page.contains("const t = "));
                 let line = page.lines().find_map(|l| l.trim().strip_prefix("let words = ")).unwrap().to_string();
                 serde_json::from_str::<Value>(&line).unwrap()
             })

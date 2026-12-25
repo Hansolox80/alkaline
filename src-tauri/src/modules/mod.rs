@@ -1,5 +1,5 @@
 //! Features. One module doesn't import another, except the aggregators (`overview`, `export`, `snapshots`, `profiles`,
-//! `assistant`, `ai`).
+//! `assistant`, `ai`, `remote`).
 
 pub mod activity;
 pub mod ai;

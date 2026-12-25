@@ -3,8 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1A1D20" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#F4F5F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1f2327">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,325 +12,607 @@
 <link rel="apple-touch-icon" href="/icon.png">
 <title>alkaline</title>
 <style>
-:root {
-  color-scheme: dark light;
-  --canvas: #1a1d20; --card: #24282d; --line: rgba(255, 255, 255, .08); --ink: #f3f5f7; --mute: #949ca5;
-  --track: #16191c; --fill: #8e97a2; --ok: #6ee7b7; --warn: #e5b567; --crit: #e06c75;
+/* STYLE */
+main {
+  max-width: 1400px; margin: 0 auto;
+  padding: 14px max(14px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
 }
-@media (prefers-color-scheme: light) {
-  :root {
-    --canvas: #f4f5f7; --card: #fff; --line: #e2e5e9; --ink: #181b1f; --mute: #5b636d;
-    --track: #e6e9ed; --fill: #6b7480; --ok: #1f8a5b; --warn: #8f5f0a; --crit: #b83a45;
-  }
-}
-* { box-sizing: border-box; margin: 0; }
-body {
-  min-height: 100dvh; background: var(--canvas); color: var(--ink);
-  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums;
-  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
-  -webkit-text-size-adjust: 100%;
-}
-header { display: flex; align-items: center; gap: 10px; padding: 2px 2px 14px; }
-header svg { width: 22px; height: 22px; flex: none; }
-#pc { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#state { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--mute); }
-#state::before { content: ""; width: 8px; height: 8px; border-radius: 9px; background: var(--fill); }
-#state.on::before { background: var(--ok); }
-#msg { padding: 14px 16px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--mute); }
-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-main.old { opacity: .38; }
-section { min-width: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
-.wide { grid-column: 1 / -1; }
-h2 { display: flex; gap: 8px; font-size: 13px; font-weight: 600; }
-h2 span { min-width: 0; font-weight: 400; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.big { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 22px; margin-top: 4px; }
-.big b { font-size: 38px; line-height: 1.15; font-weight: 600; letter-spacing: -.02em; }
-.big i, .mid i { font-style: normal; font-size: .46em; font-weight: 500; letter-spacing: 0; color: var(--mute); margin-left: .18em; }
-.mid { font-size: 22px; line-height: 1.3; font-weight: 600; margin-top: 4px; }
-.mid i { font-size: .62em; }
-.sub { font-size: 13px; color: var(--mute); min-height: 19px; }
-.warn { color: var(--warn); } .crit { color: var(--crit); }
-.past { position: relative; margin-top: 10px; }
-.past span { position: absolute; top: 0; left: 0; font-size: 12px; color: var(--mute); }
-canvas { display: block; width: 100%; height: 64px; padding-top: 18px; touch-action: pan-y; }
-.meter { height: 6px; margin-top: 10px; border-radius: 9px; background: var(--track); overflow: hidden; }
-.meter div { height: 100%; border-radius: 9px; background: var(--fill); }
+#state { font-size: 13px; }
+#dot.on.beat { animation: beat .9s ease-out; }
+@keyframes beat { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 60%, transparent); } to { box-shadow: 0 0 0 7px transparent; } }
+#awake[aria-pressed='true'] { background: var(--pill); }
+h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01em; margin: 0 4px 12px; overflow-wrap: anywhere; }
+#note { padding: 12px 16px; margin-bottom: 14px; }
+/* Every row fills the width: one column on a phone held upright, two on its side and three on a tablet. */
+#grid { display: flex; flex-wrap: wrap; gap: 14px; }
+#grid.old { opacity: .45; }
+section { flex: 1 1 290px; min-width: min(100%, 290px); display: flex; flex-direction: column; padding: 16px 18px; }
+#thermal { flex: 2 1 600px; }
+h2 { font-size: 15px; line-height: 24px; font-weight: 600; }
+.model { font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.big { margin-top: 10px; font-size: 34px; line-height: 40px; font-weight: 600; letter-spacing: -.02em; }
+.big .unit { font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--mute); white-space: nowrap; margin-left: 6px; }
+.line { margin-top: 2px; font-size: 14px; }
+.load { margin-top: auto; padding-top: 14px; font-size: 13px; text-align: right; }
+.meter { height: 10px; margin-top: 7px; border: 1px solid var(--line-soft); border-radius: 99px; background: var(--track); overflow: hidden; }
+.meter div { height: 100%; border-radius: 99px; background: var(--fill); }
 .meter .warn { background: var(--warn); } .meter .crit { background: var(--crit); }
-#batbox { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; }
-#batbox .mid { margin: 0; font-size: 17px; }
-[hidden] { display: none !important; }
-@media (min-width: 640px) {
-  main { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  section { grid-column: span 2; }
-  .wide { grid-column: span 3; }
-  #game { grid-column: 1 / -1; }
+.foot { margin-top: 10px; font-size: 13px; }
+.line:empty, .load:empty, .foot:empty { display: none; }
+.head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 18px; }
+#legend { display: flex; flex-wrap: wrap; gap: 0 16px; font-size: 13px; line-height: 24px; color: var(--mute); }
+#legend b { font-weight: 400; color: var(--ink); margin-left: 5px; }
+#legend i { display: inline-block; width: 16px; height: 3px; border-radius: 9px; margin-right: 7px; vertical-align: middle; }
+canvas { display: block; width: 100%; height: 190px; margin-top: 8px; touch-action: pan-y; }
+.below { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 13px; }
+.choice { display: inline-flex; padding: 3px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--track); }
+.choice button { min-height: 32px; padding: 0 12px; border-radius: 7px; font-size: 13px; color: var(--mute); }
+.choice [aria-checked='true'] { background: var(--chosen); color: var(--ink); }
+.pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 12px 16px; margin-top: 8px; }
+.pairs dt { font-size: 13px; color: var(--mute); }
+.pairs dd { margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -.01em; }
+#toast {
+  position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); z-index: 3; width: max-content; max-width: calc(100% - 40px);
+  transform: translateX(-50%); padding: 10px 16px; background: var(--card-top); font-size: 14px;
 }
+video { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+@media (max-width: 479px) { #state { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; } }
+@media (min-width: 1000px) { canvas { height: 230px; } }
 </style>
 </head>
 <body>
 <header>
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="4.5"/><path d="M12 6.9 17.1 12 12 17.1 6.9 12Z"/><path d="m4 4 5.4 5.4M20 4l-5.4 5.4M4 20l5.4-5.4M20 20l-5.4-5.4"/></svg>
-  <div id="pc">alkaline</div>
-  <div id="state" role="status"></div>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="4.5"/><path d="M12 6.9 17.1 12 12 17.1 6.9 12Z"/><path d="m4 4 5.4 5.4M20 4l-5.4 5.4M4 20l5.4-5.4M20 20l-5.4-5.4"/></svg>
+  <b>alkaline</b>
+  <span class="badge" id="version" hidden></span>
+  <span class="grow"></span>
+  <span class="mute" id="state" role="status"></span>
+  <span class="dot" id="dot"></span>
+  <button id="awake" data-label="web_awake" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2v2M10 2v2M14 2v2M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/></svg></button>
+  <button id="theme" data-label="web_theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>
 </header>
-<p id="msg" role="alert" hidden></p>
-<main id="grid" hidden>
-  <section id="game" class="wide" hidden>
-    <h2>FPS <span id="gname"></span></h2>
-    <div class="big"><b id="fps"></b><div class="sub" id="low"></div></div>
-  </section>
-  <section class="wide">
-    <h2>CPU <span id="cname"></span></h2>
-    <div class="big"><b id="cload"></b><b id="ctemp"></b></div>
-    <div class="sub" id="csub"></div>
-    <div class="past"><span id="cgraphcap"></span><canvas id="cgraph" role="img" data-label="web_cpu_chart"></canvas></div>
-  </section>
-  <section class="wide" id="gpu">
-    <h2>GPU <span id="gpuname"></span></h2>
-    <div class="big"><b id="gload"></b><b id="gtemp"></b></div>
-    <div class="sub" id="gsub"></div>
-    <div class="past"><span id="ggraphcap"></span><canvas id="ggraph" role="img" data-label="web_gpu_chart"></canvas></div>
-  </section>
-  <section>
-    <h2>RAM</h2>
-    <div class="mid" id="ram"></div>
-    <div class="sub" id="ramsub"></div>
-    <div class="meter"><div id="rambar"></div></div>
-  </section>
-  <section id="vrambox">
-    <h2>VRAM</h2>
-    <div class="mid" id="vram"></div>
-    <div class="sub" id="vramsub"></div>
-    <div class="meter"><div id="vrambar"></div></div>
-  </section>
-  <section>
-    <h2 data-t="web_network"></h2>
-    <div class="mid" id="down"></div>
-    <div class="sub" id="up"></div>
-  </section>
-  <section>
-    <h2 data-t="web_drive"></h2>
-    <div class="mid" id="disk"></div>
-    <div class="sub" id="disksub"></div>
-  </section>
-  <section id="batbox" hidden>
-    <h2 data-t="web_battery"></h2>
-    <div class="mid" id="bat"></div>
-    <div class="sub" id="batsub"></div>
-  </section>
+<main>
+  <h1 id="pc" hidden></h1>
+  <p id="note" class="card mute" role="alert" hidden></p>
+  <div id="grid" hidden>
+    <section class="card" id="game" hidden><h2 data-t="web_game"></h2></section>
+    <section class="card" id="ai" hidden><h2 data-t="web_ai"></h2></section>
+    <section class="card" id="thermal">
+      <div class="head"><h2 data-t="web_thermal"></h2><div id="legend"></div></div>
+      <canvas id="chart" role="img" data-label="web_thermal_label"></canvas>
+      <div class="below">
+        <div class="choice" id="minutes" role="radiogroup" data-label="web_period"></div>
+        <span class="mute" id="when"></span>
+      </div>
+    </section>
+    <section class="card" id="cpu"><h2>CPU</h2></section>
+    <section class="card" id="gpu"><h2>GPU</h2></section>
+    <section class="card" id="ram"><h2 data-t="web_memory"></h2></section>
+    <section class="card" id="drive" hidden><h2 data-t="web_storage"></h2></section>
+    <section class="card" id="flow">
+      <h2 data-t="web_network"></h2>
+      <dl class="pairs">
+        <div><dt data-t="web_download"></dt><dd id="down"></dd></div>
+        <div><dt data-t="web_upload"></dt><dd id="up"></dd></div>
+        <div><dt id="drawname"></dt><dd id="draw"></dd></div>
+        <div><dt data-t="web_cost"></dt><dd id="cost"></dd></div>
+      </dl>
+      <div class="foot mute" id="power"></div>
+    </section>
+  </div>
 </main>
+<div id="toast" class="card" role="status" hidden></div>
+<template id="parts">
+  <div class="model mute"></div><div class="big"></div><div class="line mute"></div><div class="load mute"></div>
+  <div class="meter" role="meter" aria-valuemin="0" aria-valuemax="100"><div></div></div><div class="foot mute"></div>
+</template>
 <script>
-'use strict'
-const $ = (id) => document.getElementById(id)
-const SPAN = 120
-const code = location.hash.slice(1)
-const past = { cgraph: [], ggraph: [] }
-/** Point touched on each chart, counted from the end. */
-const touched = {}
-/** Texts, language and temperature unit of the app. They change while the page is open, so nothing here is fixed. */
-let words = WORDS
-/** Last reading and last state shown, to be written again in another language. */
-let reading
-let shown = ['web_connecting', false, '']
-let last = 0
-let wait = 1000
-let ws
-let timer
+/* SCRIPT */
+const GB = 1024 ** 3
+const MINUTE = 60000
+/** Moment and temperatures of the CPU, the GPU and its hotspot, in °C, for the last 15 minutes. */
+let points = []
+/** Last reading, and what the PC only sends when it changes. */
+let reading = null
+let who = {}
+let drive = null
 
-const t = (key, args = {}) => words.t[key].replace(/\{(\w+)\}/g, (_, a) => args[a])
-const num = (v, d = 0) => v.toLocaleString(words.lang, { minimumFractionDigits: d, maximumFractionDigits: d })
-const size = (b) => { const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (b >= 1000 && i < 4) { b /= 1024; i++ } return [num(b, i > 2 || b < 10 ? 1 : 0), u[i]] }
-const rate = (b) => b >= 1e9 ? [num(b / 1e9, 2), 'GB/s'] : b >= 1e6 ? [num(b / 1e6, 1), 'MB/s'] : [num(b / 1e3), 'KB/s']
-const temp = (c) => [num(words.fahrenheit ? c * 1.8 + 32 : c), words.fahrenheit ? '°F' : '°C']
-const tone = (v, w, c) => (v >= c ? 'crit' : v >= w ? 'warn' : '')
+const shortest = (v, most) => v.toLocaleString(words.lang, { maximumFractionDigits: most })
+const mem = (b, d = 1) => (b >= GB ? shortest(b / GB, d) + ' GB' : num(b / 1024 ** 2) + ' MB')
+const rate = (b) => (b >= 1e9 ? num(b / 1e9, 2) + ' GB/s' : b >= 1e6 ? num(b / 1e6, 1) + ' MB/s' : num(b / 1e3) + ' KB/s')
+const capacity = (b) => (b >= 1e12 ? shortest(b / 1e12, 2) + ' TB' : num(b / 1e9) + ' GB')
+const clock = (mhz) => (mhz >= 1000 ? num(mhz / 1000, 2) + ' GHz' : num(mhz) + ' MHz')
+const watts = (w) => num(w, w < 10 ? 1 : 0) + ' W'
+const money = (v) => v.toLocaleString(words.lang, { style: 'currency', currency: words.currency })
+const degrees = (c) => (words.fahrenheit ? c * 1.8 + 32 : c)
+const temp = (c) => num(degrees(c)) + (words.fahrenheit ? '°F' : '°C')
+const kilo = (n) => (n >= 1024 && n % 1024 === 0 ? num(n / 1024) + 'K' : num(n))
+/** Calls `f` only when there is a reading. */
+const has = (v, f) => (v === null || v === undefined ? null : f(v))
+const tone = (v, warn, crit) => (v >= crit ? 'crit' : v >= warn ? 'warn' : '')
 
-/** Number with the unit in smaller type beside it. Without a reading, a dash. */
-function put(id, pair, cls = '') {
-  const el = $(id)
-  el.className = el.className.replace(/ ?(warn|crit)/g, '') + (cls ? ' ' + cls : '')
-  el.textContent = pair ? pair[0] : '—'
-  if (pair && pair[1]) { const u = document.createElement('i'); u.textContent = pair[1]; el.append(u) }
+/** Writes the pieces one after the other, each one plain or as [style, text]. The page only changes when they do. */
+function put(e, pieces) {
+  const list = pieces.filter(Boolean)
+  const now = JSON.stringify(list)
+  if (e.now === now) return
+  e.now = now
+  e.replaceChildren(...list.map((p) => (Array.isArray(p) ? el('span', p[0], p[1]) : p)))
+}
+const dots = (...pieces) => pieces.filter(Boolean).flatMap((p, i) => (i ? [' · ', p] : [p]))
+
+/** Fills a card in with the same parts as the ones of the Overview: model, large number, details, bar and footer. */
+function card(id, { model, big, line, load, bar, foot }) {
+  const s = $(id)
+  if (!s.querySelector('.big')) s.append($('parts').content.cloneNode(true))
+  s.hidden = false
+  const parts = { model: [model], big, line, load: [load], foot }
+  for (const [name, pieces] of Object.entries(parts)) put(s.querySelector('.' + name), pieces || [])
+  const m = s.querySelector('.meter')
+  m.hidden = !bar
+  if (!bar) return
+  m.setAttribute('aria-label', load)
+  m.setAttribute('aria-valuenow', Math.round(bar[0]))
+  m.firstChild.style.width = Math.min(100, Math.max(0, bar[0])) + '%'
+  m.firstChild.className = bar[1] || ''
 }
 
-function meter(id, part, w, c) {
-  $(id).style.width = Math.min(100, part * 100) + '%'
-  $(id).className = tone(part * 100, w, c)
+/** Without a temperature the load takes the front, and the reason goes with the details. */
+const front = (x, warn, crit) => (x.temp !== null ? [[tone(x.temp, warn, crit), temp(x.temp)]] : [has(x.load, (v) => num(v) + '%') || '—'])
+const load = (v) => has(v, (v) => t('web_load', { v: num(v) }))
+
+const show = {
+  game({ fps }) {
+    $('game').hidden = !fps
+    if (!fps) return
+    card('game', {
+      model: fps.process.replace(/\.exe$/i, ''),
+      big: [num(fps.fps), ['unit', 'FPS']],
+      line: dots(has(fps.low1, (v) => t('web_low1', { v: num(v) })), has(fps.low01, (v) => t('web_low01', { v: num(v) }))),
+      foot: [t('web_frame_time', { ms: num(fps.frametimeMs, 1) })],
+    })
+  },
+  ai({ ai }) {
+    $('ai').hidden = !ai
+    if (!ai) return
+    const used = ai.context ? (ai.used / ai.context) * 100 : 0
+    card('ai', {
+      model: ai.model,
+      big: [has(ai.speed, (v) => num(v, v < 100 ? 1 : 0)) || '—', ['unit', 'tok/s']],
+      line: dots(t(ai.active ? 'web_ai_active' : 'web_ai_ready'), has(ai.vram, (v) => t('web_ai_vram', { size: mem(v) }))),
+      load: t('web_ai_context', { used: num(ai.used), total: kilo(ai.context) }),
+      bar: [used, tone(used, 85, 97)],
+      foot: ai.hot ? [['crit', t('web_ai_hot')]] : ai.spilled ? [['warn', t('web_ai_spilled')]] : [],
+    })
+  },
+  cpu({ cpu: c }) {
+    card('cpu', {
+      model: who.cpu,
+      big: front(c, 88, 95),
+      line: dots(has(c.clock, clock), has(c.power, watts), who.cores),
+      load: load(c.load),
+      bar: has(c.load, (v) => [v]),
+      foot: dots(c.why && t('web_no_temp', { why: c.why }), ...(c.held ? [[c.held.on ? 'warn' : '', t('web_held', { what: c.held.text })]] : [])),
+    })
+  },
+  gpu({ gpu: g }) {
+    $('gpu').hidden = !g
+    if (!g) return
+    const busy = g.asleep ? 0 : g.load
+    card('gpu', {
+      model: who.gpu,
+      big: g.asleep ? [['mute', t('web_asleep')]] : front(g, 82, 88),
+      line: g.asleep ? [t('web_asleep_about')] : dots(has(g.clock, (v) => num(v) + ' MHz'), has(g.power, watts), has(g.hotspot, (v) => 'Hotspot ' + temp(v))),
+      load: load(busy),
+      bar: has(busy, (v) => [v]),
+      foot: dots(g.why && t('web_no_temp', { why: g.why }), has(g.vram, ([used, total]) => `VRAM: ${num(used / GB, 1)} / ${num(total / GB, 1)} GB`)),
+    })
+  },
+  ram({ ram: [used, total, committed] }) {
+    const part = total ? (used / total) * 100 : 0
+    card('ram', {
+      model: who.ram,
+      big: total ? [mem(used), ['unit', t('web_of', { total: mem(total) })]] : ['—'],
+      load: total && t('web_in_use', { v: num(part) }),
+      bar: [part, tone(part, 90, 96)],
+      foot: total ? dots(t('web_available', { size: mem(total - used) }), has(committed, (v) => t('web_committed', { size: mem(v) }))) : [],
+    })
+  },
+  drive({ disk: [read, write, busy] }) {
+    const d = drive
+    $('drive').hidden = !d
+    if (!d) return
+    const state = { healthy: 'web_healthy', warning: 'web_warning', critical: 'web_critical', unknown: 'web_unknown' }[d.health]
+    const color = { warning: 'warn', critical: 'crit' }[d.health] || ''
+    const part = d.total ? ((d.total - d.free) / d.total) * 100 : 0
+    card('drive', {
+      model: d.name + ' · ' + capacity(d.size),
+      big: [[color, d.life === null ? t(state) : num(d.life) + '%']],
+      line: dots(t('web_health'), has(d.temp, temp), has(d.free, (v) => t('web_free', { size: mem(v, 0) }))),
+      load: d.total && t('web_used', { drive: d.letter, v: num(part) }),
+      bar: d.total && [part, tone(part, 90, 97)],
+      foot: dots(has(read, (v) => t('web_reads', { speed: rate(v) })), has(write, (v) => t('web_writes', { speed: rate(v) })), has(busy, (v) => t('web_busy', { v: num(v) }))),
+    })
+  },
+  flow({ net: [down, up], energy: e, battery, plugged }) {
+    put($('down'), [has(down, rate) || '—'])
+    put($('up'), [has(up, rate) || '—'])
+    put($('drawname'), [t(e.measured ? 'web_draw_measured' : 'web_draw')])
+    put($('draw'), [has(e.watts, watts) || '—'])
+    put($('cost'), [has(e.cost, (v) => t('web_per_hour', { v: money(v) })) || '—'])
+    const cable = plugged === null ? null : t(plugged ? 'web_plugged' : 'web_unplugged')
+    put($('power'), dots(has(battery, (v) => t('web_battery', { v: num(v) })), battery !== null && cable, e.watts !== null && e.missing.length > 0 && t('web_partial', { list: e.missing.join(', ') })))
+  },
 }
 
-function chip(p, x, warn, crit) {
-  put(p + 'load', x.load === null ? null : [num(x.load), '%'])
-  // Without a temperature, the reason shows up on the line below.
-  $(p + 'temp').hidden = x.temp === null
-  if (x.temp !== null) put(p + 'temp', temp(x.temp), tone(x.temp, warn, crit))
-  const more = [x.clock !== null && num(x.clock) + ' MHz', x.power !== null && num(x.power) + ' W', x.why && t('web_no_temp', { why: x.why })]
-  $(p + 'sub').textContent = more.filter(Boolean).join(' · ')
+// ---------------------------------------------------------------- chart
+
+const SPANS = [1, 5, 15]
+let minutes = SPANS.find((n) => n === Number(kept.get('minutes'))) || 5
+/** Moment under the finger. */
+let touched = null
+let area = null
+
+/** The app shows the hotspot of the GPU when there is one, because it's the first to get hot. */
+function curves() {
+  const hot = points.some((p) => p[3] !== null)
+  const all = [
+    { name: hot ? 'GPU Hotspot' : 'GPU', at: hot ? 3 : 2, color: '--series-1' },
+    { name: 'CPU Core', at: 1, color: '--series-2' },
+  ]
+  return all.filter((c) => points.some((p) => p[c.at] !== null))
 }
 
-function draw(id) {
-  const list = past[id]
-  const c = $(id)
+/** Slopes of Fritsch and Carlson: the curve is smooth and never goes past what was measured. */
+function slopes(p) {
+  const d = p.slice(1).map((b, i) => (b[1] - p[i][1]) / (b[0] - p[i][0] || 1))
+  const m = [d[0], ...d.slice(1).map((v, i) => (v * d[i] <= 0 ? 0 : (v + d[i]) / 2)), d.at(-1)]
+  d.forEach((v, i) => {
+    if (!v) return void (m[i] = m[i + 1] = 0)
+    const k = Math.hypot(m[i] / v, m[i + 1] / v)
+    if (k > 3) { m[i] *= 3 / k; m[i + 1] *= 3 / k }
+  })
+  return m
+}
+
+/** Continuous stretches, with the highest and the lowest value of each few pixels, so that no peak disappears. */
+function stretches(list, at, group) {
+  const out = []
+  let last = 0
+  for (const p of list) {
+    if (p[at] === null) { last = 0; continue }
+    if (!last || p[0] - last > 15000) out.push([])
+    out.at(-1).push([p[0], p[at]])
+    last = p[0]
+  }
+  if (group < 2) return out
+  return out.map((s) => {
+    const thin = []
+    for (let i = 0; i < s.length; i += group) {
+      const part = s.slice(i, i + group)
+      const ends = [part.reduce((a, b) => (b[1] < a[1] ? b : a)), part.reduce((a, b) => (b[1] > a[1] ? b : a))]
+      thin.push(...(ends[0] === ends[1] ? [ends[0]] : ends.sort((a, b) => a[0] - b[0])))
+    }
+    return thin
+  })
+}
+
+const took = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min' + (s % 60 ? ` ${s % 60} s` : '') }
+
+function draw() {
+  const c = $('chart')
   const w = c.clientWidth
-  const h = c.clientHeight - 18
-  if (!w) return
-  const k = window.devicePixelRatio || 1
-  c.width = w * k
-  c.height = h * k
+  const h = c.clientHeight
+  const end = points.at(-1)?.[0]
+  if (!w || !end) return
+  const k = devicePixelRatio || 1
+  c.width = Math.round(w * k)
+  c.height = Math.round(h * k)
   const g = c.getContext('2d')
   g.scale(k, k)
   const css = getComputedStyle(document.documentElement)
-  const step = w / (SPAN - 1)
-  const at = (i, v) => [w - (list.length - 1 - i) * step, h - 3 - (Math.min(100, v) / 100) * (h - 6)]
-  g.strokeStyle = css.getPropertyValue('--line')
-  g.beginPath(); g.moveTo(0, h - .5); g.lineTo(w, h - .5); g.stroke()
-  const i = list.length - 1 - touched[id]
-  const mark = list[i] == null ? null : at(i, list[i])
-  if (mark) { g.beginPath(); g.moveTo(mark[0], 0); g.lineTo(mark[0], h); g.stroke() }
-  g.strokeStyle = g.fillStyle = css.getPropertyValue('--fill')
+  const color = (name) => css.getPropertyValue(name).trim()
+  g.font = '11px Inter, system-ui, sans-serif'
+  // While there is little to show, the window follows it.
+  const span = Math.min(minutes * MINUTE, Math.max(MINUTE, end - points[0][0]))
+  const [low, high, step] = words.fahrenheit ? [60, 220, 40] : [20, 100, 20]
+  const box = { left: g.measureText(high + '°').width + 8, right: w - 4, top: 8, bottom: h - 20 }
+  const X = (ms) => box.right - ((end - ms) / span) * (box.right - box.left)
+  const Y = (v) => box.bottom - ((degrees(v) - low) / (high - low)) * (box.bottom - box.top)
+  area = { ...box, end, span }
+
+  g.strokeStyle = color('--line')
+  g.fillStyle = color('--mute')
+  g.setLineDash([4, 5])
+  g.textBaseline = 'middle'
+  g.textAlign = 'right'
+  for (let v = low; v <= high; v += step) {
+    const y = Math.round(box.bottom - ((v - low) / (high - low)) * (box.bottom - box.top)) + 0.5
+    g.beginPath(); g.moveTo(box.left, y); g.lineTo(box.right, y); g.stroke()
+    g.fillText(num(v) + '°', box.left - 8, y)
+  }
+  g.setLineDash([])
+  g.textBaseline = 'alphabetic'
+  const every = [15000, 30000, MINUTE, 2 * MINUTE, 3 * MINUTE, 5 * MINUTE, 15 * MINUTE].find((s) => ((box.right - box.left) * s) / span >= 62)
+  for (let back = 0; back <= span; back += every) {
+    const text = back ? '−' + took(back) : t('web_now')
+    const half = g.measureText(text).width / 2
+    g.textAlign = 'center'
+    g.fillText(text, Math.min(box.right - half, Math.max(box.left + half, X(end - back))), h - 4)
+  }
+
+  const from = points.findIndex((p) => p[0] >= end - span)
+  const seen = points.slice(Math.max(0, from - 1))
+  g.save()
+  g.beginPath(); g.rect(box.left, 0, w - box.left, box.bottom + 2); g.clip()
   g.lineWidth = 2
   g.lineJoin = g.lineCap = 'round'
-  g.beginPath()
-  let open = false
-  list.forEach((v, i) => {
-    if (v === null) { open = false; return }
-    if (open) g.lineTo(...at(i, v)); else g.moveTo(...at(i, v))
-    open = true
-  })
-  g.stroke()
-  if (mark) { g.beginPath(); g.arc(mark[0], mark[1], 4, 0, 7); g.fill() }
-  $(id + 'cap').textContent = mark ? t('web_usage_at', { load: num(list[i]), s: touched[id] }) : list.some((v) => v !== null) ? t('web_usage') : ''
+  for (const { at, color: name } of curves()) {
+    const paint = color(name)
+    for (const s of stretches(seen, at, Math.ceil((seen.length / w) * 1.4))) {
+      const p = s.map(([ms, v]) => [X(ms), Y(v)])
+      g.fillStyle = g.strokeStyle = paint
+      if (p.length < 2) { g.beginPath(); g.arc(p[0][0], p[0][1], 1.5, 0, 7); g.fill(); continue }
+      const m = slopes(p)
+      const line = new Path2D()
+      line.moveTo(...p[0])
+      for (let i = 1; i < p.length; i++) {
+        const third = (p[i][0] - p[i - 1][0]) / 3
+        line.bezierCurveTo(p[i - 1][0] + third, p[i - 1][1] + m[i - 1] * third, p[i][0] - third, p[i][1] - m[i] * third, ...p[i])
+      }
+      const under = new Path2D(line)
+      under.lineTo(p.at(-1)[0], box.bottom)
+      under.lineTo(p[0][0], box.bottom)
+      const fade = g.createLinearGradient(0, Math.min(...p.map((q) => q[1])), 0, box.bottom)
+      fade.addColorStop(0, paint + '33')
+      fade.addColorStop(1, paint + '03')
+      g.fillStyle = fade
+      g.fill(under)
+      g.stroke(line)
+    }
+  }
+  const mark = touched === null ? null : points.reduce((a, b) => (Math.abs(b[0] - touched) < Math.abs(a[0] - touched) ? b : a))
+  if (mark) {
+    const x = Math.round(X(mark[0])) + 0.5
+    g.lineWidth = 1
+    g.strokeStyle = color('--line-strong')
+    g.beginPath(); g.moveTo(x, box.top); g.lineTo(x, box.bottom); g.stroke()
+    for (const { at, color: name } of curves()) {
+      if (mark[at] === null) continue
+      g.beginPath(); g.arc(x, Y(mark[at]), 4, 0, 7)
+      g.fillStyle = color(name); g.strokeStyle = color('--card-bottom'); g.lineWidth = 2
+      g.fill(); g.stroke()
+    }
+  }
+  g.restore()
+  legend(mark || points.at(-1))
+  put($('when'), [mark && mark[0] < end && t('web_ago', { time: took(end - mark[0]) })])
 }
 
-for (const id of ['cgraph', 'ggraph']) {
-  const c = $(id)
-  const pick = (e) => {
-    const back = Math.round((c.clientWidth - e.offsetX) / (c.clientWidth / (SPAN - 1)))
-    touched[id] = Math.max(0, Math.min(past[id].length - 1, back))
-    draw(id)
-  }
-  const leave = () => { delete touched[id]; draw(id) }
-  c.addEventListener('pointerdown', pick)
-  c.addEventListener('pointermove', pick)
-  for (const e of ['pointerup', 'pointerleave', 'pointercancel']) c.addEventListener(e, leave)
+function legend(p) {
+  const list = curves().reverse().map((c) => [c.color, c.name, has(p[c.at], temp) || '—'])
+  const now = JSON.stringify(list)
+  if ($('legend').now === now) return
+  $('legend').now = now
+  $('legend').replaceChildren(...list.map(([color, name, value]) => {
+    const e = el('span')
+    const line = el('i')
+    line.style.background = `var(${color})`
+    e.append(line, name, el('b', '', value))
+    return e
+  }))
 }
 
-function add(list, v) {
-  list.push(v)
-  if (list.length > SPAN) list.shift()
+const chart = $('chart')
+const point = (e) => {
+  if (!area) return
+  const back = ((area.right - e.offsetX) / (area.right - area.left)) * area.span
+  touched = area.end - Math.min(area.span, Math.max(0, back))
+  draw()
 }
+const release = () => { if (touched !== null) { touched = null; draw() } }
+chart.addEventListener('pointerdown', point)
+chart.addEventListener('pointermove', point)
+for (const e of ['pointerup', 'pointerleave', 'pointercancel']) chart.addEventListener(e, release)
 
-const part = (used, total) => t('web_part', { part: num((used / total) * 100), total: size(total).join(' ') })
+for (const n of SPANS) {
+  const b = el('button', '', n + ' min')
+  b.type = 'button'
+  b.setAttribute('role', 'radio')
+  b.addEventListener('click', () => { minutes = n; kept.set('minutes', n); choose(); draw() })
+  $('minutes').append(b)
+}
+const choose = () => [...$('minutes').children].forEach((b, i) => b.setAttribute('aria-checked', SPANS[i] === minutes))
+choose()
 
-function show(d) {
-  chip('c', d.cpu, 88, 95)
-  $('gpu').hidden = !d.gpu
-  if (d.gpu) chip('g', d.gpu, 82, 88)
-  const [used, total] = d.ram
-  put('ram', total ? size(used) : null)
-  $('ramsub').textContent = total ? part(used, total) : ''
-  meter('rambar', total ? used / total : 0, 90, 96)
-  $('vrambox').hidden = !d.vram
-  if (d.vram) {
-    put('vram', size(d.vram[0]))
-    $('vramsub').textContent = part(...d.vram)
-    meter('vrambar', d.vram[0] / d.vram[1], 92, 98)
-  }
-  put('down', d.net[0] === null ? null : ['↓ ' + rate(d.net[0])[0], rate(d.net[0])[1]])
-  $('up').textContent = d.net[1] === null ? '' : '↑ ' + rate(d.net[1]).join(' ')
-  const [read, write, busy] = d.disk
-  put('disk', busy === null ? null : [num(busy), t('web_busy')])
-  $('disksub').textContent = read === null || write === null ? '' : t('web_disk_rates', { read: rate(read).join(' '), write: rate(write).join(' ') })
-  $('batbox').hidden = d.battery === null
-  if (d.battery !== null) {
-    put('bat', [num(d.battery), '%'])
-    $('batsub').textContent = d.plugged ? t('web_plugged') : d.plugged === false ? t('web_unplugged') : ''
-  }
-  $('game').hidden = !d.fps
-  if (d.fps) {
-    $('gname').textContent = d.fps.process.replace(/\.exe$/i, '')
-    put('fps', [num(d.fps.fps), ''])
-    $('low').textContent = [d.fps.low1 !== null && `1% low ${num(d.fps.low1)}`, t('web_frame_time', { ms: num(d.fps.frametimeMs, 1) })].filter(Boolean).join(' · ')
-  }
+// ---------------------------------------------------------------- the whole page
+
+/** A page that nobody sees doesn't draw. Everything is up to date when it comes back. */
+function paint() {
+  if (document.hidden || !reading) return
+  for (const f of Object.values(show)) f(reading)
+  // Without any temperature, the cards of the CPU and of the GPU say why.
+  $('thermal').hidden = !curves().length
   $('grid').hidden = false
-  draw('cgraph')
-  draw('ggraph')
+  draw()
 }
 
+function meet() {
+  $('pc').textContent = who.pc || ''
+  $('pc').hidden = !who.pc
+  $('version').textContent = who.version || ''
+  $('version').hidden = !who.version
+}
+
+let shown = ['web_connecting', '', '']
 /** Keys of the state and of the sentence that explains it. */
-function state(text, on, note = '') {
-  shown = [text, on, note]
+function state(text, kind = '', note = '') {
+  shown = [text, kind, note]
   $('state').textContent = t(text)
-  $('state').className = on ? 'on' : ''
+  $('dot').className = 'dot ' + kind
   // An old number can't look current.
-  $('grid').className = on ? '' : 'old'
-  $('msg').hidden = !note
-  $('msg').textContent = note && t(note)
+  $('grid').className = kind === 'on' ? '' : 'old'
+  $('note').hidden = !note
+  $('note').textContent = note && t(note)
 }
 
-/** Writes everything again. Runs at the start and when the language or the unit changes on the PC. */
-function speak() {
-  document.documentElement.lang = words.lang
-  for (const el of document.querySelectorAll('[data-t]')) el.textContent = t(el.dataset.t)
-  for (const el of document.querySelectorAll('[data-label]')) el.setAttribute('aria-label', t(el.dataset.label))
+/** Writes everything again, at the start and when the language or a unit changes on the PC. */
+function rewrite() {
+  speak()
   state(...shown)
-  if (reading) show(reading)
+  paint()
+}
+
+// ---------------------------------------------------------------- connection
+
+let ws = null
+let retry = 0
+let wait = 1000
+/** When the last word of the PC arrived, and since when it's silent. */
+let heard = 0
+let silent = 0
+/** The dashboard said goodbye: it was turned off on the PC. */
+let off = false
+
+function take(d) {
+  if (d.words) { words = d.words; rewrite() }
+  if (d.past) points = d.past.map(([ms, v]) => [ms, ...v])
+  if (d.who) { who = d.who; meet() }
+  if ('drive' in d) drive = d.drive
+  if (!d.t) return
+  reading = d
+  wait = 1000
+  silent = 0
+  off = false
+  if (d.t > (points.at(-1)?.[0] || 0)) points.push([d.t, d.cpu.temp, d.gpu ? d.gpu.temp : null, d.gpu ? d.gpu.hotspot : null])
+  while (d.t - points[0][0] > 15 * MINUTE) points.shift()
+  if (shown[1] !== 'on') state('web_live', 'on')
+  // Each beat of the dot is a reading that arrived.
+  $('dot').classList.remove('beat')
+  void $('dot').offsetWidth
+  $('dot').classList.add('beat')
+  paint()
 }
 
 function connect() {
-  clearTimeout(timer)
+  clearTimeout(retry)
+  const old = ws
   const s = new WebSocket(`ws://${location.host}/live?k=${encodeURIComponent(code)}`)
   ws = s
+  if (old) old.close()
+  heard = Date.now()
   s.onmessage = (e) => {
     if (s !== ws) return
-    const d = JSON.parse(e.data)
-    last = Date.now()
-    wait = 1000
-    if (d.words) {
-      words = d.words
-      speak()
-    }
-    if (d.past) {
-      $('pc').textContent = d.pc || 'alkaline'
-      $('cname').textContent = d.cpu
-      $('gpuname').textContent = d.gpu || ''
-      past.cgraph = d.past.map((p) => p[0])
-      past.ggraph = d.past.map((p) => p[1])
-    }
-    if (!d.ram) return
-    state('web_live', true)
-    add(past.cgraph, d.cpu.load)
-    add(past.ggraph, d.gpu ? d.gpu.load : null)
-    show((reading = d))
+    heard = Date.now()
+    take(JSON.parse(e.data))
   }
-  s.onclose = (e) => {
-    if (s !== ws) return
-    if (e.code === 4001) return state('web_disconnected', false, 'web_expired_note')
-    if (e.code === 4002) state('web_off', false, 'web_off_note')
-    else state('web_offline', false, 'web_offline_note')
-    timer = setTimeout(connect, wait)
-    wait = Math.min(wait * 1.6, 8000)
+  s.onclose = (e) => s === ws && lost(e.code)
+}
+
+function lost(why) {
+  if (why === 4001) return state('web_disconnected', 'bad', 'web_expired_note')
+  silent ||= Date.now()
+  off ||= why === 4002
+  // A blink of the Wi-Fi comes back by itself and isn't worth an alarm.
+  if (off) state('web_off', 'bad', 'web_off_note')
+  else if (reading && Date.now() - silent < 8000) state('web_again')
+  else state('web_offline', 'bad', 'web_offline_note')
+  retry = setTimeout(connect, wait)
+  wait = Math.min(wait * 1.6, 8000)
+}
+
+/** A connection can die without a word, such as when the Wi-Fi drops or the PC sleeps. */
+function check() {
+  if (document.hidden || !ws || ws.readyState > 1 || Date.now() - heard < 6000) return
+  const s = ws
+  ws = null
+  s.close()
+  lost(0)
+}
+
+let leaving = 0
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(leaving)
+  if (document.hidden) {
+    // With the screen off for a while, the PC stops measuring for this page.
+    leaving = setTimeout(() => {
+      clearTimeout(retry)
+      const s = ws
+      ws = null
+      if (s) s.close()
+    }, 30000)
+    return
+  }
+  stay(awake.on).catch(() => {})
+  paint()
+  if (shown[0] === 'web_disconnected') return
+  if (!ws || ws.readyState > 1) { wait = 1000; connect() } else check()
+})
+addEventListener('online', () => { if (ws && ws.readyState > 1 && shown[0] !== 'web_disconnected') { wait = 1000; connect() } })
+
+// ---------------------------------------------------------------- screen always on
+
+/** Two tiles without picture or sound, 6 seconds long: `ffmpeg -f lavfi -i color=black:s=32x32:r=1 -f lavfi -i anullsrc=r=8000:cl=mono -t 6 film.mp4` */
+const FILM = 'data:video/mp4;base64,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'
+const awake = { on: false, lock: null, video: null }
+const apple = navigator.vendor.startsWith('Apple')
+$('awake').hidden = !(navigator.wakeLock || apple || HTMLCanvasElement.prototype.captureStream)
+
+/** The browsers only offer their own way on https, which a PC on the local network doesn't have. No browser turns the screen off during a video, so an empty one plays. */
+function film() {
+  const v = el('video')
+  v.setAttribute('playsinline', '')
+  if (apple) {
+    // Safari asks for a video with a sound track, even a silent one, that doesn't loop by itself. It takes the place of the music.
+    v.src = FILM
+    v.addEventListener('timeupdate', () => { if (v.currentTime > 3) v.currentTime = 0 })
+  } else {
+    // Without a sound track, the music of the phone keeps playing.
+    const c = el('canvas')
+    c.getContext('2d').fillRect(0, 0, 9, 9)
+    v.muted = true
+    v.srcObject = c.captureStream()
+  }
+  document.body.append(v)
+  return v
+}
+
+async function stay(on) {
+  if (on && navigator.wakeLock) awake.lock = await navigator.wakeLock.request('screen')
+  else if (on) await (awake.video ||= film()).play()
+  else {
+    if (awake.lock) awake.lock.release()
+    if (awake.video) awake.video.pause()
   }
 }
 
-speak()
+let fading = 0
+function toast(text) {
+  clearTimeout(fading)
+  $('toast').textContent = text
+  $('toast').hidden = false
+  fading = setTimeout(() => { $('toast').hidden = true }, 2600)
+}
+
+$('awake').addEventListener('click', async () => {
+  const on = !awake.on
+  const ok = await stay(on).then(() => true, () => false)
+  awake.on = on && ok
+  $('awake').setAttribute('aria-pressed', awake.on)
+  toast(t(!ok ? 'web_awake_failed' : !on ? 'web_awake_off' : awake.video && apple ? 'web_awake_music' : 'web_awake_on'))
+})
+
+// ---------------------------------------------------------------- start
+
+$('theme').addEventListener('click', draw)
+new ResizeObserver(draw).observe(chart)
+rewrite()
 if (code) {
   connect()
-  // When the phone is unlocked, the old connection may have died without a word.
-  const check = () => {
-    if (document.hidden || !last || Date.now() - last < 6000 || ws.readyState !== 1) return
-    const old = ws
-    last = 0
-    connect()
-    old.close()
-  }
   setInterval(check, 3000)
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) return
-    if (ws.readyState > 1) { wait = 1000; connect() } else check()
-  })
 } else {
-  state('web_disconnected', false, 'web_no_code_note')
+  state('web_disconnected', 'bad', 'web_no_code_note')
 }
-addEventListener('resize', () => { draw('cgraph'); draw('ggraph') })
 </script>
 </body>
 </html>

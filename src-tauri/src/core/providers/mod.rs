@@ -17,7 +17,7 @@ pub mod sidecar;
 pub mod vendor;
 
 use super::value::SensorValue;
-use crate::i18n::Text;
+use crate::i18n::{Key, Text};
 use serde::{Deserialize, Serialize};
 
 /// Categories used by the filters of the sensor table.
@@ -114,4 +114,17 @@ pub enum Limit {
     Reliability,
     /// External policy (power plan, firmware, locked clocks).
     Policy,
+}
+
+impl Limit {
+    pub fn name(self) -> Key {
+        match self {
+            Self::Thermal => Key::limit_thermal,
+            Self::Power => Key::limit_power,
+            Self::Current => Key::limit_current,
+            Self::Vrm => Key::limit_vrm,
+            Self::Reliability => Key::limit_reliability,
+            Self::Policy => Key::limit_policy,
+        }
+    }
 }

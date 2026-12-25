@@ -4,11 +4,10 @@
 use crate::core::anonymize::{self, Identity};
 use crate::core::fmt::{num, size, temp};
 use crate::core::outcome::span;
-use crate::core::providers::Limit;
 use crate::core::telemetry::Snapshot;
 use crate::core::win::now_ms;
 use crate::core::{Ctx, Res};
-use crate::i18n::{msg, Key, Text};
+use crate::i18n::{msg, Text};
 use crate::modules::overview::{self, Severity};
 use crate::modules::{bottleneck, crashes, system, throttling};
 use serde::{Deserialize, Serialize};
@@ -126,22 +125,10 @@ fn now(s: &Snapshot) -> Vec<String> {
     l.iter().map(Text::to_string).collect()
 }
 
-pub fn limit_name(l: Limit) -> Key {
-    match l {
-        Limit::Thermal => Key::ai_limit_thermal,
-        Limit::Power => Key::ai_limit_power,
-        Limit::Current => Key::ai_limit_current,
-        Limit::Vrm => Key::ai_limit_vrm,
-        Limit::Reliability => Key::ai_limit_reliability,
-        Limit::Policy => Key::ai_limit_policy,
-    }
-}
-
 fn limits(t: &throttling::Status) -> Vec<String> {
     let of = |p: &throttling::Part| {
         let long = p.reasons.iter().filter(|r| r.seconds >= 5.0);
-        long.map(|r| msg::ai_diag_limited(&p.name, limit_name(r.limit), span(r.seconds)).to_string())
-            .collect::<Vec<_>>()
+        long.map(|r| msg::ai_diag_limited(&p.name, r.limit.name(), span(r.seconds)).to_string()).collect::<Vec<_>>()
     };
     let mut l = of(&t.cpu);
     l.extend(t.gpu.iter().flat_map(of));
@@ -181,6 +168,7 @@ fn failures(r: &crashes::Report, now: u64) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Key;
     use crate::modules::overview::Finding;
 
     fn finding(severity: Severity, title: &str) -> Finding {
