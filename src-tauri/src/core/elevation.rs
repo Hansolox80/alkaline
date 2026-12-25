@@ -132,6 +132,15 @@ fn handover(args: &[String], pid: u32) -> String {
 
 /// Runs this same program as Administrator, with the Windows prompt. With `wait`, it only returns when that one ends.
 pub fn run_as_admin(params: &str, wait: bool) -> Res<()> {
+    let process = open_as_admin(params)?;
+    if wait && !process.raw().is_invalid() {
+        unsafe { WaitForSingleObject(process.raw(), INFINITE) };
+    }
+    Ok(())
+}
+
+/// The same, returning the process that opened.
+pub fn open_as_admin(params: &str) -> Res<Handle> {
     let exe = std::env::current_exe()?;
     let file = wide(&exe.to_string_lossy());
     let params = wide(params);
@@ -146,13 +155,7 @@ pub fn run_as_admin(params: &str, wait: bool) -> Res<()> {
         ..Default::default()
     };
     match unsafe { ShellExecuteExW(&mut info) } {
-        Ok(()) => {
-            let process = Handle(info.hProcess);
-            if wait && !process.raw().is_invalid() {
-                unsafe { WaitForSingleObject(process.raw(), INFINITE) };
-            }
-            Ok(())
-        }
+        Ok(()) => Ok(Handle(info.hProcess)),
         Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => Err(ApiError::new(msg::elevation_cancelled())),
         Err(e) => Err(e.into()),
     }

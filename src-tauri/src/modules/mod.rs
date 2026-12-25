@@ -9,6 +9,7 @@ pub mod bios;
 pub mod blackbox;
 pub mod bottleneck;
 pub mod cleaner;
+pub mod components;
 pub mod crashes;
 pub mod diskmap;
 pub mod disks;
@@ -89,6 +90,7 @@ pub fn shutdown(ctx: &Arc<Ctx>) {
     library::shutdown();
     cleaner::shutdown();
     diskmap::shutdown();
+    components::shutdown();
     usbcom::shutdown();
     crate::core::fps::stop();
 }

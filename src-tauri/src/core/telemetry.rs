@@ -309,6 +309,18 @@ impl Hub {
         self.vendor.lock().set_interval(ms * 2);
     }
 
+    /// Starts the deep sensors again, after what they need was installed. Only in Full Mode, and never over a working one.
+    pub fn reload_sidecar(&self) {
+        {
+            let mut s = self.sidecar.lock();
+            if s.state() == ProviderState::Active {
+                return;
+            }
+            *s = Sidecar::start(true);
+        }
+        self.apply_interval();
+    }
+
     /// Reads at the fastest pace while the returned value exists. A thermal cutoff can't wait 10 s for a reading.
     pub fn fast(self: &Arc<Self>) -> Fast {
         self.fast.fetch_add(1, Ordering::Relaxed);

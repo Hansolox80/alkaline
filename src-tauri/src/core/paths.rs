@@ -1,10 +1,12 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// Everything alkaline saves lives in `%APPDATA%\alkaline\`.
+/// Everything alkaline saves lives in `%APPDATA%\alkaline\`. Big files that can be downloaded again live in
+/// `%LOCALAPPDATA%\alkaline\`, which doesn't follow the person to other PCs.
 #[derive(Clone, Debug)]
 pub struct Paths {
     pub root: PathBuf,
+    pub local: PathBuf,
 }
 
 /// A file that ships with the app: next to the executable (portable and installed). Only in development does the source
@@ -17,16 +19,19 @@ pub fn beside_exe(name: &str) -> Option<PathBuf> {
 
 impl Paths {
     pub fn discover() -> Self {
-        let base = std::env::var_os("ALKALINE_DATA_DIR")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("alkaline")))
-            .unwrap_or_else(|| std::env::temp_dir().join("alkaline"));
-        Self::at(base)
+        // A data folder chosen by hand holds everything.
+        if let Some(chosen) = std::env::var_os("ALKALINE_DATA_DIR") {
+            return Self::at(PathBuf::from(chosen));
+        }
+        let of = |var: &str| std::env::var_os(var).map(|p| PathBuf::from(p).join("alkaline"));
+        let root = of("APPDATA").unwrap_or_else(|| std::env::temp_dir().join("alkaline"));
+        let local = of("LOCALAPPDATA").unwrap_or_else(|| root.clone());
+        Self { local, ..Self::at(root) }
     }
 
     pub fn at(root: PathBuf) -> Self {
         let _ = std::fs::create_dir_all(&root);
-        Self { root }
+        Self { local: root.clone(), root }
     }
 
     pub fn file(&self, name: &str) -> PathBuf {

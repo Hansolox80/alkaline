@@ -1,4 +1,4 @@
-import { BookOpen, FolderOpen, Moon, RefreshCw, Search, Settings, ShieldCheck, Undo2, type LucideIcon } from 'lucide-react'
+import { BookOpen, FolderOpen, Moon, Package, RefreshCw, Search, Settings, ShieldCheck, Undo2, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/components/ui'
 import { useI18n, type I18n } from '@/i18n'
@@ -43,6 +43,7 @@ function buildItems(t: I18n['t']): Item[] {
   const actions = [
     act('a.audit', t('palette.audit'), t('palette.auditHint'), RefreshCw, () => go('overview.panel', 'audit')),
     act('a.settings', t('palette.settings'), t('palette.settingsHint'), Settings, () => go(SETTINGS)),
+    act('a.components', t('comp.title'), t('palette.componentsHint'), Package, () => go(SETTINGS)),
     act('a.theme', t('palette.theme'), t('palette.themeHint'), Moon, () => void toggleTheme()),
     act('a.undo', t('palette.undo'), t('palette.undoHint'), Undo2, () => go('tools.changes')),
     act('a.data', t('palette.data'), t('palette.dataHint'), FolderOpen, () => {

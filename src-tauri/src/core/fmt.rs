@@ -56,6 +56,20 @@ fn civil(days: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + (m <= 2) as i64, m, doy - (153 * mp + 2) / 5 + 1)
 }
 
+/// The numbers of a version, without the zeros in the end: "1.1" and "1.1.0" are the same one.
+pub fn version(v: &str) -> Vec<u32> {
+    let mut all: Vec<u32> = v.split('.').map(|p| p.trim().parse().unwrap_or(0)).collect();
+    while all.last() == Some(&0) {
+        all.pop();
+    }
+    all
+}
+
+/// Is version `a` newer than `b`?
+pub fn newer(a: &str, b: &str) -> bool {
+    version(a) > version(b)
+}
+
 pub fn num(v: f64, digits: u8) -> Num {
     Num(v, digits)
 }
@@ -163,6 +177,13 @@ pub fn rate(bytes_per_s: f64) -> (Num, &'static str) {
 mod tests {
     use super::*;
     use crate::i18n::with;
+
+    #[test]
+    fn compares_versions() {
+        assert!(newer("2.2.0", "2.1.9") && newer("14.40", "14.38.33135.00") && newer("1.10", "1.9"));
+        assert!(!newer("1.1.0", "1.1") && !newer("1.1", "1.1.0") && !newer("14.40", "14.40.33810.00"));
+        assert_eq!(version("581.42"), [581, 42]);
+    }
 
     #[test]
     fn calendar_days() {

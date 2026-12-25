@@ -285,6 +285,10 @@ Section Uninstall
   Delete "$DESKTOP\${NAME}.lnk"
   DeleteRegKey HKCU "${REG}"
 
+  ; The AI engine that alkaline downloaded: a part of the program, not data of the person.
+  RMDir /r "$LOCALAPPDATA\${NAME}\runtime"
+  RMDir "$LOCALAPPDATA\${NAME}"
+
   ${If} $DeleteData = ${BST_CHECKED}
     RMDir /r "$APPDATA\${NAME}"
     RMDir /r "$LOCALAPPDATA\{{bundle_id}}"

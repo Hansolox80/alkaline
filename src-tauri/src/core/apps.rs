@@ -1,5 +1,6 @@
 //! Background programs: listing, closing them safely and opening them again.
 
+use super::cmdline::expand;
 use super::sys::protected::is_protected;
 use super::win::{file_info, kill_process, process_path, shell_open};
 use super::{elevation, folders, procs, store, Res};
@@ -7,10 +8,19 @@ use parking_lot::Mutex;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
+
+/// Where OpenRGB is installed: for everyone or only for this account.
+pub fn openrgb() -> Option<PathBuf> {
+    [r"%ProgramFiles%\OpenRGB\OpenRGB.exe", r"%LOCALAPPDATA%\Programs\OpenRGB\OpenRGB.exe"]
+        .iter()
+        .map(|p| PathBuf::from(expand(p)))
+        .find(|p| p.is_file())
+}
 
 /// An open program that can be closed without affecting Windows.
 #[derive(Clone, Debug, Serialize, PartialEq)]

@@ -1,7 +1,7 @@
 //! Latest version, asked directly to the official pages. It only runs when the person asks; it sends just the model.
 
 use super::links;
-use crate::core::fmt::num;
+use crate::core::fmt::{self, num};
 use crate::core::http::fetch;
 use crate::core::{ApiError, Res};
 use crate::i18n::{msg, Text};
@@ -114,7 +114,7 @@ fn amd_page(html: &str) -> Option<Latest> {
         let date = stamp.filter(|s| s.bytes().all(|b| b.is_ascii_digit()));
         Some((version, date.map(|d| format!("20{}-{}-{}", &d[..2], &d[2..4], &d[4..]))))
     });
-    let (version, date) = found.max_by_key(|(v, _)| parts(v))?;
+    let (version, date) = found.max_by_key(|(v, _)| fmt::version(v))?;
     Some(Latest { version, date, url: links::AMD.into(), size: None })
 }
 
@@ -153,10 +153,6 @@ fn asus_reply(json: &str, model: &str) -> Res<Latest> {
 }
 
 /* ───────────── Comparison ───────────── */
-
-pub fn parts(v: &str) -> Vec<u32> {
-    v.split('.').map(|p| p.parse().unwrap_or(0)).collect()
-}
 
 fn leading_version(s: &str) -> Option<String> {
     let end = s.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(s.len());

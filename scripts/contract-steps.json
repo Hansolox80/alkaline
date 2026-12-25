@@ -56,6 +56,7 @@
   {"cmd": "startup.list"},
   {"cmd": "usbcom.list"},
   {"cmd": "usbcom.status"},
+  {"cmd": "components.status"},
   {"cmd": "cleaner.start"},
   {"cmd": "cleaner.status", "wait": 4000},
   {"cmd": "diskmap.volumes"},

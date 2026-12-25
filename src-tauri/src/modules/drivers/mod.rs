@@ -12,7 +12,7 @@ use crate::core::sys::wua::{self, Offer};
 use crate::core::sys::{devices, power};
 use crate::core::win::now_ms;
 use crate::core::worker::{Status as Job, Worker};
-use crate::core::{cpuinfo, paths, smbios, Ctx, Res};
+use crate::core::{cpuinfo, fmt, paths, smbios, Ctx, Res};
 use crate::i18n::{msg, Key, Text};
 use links::Link;
 use online::Latest;
@@ -220,8 +220,7 @@ fn gpus(seen: &Online) -> Vec<Gpu> {
                 Vendor::Other => links::catalog(short_id(&id).as_deref().unwrap_or(&id)),
             };
             let answer = seen.gpus.get(&id).cloned().unwrap_or_default();
-            let newer =
-                answer.latest.as_ref().zip(version.as_ref()).map(|(l, v)| online::parts(&l.version) > online::parts(v));
+            let newer = answer.latest.as_ref().zip(version.as_ref()).map(|(l, v)| fmt::newer(&l.version, v));
             Some(Gpu {
                 name: d.name,
                 vendor,

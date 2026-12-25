@@ -108,14 +108,26 @@ pub fn executable() -> Option<PathBuf> {
     beside_exe(r"sensors\alkaline-sensors.exe")
 }
 
-/// Version of the PawnIO driver, needed to read MSRs and the Super I/O chip.
-pub fn pawnio_version() -> Option<String> {
+/// First version of the PawnIO driver that the sidecar works with.
+pub const FIRST_PAWNIO: &str = "2.1.0";
+
+fn pawnio(value: &str) -> Option<String> {
     [
         r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO",
         r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO",
     ]
     .iter()
-    .find_map(|k| reg::read_str(Hive::Hklm, k, "DisplayVersion"))
+    .find_map(|k| reg::read_str(Hive::Hklm, k, value))
+}
+
+/// Version of the PawnIO driver, needed to read MSRs and the Super I/O chip.
+pub fn pawnio_version() -> Option<String> {
+    pawnio("DisplayVersion")
+}
+
+/// Folder of the installed PawnIO.
+pub fn pawnio_folder() -> Option<PathBuf> {
+    pawnio("InstallLocation").map(|p| PathBuf::from(p.trim_matches('"'))).filter(|p| p.is_absolute())
 }
 
 fn kill_on_close_job() -> Res<Handle> {
@@ -206,6 +218,10 @@ impl Sidecar {
 
     pub fn timings(&self) -> Vec<DimmTimings> {
         self.shared.lock().timings.clone()
+    }
+
+    pub fn state(&self) -> ProviderState {
+        self.state
     }
 
     fn fresh(&self) -> bool {

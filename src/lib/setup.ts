@@ -1,7 +1,9 @@
 import { flushSync } from 'react-dom'
 import { createStore } from './store'
 
-export const STEPS = 5
+export const STEPS = 6
+/** Where the setup goes on after a restart as Administrator: the components, which install without another prompt. */
+export const AFTER_MODE = 5
 
 /** Step of the Setup Wizard on the screen; 0 = closed. The backend opens it on the first run and after a restart. */
 export const setupStore = createStore(window.__ALKALINE__?.setup ?? 0)

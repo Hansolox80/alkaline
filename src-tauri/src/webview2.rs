@@ -2,20 +2,14 @@
 //! it's missing, and then the app downloads the official installer, but only if the person accepts.
 
 use crate::core::http::Client;
+use crate::core::signature::{hold, signer};
 use crate::core::win::{shell_open, wide};
 use crate::core::{ApiError, Res};
 use crate::i18n::{msg, Text};
-use std::ffi::c_void;
 use std::io::Write;
-use std::os::windows::ffi::OsStrExt;
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::Command;
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::HWND;
-use windows::Win32::Security::Cryptography::{CertGetNameStringW, CERT_NAME_SIMPLE_DISPLAY_TYPE};
-use windows::Win32::Security::WinTrust::*;
-use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
 use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO};
 
 const SETUP: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
@@ -77,11 +71,6 @@ fn install(quiet: bool) -> Res<()> {
     r
 }
 
-/// With the file open like this, nobody swaps it between the check and the execution.
-fn hold(file: &Path) -> std::io::Result<std::fs::File> {
-    std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ.0).open(file)
-}
-
 fn download(to: &Path) -> Res<()> {
     const MAX: usize = 32 << 20;
     let mut r = Client::new(SETUP, 20_000)?.request("GET", "", "", &[])?;
@@ -111,59 +100,14 @@ fn signed_by_microsoft(file: &Path) -> Res<()> {
     }
 }
 
-/// Name of whoever signed the file, only if the signature is valid and trusted on this PC.
-fn signer(file: &Path) -> Option<String> {
-    let path: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
-    let mut info = WINTRUST_FILE_INFO {
-        cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32,
-        pcwszFilePath: PCWSTR(path.as_ptr()),
-        ..Default::default()
-    };
-    let mut data = WINTRUST_DATA {
-        cbStruct: std::mem::size_of::<WINTRUST_DATA>() as u32,
-        dwUIChoice: WTD_UI_NONE,
-        fdwRevocationChecks: WTD_REVOKE_NONE,
-        dwUnionChoice: WTD_CHOICE_FILE,
-        Anonymous: WINTRUST_DATA_0 { pFile: &mut info },
-        dwStateAction: WTD_STATEACTION_VERIFY,
-        ..Default::default()
-    };
-    let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
-    let ptr = &mut data as *mut _ as *mut c_void;
-    unsafe {
-        let ok = WinVerifyTrust(HWND::default(), &mut action, ptr) == 0;
-        let name = ok.then(|| signer_name(&*(ptr as *const WINTRUST_DATA))).flatten();
-        (*(ptr as *mut WINTRUST_DATA)).dwStateAction = WTD_STATEACTION_CLOSE;
-        WinVerifyTrust(HWND::default(), &mut action, ptr);
-        name
-    }
-}
-
-unsafe fn signer_name(data: &WINTRUST_DATA) -> Option<String> {
-    let provider = WTHelperProvDataFromStateData(data.hWVTStateData);
-    let chain = WTHelperGetProvSignerFromChain(provider.as_mut()?, 0, false, 0).as_ref()?;
-    let cert = WTHelperGetProvCertFromChain(chain as *const _ as *mut _, 0).as_ref()?.pCert;
-    let mut name = [0u16; 256];
-    let n = CertGetNameStringW(cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, None, Some(&mut name)) as usize;
-    Some(String::from_utf16_lossy(&name[..n.saturating_sub(1)]))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn an_unsigned_file_does_not_run() {
-        assert_eq!(signer(&std::env::current_exe().unwrap()), None);
+        assert!(signed_by_microsoft(&std::env::current_exe().unwrap()).is_err());
         assert!(signed_by_microsoft(Path::new(r"C:\does-not-exist.exe")).is_err());
-    }
-
-    #[test]
-    fn a_held_file_still_runs() {
-        let file = crate::core::folders::windows().unwrap().join(r"System32\hostname.exe");
-        let _hold = hold(&file).unwrap();
-        assert!(std::fs::OpenOptions::new().write(true).open(&file).is_err());
-        assert!(Command::new(&file).output().unwrap().status.success());
     }
 
     /// Only downloads and checks, without running.

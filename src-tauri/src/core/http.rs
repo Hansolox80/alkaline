@@ -3,7 +3,7 @@
 
 use super::branding::{APP_NAME, APP_VERSION};
 use super::error::{ApiError, Res};
-use super::win::wide;
+use super::win::{from_wide, wide};
 use crate::i18n::msg;
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -205,6 +205,30 @@ impl Response {
         unsafe { WinHttpReadData(self.req.0, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, &mut n) }
             .map_err(explain)?;
         Ok(n as usize)
+    }
+
+    /// One header of the answer.
+    pub fn header(&self, name: &str) -> Option<String> {
+        let name = wide(name);
+        let mut buf = [0u16; 512];
+        let mut len = std::mem::size_of_val(&buf) as u32;
+        unsafe {
+            WinHttpQueryHeaders(
+                self.req.0,
+                WINHTTP_QUERY_CUSTOM,
+                PCWSTR(name.as_ptr()),
+                Some(buf.as_mut_ptr() as *mut c_void),
+                &mut len,
+                std::ptr::null_mut(),
+            )
+        }
+        .ok()?;
+        Some(from_wide(&buf[..len as usize / 2]))
+    }
+
+    /// Bytes of the body, when the server says it.
+    pub fn length(&self) -> Option<u64> {
+        self.header("Content-Length")?.trim().parse().ok()
     }
 
     pub fn text(mut self, max: usize) -> Res<String> {

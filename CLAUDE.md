@@ -88,7 +88,7 @@ and codenames: [VERSIONING.md](VERSIONING.md).
 - It opens when `onboarding_completed` is `false` or missing in `config.json`. Settings opens it again.
 - Every choice is saved the moment it is made, through the same commands that Settings uses. Skipping keeps the defaults.
 - "Open with Windows" is off by default and only writes the startup entry, through the rollback engine, if the person turns it on.
-- Restarting as Administrator carries the step and the data folder (`--setup-step`, `--setup-from`), and the wizard resumes on step 5.
+- Restarting as Administrator carries the step and the data folder (`--setup-step`, `--setup-from`), and the wizard resumes on step 5 (components).
 
 ## Design tokens (`src/index.css`)
 

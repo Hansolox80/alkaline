@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use alkaline_lib::core::host;
+use alkaline_lib::modules::components;
 use alkaline_lib::{app, cli, uninstall, webview2};
 use std::time::Duration;
 
@@ -11,6 +12,8 @@ fn main() {
         Some("--cli") => std::process::exit(cli::run(args[1..].to_vec())),
         // Helper process of the fan control; see `modules::fans`.
         Some("--fan-guard") => alkaline_lib::modules::fans::guard_main(args.get(1).map_or("", String::as_str)),
+        // Copy opened as Administrator to install components; see `modules::components`.
+        Some(components::ELEVATED) => std::process::exit(components::elevated_main(&args[1..])),
         // Used by the installer: closes the open version, and gives back what the app changed before it leaves the PC.
         Some("--quit") => std::process::exit(!host::quit_running(Duration::from_secs(20)) as i32),
         Some("--webview2") => std::process::exit(!webview2::prepare(args.iter().any(|a| a == "--quiet")) as i32),

@@ -1,4 +1,5 @@
 import { ExternalLink, FolderOpen, Power, TriangleAlert } from 'lucide-react'
+import { lazy, Suspense } from 'react'
 import { Button, Card, KV, Loading, Note, Page, Segmented, SettingRow, Toggle, ask } from '@/components/ui'
 import { LANGUAGES, useI18n } from '@/i18n'
 import { openExternal, setConfig, setLang, toggleTheme, useApp } from '@/lib/app'
@@ -12,6 +13,8 @@ import { toast } from '@/lib/toast'
 import { CURRENCIES, TEMP_UNITS } from '@/lib/units'
 import { AlwaysAdmin } from './AlwaysAdmin'
 
+const ComponentsList = lazy(() => import('@/modules/components/ComponentsList'))
+
 /** In milliseconds. */
 const INTERVALS = [500, 1000, 2000, 5000]
 
@@ -23,6 +26,12 @@ export default function Settings() {
   const c = app.config
   return (
     <Page title={t('settings.title')} subtitle={t('settings.subtitle')}>
+      <Card title={t('comp.title')}>
+        <Suspense fallback={<Loading />}>
+          <ComponentsList collapse />
+        </Suspense>
+      </Card>
+
       <Card title={t('settings.units')}>
         <SettingRow title={t('settings.language')}>
           <Segmented label={t('settings.language')} options={LANGUAGES.map((l) => ({ value: l.id, label: l.name }))} value={lang} onChange={(v) => void setLang(v)} />

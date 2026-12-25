@@ -39,6 +39,12 @@ routes! {
     "app.autostart" => app::autostart,
     "app.setAutostart" => app::set_autostart,
 
+    "components.status" => components::status,
+    "components.check" => components::check,
+    "components.install" => components::install,
+    "components.stop" => components::stop,
+    "components.remove" => components::remove,
+
     "overview.audit" => overview::audit,
     "overview.fix" => overview::fix,
     "assistant.status" => assistant::status,

@@ -697,6 +697,9 @@ super::translation! {
     http_not_local = "Endereço fora deste PC: {host}";
     http_too_big = "A resposta do servidor é maior que o esperado.";
     http_status = "O servidor respondeu com o erro {status}.";
+    download_cut = "O download parou no meio. Tente de novo: ele continua de onde estava.";
+    download_too_big = "O arquivo no servidor é bem maior que o esperado e não foi baixado.";
+    download_no_space = "Falta espaço no disco: são necessários {need} e há {free} livres.";
 
     hw_pcie = "Erro corrigido no barramento PCIe";
     hw_cpu = "Erro corrigido dentro da CPU";
@@ -1354,6 +1357,34 @@ super::translation! {
     uninstall_more = "e mais {n}";
     uninstall_left = "Estes ajustes não voltaram ao valor original:\n\n{list}\n\nRemover o alkaline mesmo assim? O histórico com os valores originais continua guardado neste PC.";
     uninstall_title = "Remover o alkaline";
+    unzip_damaged = "O pacote baixado está danificado.";
+
+    comp_needs_full_mode = "Instalado. As leituras dele aparecem no modo completo, como Administrador.";
+    comp_not_reading = "Instalado, mas os sensores profundos não estão lendo. Veja o motivo em Sensores.";
+    comp_llama_better = "Este PC pode usar a versão {best}, mais rápida que a {now} que está instalada.";
+    comp_vc_old = "Os programas de IA atuais fecham sozinhos com uma versão anterior à {version}.";
+    comp_no_sidecar = "Esta cópia do alkaline veio sem o componente de sensores. Os pacotes da página oficial trazem ele.";
+    comp_vulkan_no_driver = "O runtime está aqui, mas nenhum driver de vídeo anuncia Vulkan. Atualizar o driver da placa de vídeo resolve.";
+    comp_vulkan_drivers = "{count} {count|driver de vídeo|drivers de vídeo} com Vulkan neste PC.";
+    comp_odd_answer = "A página oficial do {name} respondeu algo inesperado.";
+    comp_not_here = "Este não pode ser instalado por aqui.";
+    comp_no_answer = "O instalador foi fechado antes de responder. Tente de novo.";
+    comp_not_found = "O instalador terminou, mas o componente não está lá. Reinicie o Windows e verifique de novo.";
+    comp_wrong_file = "O arquivo não é o que o autor publicou. Ele foi apagado e não foi executado.";
+    comp_engine_broken = "O motor não abre neste PC. Instalar o Visual C++ Redistributable costuma resolver.";
+    comp_engine_in_use = "Esta versão está em uso. Pare o servidor local primeiro.";
+    comp_running = "Já há uma instalação em andamento.";
+    comp_refused = "A instalação foi cancelada.";
+    comp_busy = "O Windows está instalando outra coisa. Espere terminar e tente de novo.";
+    comp_code = "O instalador retornou o código {code}.";
+    comp_log_download = "Baixando {url}";
+    comp_log_arrived = "Download completo: {size}";
+    comp_log_signed = "Assinatura digital válida: {name}";
+    comp_log_hash = "SHA-256 igual ao publicado: {hash}";
+    comp_log_winget = "Tentando o gerenciador de pacotes do Windows: winget install {id}";
+    comp_log_code = "{file} terminou com o código {code}";
+    comp_log_removed = "Versão antiga removida: {name}, código {code}";
+    comp_log_unpacked = "Extraído e conferido: {size}";
 
     usb_hub = "Hub USB";
     usb_device = "Dispositivo USB {id}";

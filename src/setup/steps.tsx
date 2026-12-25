@@ -1,16 +1,20 @@
 import { Check, Plus, ShieldCheck } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
-import { Badge, Button, Card, Checkbox, Choices, KV, Logo, Note, NumberInput, Segmented, SettingRow, Term, Toggle } from '@/components/ui'
+import { lazy, Suspense, useState, type ReactNode } from 'react'
+import { Badge, Button, Card, Checkbox, Choices, KV, Loading, Logo, Note, NumberInput, Segmented, SettingRow, Term, Toggle } from '@/components/ui'
 import { LANGUAGES, useI18n } from '@/i18n'
 import { setConfig, setLang, toggleTheme } from '@/lib/app'
 import { useAutostart } from '@/lib/autostart'
+import { summary } from '@/lib/components'
 import { money, num } from '@/lib/format'
+import { useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
-import { STEPS } from '@/lib/setup'
+import { AFTER_MODE } from '@/lib/setup'
 import { useTheme, type Theme } from '@/lib/theme'
 import { AlwaysAdmin } from '@/modules/app/AlwaysAdmin'
 import { CURRENCIES, currencySign, TEMP_UNITS, tempUnit } from '@/lib/units'
 import type { StepProps } from './Setup'
+
+const ComponentsList = lazy(() => import('@/modules/components/ComponentsList'))
 
 function Title({ children, hint }: { children: ReactNode; hint: ReactNode }) {
   return (
@@ -165,7 +169,7 @@ export function Mode({ app }: StepProps) {
   const [restarting, setRestarting] = useState(false)
   const restart = async () => {
     setRestarting(true)
-    await elevate(STEPS)
+    await elevate(AFTER_MODE)
     // Only gets here if the person refused the Windows prompt.
     setRestarting(false)
   }
@@ -220,11 +224,25 @@ export function Mode({ app }: StepProps) {
   )
 }
 
+export function Components() {
+  const { t } = useI18n()
+  return (
+    <>
+      <Title hint={t('setup.componentsHint')}>{t('setup.components')}</Title>
+      <Suspense fallback={<Loading />}>
+        <ComponentsList />
+      </Suspense>
+    </>
+  )
+}
+
 export function Finish({ app, audit, onAudit }: StepProps) {
   const { t, lang } = useI18n()
   const theme = useTheme()
   const start = useAutostart()
   const c = app.config
+  const components = useApi('components.status').data
+  const sum = components && summary(components.items)
   return (
     <>
       <Title hint={t('setup.readyHint')}>{t('setup.ready')}</Title>
@@ -239,6 +257,7 @@ export function Finish({ app, audit, onAudit }: StepProps) {
           [t('setup.recorder'), c.blackboxEnabled ? t('setup.recorderLine', { s: num(c.intervalMs / 1000, 1, 0) }) : t('setup.recorderOff')],
           [t('settings.mode'), app.elevated ? t('settings.fullMode') : t('settings.standardMode')],
           [t('settings.alwaysAdmin'), c.always_admin ? t('settings.yes') : t('settings.no')],
+          [t('comp.title'), components?.running ? t('comp.state.installing') : sum && t('comp.count', { n: sum.installed, total: sum.total })],
         ]}
       />
       <label className="mt-6 flex items-start gap-3 rounded-xl border border-line p-4">

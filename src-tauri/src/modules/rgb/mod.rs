@@ -16,7 +16,7 @@ use crate::core::cmdline::expand;
 use crate::core::dialogs::{pick, Pick};
 use crate::core::paths::{read_json, write_json};
 use crate::core::win::{process_path, processes, shell_run, ProcEntry};
-use crate::core::{ip, ApiError, Ctx, Res};
+use crate::core::{apps, ip, ApiError, Ctx, Res};
 use crate::i18n::{msg, Key, Text};
 use color::Rgb;
 use effect::{Effect, Look};
@@ -307,7 +307,7 @@ pub struct Status {
 /// Known install paths of each program.
 fn installed(source: Source) -> Option<PathBuf> {
     let paths: &[&str] = match source {
-        Source::Openrgb => &[r"%ProgramFiles%\OpenRGB\OpenRGB.exe", r"%LOCALAPPDATA%\Programs\OpenRGB\OpenRGB.exe"],
+        Source::Openrgb => return apps::openrgb(),
         Source::Icue => &[
             r"%ProgramFiles%\Corsair\Corsair iCUE5 Software\iCUE.exe",
             r"%ProgramFiles%\Corsair\CORSAIR iCUE 4 Software\iCUE.exe",

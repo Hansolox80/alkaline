@@ -31,6 +31,8 @@ libloading = "0.9"
 roxmltree = "0.21"
 qrcode = { version = "0.14", default-features = false }
 tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+# The same version that `png` already brings.
+flate2 = "1"
 lz4_flex = { version = "0.14", default-features = false, features = ["safe-decode", "safe-encode", "std"] }
 
 [dependencies.windows]
@@ -58,6 +60,7 @@ features = [
   "Win32_Networking_WinHttp",
   "Win32_Networking_WinSock",
   "Win32_Security",
+  "Win32_Security_Authorization",
   "Win32_Security_Cryptography",
   "Win32_Security_Cryptography_Catalog",
   "Win32_Security_Cryptography_Sip",

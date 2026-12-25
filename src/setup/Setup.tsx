@@ -6,7 +6,7 @@ import { go } from '@/lib/nav'
 import { fadeTo, setupStore, STEPS } from '@/lib/setup'
 import { useStore } from '@/lib/store'
 import type { AppInfo } from '@/types/ipc'
-import { Finish, Look, Mode, Readings, Welcome } from './steps'
+import { Components, Finish, Look, Mode, Readings, Welcome } from './steps'
 
 export interface StepProps {
   app: AppInfo
@@ -14,7 +14,7 @@ export interface StepProps {
   onAudit: (v: boolean) => void
 }
 
-const VIEWS: ComponentType<StepProps>[] = [Welcome, Look, Readings, Mode, Finish]
+const VIEWS: ComponentType<StepProps>[] = [Welcome, Look, Readings, Mode, Components, Finish]
 const MODE = VIEWS.indexOf(Mode) + 1
 
 /** First-run Setup Wizard. It takes the place of the app, and every choice is saved the moment it is made. */
@@ -65,7 +65,7 @@ function Wizard({ app }: { app: AppInfo }) {
 
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-      <section className="card-surface flex h-[668px] max-h-full w-[860px] max-w-full flex-col overflow-hidden">
+      <section className="card-surface flex h-[720px] max-h-full w-[860px] max-w-full flex-col overflow-hidden">
         <header className="flex shrink-0 items-center gap-6 px-10 pt-7">
           <div role="progressbar" aria-valuemin={1} aria-valuemax={STEPS} aria-valuenow={step} aria-valuetext={t('setup.step', { n: step, total: STEPS })} className="flex flex-1 gap-1.5">
             {VIEWS.map((_, i) => (

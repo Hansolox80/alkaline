@@ -9,6 +9,7 @@ use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Globalization::{MultiByteToWideChar, CP_OEMCP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS};
 use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
@@ -306,6 +307,14 @@ pub fn commit() -> Option<(u64, u64)> {
     (ok && p.CommitLimit > 0).then(|| (bytes(p.CommitTotal), bytes(p.CommitLimit)))
 }
 
+/// Bytes free for this account on the drive of a file, which may not exist yet.
+pub fn free_space(path: &std::path::Path) -> Option<u64> {
+    let folder = path.ancestors().find(|p| p.is_dir())?;
+    let (folder, mut free) = (wide(&folder.to_string_lossy()), 0);
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(folder.as_ptr()), Some(&mut free), None, None) }.ok()?;
+    Some(free)
+}
+
 /// Active logical processors as `(group, position)`. PCs with more than 64 threads have several groups.
 pub fn processors() -> Vec<(u16, u8)> {
     use windows::Win32::System::Threading::{GetActiveProcessorCount, GetActiveProcessorGroupCount};
@@ -431,6 +440,14 @@ mod tests {
     fn utf16_there_and_back() {
         assert_eq!(from_wide(&wide("Café, naïve")), "Café, naïve");
         assert_eq!(from_wide(&[65, 0, 66]), "A");
+    }
+
+    #[test]
+    fn knows_the_free_space_even_for_a_file_that_does_not_exist_yet() {
+        let there = free_space(&std::env::temp_dir()).unwrap();
+        assert!(there > 0);
+        assert!(free_space(&std::env::temp_dir().join(r"nothing\here\yet.bin")).is_some());
+        assert_eq!(free_space(std::path::Path::new(r"no-such-drive")), None);
     }
 
     #[test]

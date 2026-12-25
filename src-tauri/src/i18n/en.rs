@@ -697,6 +697,9 @@ super::messages! {
     http_not_local(host) = "Address outside this PC: {host}";
     http_too_big() = "The server's answer is larger than expected.";
     http_status(status) = "The server answered with error {status}.";
+    download_cut() = "The download stopped halfway. Try again: it goes on from where it was.";
+    download_too_big() = "The file on the server is much larger than expected and wasn't downloaded.";
+    download_no_space(need, free) = "Not enough space on the drive: it takes {need} and there are {free} free.";
 
     hw_pcie() = "Corrected error on the PCIe bus";
     hw_cpu() = "Corrected error inside the CPU";
@@ -1354,6 +1357,34 @@ super::messages! {
     uninstall_more(n) = "and {n} more";
     uninstall_left(list) = "These settings didn't go back to their original value:\n\n{list}\n\nRemove alkaline anyway? The history with the original values is still kept on this PC.";
     uninstall_title() = "Remove alkaline";
+    unzip_damaged() = "The downloaded package is damaged.";
+
+    comp_needs_full_mode() = "Installed. Its readings show up in Full Mode, as Administrator.";
+    comp_not_reading() = "Installed, but the deep sensors aren't reading. See Sensors for the reason.";
+    comp_llama_better(best, now) = "This PC can use the {best} build, faster than the {now} one that is installed.";
+    comp_vc_old(version) = "Current AI programs close by themselves with a version before {version}.";
+    comp_no_sidecar() = "This copy of alkaline came without the sensor component. The packages on the official page bring it.";
+    comp_vulkan_no_driver() = "The runtime is here, but no graphics driver announces Vulkan. Updating the driver of the graphics card solves it.";
+    comp_vulkan_drivers(count) = "{count} {count|graphics driver|graphics drivers} with Vulkan on this PC.";
+    comp_odd_answer(name) = "The official page of {name} answered something unexpected.";
+    comp_not_here() = "This one can't be installed from here.";
+    comp_no_answer() = "The installer was closed before answering. Try again.";
+    comp_not_found() = "The installer finished, but the component isn't there. Restart Windows and check again.";
+    comp_wrong_file() = "The file isn't the one its author published. It was deleted and didn't run.";
+    comp_engine_broken() = "The engine doesn't start on this PC. Installing the Visual C++ Redistributable usually solves it.";
+    comp_engine_in_use() = "This build is running. Stop the local server first.";
+    comp_running() = "An installation is already running.";
+    comp_refused() = "The installation was canceled.";
+    comp_busy() = "Windows is installing something else. Wait for it to finish and try again.";
+    comp_code(code) = "The installer returned the code {code}.";
+    comp_log_download(url) = "Downloading {url}";
+    comp_log_arrived(size) = "Download complete: {size}";
+    comp_log_signed(name) = "Valid digital signature: {name}";
+    comp_log_hash(hash) = "SHA-256 matches the published one: {hash}";
+    comp_log_winget(id) = "Trying the Windows package manager: winget install {id}";
+    comp_log_code(file, code) = "{file} finished with the code {code}";
+    comp_log_removed(name, code) = "Old version removed: {name}, code {code}";
+    comp_log_unpacked(size) = "Extracted and checked: {size}";
 
     usb_hub() = "USB hub";
     usb_device(id) = "USB device {id}";

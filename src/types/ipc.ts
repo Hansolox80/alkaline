@@ -1303,6 +1303,60 @@ export interface CleanerStatus {
   result: { freed: Freed; items: ({ title: string } & Freed)[]; freeBefore: number; freeAfter: number } | null
 }
 
+export type ComponentId = 'pawnio' | 'webview2' | 'llama' | 'openrgb' | 'vcredist' | 'sensors' | 'vulkan'
+
+/** What does the math in the AI engine. Each one is a build of its own. */
+export type AiBackend = 'cuda13' | 'cuda12' | 'vulkan' | 'cpu'
+
+/** A build of the AI engine downloaded by alkaline. */
+export interface AiBuild {
+  tag: string
+  backend: AiBackend
+  /** Size on the drive. */
+  bytes: number
+}
+
+export interface Component {
+  id: ComponentId
+  /** Name of the product, the same in every language. */
+  name: string
+  /** `blocked`: it can't be installed from the app. */
+  state: 'installed' | 'missing' | 'outdated' | 'blocked'
+  version: string | null
+  /** Newer version, when there is one worth installing. */
+  latest: string | null
+  /** Missing, or too old for what needs it. */
+  pending: boolean
+  /** Approximate size of the download. */
+  bytes: number
+  admin: boolean
+  note: string | null
+  page: string
+  /** What the button installs, for the AI engine. */
+  backend?: AiBackend
+  builds?: AiBuild[]
+}
+
+export interface ComponentTask {
+  id: ComponentId
+  step: 'queued' | 'downloading' | 'verifying' | 'approval' | 'installing' | 'done' | 'failed' | 'canceled'
+  done: number
+  total: number | null
+  error: string | null
+  /** Windows needs a restart to finish. */
+  restart: boolean
+  log: string[]
+}
+
+export interface ComponentsStatus {
+  running: boolean
+  crashed?: boolean
+  tasks: ComponentTask[]
+  items: Component[]
+  /** Last question to the official pages, made only by a click. */
+  online: { checkedMs: number | null; error: string | null }
+}
+
 export interface DiskMapStatus {
   running: boolean
   root: string
@@ -1868,6 +1922,11 @@ export interface Commands {
   'usbcom.remove': { args: { ids: string[] }; res: UsbJob }
   'usbcom.free': { args: { ports: number[] }; res: UsbList }
   'usbcom.undo': { args: void; res: UsbJob }
+  'components.status': { args: void; res: ComponentsStatus }
+  'components.check': { args: void; res: ComponentsStatus }
+  'components.install': { args: { ids: ComponentId[]; backend?: AiBackend }; res: null }
+  'components.stop': { args: void; res: null }
+  'components.remove': { args: { tag: string; backend: AiBackend }; res: ComponentsStatus }
   'cleaner.status': { args: void; res: CleanerStatus }
   'cleaner.start': { args: void; res: CleanerStatus }
   'cleaner.stop': { args: void; res: null }
