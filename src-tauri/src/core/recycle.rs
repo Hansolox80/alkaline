@@ -191,9 +191,12 @@ impl Batch {
 
 /// Bytes and items in the Recycle Bin of this person, on every drive.
 pub fn contents() -> Res<(u64, u64)> {
-    let mut i = SHQUERYRBINFO { cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
-    unsafe { SHQueryRecycleBinW(None, &mut i)? };
-    Ok((i.i64Size.max(0) as u64, i.i64NumItems.max(0) as u64))
+    // On a thread that never started COM, the shell borrows the COM of the others and falls when the last one closes it.
+    in_shell(|| {
+        let mut i = SHQUERYRBINFO { cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+        unsafe { SHQueryRecycleBinW(None, &mut i)? };
+        Ok((i.i64Size.max(0) as u64, i.i64NumItems.max(0) as u64))
+    })
 }
 
 /// Deletes for good everything in the Recycle Bin of this person. No test may call it: it would delete real files.
@@ -292,6 +295,22 @@ mod tests {
     fn counts_what_is_in_the_bin() {
         let (bytes, items) = contents().unwrap();
         assert!(items > 0 || bytes == 0, "{bytes} bytes in {items} items");
+    }
+
+    /// When it goes wrong, the whole program ends with an access violation.
+    #[test]
+    fn counts_while_other_threads_open_and_close_com() {
+        let done = Arc::new(AtomicBool::new(false));
+        let stop = done.clone();
+        let others = std::thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                drop(crate::core::audio::Meter::open());
+            }
+        });
+        let all_ok = (0..20).all(|_| contents().is_ok());
+        done.store(true, Ordering::SeqCst);
+        others.join().unwrap();
+        assert!(all_ok);
     }
 
     /// Leaves a 1-byte file in the Recycle Bin of the account, so it only runs when asked: `cargo test -- --ignored`.
