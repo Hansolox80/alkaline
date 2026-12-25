@@ -106,7 +106,7 @@ mod tests {
         assert_eq!(Rgb::parse("#FFF"), None);
         assert_eq!(Rgb::parse("€€abc"), None);
         assert_eq!(serde_json::to_string(&Rgb::new(1, 171, 255)).unwrap(), "\"#01ABFF\"");
-        assert!(serde_json::from_str::<Rgb>("\"azul\"").is_err());
+        assert!(serde_json::from_str::<Rgb>("\"blue\"").is_err());
         assert_eq!(Rgb::new(1, 2, 3).bgr(), 0x03_02_01);
         assert_eq!(Rgb::from_bgr(0x03_02_01), Rgb::new(1, 2, 3));
     }

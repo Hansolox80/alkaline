@@ -204,7 +204,7 @@ impl Load {
         for (i, (group, bit)) in spread(&cpus, n).into_iter().enumerate() {
             let s = l.shared.clone();
             let t = std::thread::Builder::new()
-                .name(format!("carga-{i}"))
+                .name(format!("load-{i}"))
                 .spawn(move || {
                     pin(group, bit);
                     let mut w = Worker::new(kind);

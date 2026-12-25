@@ -447,7 +447,7 @@ mod tests {
             args: Value,
         }
         let steps: Vec<Step> = serde_json::from_str(include_str!("../../scripts/contract-steps.json")).unwrap();
-        let ctx = quiet_context("leituras");
+        let ctx = quiet_context("reads");
         let (mut seen, mut leaks) = (BTreeSet::new(), vec![]);
         for s in steps.iter().filter(|s| !s.cmd.ends_with("Start") && !s.cmd.ends_with(".start")) {
             if seen.insert(&s.cmd) {
@@ -461,13 +461,15 @@ mod tests {
     #[test]
     #[ignore = "measures the whole process; run it alone"]
     fn turning_on_and_off_does_not_leak_resources() {
-        let ctx = quiet_context("ciclos");
+        let ctx = quiet_context("cycles");
         let load = json!({ "cpu": true, "gpu": false, "threads": 2, "seconds": 30, "cpuLimit": 95, "gpuLimit": 88, "allowBlind": true });
         let on_off = |c: &'static str, on: Value, off: &'static str, off_args: Value| (c, on, off, off_args);
         let cycles = [
             on_off("overlay.set", json!({ "on": true }), "overlay.set", json!({ "on": false })),
             on_off("widget.enable", json!({ "on": true }), "widget.enable", json!({ "on": false })),
             on_off("remote.enable", json!({ "on": true }), "remote.enable", json!({ "on": false })),
+            on_off("ai.setShare", json!({ "on": true }), "ai.setShare", json!({ "on": false })),
+            on_off("ai.scanStart", Value::Null, "ai.scanStop", Value::Null),
             on_off("network.lagStart", Value::Null, "network.lagStop", Value::Null),
             on_off("network.scanStart", Value::Null, "network.scanStop", Value::Null),
             on_off("bottleneck.start", json!({ "seconds": 30 }), "bottleneck.stop", Value::Null),
@@ -496,11 +498,12 @@ mod tests {
                 std::thread::sleep(ms(500));
                 dispatch(&ctx, off, off_args.clone()).unwrap();
                 // The work stops at a safe point, not at that same instant.
-                let (module, action) = on.split_once('.').unwrap();
-                let status = match action {
-                    "lagStart" => "network.lagStatus".into(),
-                    "scanStart" => "network.scanStatus".into(),
-                    _ => format!("{module}.status"),
+                let status = match *on {
+                    "network.lagStart" => "network.lagStatus".into(),
+                    "network.scanStart" => "network.scanStatus".into(),
+                    "ai.scanStart" => "ai.scan".into(),
+                    "ai.setShare" => "ai.share".into(),
+                    _ => format!("{}.status", on.split_once('.').unwrap().0),
                 };
                 for _ in 0..100 {
                     std::thread::sleep(ms(100));

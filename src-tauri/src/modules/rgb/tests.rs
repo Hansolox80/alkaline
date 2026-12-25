@@ -43,7 +43,7 @@ impl Block {
     }
     fn zone(self, v: u32, name: &str, range: [u32; 3], flags: u32) -> Self {
         let b = self.text(name).u32(1).u32(range[0]).u32(range[1]).u32(range[2]).u16(0);
-        b.when(v >= 4, |b| b.u16(1).text("parte").u32(1).u32(0).u32(1)).when(v >= 5, |b| b.u32(flags))
+        b.when(v >= 4, |b| b.u16(1).text("part").u32(1).u32(0).u32(1)).when(v >= 5, |b| b.u32(flags))
     }
 }
 
@@ -140,7 +140,7 @@ fn open_after(delay: Duration, version: u32, tag: &str) -> (OpenRgb, Receiver<Pa
 }
 
 fn next(rx: &Receiver<Packet>) -> Packet {
-    rx.recv_timeout(Duration::from_secs(5)).expect("comando")
+    rx.recv_timeout(Duration::from_secs(5)).expect("a command")
 }
 
 /// Colors of an UPDATELEDS.
@@ -170,13 +170,13 @@ fn understands_every_version_of_the_protocol() {
 
 #[test]
 fn a_busy_pc_does_not_look_like_an_old_openrgb() {
-    let (l, _rx, _) = open_after(Duration::from_millis(1700), 5, "rgb-ocupado");
+    let (l, _rx, _) = open_after(Duration::from_millis(1700), 5, "rgb-busy");
     assert_eq!(l.version(), 5);
 }
 
 #[test]
 fn paints_stores_the_original_and_gives_back() {
-    let (mut l, rx, file) = open(5, "rgb-volta");
+    let (mut l, rx, file) = open(5, "rgb-back");
     l.paint(0, &[Rgb::new(1, 2, 3), Rgb::new(4, 5, 6)]).unwrap();
     let mode = next(&rx);
     assert_eq!((mode.0, mode.1, mode.2[4]), (0, 1101, 0), "enters Direct mode");
@@ -195,7 +195,7 @@ fn paints_stores_the_original_and_gives_back() {
 
 #[test]
 fn an_adjusted_header_comes_back_with_the_right_colors() {
-    let (mut l, rx, _) = open(5, "rgb-conector");
+    let (mut l, rx, _) = open(5, "rgb-plug");
     assert!(l.resize(0, 0, 3).is_err(), "fixed-size zone");
     assert!(l.resize(0, 1, 121).is_err(), "above the limit");
     l.native(0, &Look { effect: Effect::Breathing, ..Default::default() }).unwrap();

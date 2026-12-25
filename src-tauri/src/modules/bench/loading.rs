@@ -76,7 +76,7 @@ fn prepare(pool: &Pool, dir: &Scratch, on: &mut dyn FnMut(f64) -> bool) -> Res<O
             *made[i].lock() = (b, c.len());
         }
     });
-    let path = dir.path("pacote.bin");
+    let path = dir.path("pack.bin");
     let h = open_raw(&path, true, false)?;
     let (mut table, mut at, mut packed) = (Vec::with_capacity(BLOCKS), 0u64, 0u64);
     for i in 0..BLOCKS {
@@ -102,7 +102,7 @@ fn prepare(pool: &Pool, dir: &Scratch, on: &mut dyn FnMut(f64) -> bool) -> Res<O
         // One hundred files per folder, as in games with many loose resources.
         let sub = dir.path(&format!("{:02}", i / 100));
         std::fs::create_dir_all(&sub)?;
-        let p = sub.join(format!("recurso-{i:04}.dat"));
+        let p = sub.join(format!("asset-{i:04}.dat"));
         write_at(&open_raw(&p, true, false)?, 0, &junk.bytes()[..len])?;
         files.push((p, len));
         if i % 16 == 0 && !on(0.6 + i as f64 / FILES as f64 * 0.4) {

@@ -2492,7 +2492,7 @@ export const en = {
   'system.ram': 'RAM',
   'system.noModules': "This PC's BIOS doesn't publish the module data.",
   'system.speedNow': 'Current speed',
-  'system.speedModule': 'Module speed',
+  'system.speedModule': 'up to {v}',
   'system.modulesInSlots': '{modules} {modules|module|modules} in {slots} {slots|slot|slots}',
   'system.maxMemory': 'Maximum according to the BIOS: {size}',
   'system.noTimings': 'Timings (CL): require the sensors component in Full Mode.',

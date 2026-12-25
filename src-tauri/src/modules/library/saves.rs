@@ -520,12 +520,12 @@ mod tests {
 
     #[test]
     fn cleans_only_known_logs_and_caches() {
-        let pc = pc("lixo");
+        let pc = pc("rubbish");
         let g = game(&pc, "Palworld", "steam", "1623730");
         put(g.path.join(r"Pal\Binaries\Win64\Palworld-Win64-Shipping.exe"), 9000);
         put(pc.root.join(r"Local\Pal\Saved\Logs\Pal.log"), 5000);
         put(pc.root.join(r"Local\Pal\Saved\SaveGames\1\Level.sav"), 700);
-        put(pc.root.join(r"Local\Pal\Saved\webcache_4430\dados"), 300);
+        put(pc.root.join(r"Local\Pal\Saved\webcache_4430\data"), 300);
         put(pc.root.join(r"Steam\steamapps\shadercache\1623730\fozpipelinesv6\x.foz"), 400);
         put(g.path.join(r"Pal\error.dmp"), 800);
         put(g.path.join("now.log"), 20);

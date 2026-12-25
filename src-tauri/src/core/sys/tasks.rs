@@ -161,6 +161,6 @@ mod tests {
   <Actions><Exec><Command>C:\a.exe</Command><Arguments>/bg</Arguments></Exec></Actions>
 </Task>"#;
         assert_eq!(parse_xml(xml), (Some("ACME".into()), Some(r"C:\a.exe /bg".into()), true));
-        assert_eq!(parse_xml("lixo"), (None, None, false));
+        assert_eq!(parse_xml("garbage"), (None, None, false));
     }
 }

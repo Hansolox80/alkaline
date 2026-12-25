@@ -169,7 +169,7 @@ export default function Sensors() {
                   </tr>
                 </thead>
                 {groups.map((g) => (
-                  <tbody key={g.hw ?? 'todos'}>
+                  <tbody key={g.hw ?? 'all'}>
                     {g.hw && (
                       <tr>
                         <th colSpan={5} scope="rowgroup" className="border-b border-line-soft pt-4 pb-1.5 pl-1 text-left text-[13px] font-semibold">

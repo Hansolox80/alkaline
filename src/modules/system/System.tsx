@@ -242,9 +242,7 @@ function Memory({ d }: { d: SystemInfo }) {
               <Th right>{t('common.capacity')}</Th>
               <Th>{t('common.type')}</Th>
               <Th right>{t('system.speedNow')}</Th>
-              <Th right>{t('system.speedModule')}</Th>
               <Th>{t('common.maker')}</Th>
-              <Th>Part number</Th>
               <Th right>{t('common.voltage')}</Th>
               <Th right>Ranks</Th>
             </tr>
@@ -252,7 +250,7 @@ function Memory({ d }: { d: SystemInfo }) {
           <tbody>
             {sticks.map((s, i) => (
               <Tr key={s.slot + i}>
-                <Td>
+                <Td className="whitespace-nowrap">
                   <div className="font-medium">{s.slot}</div>
                   {s.bank && <div className="text-[12px] text-mute">{s.bank}</div>}
                 </Td>
@@ -260,15 +258,19 @@ function Memory({ d }: { d: SystemInfo }) {
                   <>
                     <Td right>{mem(s.size, 0)}</Td>
                     <Td>{join(s.kind, s.form) ?? '—'}</Td>
-                    <Td right>{s.configured ? `${num(s.configured)} MT/s` : '—'}</Td>
-                    <Td right>{s.speed ? `${num(s.speed)} MT/s` : '—'}</Td>
-                    <Td>{s.manufacturer ?? '—'}</Td>
-                    <Td className="selectable num">{s.part ?? '—'}</Td>
+                    <Td right>
+                      {s.configured ? `${num(s.configured)} MT/s` : '—'}
+                      {s.speed && <div className="text-[12px] text-mute">{t('system.speedModule', { v: `${num(s.speed)} MT/s` })}</div>}
+                    </Td>
+                    <Td className="selectable num">
+                      {s.manufacturer ?? '—'}
+                      {s.part && <div className="text-[12px] text-mute">{s.part}</div>}
+                    </Td>
                     <Td right>{s.voltage ? `${num(s.voltage, 2)} V` : '—'}</Td>
                     <Td right>{s.rank ?? '—'}</Td>
                   </>
                 ) : (
-                  <Td colSpan={8} className="text-mute">
+                  <Td colSpan={6} className="text-mute">
                     {t('common.empty')}
                   </Td>
                 )}

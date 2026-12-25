@@ -2494,7 +2494,7 @@ export const ptBR: Dictionary = {
   'system.ram': 'Memória RAM',
   'system.noModules': 'A BIOS deste PC não publica os dados dos módulos.',
   'system.speedNow': 'Velocidade atual',
-  'system.speedModule': 'Velocidade do módulo',
+  'system.speedModule': 'até {v}',
   'system.modulesInSlots': '{modules} {modules|módulo|módulos} em {slots} {slots|slot|slots}',
   'system.maxMemory': 'Máximo segundo a BIOS: {size}',
   'system.noTimings': 'Latências (CL): exigem o componente de sensores no modo completo.',

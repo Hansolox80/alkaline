@@ -357,7 +357,7 @@ mod tests {
         assert_eq!(r.text("b").as_deref(), Some("7"));
         assert_eq!(r.text("c"), None);
         assert_eq!(r.text("d"), None);
-        assert_eq!(r.int("nada"), None);
+        assert_eq!(r.int("nothing"), None);
     }
 
     #[test]

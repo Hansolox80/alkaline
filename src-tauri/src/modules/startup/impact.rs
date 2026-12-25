@@ -89,7 +89,7 @@ mod tests {
 <StartupData>
   <Process Name="C:\Apps\Discord.exe" PID="10"><DiskUsage Units="bytes">1048576</DiskUsage><CpuUsage Units="us">200000</CpuUsage></Process>
   <Process Name="C:\Apps\Discord.exe" PID="11"><DiskUsage Units="bytes">0</DiskUsage><CpuUsage Units="us">900000</CpuUsage></Process>
-  <Process Name="C:\Apps\leve.exe" PID="12"><DiskUsage Units="bytes">1000</DiskUsage><CpuUsage Units="us">1000</CpuUsage></Process>
+  <Process Name="C:\Apps\light.exe" PID="12"><DiskUsage Units="bytes">1000</DiskUsage><CpuUsage Units="us">1000</CpuUsage></Process>
   <Process Name="C:\Apps\semdados.exe" PID="13"/>
 </StartupData>"#;
         let mut utf16 = vec![0xff, 0xfe];
@@ -97,9 +97,9 @@ mod tests {
         let m = parse(&decode(&utf16));
         let d = of(&m, r"c:\apps\DISCORD.exe").unwrap();
         assert_eq!((d.cpu_ms, d.level), (1100.0, "high"));
-        assert_eq!(of(&m, r"C:\Apps\leve.exe").unwrap().level, "low");
+        assert_eq!(of(&m, r"C:\Apps\light.exe").unwrap().level, "low");
         assert!(of(&m, r"C:\Apps\semdados.exe").is_none());
         assert_eq!(level(10.0, 400.0 * 1024.0), "medium");
-        assert!(parse("lixo").is_empty());
+        assert!(parse("garbage").is_empty());
     }
 }
