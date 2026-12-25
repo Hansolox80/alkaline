@@ -16,6 +16,29 @@ pub fn expand(s: &str) -> String {
     from_wide(&buf)
 }
 
+/// One argument as `CommandLineToArgvW` and the C runtime read it back. The backslashes before a quote count twice.
+pub fn quote(arg: &str) -> String {
+    if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
+        return arg.into();
+    }
+    let mut out = String::from('"');
+    let mut slashes = 0;
+    for c in arg.chars() {
+        match c {
+            '\\' => slashes += 1,
+            _ => {
+                let n = if c == '"' { slashes * 2 + 1 } else { slashes };
+                out.extend(std::iter::repeat_n('\\', n));
+                out.push(c);
+                slashes = 0;
+            }
+        }
+    }
+    out.extend(std::iter::repeat_n('\\', slashes * 2));
+    out.push('"');
+    out
+}
+
 /// Program of a command line. Without quotes, Windows tries each space until it finds a file.
 pub fn program(command: &str) -> Option<PathBuf> {
     pick(&expand(command), &|p| p.is_file())
@@ -54,6 +77,24 @@ mod tests {
         assert_eq!(t(r"C:\a\b -silent"), files[1]);
         assert_eq!(t(r"C:\Gone Away\x.exe /tray"), r"C:\Gone Away\x.exe");
         assert!(pick("  ", &exists).is_none());
+    }
+
+    #[test]
+    fn a_quoted_argument_comes_back_the_same() {
+        use windows::core::PCWSTR;
+        use windows::Win32::UI::Shell::CommandLineToArgvW;
+        let args =
+            ["--tab", "hw.gpu", "", r"C:\Users\Ana Lívia\AppData\", r#"say "hi""#, r#"end\"#, r#"a\\"b c"#, "a\tb"];
+        let line =
+            std::iter::once("x.exe".to_string()).chain(args.iter().map(|a| quote(a))).collect::<Vec<_>>().join(" ");
+        let w = wide(&line);
+        let back: Vec<String> = unsafe {
+            let mut n = 0;
+            let list = CommandLineToArgvW(PCWSTR(w.as_ptr()), &mut n);
+            std::slice::from_raw_parts(list, n as usize).iter().map(|p| p.to_string().unwrap()).collect()
+        };
+        assert_eq!(back[1..], args, "{line}");
+        assert_eq!(quote("--tab"), "--tab");
     }
 
     #[test]

@@ -1,10 +1,10 @@
-import { Copy, Minus, Moon, Search, ShieldCheck, ShieldOff, Square, Sun, X } from 'lucide-react'
+import { Copy, Minus, Moon, Search, Settings, ShieldCheck, ShieldOff, Square, Sun, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { IconButton, Logo, cn } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { toggleTheme, useApp } from '@/lib/app'
 import { api } from '@/lib/ipc'
-import { elevate } from '@/lib/nav'
+import { elevate, SETTINGS, toggleSettings, useTab } from '@/lib/nav'
 import { useTheme } from '@/lib/theme'
 import { paletteOpen } from './CommandPalette'
 
@@ -24,7 +24,22 @@ function WindowButton({ label, onClick, danger, children }: { label: string; onC
   )
 }
 
-/** `plain` = without search and Full Mode, which make no sense during the setup. */
+function Gear() {
+  const { t } = useI18n()
+  const on = useTab() === SETTINGS
+  return (
+    <IconButton
+      icon={Settings}
+      label={on ? t('titlebar.leaveSettings') : t('titlebar.settings')}
+      aria-label={t('titlebar.settings')}
+      aria-pressed={on}
+      onClick={toggleSettings}
+      className={on ? 'bg-pill text-ink' : ''}
+    />
+  )
+}
+
+/** `plain` = without search, Full Mode and settings, which make no sense during the setup. */
 export function TitleBar({ plain }: { plain: boolean }) {
   const { t } = useI18n()
   const app = useApp()
@@ -83,6 +98,7 @@ export function TitleBar({ plain }: { plain: boolean }) {
             {app.elevated ? t('sensor.admin') : t('titlebar.standard')}
           </button>
         )}
+        {!plain && <Gear />}
         <IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? t('titlebar.light') : t('titlebar.dark')} onClick={() => void toggleTheme()} className="mr-1.5" />
         <WindowButton label={t('titlebar.minimize')} onClick={act('minimize')}>
           <Minus size={16} strokeWidth={1.5} />

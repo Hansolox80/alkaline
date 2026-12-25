@@ -179,7 +179,7 @@ mod tests {
         let mut s = Snapshot::default();
         s.cpu.load = SensorValue::of(12.34);
         s.cpu.temp = SensorValue::RequiresAdmin;
-        s.ram = crate::core::telemetry::Ram { used: 10.0, total: 16.0, load: 62.5 };
+        s.ram = crate::core::telemetry::Ram { used: 10.0, total: 16.0, load: 62.5, ..Default::default() };
         s.net.down = SensorValue::of(1_234_567.0);
         s.net.up = SensorValue::of(400.0);
         s.gpus.push(GpuLive {

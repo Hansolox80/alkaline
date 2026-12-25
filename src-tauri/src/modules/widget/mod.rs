@@ -204,7 +204,7 @@ mod tests {
         let mut s = Snapshot::default();
         s.cpu.load = SensorValue::of(48.4);
         s.cpu.temp = SensorValue::RequiresAdmin;
-        s.ram = Ram { used: 9.9 * 1073741824.0, total: 16.0 * 1073741824.0, load: 61.9 };
+        s.ram = Ram { used: 9.9 * 1073741824.0, total: 16.0 * 1073741824.0, load: 61.9, ..Default::default() };
         s.net.down = SensorValue::of(1_260_000.0);
         s.net.up = SensorValue::of(120_000.0);
         s.gpus.push(GpuLive { load: SensorValue::of(97.0), temp: SensorValue::of(90.0), ..GpuLive::for_test() });

@@ -28,11 +28,16 @@ const GB: f64 = 1_073_741_824.0;
 const MIN_INTERVAL: u64 = 500;
 const STEADY_INTERVAL: u64 = 1000;
 
+/// Everything in bytes, except `load`, in %.
 #[derive(Clone, Debug, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct Ram {
     pub used: f64,
     pub total: f64,
     pub load: f64,
+    /// Memory promised to the open programs, which may be in RAM or in the page file. `null` = Windows didn't say.
+    pub committed: Option<f64>,
+    pub commit_limit: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -513,7 +518,8 @@ fn ram() -> Ram {
         return Ram::default();
     }
     let (total, used) = (total as f64, (total - free) as f64);
-    Ram { used, total, load: used / total * 100.0 }
+    let (committed, commit_limit) = win::commit().map(|(now, most)| (now as f64, most as f64)).unzip();
+    Ram { used, total, load: used / total * 100.0, committed, commit_limit }
 }
 
 /// Power draw and cost. Only adds up what was measured; the rest of the PC goes in as the configurable base value.

@@ -12,6 +12,9 @@ pub struct Config {
     /// The first-run setup was finished or skipped.
     #[serde(rename = "onboarding_completed")]
     pub onboarding_completed: bool,
+    /// Asks Windows for Administrator every time the app opens. `main` reads it before any window exists.
+    #[serde(rename = "always_admin")]
+    pub always_admin: bool,
     /// "dark" or "light"
     pub theme: String,
     pub sidebar_collapsed: bool,
@@ -140,6 +143,7 @@ impl Default for Config {
         Self {
             language,
             onboarding_completed: false,
+            always_admin: false,
             theme: "dark".into(),
             sidebar_collapsed: false,
             interval_ms: 1000,
@@ -257,6 +261,7 @@ impl Config {
     /// Brings along what was chosen in the first setup under another account.
     pub fn adopt(&mut self, o: Self) {
         self.language = o.language;
+        self.always_admin = o.always_admin;
         self.theme = o.theme;
         self.close_to_tray = o.close_to_tray;
         self.temperature_unit = o.temperature_unit;
@@ -316,13 +321,15 @@ mod tests {
         assert_eq!((c.interval_ms, c.kwh_price, c.currency), (2000, 0.19, Currency::Usd));
         assert_eq!((c.language, c.temperature_unit), (Lang::En, TempUnit::C));
         assert!(!c.onboarding_completed && c.blackbox_enabled && c.overlay.corner == "tl");
+        assert!(!c.always_admin, "nobody is asked for Administrator without choosing it");
     }
 
     #[test]
     fn the_names_that_other_programs_read_stay_the_same() {
-        let c = Config { language: Lang::PtBr, onboarding_completed: true, ..Default::default() };
+        let c = Config { language: Lang::PtBr, onboarding_completed: true, always_admin: true, ..Default::default() };
         let v = serde_json::to_value(&c).unwrap();
         assert_eq!((&v["language"], &v["onboarding_completed"]), (&"pt-BR".into(), &true.into()));
+        assert_eq!(v["always_admin"], true);
         assert_eq!((&v["temperatureUnit"], &v["currency"]), (&"c".into(), &"USD".into()));
         assert_eq!(serde_json::from_value::<Config>(v).unwrap(), c);
     }

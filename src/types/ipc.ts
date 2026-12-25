@@ -51,6 +51,8 @@ export interface Config {
   language: Lang
   /** False until the first-run setup is finished or skipped. */
   onboarding_completed: boolean
+  /** Asks Windows for Administrator every time alkaline opens. */
+  always_admin: boolean
   theme: 'dark' | 'light'
   sidebarCollapsed: boolean
   intervalMs: number
@@ -99,6 +101,8 @@ export interface Brand {
 export interface AppInfo {
   brand: Brand
   elevated: boolean
+  /** This Windows account can confirm the Administrator prompt by itself. `null` = Windows didn't say. */
+  adminAccount: boolean | null
   /** The app runs under someone else's account (`app`), not the account of the person using the PC (`person`). */
   otherAccount: { app: string; person: string } | null
   dataDir: string
@@ -183,7 +187,8 @@ export interface Snapshot {
   cpu: CpuLive
   gpus: GpuLive[]
   primaryGpu: number
-  ram: { used: number; total: number; load: number }
+  /** `committed` = promised to the open programs, in RAM or in the page file. */
+  ram: { used: number; total: number; load: number; committed: number | null; commitLimit: number | null }
   net: { down: SensorValue; up: SensorValue }
   disk: { down: SensorValue; up: SensorValue }
   diskActive: SensorValue
@@ -449,6 +454,9 @@ export interface SystemInfo {
     kind: string | null
     configured: number | null
     channels: number | null
+    /** Deduced from the speed and the voltage: no BIOS reports the XMP profile by itself. */
+    mode: 'base' | 'rated' | 'profile' | null
+    /** Standard timings (JEDEC) recorded in each module, such as "22-22-22-52 @ 3200 MT/s (JEDEC)". */
     timings: { slot: string; text: string }[]
   }
   gpus: {

@@ -15,6 +15,7 @@ import { useTab } from '@/lib/nav'
 import { setupStore } from '@/lib/setup'
 import { useStore } from '@/lib/store'
 import { useTelemetryLoop } from '@/lib/telemetry'
+import { toast } from '@/lib/toast'
 import { TABS, findTab } from '@/modules/registry'
 
 /** An error in one screen doesn't take down the rest of the app. */
@@ -71,6 +72,12 @@ function Screens() {
   const tab = useTab()
   const view = findTab(tab) ?? TABS[0]!
   useEffect(collectSoon, [view.id])
+  useEffect(() => {
+    const boot = window.__ALKALINE__
+    if (!boot?.declined) return
+    boot.declined = false
+    toast.info(t('titlebar.declined'))
+  }, [])
   return (
     <>
       <div className="flex min-h-0 flex-1">

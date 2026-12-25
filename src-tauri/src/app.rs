@@ -48,6 +48,8 @@ const GPU_ARGS: &str = "--force_high_performance_gpu --ignore-gpu-blocklist --di
 
 #[derive(Default)]
 pub struct Launch {
+    /// Everything that came in the command line, to hand over to an elevated copy.
+    pub args: Vec<String>,
     pub tab: Option<String>,
     pub wait_pid: Option<u32>,
     pub minimized: bool,
@@ -62,6 +64,10 @@ pub struct Launch {
 static EXTRA_ARGS: OnceLock<String> = OnceLock::new();
 /// Step of the setup for the next window; 0 = none. Only the first window after the restart goes on with it.
 static SETUP: AtomicU8 = AtomicU8::new(0);
+/// Windows was already asked for Administrator, by this process or by the one that opened it.
+static ASKED: AtomicBool = AtomicBool::new(false);
+/// The person said no to the prompt of "always as Administrator". The next window tells what that means.
+static DECLINED: AtomicBool = AtomicBool::new(false);
 
 struct State(Arc<Ctx>);
 
@@ -94,7 +100,16 @@ pub fn run(launch: Launch) {
     };
     let paths = Paths::discover();
     errlog::install(&paths.root);
-    Config::load(&paths).speak();
+    let config = Config::load(&paths);
+    config.speak();
+    ASKED.store(launch.args.iter().any(|a| a == elevation::ATTEMPT), Ordering::SeqCst);
+    // Before WebView2 and the window, so that nothing is loaded twice. In the tray at sign-in nobody is waiting for a
+    // prompt: it's left for when the person opens the window.
+    if !launch.minimized
+        && ask_for_admin(&config, elevation::is_elevated(), || elevation::reopen_as_admin(&launch.args))
+    {
+        return;
+    }
     if !webview2::ensure() {
         return;
     }
@@ -167,6 +182,16 @@ pub fn run(launch: Launch) {
         RunEvent::Exit => shutdown(&ctx),
         _ => {}
     });
+}
+
+/// "Always as Administrator": asks Windows, once per process. `true` = the elevated copy takes over from here.
+fn ask_for_admin(c: &Config, elevated: bool, open: impl FnOnce() -> Res<()>) -> bool {
+    if !c.always_admin || elevated || ASKED.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let taken = open().is_ok();
+    DECLINED.store(!taken, Ordering::SeqCst);
+    taken
 }
 
 /// Goes on with the first setup after a restart as Administrator. On a standard account, the administrator is somebody
@@ -262,6 +287,11 @@ pub fn show_window(app: &AppHandle, ctx: &Arc<Ctx>) {
     let (app, ctx) = (app.clone(), ctx.clone());
     // Creating the window inside an event handler freezes WebView2; a thread of its own avoids that.
     std::thread::spawn(move || {
+        let c = ctx.config();
+        if ask_for_admin(&c, ctx.elevated, || elevation::relaunch_as_admin(&c.last_tab, None)) {
+            app.exit(0);
+            return;
+        }
         let r = create_window(&app, &ctx);
         CREATING.store(false, Ordering::SeqCst);
         if let Err(e) = r {
@@ -274,6 +304,7 @@ pub fn show_window(app: &AppHandle, ctx: &Arc<Ctx>) {
 fn boot(ctx: &Ctx, setup: Option<u8>, lab: Option<&Lab>) -> String {
     let c = ctx.config();
     let boot = json!({
+        "declined": lab.is_none() && DECLINED.swap(false, Ordering::SeqCst),
         "theme": c.theme,
         "tab": c.last_tab,
         "elevated": ctx.elevated,
@@ -624,4 +655,29 @@ fn tray_icon() -> tauri::Result<Image<'static>> {
     } else {
         include_bytes!("../icons/tray-light.png")
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One test, because the flags belong to the process.
+    #[test]
+    fn a_refused_prompt_opens_the_normal_mode_and_never_loops() {
+        let off = Config::default();
+        let on = Config { always_admin: true, ..Default::default() };
+        let never = || -> Res<()> { panic!("Windows must not be asked") };
+        ASKED.store(false, Ordering::SeqCst);
+        assert!(!ask_for_admin(&off, false, never));
+        assert!(!ask_for_admin(&on, true, never));
+        // "No" in the prompt: the app goes on, says so once and doesn't ask again, not even when the window reopens.
+        assert!(!ask_for_admin(&on, false, || Err(ApiError::new(msg::elevation_cancelled()))));
+        assert!(DECLINED.swap(false, Ordering::SeqCst));
+        assert!(!ask_for_admin(&on, false, never));
+        assert!(!DECLINED.load(Ordering::SeqCst));
+        ASKED.store(false, Ordering::SeqCst);
+        assert!(ask_for_admin(&on, false, || Ok(())));
+        assert!(!DECLINED.load(Ordering::SeqCst));
+        ASKED.store(false, Ordering::SeqCst);
+    }
 }

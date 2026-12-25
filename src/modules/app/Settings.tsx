@@ -5,10 +5,12 @@ import { openExternal, setConfig, setLang, toggleTheme, useApp } from '@/lib/app
 import { useAutostart } from '@/lib/autostart'
 import { num } from '@/lib/format'
 import { api, errorText } from '@/lib/ipc'
+import { elevate } from '@/lib/nav'
 import { fadeTo, setupStore } from '@/lib/setup'
 import { useTheme } from '@/lib/theme'
 import { toast } from '@/lib/toast'
 import { CURRENCIES, TEMP_UNITS } from '@/lib/units'
+import { AlwaysAdmin } from './AlwaysAdmin'
 
 /** In milliseconds. */
 const INTERVALS = [500, 1000, 2000, 5000]
@@ -51,10 +53,14 @@ export default function Settings() {
         <SettingRow title={t('settings.closeToTray')} hint={t('settings.closeToTrayHint')}>
           <Toggle label={t('settings.closeToTray')} checked={c.closeToTray} onChange={(v) => void setConfig({ closeToTray: v })} />
         </SettingRow>
-        <WithWindows elevated={app.elevated} />
         <SettingRow title={t('settings.startMinimized')} hint={t('settings.startMinimizedHint')}>
           <Toggle label={t('settings.startMinimized')} checked={c.startMinimized} onChange={(v) => void setConfig({ startMinimized: v })} />
         </SettingRow>
+      </Card>
+
+      <Card title={t('settings.permissions')}>
+        <AlwaysAdmin app={app} />
+        <WithWindows elevated={app.elevated} always={c.always_admin} />
       </Card>
 
       <Card title={t('settings.telemetry')}>
@@ -124,7 +130,7 @@ export default function Settings() {
 }
 
 /** Open with Windows. Full Mode uses a scheduled task, which doesn't show the Administrator prompt at every startup. */
-function WithWindows({ elevated }: { elevated: boolean }) {
+function WithWindows({ elevated, always }: { elevated: boolean; always: boolean }) {
   const { t } = useI18n()
   const { mode, moved, busy, set } = useAutostart()
   return (
@@ -141,6 +147,19 @@ function WithWindows({ elevated }: { elevated: boolean }) {
           ]}
         />
       </SettingRow>
+      {always && mode === 'normal' && (
+        <div className="py-3">
+          <Note
+            action={
+              <Button size="sm" busy={busy} onClick={() => (elevated ? void set('full') : void elevate())}>
+                {elevated ? t('settings.useFull') : t('common.restartAsAdmin')}
+              </Button>
+            }
+          >
+            {t('settings.signIn')}
+          </Note>
+        </div>
+      )}
       {moved && (
         <div className="py-3">
           <Note

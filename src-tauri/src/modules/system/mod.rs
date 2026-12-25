@@ -6,7 +6,7 @@ use crate::core::cpuinfo::{self, CpuInfo};
 use crate::core::providers::sidecar::DimmTimings;
 use crate::core::providers::{gpu::Adapter, net};
 use crate::core::reg::{self, Hive};
-use crate::core::smbios::{self, Smbios};
+use crate::core::smbios::{self, RamMode, Smbios};
 use crate::core::sys::storage::{self, PcieLink, PhysicalDisk, Volume};
 use crate::core::sys::{devices, display, firmware, power};
 use crate::core::win::{boot_time_ms, from_wide, system_dll, uptime_ms};
@@ -70,6 +70,8 @@ pub struct Memory {
     pub kind: Option<&'static str>,
     pub configured: Option<u32>,
     pub channels: Option<u32>,
+    pub mode: Option<RamMode>,
+    /// From the SPD of each module: the standard timings, which are the ones in use only at the standard speed.
     pub timings: Vec<DimmTimings>,
 }
 
@@ -133,6 +135,7 @@ fn memory(sm: &Smbios, total: u64, timings: Vec<DimmTimings>) -> Memory {
         configured: sticks.iter().filter_map(|m| m.configured.or(m.speed)).min(),
         // Only reported when every module has its channel identified by the name of the slot.
         channels: (!sticks.is_empty() && sticks.iter().all(|m| m.channel.is_some())).then_some(ch.len() as u32),
+        mode: sm.ram_mode(),
         timings,
     }
 }

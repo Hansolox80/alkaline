@@ -1,24 +1,29 @@
-import type { ReactNode } from 'react'
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { BigSensor, Card, Legend, LineChart, Meter, Page, Segmented, SensorText, Term, toneFor, type ChartSeries } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
 import { useConfig } from '@/lib/app'
 import { clock, diskSize, mem, money, num, pct, tempShort, watts } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
+import { ramChannels, ramModel, ramSlots, ramStatus } from '@/lib/ram'
 import { primaryGpu, useLive, val } from '@/lib/telemetry'
-import type { CpuLive, GpuLive, Limit, Point, SensorValue } from '@/types/ipc'
+import type { CpuLive, GpuLive, Limit, Point, SensorValue, SystemInfo } from '@/types/ipc'
 import { AuditCard } from './AuditCard'
 
 export default function Panel() {
   const { t } = useI18n()
+  const info = useApi('system.info').data
   return (
     <Page title={t('panel.title')} subtitle={t('panel.subtitle')}>
       <div className="grid grid-cols-6 gap-5">
         <ThermalCard className="col-span-6 xl:col-span-4" />
         <AuditCard className="col-span-6 xl:col-span-2" />
-        <CpuCard />
+      </div>
+      {/* Each card hands its rows to the grid, so the numbers and the bars of neighbors stay level when a text wraps. */}
+      <div className="-mb-5 grid grid-cols-1 gap-x-5 md:grid-cols-2 xl:grid-cols-4">
+        <CpuCard info={info} />
         <GpuCard />
+        <RamCard info={info} />
         <StorageCard />
       </div>
       <div className="grid gap-5 lg:grid-cols-[3fr_2fr]">
@@ -112,18 +117,18 @@ function Stat({
   foot: ReactNode
 }) {
   return (
-    <section className="card-surface col-span-6 flex min-w-0 flex-col p-5 md:col-span-3 lg:col-span-2">
-      <button type="button" onClick={() => go(tab)} className="group -m-1 rounded-md p-1 text-left">
+    <section className="card-surface row-span-5 mb-5 grid min-w-0 grid-rows-subgrid p-5">
+      <button type="button" onClick={() => go(tab)} className="group -m-1 min-w-0 self-start rounded-md p-1 text-left">
         <h2 className="text-[15px] leading-6 font-semibold group-hover:underline group-hover:decoration-faint group-hover:underline-offset-4">{title}</h2>
-        <div className="truncate text-mute">{model}</div>
+        <div className="text-mute">{model}</div>
       </button>
       <div className="mt-3 text-[34px] leading-10 font-semibold tracking-[-0.02em]">{big}</div>
-      <div className="num mt-1 flex flex-wrap items-center gap-x-1.5 text-mute">{line}</div>
-      <div className="mt-auto pt-4">
+      <div className="num mt-1 flex flex-wrap content-start items-center gap-x-1.5 text-mute">{line}</div>
+      <div className="pt-4">
         <div className="num mb-2 text-right text-[13px] text-mute">{load}</div>
         {meter}
-        <div className="num mt-2.5 truncate text-[13px] text-mute">{foot}</div>
       </div>
+      <div className="num mt-2.5 text-[13px] text-mute">{foot}</div>
     </section>
   )
 }
@@ -149,10 +154,9 @@ function throttling(c: CpuLive): ReactNode {
   return <SensorText value={c.perfLimit} format={(v) => v} />
 }
 
-function CpuCard() {
+function CpuCard({ info }: { info: SystemInfo | undefined }) {
   const { t } = useI18n()
   const c = useLive().snapshot?.cpu
-  const info = useApi('system.info').data
   return (
     <Stat
       title="CPU"
@@ -212,6 +216,63 @@ function GpuCard() {
         <>
           <Term k="VRAM" />: {used !== null && total !== null ? `${num(used / 1024 ** 3, 1)} / ${num(total / 1024 ** 3, 1)} GB` : <SensorText value={g?.vramUsed} format={(v) => mem(v)} />}
         </>
+      }
+    />
+  )
+}
+
+function RamCard({ info }: { info: SystemInfo | undefined }) {
+  const { t } = useI18n()
+  const r = useLive().snapshot?.ram
+  const status = info && ramStatus(info)
+  const specs = info && [ramChannels(info), ramSlots(info)].filter((s) => s !== null)
+  return (
+    <Stat
+      title={t('panel.memory')}
+      model={info ? ramModel(info) : t('common.reading')}
+      tab="hw.system"
+      big={
+        r?.total ? (
+          <span className="num flex flex-wrap items-baseline gap-x-1.5 whitespace-nowrap">
+            {mem(r.used)} <span className="text-[13px] leading-5 font-normal tracking-normal text-mute">{t('panel.ramOf', { total: mem(r.total) })}</span>
+          </span>
+        ) : (
+          '—'
+        )
+      }
+      line={
+        <>
+          {specs?.map((s, i) => (
+            <Fragment key={s}>
+              {i > 0 && <Dot />} <span>{s}</span>
+            </Fragment>
+          ))}
+          {status && (
+            <>
+              {!!specs?.length && <Dot />}
+              <span data-tip={status.tip} tabIndex={0} className={status.warn ? 'text-warn' : ''}>
+                {status.text}
+              </span>
+            </>
+          )}
+        </>
+      }
+      load={r?.total ? t('panel.ramLoad', { p: num(r.load) }) : '—'}
+      meter={<Meter value={r?.total ? r.load : null} tone={toneFor(r?.load ?? null, 90, 96)} label={t('panel.ramLabel')} />}
+      foot={
+        r?.total ? (
+          <button type="button" onClick={() => go('hw.system')} className="flex flex-wrap gap-x-1.5 text-left hover:text-ink">
+            <span>{t('panel.ramAvailable', { size: mem(r.total - r.used) })}</span>
+            {r.committed !== null && (
+              <>
+                <Dot />
+                <span data-tip={t('panel.ramCommittedTip', { limit: r.commitLimit === null ? '—' : mem(r.commitLimit) })}>{t('panel.ramCommitted', { size: mem(r.committed) })}</span>
+              </>
+            )}
+          </button>
+        ) : (
+          '—'
+        )
       }
     />
   )

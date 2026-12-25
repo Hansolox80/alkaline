@@ -16,6 +16,8 @@ use std::sync::Arc;
 pub struct Info {
     brand: &'static Brand,
     elevated: bool,
+    /// This Windows account can confirm the prompt by itself. `null` = Windows didn't say.
+    admin_account: Option<bool>,
     /// The app runs under someone else's account.
     other_account: Option<elevation::Accounts>,
     data_dir: String,
@@ -34,6 +36,7 @@ pub fn info(ctx: &Arc<Ctx>, _: ()) -> Res<Info> {
     Ok(Info {
         brand: brand(),
         elevated: ctx.elevated,
+        admin_account: elevation::admin_account(),
         other_account: elevation::other_account(),
         data_dir: ctx.paths.root.to_string_lossy().into_owned(),
         started_ms: ctx.started_ms,

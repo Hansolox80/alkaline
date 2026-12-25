@@ -21,6 +21,7 @@ fn main() {
             let port = value("--devbridge").and_then(|p| p.parse().ok()).unwrap_or(7099);
             std::process::exit(cli::devbridge(port));
         }
+        // With "always as Administrator" on, `run` hands over to an elevated copy before any window or WebView2 exists.
         _ => app::run(app::Launch {
             tab: value("--tab"),
             wait_pid: value("--wait-pid").and_then(|p| p.parse().ok()),
@@ -28,6 +29,7 @@ fn main() {
             setup: value("--setup-step").and_then(|s| s.parse().ok()),
             setup_from: value("--setup-from").map(Into::into),
             browser_args: value("--webview-args"),
+            args,
         }),
     }
 }

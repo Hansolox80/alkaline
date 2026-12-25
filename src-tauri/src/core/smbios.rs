@@ -348,7 +348,36 @@ fn slot_kind(k: u8) -> Text {
     }
 }
 
+/// How the RAM runs, deduced from what the BIOS publishes: no field of the table says "XMP is on".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RamMode {
+    /// Below the speed that the kit advertises: the profile is off.
+    Base,
+    /// At the speed of the kit, which is a standard one and needs no profile.
+    Rated,
+    /// Above the standard speed or voltage of its generation. Only a profile (XMP, EXPO) or an overclock does that.
+    Profile,
+}
+
 impl Smbios {
+    pub fn ram_mode(&self) -> Option<RamMode> {
+        let (current, rated) = self.ram_speed()?;
+        if (current as f64) < rated as f64 * 0.97 {
+            return Some(RamMode::Base);
+        }
+        let sticks = || self.memory.iter().filter(|m| m.size.is_some());
+        // Fastest standard speed (JEDEC) and standard voltage of each generation.
+        let (speed, volts) = match sticks().find_map(|m| m.kind) {
+            Some("DDR3") => (2133, 1.5),
+            Some("DDR4") => (3200, 1.2),
+            Some("DDR5") => (6400, 1.1),
+            _ => return Some(RamMode::Rated),
+        };
+        let raised = sticks().filter_map(|m| m.voltage).any(|v| v > volts + 0.04);
+        Some(if current > speed || raised { RamMode::Profile } else { RamMode::Rated })
+    }
+
     /// `(in use, nominal)` in MT/s. The nominal one is the higher of what the BIOS reports and what the kit's part
     /// number advertises.
     pub fn ram_speed(&self) -> Option<(u32, u32)> {
@@ -514,6 +543,33 @@ pub(crate) mod tests {
             let _ = parse(&r[..n]);
         }
         let _ = parse(&[0xFF; 64]);
+    }
+
+    #[test]
+    fn the_mode_of_the_ram_is_deduced_without_guessing() {
+        let mode = |kind, speed, configured, volts, part: &str| {
+            let dimm = Dimm {
+                size: Some(8 << 30),
+                kind: Some(kind),
+                speed: Some(speed),
+                configured: Some(configured),
+                voltage: Some(volts),
+                part: Some(part.into()),
+                ..Default::default()
+            };
+            Smbios { memory: vec![dimm, Dimm::default()], ..Default::default() }.ram_mode()
+        };
+        // The kit advertises 3600 and runs at 2133: the profile is off.
+        assert_eq!(mode("DDR4", 2133, 2133, 1.2, "F4-3600C16-8GTZNC"), Some(RamMode::Base));
+        assert_eq!(mode("DDR4", 3600, 3600, 1.35, "F4-3600C16-8GTZNC"), Some(RamMode::Profile));
+        // Many BIOSes always report the standard voltage: the speed alone is enough.
+        assert_eq!(mode("DDR4", 3600, 3600, 1.2, "F4-3600C16-8GTZNC"), Some(RamMode::Profile));
+        assert_eq!(mode("DDR4", 3200, 3200, 1.2, "AL1P32NC8T2-B91S"), Some(RamMode::Rated));
+        assert_eq!(mode("DDR4", 3200, 3200, 1.35, "CMK32GX4M2B3200C16"), Some(RamMode::Profile));
+        assert_eq!(mode("DDR5", 6000, 6000, 1.35, "F5-6000J3038F16G"), Some(RamMode::Profile));
+        assert_eq!(mode("DDR5", 5600, 5600, 1.1, ""), Some(RamMode::Rated));
+        assert_eq!(mode("LPDDR5", 6400, 6400, 0.5, ""), Some(RamMode::Rated));
+        assert_eq!(Smbios::default().ram_mode(), None);
     }
 
     #[test]

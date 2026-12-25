@@ -1,5 +1,6 @@
 //! Checks privileges and restarts the app as Administrator.
 
+use super::cmdline::quote;
 use super::error::{ApiError, Res};
 use super::win::{from_wide, pwstr, wide, Handle};
 use crate::i18n::msg;
@@ -8,8 +9,9 @@ use std::path::Path;
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{ERROR_CANCELLED, HANDLE, LUID};
 use windows::Win32::Security::{
-    AdjustTokenPrivileges, GetTokenInformation, LookupPrivilegeValueW, TokenElevation, LUID_AND_ATTRIBUTES,
-    SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES, TOKEN_ELEVATION, TOKEN_PRIVILEGES, TOKEN_QUERY,
+    AdjustTokenPrivileges, GetTokenInformation, LookupPrivilegeValueW, TokenElevation, TokenElevationType,
+    TokenElevationTypeDefault, LUID_AND_ATTRIBUTES, SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES, TOKEN_ELEVATION,
+    TOKEN_ELEVATION_TYPE, TOKEN_INFORMATION_CLASS, TOKEN_PRIVILEGES, TOKEN_QUERY,
 };
 use windows::Win32::System::RemoteDesktop::{
     WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName, WTS_CURRENT_SESSION,
@@ -19,25 +21,31 @@ use windows::Win32::System::WindowsProgramming::GetUserNameW;
 use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
+/// Marks the copy opened by a request for Administrator. It never asks again: a refusal can't turn into a loop.
+pub const ATTEMPT: &str = "--elevated-attempt";
+
+/// One value about the account and the rights of this process. `T` has to be the type that goes with `class`.
+unsafe fn token_info<T: Default>(class: TOKEN_INFORMATION_CLASS) -> Option<T> {
+    let mut token = HANDLE::default();
+    OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
+    let token = Handle(token);
+    let mut v = T::default();
+    let mut n = 0;
+    let size = std::mem::size_of::<T>() as u32;
+    GetTokenInformation(token.raw(), class, Some(&mut v as *mut _ as *mut _), size, &mut n).ok()?;
+    Some(v)
+}
+
 pub fn is_elevated() -> bool {
-    unsafe {
-        let mut token = HANDLE::default();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
-            return false;
-        }
-        let token = Handle(token);
-        let mut e = TOKEN_ELEVATION::default();
-        let mut n = 0;
-        GetTokenInformation(
-            token.raw(),
-            TokenElevation,
-            Some(&mut e as *mut _ as *mut _),
-            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
-            &mut n,
-        )
-        .is_ok()
-            && e.TokenIsElevated != 0
-    }
+    unsafe { token_info::<TOKEN_ELEVATION>(TokenElevation) }.is_some_and(|e| e.TokenIsElevated != 0)
+}
+
+/// Can this account confirm the Windows prompt by itself? On a standard account, Windows asks for the password of an
+/// administrator. `None` = Windows didn't say.
+pub fn admin_account() -> Option<bool> {
+    let kind = unsafe { token_info::<TOKEN_ELEVATION_TYPE>(TokenElevationType) }?;
+    // Only the accounts of administrators have two tokens, one with the rights and one without.
+    Some(kind != TokenElevationTypeDefault || is_elevated())
 }
 
 /// The two accounts involved when the app runs under one and the person uses the PC with another.
@@ -95,11 +103,31 @@ pub fn enable_privilege(name: &str) -> bool {
 /// step of the first setup to go on from, and the data folder with the choices made so far.
 pub fn relaunch_as_admin(tab: &str, setup: Option<(u8, &Path)>) -> Res<()> {
     let tab: String = tab.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/')).collect();
-    let mut args = format!("--tab \"{tab}\" --wait-pid {}", std::process::id());
+    let mut args = vec!["--tab".to_string(), tab];
     if let Some((step, data)) = setup {
-        args += &format!(" --setup-step {step} --setup-from \"{}\"", data.display());
+        args.extend(["--setup-step".into(), step.to_string(), "--setup-from".into(), data.display().to_string()]);
     }
-    run_as_admin(&args, false)
+    reopen_as_admin(&args)
+}
+
+/// Opens an elevated copy with the same arguments. It waits for this process to leave before taking its place.
+pub fn reopen_as_admin(args: &[String]) -> Res<()> {
+    run_as_admin(&handover(args, std::process::id()), false)
+}
+
+fn handover(args: &[String], pid: u32) -> String {
+    let mut out = vec![];
+    let mut rest = args.iter();
+    while let Some(a) = rest.next() {
+        match a.as_str() {
+            // It was the turn of this process to wait. The copy waits for this one.
+            "--wait-pid" => drop(rest.next()),
+            ATTEMPT => {}
+            _ => out.push(quote(a)),
+        }
+    }
+    out.extend(["--wait-pid".into(), pid.to_string(), ATTEMPT.into()]);
+    out.join(" ")
 }
 
 /// Runs this same program as Administrator, with the Windows prompt. With `wait`, it only returns when that one ends.
@@ -133,6 +161,25 @@ pub fn run_as_admin(params: &str, wait: bool) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_elevated_copy_gets_the_same_arguments_and_one_attempt() {
+        let args = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(handover(&[], 7), "--wait-pid 7 --elevated-attempt");
+        let line = handover(&args(&["--tab", "hw.gpu", "--wait-pid", "3", "--webview-args", "--a=1 --b=2"]), 7);
+        assert_eq!(line, r#"--tab hw.gpu --webview-args "--a=1 --b=2" --wait-pid 7 --elevated-attempt"#);
+        // Repeating the request doesn't pile up flags.
+        assert_eq!(handover(&args(&["--elevated-attempt"]), 7).matches(ATTEMPT).count(), 1);
+    }
+
+    #[test]
+    fn whoever_is_elevated_has_an_administrator_account() {
+        if is_elevated() {
+            assert_eq!(admin_account(), Some(true));
+        } else {
+            assert!(admin_account().is_some());
+        }
+    }
 
     #[test]
     fn account_other_than_the_persons() {

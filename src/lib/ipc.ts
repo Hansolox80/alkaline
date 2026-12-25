@@ -6,8 +6,11 @@ import type { Units } from './units'
 
 declare global {
   interface Window {
-    /** What the window needs before the first answer of the backend. `setup` is the wizard step to open, when there is one. */
-    __ALKALINE__?: { theme: 'dark' | 'light'; tab: string; elevated: boolean; lang: Lang; units: Units; setup?: number; lab?: LabBoot }
+    /**
+     * What the window needs before the first answer of the backend. `setup` is the wizard step to open, when there is one, and
+     * `declined` tells that the person refused the prompt of "always as Administrator".
+     */
+    __ALKALINE__?: { theme: 'dark' | 'light'; tab: string; elevated: boolean; lang: Lang; units: Units; setup?: number; declined?: boolean; lab?: LabBoot }
     __TAURI_INTERNALS__?: unknown
   }
 }

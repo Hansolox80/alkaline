@@ -296,6 +296,16 @@ pub fn memory() -> (u64, u64) {
     (m.ullTotalPhys, m.ullAvailPhys)
 }
 
+/// Memory promised to the open programs and the most that Windows can promise (RAM plus page file), in bytes.
+pub fn commit() -> Option<(u64, u64)> {
+    use windows::Win32::System::ProcessStatus::{K32GetPerformanceInfo, PERFORMANCE_INFORMATION};
+    let size = std::mem::size_of::<PERFORMANCE_INFORMATION>() as u32;
+    let mut p = PERFORMANCE_INFORMATION { cb: size, ..Default::default() };
+    let ok = unsafe { K32GetPerformanceInfo(&mut p, size) }.as_bool();
+    let bytes = |pages: usize| pages as u64 * p.PageSize as u64;
+    (ok && p.CommitLimit > 0).then(|| (bytes(p.CommitTotal), bytes(p.CommitLimit)))
+}
+
 /// Active logical processors as `(group, position)`. PCs with more than 64 threads have several groups.
 pub fn processors() -> Vec<(u16, u8)> {
     use windows::Win32::System::Threading::{GetActiveProcessorCount, GetActiveProcessorGroupCount};

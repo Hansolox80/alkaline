@@ -8,6 +8,7 @@ import { money, num } from '@/lib/format'
 import { elevate } from '@/lib/nav'
 import { STEPS } from '@/lib/setup'
 import { useTheme, type Theme } from '@/lib/theme'
+import { AlwaysAdmin } from '@/modules/app/AlwaysAdmin'
 import { CURRENCIES, currencySign, TEMP_UNITS, tempUnit } from '@/lib/units'
 import type { StepProps } from './Setup'
 
@@ -212,6 +213,9 @@ export function Mode({ app }: StepProps) {
           </Note>
         </div>
       )}
+      <div className="mt-5">
+        <AlwaysAdmin app={app} />
+      </div>
     </>
   )
 }
@@ -234,6 +238,7 @@ export function Finish({ app, audit, onAudit }: StepProps) {
           [t('setup.energy'), t('setup.energyLine', { price: money(c.kwhPrice), psu: num(c.psuEfficiency) })],
           [t('setup.recorder'), c.blackboxEnabled ? t('setup.recorderLine', { s: num(c.intervalMs / 1000, 1, 0) }) : t('setup.recorderOff')],
           [t('settings.mode'), app.elevated ? t('settings.fullMode') : t('settings.standardMode')],
+          [t('settings.alwaysAdmin'), c.always_admin ? t('settings.yes') : t('settings.no')],
         ]}
       />
       <label className="mt-6 flex items-start gap-3 rounded-xl border border-line p-4">
