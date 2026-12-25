@@ -7,15 +7,18 @@ import { ago } from '@/lib/format'
 import { intentStore } from '@/lib/nav'
 import { useStore } from '@/lib/store'
 import type { Finding } from '@/types/ipc'
-import { applyWithGuard, auditStore, bySeverity, isIssue, runAudit, scoreLabel } from './audit'
+import { applyWithGuard, auditStore, bySeverity, isIssue, isUnknown, runAudit, scoreLabel } from './audit'
 
 const tone = (n: number) => (n >= 75 ? 'ok' : n >= 50 ? 'warn' : 'crit')
 const ROWS = 5
+/** Height of a row with its two lines, in pixels. */
+const ROW = 52
 
 export function AuditCard({ className }: { className?: string }) {
   const { t } = useI18n()
   const { data, busy, error } = useStore(auditStore)
   const [open, setOpen] = useState<string | null>(null)
+  const [all, setAll] = useState(false)
   const auto = useConfig()?.auditOnOpen
 
   useEffect(() => {
@@ -35,10 +38,11 @@ export function AuditCard({ className }: { className?: string }) {
   }, [])
 
   const list = data ? bySeverity(data.findings) : []
-  const issues = list.filter(isIssue)
+  const issues = list.filter(isIssue).length
+  const unknown = list.filter(isUnknown).length
   // Open issues first; the space left over confirms what is fine.
-  const shown = list.slice(0, ROWS)
-  const rest = list.length - shown.length
+  const rest = Math.max(0, list.length - ROWS)
+  const shown = all ? list : list.slice(0, ROWS)
 
   return (
     <Card
@@ -47,7 +51,10 @@ export function AuditCard({ className }: { className?: string }) {
       action={
         data && (
           <>
-            <Badge tone={tone(data.score)} tip={t('audit.scoreTip', { score: data.score })}>
+            <Badge
+              tone={tone(data.score)}
+              tip={[t('audit.scoreTip', { score: data.score }), unknown > 0 && t('audit.notChecked', { n: unknown })].filter(Boolean).join(' ')}
+            >
               <span className="num">
                 {data.score}
                 <span className="@max-[360px]:hidden"> · {scoreLabel(data.score)}</span>
@@ -67,11 +74,16 @@ export function AuditCard({ className }: { className?: string }) {
       {!data && <Before error={error} idle={!busy && auto === false} />}
       {data && (
         <>
-          <ul className="-mx-2 flex flex-1 flex-col">
+          {/* Open or closed, the list asks for the same height: the full one scrolls inside the card. */}
+          <ul
+            className={cn('-mx-2 flex min-h-0 flex-col', all && 'overflow-y-auto')}
+            style={{ flex: `1 1 ${Math.min(ROWS, list.length) * ROW}px` }}
+          >
             {shown.map((f) => (
-              <li key={f.id}>
+              <li key={f.id} className="shrink-0">
                 <button
                   type="button"
+                  title={`${f.title}\n${f.summary}`}
                   onClick={() => setOpen(f.id)}
                   className="group flex w-full items-center gap-3 rounded-lg px-2 py-[7px] text-left hover:bg-pill-hover"
                 >
@@ -86,8 +98,8 @@ export function AuditCard({ className }: { className?: string }) {
             ))}
           </ul>
           {rest > 0 && (
-            <Button variant="ghost" size="sm" className="mt-1 -ml-2 self-start" onClick={() => setOpen('')}>
-              {issues.length > ROWS ? t('audit.moreIssues', { n: issues.length - ROWS }) : t('audit.moreItems', { n: rest })}
+            <Button variant="ghost" size="sm" className="mt-1 -ml-2 self-start" aria-expanded={all} onClick={() => setAll(!all)}>
+              {all ? t('audit.less') : issues > ROWS ? t('audit.moreIssues', { n: issues - ROWS }) : t('audit.moreItems', { n: rest })}
             </Button>
           )}
         </>
@@ -113,11 +125,13 @@ function AuditDialog({ findings, focus, score, onClose }: { findings: Finding[];
   const { t } = useI18n()
   const [sel, setSel] = useState(focus)
   const issues = findings.filter(isIssue)
-  const rest = findings.filter((f) => !isIssue(f))
+  const unknown = findings.filter(isUnknown)
+  const good = findings.filter((f) => !isIssue(f) && !isUnknown(f))
   return (
     <Modal title={t('audit.dialogTitle', { score })} onClose={onClose} width={640} footer={<Button onClick={onClose}>{t('common.close')}</Button>}>
       {issues.length > 0 && <Group title={t('audit.toImprove', { n: issues.length })} list={issues} sel={sel} onSel={setSel} onClose={onClose} />}
-      {rest.length > 0 && <Group title={t('audit.allGood')} list={rest} sel={sel} onSel={setSel} onClose={onClose} />}
+      {unknown.length > 0 && <Group title={t('audit.unknown')} list={unknown} sel={sel} onSel={setSel} onClose={onClose} />}
+      {good.length > 0 && <Group title={t('audit.allGood')} list={good} sel={sel} onSel={setSel} onClose={onClose} />}
     </Modal>
   )
 }

@@ -1,7 +1,8 @@
 import { Badge, Card, Donut, KV, Note, Page, Resolve, SectionTitle, Table, Td, Term, Th, Tr, toneFor, type Row } from '@/components/ui'
 import { t, useI18n } from '@/i18n'
-import { bits, clock, date, dateTime, diskSize, driverDate, duration, hertz, isoDate, mem, num, pct } from '@/lib/format'
+import { bits, clock, date, dateTime, diskSize, driverDate, duration, isoDate, mem, num, pct } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
+import { canGoFaster, refreshRate } from '@/lib/monitor'
 import { useNow } from '@/lib/telemetry'
 import type { SystemInfo, Volume } from '@/types/ipc'
 
@@ -112,7 +113,7 @@ function Content({ d }: { d: SystemInfo }) {
               <KV
                 rows={[
                   [t('system.resolution'), `${s.current.width}×${s.current.height}${s.native && (s.native[0] !== s.current.width || s.native[1] !== s.current.height) ? t('system.native', { w: s.native[0], h: s.native[1] }) : ''}`],
-                  [t('system.refresh'), s.current.hz + 1 < s.maxHz ? <span className="text-warn">{t('system.accepts', { hz: s.current.hz, max: s.maxHz })}</span> : hertz(s.current.hz)],
+                  [t('system.refresh'), canGoFaster(s) ? <span className="text-warn">{t('system.accepts', { hz: s.current.hz, max: s.maxHz })}</span> : refreshRate(s)],
                   ['HDR', s.hdr === null ? null : { on: t('system.hdrOn'), off: t('system.hdrOff'), unsupported: t('system.hdrNone') }[s.hdr]],
                   [t('system.connectedTo'), s.adapter],
                 ]}

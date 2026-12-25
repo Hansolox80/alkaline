@@ -383,6 +383,8 @@ export interface Monitor {
   primary: boolean
   current: { width: number; height: number; hz: number; bpp: number }
   maxHz: number
+  /** The rate that Windows rises to by itself; `current` then holds the lower one. */
+  dynamicHz: number | null
   native: [number, number] | null
   rates: number[]
   hdr: 'on' | 'off' | 'unsupported' | null
@@ -401,7 +403,6 @@ export interface Dimm {
   part: string | null
   serial: string | null
   rank: number | null
-  channel: string | null
 }
 
 export interface SystemInfo {
@@ -1301,15 +1302,18 @@ export interface UsbJob {
 
 export interface CleanItem {
   id: string
-  group: 'shaders' | 'temp' | 'update'
+  group: 'shaders' | 'temp' | 'update' | 'optional'
   title: string
   detail: string
+  /** Empty for the Recycle Bin. */
   paths: string[]
   bytes: number
   files: number
   /** Too recent to delete; they stay in place. */
   recent: number
   needsAdmin: boolean
+  /** It doesn't come back by itself: it only goes when the person chooses it. */
+  optional: boolean
 }
 
 export interface CleanerStatus {

@@ -1,5 +1,6 @@
 import { t } from '@/i18n'
 import { dateTime, diskSize, driverDate, duration, hertz, isoDate, mem, num, temp, watts } from '@/lib/format'
+import { refreshRate } from '@/lib/monitor'
 import { degrees, tempUnit } from '@/lib/units'
 import { HEALTH } from '@/modules/disks/Disks'
 import { busLabel, fullName } from '@/modules/system/System'
@@ -70,7 +71,7 @@ export function blocks(r: Report): Block[] {
       title: t('system.monitors'),
       table: {
         head: ['Monitor', t('system.resolution'), t('system.refresh'), t('export.maxRate'), t('system.connectedTo')],
-        body: s.monitors.map((m) => [m.name, `${m.current.width}×${m.current.height}`, hertz(m.current.hz), hertz(m.maxHz), m.adapter]),
+        body: s.monitors.map((m) => [m.name, `${m.current.width}×${m.current.height}`, refreshRate(m), hertz(m.maxHz), m.adapter]),
       },
     })
   }

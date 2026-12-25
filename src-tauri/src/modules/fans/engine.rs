@@ -170,9 +170,11 @@ struct Engine {
     held: HashMap<String, Take>,
     followers: HashMap<u32, Follower>,
     missing: HashMap<u32, Instant>,
-    /// Gave up on these after repeated failures; tries again when the configuration changes.
+    /// Gave up on these after repeated failures; tries again when the configuration changes or the sidecar comes back.
     refused: HashMap<String, Text>,
     seen: Config,
+    /// [`Sidecar::starts`](crate::core::providers::sidecar::Sidecar::starts) of the last look.
+    sidecar: u32,
     guard: Option<Guard>,
     last: Instant,
 }
@@ -186,6 +188,7 @@ impl Engine {
             missing: HashMap::new(),
             refused: HashMap::new(),
             seen: Config::default(),
+            sidecar: 0,
             guard: None,
             last: Instant::now(),
         }
@@ -240,9 +243,11 @@ impl Engine {
     }
 
     fn tick(&mut self, cfg: &Config) {
-        if self.seen != *cfg {
+        let sidecar = self.ctx.hub.sidecar.lock().starts();
+        if self.seen != *cfg || self.sidecar != sidecar {
             self.refused.clear();
             self.seen = cfg.clone();
+            self.sidecar = sidecar;
         }
         let seconds = self.last.elapsed().as_secs_f64().clamp(0.5, 5.0);
         self.last = Instant::now();
@@ -539,6 +544,20 @@ mod tests {
         // Stalled telemetry also counts as a missing reading.
         let old = Snapshot { ts: now_ms() - 60_000, ..snap(Some(50.0), Some(50.0), false) };
         assert!(e.follow(&Curve { id: 5, ..c }, &old, 1.0).percent.is_none());
+    }
+
+    #[test]
+    fn a_sidecar_that_came_back_gets_its_fans_again() {
+        let mut e = engine("fan4");
+        let cfg = Config::default();
+        e.tick(&cfg);
+        e.refused.insert("lhm:/lpc/0/control/1".into(), msg::fans_no_answer());
+        e.tick(&cfg);
+        assert_eq!(e.refused.len(), 1, "it isn't asked again every second");
+        // It opened again since the last look.
+        e.sidecar += 1;
+        e.tick(&cfg);
+        assert!(e.refused.is_empty());
     }
 
     #[test]

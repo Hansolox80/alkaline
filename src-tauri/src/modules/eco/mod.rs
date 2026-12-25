@@ -144,7 +144,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     let s = read(ctx);
     let on = is_active(ctx, &s);
     let plan = power::active().unwrap_or_default();
-    let cpu = power::read_setting(&plan, SUB_PROCESSOR, power::PROC_MAX_STATE).ok();
+    let cpu = power::cpu_cap(&plan);
     let gpus = ctx.rollback.active_of(MODULE).into_iter().filter_map(|e| match e.change {
         Change::GpuLimit { name, after: Some(v), unit, .. } => Some(Limited { name, value: unit.show(v) }),
         _ => None,

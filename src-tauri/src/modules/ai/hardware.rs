@@ -300,7 +300,7 @@ fn fixed(ctx: &Arc<Ctx>) -> Fixed {
     let ram = measured
         .map(|value| Speed { value, source: Source::Measured })
         .or(limit.map(|l| Speed { value: l * RAM_REAL, source: Source::Calculated }));
-    let hub = ctx.hub.gpus.lock();
+    let hub = ctx.hub.cards();
     let gpus = hub.adapters.iter().map(|a| {
         // The driver only answers with the card awake, and asking would wake it up.
         if let (Some(n), Some(i), false) = (&hub.nvml, a.nvml, GpuHub::is_asleep(a)) {
@@ -375,7 +375,7 @@ pub fn read(ctx: &Arc<Ctx>) -> Hardware {
         mts: sm.ram_speed().map(|s| s.0),
         kind: sm.memory.iter().find_map(|m| m.kind),
     };
-    let hub = ctx.hub.gpus.lock();
+    let hub = ctx.hub.cards();
     let gpus: Vec<Gpu> = hub
         .adapters
         .iter()

@@ -4,13 +4,14 @@ use super::adl::Adl;
 use super::nvapi::{ExtraTemps, Nvapi};
 use super::nvml::{clock, reason, Nvml};
 use super::{d3dkmt, Kind, Limit, ProviderState, ProviderStatus, Reading};
-use crate::core::pdh::{Counter, Query};
+use crate::core::pdh::{Counter, Query, Scratch};
 use crate::core::sys::{devices, power};
-use crate::core::value::SensorValue;
+use crate::core::value::{SensorValue, WARMING_UP};
 use crate::core::win::from_wide;
 use crate::i18n::{msg, Key, Text};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::core::GUID;
 use windows::Win32::Devices::Properties::{DEVPKEY_Device_Address, DEVPKEY_Device_BusNumber};
@@ -19,12 +20,13 @@ use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADA
 
 const CLASS_DISPLAY: GUID = GUID::from_u128(0x4d36e968_e325_11ce_bfc1_08002be10318);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Vendor {
     Nvidia,
     Amd,
     Intel,
+    #[default]
     Other,
 }
 
@@ -178,18 +180,21 @@ impl GpuLive {
     }
 }
 
-/// Use of each engine and memory of each adapter, from the Windows counters.
+/// Use of each engine and memory of each adapter, from the Windows counters. The engines have one instance for each
+/// program, and are only read when some card doesn't tell its own load.
 struct GpuPdh {
-    q: Query,
-    engines: Option<Counter>,
+    memory: Query,
     dedicated: Option<Counter>,
     shared: Option<Counter>,
+    engines: Option<(Query, Counter)>,
+    sums: Engines,
+    scratch: Scratch,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EngineUse {
-    pub load: f64,
-    pub video: f64,
+    pub load: Option<f64>,
+    pub video: Option<f64>,
     pub dedicated: f64,
     pub shared: f64,
 }
@@ -198,62 +203,99 @@ pub fn luid_key(l: LUID) -> String {
     format!("0x{:08X}_0x{:08X}", l.HighPart as u32, l.LowPart)
 }
 
-/// "pid_10_luid_0x00000000_0x0000D3F4_phys_0_eng_3_engtype_3D" → (pid, luid, engine, type)
-pub fn parse_engine(name: &str) -> Option<(u32, String, u32, String)> {
-    let pid = name.strip_prefix("pid_")?.split('_').next()?.parse().ok()?;
+/// "pid_10_luid_0x00000000_0x0000D3F4_phys_0_eng_3_engtype_3D" → (luid, engine, type)
+fn parse_engine(name: &str) -> Option<(&str, u32, &str)> {
     let rest = &name[name.find("luid_")? + 5..];
-    let mut it = rest.split('_');
-    let luid = format!("{}_{}", it.next()?, it.next()?);
+    let luid = &rest[..rest.match_indices('_').nth(1)?.0];
     let eng = rest.split("_eng_").nth(1)?.split('_').next()?.parse().ok()?;
-    let ty = rest.split("_engtype_").nth(1).unwrap_or("").to_string();
-    Some((pid, luid, eng, ty))
+    Some((luid, eng, rest.split("_engtype_").nth(1).unwrap_or("")))
 }
 
-fn same_luid(a: &str, b: &str) -> bool {
-    a.eq_ignore_ascii_case(b)
+/// Adds up the programs of each engine and uses the busiest engine, like Task Manager.
+#[derive(Default)]
+struct Engines(Vec<Engine>);
+
+struct Engine {
+    card: usize,
+    number: u32,
+    video: bool,
+    sum: f64,
 }
 
-/// Adds up the processes of each engine and uses the busiest engine, like Task Manager.
-fn aggregate(items: &[(String, f64)], luid: &str) -> (f64, f64) {
-    let mut by: HashMap<(u32, String), f64> = HashMap::new();
-    for (n, v) in items {
-        if let Some((_, l, e, t)) = parse_engine(n) {
-            if same_luid(&l, luid) {
-                *by.entry((e, t)).or_default() += v;
-            }
+impl Engines {
+    fn add(&mut self, luids: &[String], name: &str, v: f64) {
+        let Some((luid, number, kind)) = parse_engine(name) else { return };
+        let Some(card) = luids.iter().position(|l| l.eq_ignore_ascii_case(luid)) else { return };
+        let video = kind.starts_with("Video");
+        match self.0.iter_mut().find(|e| e.card == card && e.number == number && e.video == video) {
+            Some(e) => e.sum += v,
+            None => self.0.push(Engine { card, number, video, sum: v }),
         }
     }
-    let max =
-        |f: &dyn Fn(&str) -> bool| by.iter().filter(|((_, t), _)| f(t)).map(|(_, v)| *v).fold(0.0, f64::max).min(100.0);
-    (max(&|_| true), max(&|t| t.starts_with("Video")))
+
+    /// (load, load of the video engines), in %.
+    fn of(&self, card: usize) -> (f64, f64) {
+        let top = |f: fn(&Engine) -> bool| {
+            self.0.iter().filter(|e| e.card == card && f(e)).map(|e| e.sum).fold(0.0, f64::max).min(100.0)
+        };
+        (top(|_| true), top(|e| e.video))
+    }
+}
+
+/// "luid_0x00000000_0x0000D3F4_phys_0" belongs to this card?
+fn is_of(name: &str, luid: &str) -> bool {
+    let at = name.strip_prefix("luid_").and_then(|n| n.get(..luid.len()));
+    at.is_some_and(|n| n.eq_ignore_ascii_case(luid))
 }
 
 impl GpuPdh {
     fn new() -> Option<Self> {
         let mut q = Query::new()?;
         Some(Self {
-            engines: q.add(r"\GPU Engine(*)\Utilization Percentage"),
             dedicated: q.add(r"\GPU Adapter Memory(*)\Dedicated Usage"),
             shared: q.add(r"\GPU Adapter Memory(*)\Shared Usage"),
-            q,
+            memory: q,
+            engines: None,
+            sums: Engines::default(),
+            scratch: Scratch::default(),
         })
     }
 
-    fn sample(&mut self, luids: &[String]) -> HashMap<String, EngineUse> {
-        if self.engines.is_none() || !self.q.collect() {
-            return HashMap::new();
+    /// One answer for each card; empty while there is no reading. `engines` = some card needs the load from here.
+    fn sample(&mut self, luids: &[String], engines: bool) -> Vec<EngineUse> {
+        if !self.memory.collect() || self.dedicated.is_none() {
+            return vec![];
         }
-        let (eng, ded, sh) = (self.q.array(self.engines), self.q.array(self.dedicated), self.q.array(self.shared));
-        let mem = |v: &[(String, f64)], l: &str| {
-            v.iter().filter(|(n, _)| n.to_lowercase().contains(&l.to_lowercase())).map(|x| x.1).sum::<f64>()
-        };
-        luids
-            .iter()
-            .map(|l| {
-                let (load, video) = aggregate(&eng, l);
-                (l.clone(), EngineUse { load, video, dedicated: mem(&ded, l), shared: mem(&sh, l) })
+        let mut out = vec![EngineUse::default(); luids.len()];
+        let mut add = |c, at: fn(&mut EngineUse) -> &mut f64| {
+            self.memory.each(c, &mut self.scratch, |n, v| {
+                if let Some(i) = luids.iter().position(|l| is_of(n, l)) {
+                    *at(&mut out[i]) += v;
+                }
             })
-            .collect()
+        };
+        add(self.dedicated, |u| &mut u.dedicated);
+        add(self.shared, |u| &mut u.shared);
+        if !engines {
+            self.engines = None;
+            return out;
+        }
+        if self.engines.is_none() {
+            self.engines = Query::new().and_then(|mut q| {
+                let c = q.add(r"\GPU Engine(*)\Utilization Percentage")?;
+                Some((q, c))
+            });
+        }
+        let Some((q, c)) = self.engines.as_mut() else { return out };
+        if q.collect() {
+            self.sums.0.clear();
+            q.each(Some(*c), &mut self.scratch, |n, v| self.sums.add(luids, n, v));
+            for (i, u) in out.iter_mut().enumerate() {
+                let (load, video) = self.sums.of(i);
+                (u.load, u.video) = (Some(load), Some(video));
+            }
+        }
+        out
     }
 }
 
@@ -264,12 +306,39 @@ struct Rest {
     paused_until: Option<Instant>,
 }
 
+/// Tells when a card, or its driver, came or went.
+struct Watch(IDXGIFactory1);
+
+// SAFETY: the objects of DXGI can be used from any thread, and the hub's Mutex lets one in at a time.
+unsafe impl Send for Watch {}
+
+impl Watch {
+    fn new() -> Option<Self> {
+        unsafe { CreateDXGIFactory1() }.ok().map(Self)
+    }
+
+    fn changed(&self) -> bool {
+        !unsafe { self.0.IsCurrent() }.as_bool()
+    }
+}
+
+/// How often it looks for a new list of cards.
+const RELOOK: Duration = Duration::from_secs(5);
+
 pub struct GpuHub {
-    pub adapters: Vec<Adapter>,
+    pub adapters: Arc<Vec<Adapter>>,
     pub nvml: Option<Nvml>,
     pub nvapi: Option<Nvapi>,
     pub adl: Option<Adl>,
+    /// The libraries of NVIDIA and AMD that were already looked for.
+    tried: [bool; 2],
+    watch: Option<Watch>,
+    looked: Instant,
     pdh: Option<GpuPdh>,
+    /// The name of each card in the Windows counters.
+    luids: Vec<String>,
+    /// Cards that told their own load in the last reading.
+    own: Vec<bool>,
     rest: HashMap<String, Rest>,
     pub wake_dgpu: bool,
 }
@@ -280,25 +349,75 @@ impl Default for GpuHub {
     }
 }
 
+/// Which libraries can be loaded now, NVIDIA's and AMD's, from the cards as `(maker, is it asleep)`. Loading one wakes up
+/// every card of that maker.
+fn to_load(cards: impl Iterator<Item = (Vendor, bool)> + Clone) -> [bool; 2] {
+    [Vendor::Nvidia, Vendor::Amd].map(|v| {
+        let mut mine = cards.clone().filter(|c| c.0 == v).peekable();
+        mine.peek().is_some() && mine.all(|c| !c.1)
+    })
+}
+
 impl GpuHub {
+    /// Finds the cards. The libraries of the makers come with the first reading.
     pub fn new() -> Self {
         let mut h = Self {
-            adapters: vec![],
-            nvml: Nvml::load(),
-            nvapi: Nvapi::load(),
-            adl: Adl::load(),
+            adapters: Arc::default(),
+            nvml: None,
+            nvapi: None,
+            adl: None,
+            tried: [false; 2],
+            watch: None,
+            looked: Instant::now(),
             pdh: GpuPdh::new(),
+            luids: vec![],
+            own: vec![],
             rest: HashMap::new(),
             wake_dgpu: false,
         };
-        h.refresh();
+        h.renew();
         h
     }
 
-    /// Reads the list of adapters again (driver change, dock, eGPU).
-    pub fn refresh(&mut self) {
-        self.adapters = enumerate();
-        for a in &mut self.adapters {
+    /// Starts over with the cards and drivers of this moment. After a driver update, or when an external card arrives, the
+    /// old ones no longer answer.
+    fn renew(&mut self) {
+        (self.nvml, self.nvapi, self.adl, self.tried) = (None, None, None, [false; 2]);
+        self.rest.clear();
+        self.own.clear();
+        self.watch = Watch::new();
+        self.adapters = Arc::new(enumerate());
+        self.luids = self.adapters.iter().map(|a| luid_key(a.luid)).collect();
+    }
+
+    /// Loads the libraries that are still missing, only for cards that are awake.
+    pub fn load(&mut self) {
+        if self.tried == [true; 2] {
+            return;
+        }
+        let list = self.adapters.clone();
+        let cards = list.iter().map(|a| (a.vendor, !self.wake_dgpu && Self::is_asleep(a)));
+        let [nvidia, amd] = to_load(cards);
+        let mut new = false;
+        if nvidia && !std::mem::replace(&mut self.tried[0], true) {
+            (self.nvml, self.nvapi, new) = (Nvml::load(), Nvapi::load(), true);
+        }
+        if amd && !std::mem::replace(&mut self.tried[1], true) {
+            (self.adl, new) = (Adl::load(), true);
+        }
+        // Without a card of a maker there is nothing to look for.
+        for (i, v) in [Vendor::Nvidia, Vendor::Amd].into_iter().enumerate() {
+            self.tried[i] |= !list.iter().any(|a| a.vendor == v);
+        }
+        if new {
+            self.link();
+        }
+    }
+
+    /// Position of each card inside the library of its maker.
+    fn link(&mut self) {
+        let mut l = self.adapters.to_vec();
+        for a in &mut l {
             let Some((bus, _, _)) = a.pci else { continue };
             match a.vendor {
                 Vendor::Nvidia => {
@@ -309,6 +428,7 @@ impl GpuHub {
                 _ => {}
             }
         }
+        self.adapters = Arc::new(l);
     }
 
     pub fn find(&self, id: &str) -> Option<&Adapter> {
@@ -334,14 +454,31 @@ impl GpuHub {
     }
 
     pub fn sample(&mut self) -> Vec<GpuLive> {
-        let luids: Vec<String> = self.adapters.iter().map(|a| luid_key(a.luid)).collect();
-        let usage = self.pdh.as_mut().map(|p| p.sample(&luids)).unwrap_or_default();
-        let on_battery = power::status().on_ac == Some(false);
+        if self.looked.elapsed() >= RELOOK {
+            self.looked = Instant::now();
+            if self.watch.as_ref().is_some_and(Watch::changed) {
+                self.renew();
+            }
+        }
+        self.load();
         let list = self.adapters.clone();
-        list.iter().zip(&luids).map(|(a, l)| self.sample_one(a, usage.get(l), on_battery)).collect()
+        // NVIDIA's library tells the load. Without that, or on the other cards, it comes from the Windows counters.
+        let own = |(i, a): (usize, &Adapter)| self.own.get(i).copied().unwrap_or(a.nvml.is_some());
+        let engines = !list.iter().enumerate().all(own);
+        let usage = self.pdh.as_mut().map(|p| p.sample(&self.luids, engines)).unwrap_or_default();
+        let on_battery = power::status().on_ac == Some(false);
+        self.own.clear();
+        let mut out = Vec::with_capacity(list.len());
+        for (i, a) in list.iter().enumerate() {
+            let (g, own) = self.sample_one(a, usage.get(i), on_battery);
+            self.own.push(own);
+            out.push(g);
+        }
+        out
     }
 
-    fn sample_one(&mut self, a: &Adapter, u: Option<&EngineUse>, on_battery: bool) -> GpuLive {
+    /// The readings of a card, and whether they came without the engine counters of Windows.
+    fn sample_one(&mut self, a: &Adapter, u: Option<&EngineUse>, on_battery: bool) -> (GpuLive, bool) {
         let total = SensorValue::of(if a.integrated { a.shared_bytes } else { a.dedicated_bytes } as f64);
         if !self.wake_dgpu && a.hybrid_discrete {
             let paused =
@@ -351,14 +488,14 @@ impl GpuHub {
                 g.asleep = true;
                 g.idle = true;
                 g.vram_total = total;
-                return g;
+                return (g, true);
             }
         }
         let mut g = GpuLive::blank(a, SensorValue::Unsupported);
         g.vram_total = total;
         if let Some(u) = u {
-            g.load = SensorValue::of(u.load);
-            g.video_load = SensorValue::of(u.video);
+            g.load = SensorValue::from_opt(u.load, SensorValue::unavailable(WARMING_UP));
+            g.video_load = SensorValue::from_opt(u.video, SensorValue::unavailable(WARMING_UP));
             g.vram_used = SensorValue::of(if a.integrated { u.dedicated + u.shared } else { u.dedicated });
             if !a.integrated {
                 g.vram_shared = SensorValue::of(u.shared);
@@ -370,8 +507,9 @@ impl GpuHub {
             g.fan_rpm = set(p.fan_rpm);
             g.mem_mhz = set(p.mem_mhz);
         }
+        let mut own = false;
         if let (Some(n), Some(i)) = (&self.nvml, a.nvml) {
-            fill_nvidia(&mut g, n, i);
+            own = fill_nvidia(&mut g, n, i);
             let extra = match (&mut self.nvapi, a.nvapi) {
                 (Some(api), Some(k)) => {
                     g.voltage = SensorValue::from_opt(api.voltage(k), SensorValue::Unsupported);
@@ -385,7 +523,7 @@ impl GpuHub {
             fill_amd(&mut g, n, i);
         }
         self.update_rest(a, &g, on_battery);
-        g
+        (g, own)
     }
 
     fn update_rest(&mut self, a: &Adapter, g: &GpuLive, on_battery: bool) {
@@ -407,20 +545,19 @@ impl GpuHub {
     }
 
     pub fn statuses(&self) -> Vec<ProviderStatus> {
-        let has = |v: Vendor| self.adapters.iter().any(|a| a.vendor == v);
-        let st = |id, name: &str, ok: bool, vendor, on: Text, lacking: Text| ProviderStatus {
-            id,
-            name: Text::plain(name),
-            state: match (ok, has(vendor)) {
-                (true, _) => ProviderState::Active,
-                (false, true) => ProviderState::Failed,
-                _ => ProviderState::NotPresent,
-            },
-            detail: match (ok, has(vendor)) {
-                (true, _) => on,
-                (false, true) => lacking,
-                _ => msg::gpu_no_vendor(),
-            },
+        let st = |id, name: &str, ok: bool, vendor, on: Text, lacking: Text| {
+            // The library of a card that has slept since the app opened wasn't loaded: that would wake it up.
+            let waiting = !self.tried[usize::from(vendor == Vendor::Amd)];
+            let (state, detail) = if ok {
+                (ProviderState::Active, on)
+            } else if !self.adapters.iter().any(|a| a.vendor == vendor) {
+                (ProviderState::NotPresent, msg::gpu_no_vendor())
+            } else if waiting {
+                (ProviderState::Active, msg::gpu_asleep())
+            } else {
+                (ProviderState::Failed, lacking)
+            };
+            ProviderStatus { id, name: Text::plain(name), state, detail }
         };
         vec![
             st(
@@ -436,14 +573,16 @@ impl GpuHub {
     }
 }
 
-fn fill_nvidia(g: &mut GpuLive, n: &Nvml, i: usize) {
+/// `true` when NVIDIA's library told the load of the core and of the video engines.
+fn fill_nvidia(g: &mut GpuLive, n: &Nvml, i: usize) -> bool {
     let v = |x: Option<f64>| SensorValue::from_opt(x, SensorValue::Unsupported);
     g.temp = v(n.temperature(i)).or(g.temp.clone());
-    if let Some((l, m)) = n.utilization(i) {
+    let (load, video) = (n.utilization(i), n.video_utilization(i));
+    if let Some((l, m)) = load {
         g.load = SensorValue::of(l);
         g.mem_load = SensorValue::of(m);
     }
-    if let Some((e, d)) = n.video_utilization(i) {
+    if let Some((e, d)) = video {
         g.video_load = SensorValue::of(e.max(d));
     }
     g.core_mhz = v(n.clock(i, clock::GRAPHICS));
@@ -462,6 +601,7 @@ fn fill_nvidia(g: &mut GpuLive, n: &Nvml, i: usize) {
         g.idle = r & reason::IDLE != 0;
         g.limits = nvidia_limits(r);
     }
+    load.is_some() && video.is_some()
 }
 
 pub fn nvidia_limits(r: u64) -> Vec<Limit> {
@@ -589,26 +729,60 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_sleeping_card_is_never_asked_for() {
+        let card = |vendor, asleep| (vendor, asleep);
+        let want = |l: &[(Vendor, bool)]| to_load(l.iter().copied());
+        assert_eq!(want(&[card(Vendor::Intel, false), card(Vendor::Nvidia, true)]), [false, false]);
+        assert_eq!(want(&[card(Vendor::Intel, false), card(Vendor::Nvidia, false)]), [true, false]);
+        assert_eq!(want(&[card(Vendor::Amd, false)]), [false, true]);
+        // Loading the library wakes up every card of that maker.
+        assert_eq!(want(&[card(Vendor::Amd, false), card(Vendor::Amd, true)]), [false, false]);
+    }
+
+    #[test]
+    fn a_new_driver_starts_the_list_over() {
+        let mut h = GpuHub::new();
+        h.tried = [true, true];
+        h.rest.insert("old".into(), Rest::default());
+        h.renew();
+        assert_eq!(h.tried, [false, false], "the libraries of the old driver no longer answer");
+        assert!(h.rest.is_empty() && h.nvml.is_none() && h.nvapi.is_none() && h.adl.is_none());
+        assert_eq!(h.adapters.len(), enumerate().len());
+    }
+
+    #[test]
     fn engine_instance() {
         let n = "pid_8236_luid_0x00000000_0x00010F5C_phys_0_eng_3_engtype_VideoDecode";
-        assert_eq!(parse_engine(n), Some((8236, "0x00000000_0x00010F5C".into(), 3, "VideoDecode".into())));
+        assert_eq!(parse_engine(n), Some(("0x00000000_0x00010F5C", 3, "VideoDecode")));
+        assert_eq!(
+            parse_engine("pid_1_luid_0x00000000_0x00010F5C_phys_0_eng_7"),
+            Some(("0x00000000_0x00010F5C", 7, ""))
+        );
         assert_eq!(parse_engine("_Total"), None);
+        assert_eq!(parse_engine("pid_1_luid_0x0"), None);
     }
 
     #[test]
     fn the_load_is_the_one_of_the_busiest_engine() {
-        let l = "0x00000000_0x0000000A";
-        let e = |pid: u32, luid: &str, eng: u32, ty: &str, v: f64| {
-            (format!("pid_{pid}_luid_{luid}_phys_0_eng_{eng}_engtype_{ty}"), v)
+        let cards = ["0x00000000_0x0000000A", "0x00000000_0x0000000B", "0x0_0x0"].map(String::from);
+        let mut e = Engines::default();
+        let mut add = |pid: u32, card: &str, eng: u32, ty: &str, v: f64| {
+            e.add(&cards, &format!("pid_{pid}_luid_{card}_phys_0_eng_{eng}_engtype_{ty}"), v)
         };
-        let v = [
-            e(1, l, 0, "3D", 30.0),
-            e(2, l, 0, "3D", 25.0),
-            e(1, l, 4, "VideoDecode", 12.0),
-            e(1, "0x00000000_0x0000000B", 0, "3D", 99.0),
-        ];
-        assert_eq!(aggregate(&v, l), (55.0, 12.0));
-        assert_eq!(aggregate(&v, "0x0_0x0"), (0.0, 0.0));
+        add(1, "0x00000000_0x0000000a", 0, "3D", 30.0);
+        add(2, "0x00000000_0x0000000A", 0, "3D", 25.0);
+        add(1, "0x00000000_0x0000000A", 4, "VideoDecode", 12.0);
+        add(1, "0x00000000_0x0000000B", 0, "3D", 99.0);
+        add(2, "0x00000000_0x0000000B", 0, "3D", 9.0);
+        add(1, "0x00000000_0x0000000C", 0, "3D", 80.0);
+        assert_eq!([e.of(0), e.of(1), e.of(2)], [(55.0, 12.0), (100.0, 0.0), (0.0, 0.0)]);
+    }
+
+    #[test]
+    fn memory_of_each_card() {
+        assert!(is_of("luid_0x00000000_0x0000d3f4_phys_0", "0x00000000_0x0000D3F4"));
+        assert!(!is_of("luid_0x00000000_0x0000D3F5_phys_0", "0x00000000_0x0000D3F4"));
+        assert!(!is_of("_Total", "0x00000000_0x0000D3F4") && !is_of("luid_é", "0x00000000_0x0000D3F4"));
     }
 
     #[test]

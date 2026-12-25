@@ -440,7 +440,7 @@ mod tests {
     #[test]
     fn channels_only_when_all_are_known() {
         let d = |c| Dimm { size: Some(8 << 30), channel: c, configured: Some(3200), ..Default::default() };
-        let mut s = Smbios { memory: vec![d(Some('A')), d(Some('B'))], ..Default::default() };
+        let mut s = Smbios { memory: vec![d(Some((0, 'A'))), d(Some((0, 'B')))], ..Default::default() };
         assert_eq!(memory(&s, 16 << 30, vec![]).channels, Some(2));
         s.memory.push(d(None));
         let m = memory(&s, 16 << 30, vec![]);

@@ -27,7 +27,7 @@ pub struct Limits {
     pub range_w: Option<(f64, f64)>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sheet {
     pub id: String,
@@ -80,7 +80,7 @@ pub fn sheets(ctx: &Arc<Ctx>, full: bool) -> Vec<Sheet> {
             let mut s = base_sheet(a);
             s.hags = hags;
             if !s.asleep {
-                vendor_sheet(&ctx.hub.gpus.lock(), a, &mut s);
+                vendor_sheet(&ctx.hub.cards(), a, &mut s);
                 s.feature_level = full.then(|| feature_level(a)).flatten();
             }
             s

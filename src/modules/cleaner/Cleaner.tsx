@@ -7,11 +7,13 @@ import { num, size } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
 import type { CleanerStatus, CleanItem } from '@/types/ipc'
+import { canClean, isChosen, type Touched } from './choice'
 
 const GROUPS: { id: CleanItem['group']; title: PlainKey | 'Windows Update'; hint: PlainKey }[] = [
   { id: 'shaders', title: 'cleaner.shaders', hint: 'cleaner.shadersHint' },
   { id: 'temp', title: 'cleaner.temp', hint: 'cleaner.tempHint' },
   { id: 'update', title: 'Windows Update', hint: 'cleaner.updateHint' },
+  { id: 'optional', title: 'cleaner.optional', hint: 'cleaner.optionalHint' },
 ]
 
 export default function CleanerPage() {
@@ -21,7 +23,7 @@ export default function CleanerPage() {
   const s = q.data
   const running = s?.running ?? false
   if (s && running !== active) setActive(running)
-  const [off, setOff] = useState<ReadonlySet<string>>(new Set())
+  const [touched, setTouched] = useState<Touched>({})
   const { refresh } = q
 
   const scan = async () => {
@@ -37,13 +39,15 @@ export default function CleanerPage() {
   }, [s, refresh])
 
   const items = s?.items ?? []
-  const open = items.filter((i) => !i.needsAdmin && i.bytes > 0)
-  const chosen = open.filter((i) => !off.has(i.id))
+  const open = items.filter(canClean)
+  const chosen = items.filter((i) => isChosen(i, touched))
   const total = chosen.reduce((t, i) => t + i.bytes, 0)
   const clean = async () => {
+    const names = (l: CleanItem[]) => l.map((i) => i.title).join(', ')
+    const gone = chosen.filter((i) => i.optional)
     const ok = await ask({
       title: t('cleaner.askTitle', { size: size(total) }),
-      body: t('cleaner.askBody', { n: chosen.reduce((t, i) => t + i.files, 0), list: chosen.map((i) => i.title).join(', ') }),
+      body: t(gone.length ? 'cleaner.askGone' : 'cleaner.askBody', { n: chosen.reduce((t, i) => t + i.files, 0), list: names(chosen), gone: names(gone) }),
       confirm: t('common.clean'),
     })
     if (!ok) return
@@ -106,7 +110,7 @@ export default function CleanerPage() {
                 <Card key={g.id} title={g.title === 'Windows Update' ? g.title : t(g.title)} subtitle={t(g.hint)}>
                   <ul>
                     {list.map((i) => (
-                      <Item key={i.id} i={i} checked={!i.needsAdmin && i.bytes > 0 && !off.has(i.id)} disabled={running} onChange={(on) => setOff((x) => new Set(on ? [...x].filter((y) => y !== i.id) : [...x, i.id]))} />
+                      <Item key={i.id} i={i} checked={isChosen(i, touched)} disabled={running} onChange={(on) => setTouched((x) => ({ ...x, [i.id]: on }))} />
                     ))}
                   </ul>
                 </Card>
@@ -121,7 +125,8 @@ export default function CleanerPage() {
 
 function Item({ i, checked, disabled, onChange }: { i: CleanItem; checked: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
   const { t } = useI18n()
-  const idle = i.needsAdmin || i.bytes === 0
+  const idle = !canClean(i)
+  const path = i.paths[0]
   return (
     <li className={cn('flex items-center gap-4 border-b border-line-soft py-3 first:pt-0 last:border-0 last:pb-0', idle && 'text-mute')}>
       <Checkbox label={i.title} checked={checked} disabled={disabled || idle} onChange={onChange} />
@@ -139,7 +144,11 @@ function Item({ i, checked, disabled, onChange }: { i: CleanItem; checked: boole
           {i.recent > 0 && t('cleaner.recent', { n: num(i.recent) })}
         </div>
       </div>
-      <IconButton icon={FolderOpen} label={t('library.open', { path: i.paths[0]! })} onClick={() => void api('app.reveal', { target: i.paths[0]! }).catch(fail)} />
+      <IconButton
+        icon={FolderOpen}
+        label={t('library.open', { path: path ?? i.title })}
+        onClick={() => void (path ? api('app.reveal', { target: path }) : api('app.open', { target: 'shell:RecycleBinFolder' })).catch(fail)}
+      />
     </li>
   )
 }

@@ -5,6 +5,7 @@ import { labeled, useI18n, type PlainKey } from '@/i18n'
 import { setConfig, useConfig } from '@/lib/app'
 import { byName, fold, num } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
+import { topHz } from '@/lib/monitor'
 import { persisted, useStore } from '@/lib/store'
 import { toast } from '@/lib/toast'
 import type { Config, Estimate, EstimateOptions, Genre, Quality, Resolution } from '@/types/ipc'
@@ -118,7 +119,8 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: boolean }) {
   // Installed card: the backend uses its real video memory.
   const q = useApi('estimate.table', { cpu, gpu: own ? null : gpu, resolution: p.resolution, quality: p.quality })
   const monitors = useApi('peripherals.monitors')
-  const hz = monitors.data?.find((m) => m.primary)?.current.hz ?? 0
+  const primary = monitors.data?.find((m) => m.primary)
+  const hz = primary ? topHz(primary) : 0
   const [online, setOnline] = useState<Online>({})
 
   const rows = useMemo(() => {

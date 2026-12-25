@@ -55,7 +55,7 @@ export function TabBar({ brand }: { brand: Brand | undefined }) {
           }
         }}
         style={{ maskImage: mask }}
-        className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
+        className="no-scrollbar flex min-w-0 items-center gap-0.5 overflow-x-auto"
       >
         {tabs.map(({ id }) => {
           const on = id === tab
@@ -79,8 +79,13 @@ export function TabBar({ brand }: { brand: Brand | undefined }) {
         })}
       </div>
       {brand && (
-        <span data-tip={`${brand.display} (${brand.version}, ${brand.channel})`} className="num shrink-0 text-[13px] text-mute">
-          {brand.display.replace(/^alkaline /, '')}
+        // The tabs come first: without room for both, the codename falls to a second line, which stays hidden.
+        <span
+          data-tip={`${brand.display} (${brand.version}, ${brand.channel})`}
+          className="num flex h-5 min-w-12 flex-[1_1_3rem] flex-wrap justify-end overflow-hidden text-[13px] leading-5 whitespace-pre text-mute"
+        >
+          <span>{brand.short}</span>
+          <span> — {brand.codename}</span>
         </span>
       )}
     </div>

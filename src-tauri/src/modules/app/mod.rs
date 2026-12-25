@@ -174,6 +174,7 @@ fn is_safe_target(t: &str) -> bool {
         "joy.cpl",
         "ncpa.cpl",
         "SystemPropertiesProtection.exe",
+        "shell:RecycleBinFolder",
     ];
     let clean = !t.chars().any(|c| c.is_control() || matches!(c, '"' | '\'' | '<' | '>' | '|' | '^' | '`'));
     clean

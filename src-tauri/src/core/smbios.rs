@@ -3,6 +3,7 @@
 use super::win::read_pod;
 use crate::i18n::{Key, Text};
 use serde::Serialize;
+use std::collections::BTreeMap;
 use windows::Win32::System::SystemInformation::{GetSystemFirmwareTable, RSMB};
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -46,7 +47,12 @@ pub struct Dimm {
     pub part: Option<String>,
     pub serial: Option<String>,
     pub rank: Option<u8>,
-    pub channel: Option<char>,
+    /// Memory controller and letter of the channel. Several BIOSes start again from A on each controller.
+    #[serde(skip)]
+    pub channel: Option<(u8, char)>,
+    /// Data width, in bits: 64 on a module, 16 or 32 on the chips soldered to the motherboard.
+    #[serde(skip)]
+    pub width: Option<u16>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
@@ -252,6 +258,7 @@ fn dimm(t: &Table) -> Dimm {
         part: t.text(0x1A),
         serial: t.text(0x18).filter(|s| s.chars().any(|c| c != '0')),
         rank: t.u8(0x1B).map(|v| v & 0xF).filter(|v| *v > 0),
+        width: t.u16(0x0A).filter(|v| (1..=128).contains(v)),
         size,
         slot,
         bank,
@@ -294,8 +301,9 @@ fn maker(m: &str) -> String {
     }
 }
 
-/// Finds the channel from names such as "ChannelA-DIMM0", "DIMM_B2" or "P0 CHANNEL B".
-fn channel_of(slot: &str, bank: &str) -> Option<char> {
+/// Finds the controller and the channel from names such as "ChannelA-DIMM0", "DIMM_B2", "P0 CHANNEL B" or
+/// "Controller1-ChannelA-DIMM0". Without a number before the channel, the controller is 0.
+fn channel_of(slot: &str, bank: &str) -> Option<(u8, char)> {
     for s in [slot, bank] {
         let u = s.to_uppercase();
         for key in ["CHANNEL", "CHAN", "DIMM"] {
@@ -305,7 +313,9 @@ fn channel_of(slot: &str, bank: &str) -> Option<char> {
                 let mut c = rest.chars();
                 if let (Some(ch @ 'A'..='H'), next) = (c.next(), c.next()) {
                     if next.is_none_or(|n| !n.is_ascii_alphabetic()) {
-                        return Some(ch);
+                        let before = u[..from + i].trim_end_matches([' ', '_', '-']);
+                        let digits = before.len() - before.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+                        return Some((before[before.len() - digits..].parse().unwrap_or(0), ch));
                     }
                 }
                 from += i + key.len();
@@ -361,28 +371,44 @@ pub enum RamMode {
 }
 
 impl Smbios {
+    /// Memory modules, without the empty slots.
+    pub fn sticks(&self) -> impl Iterator<Item = &Dimm> {
+        self.memory.iter().filter(|m| m.size.is_some())
+    }
+
+    /// Low-power memory: always soldered next to the CPU, at the speed chosen by the maker of the PC.
+    pub fn ram_is_low_power(&self) -> bool {
+        self.sticks().find_map(|m| m.kind).is_some_and(|k| k.starts_with("LP"))
+    }
+
     pub fn ram_mode(&self) -> Option<RamMode> {
         let (current, rated) = self.ram_speed()?;
+        if self.ram_is_low_power() {
+            return Some(RamMode::Rated);
+        }
         if (current as f64) < rated as f64 * 0.97 {
             return Some(RamMode::Base);
         }
-        let sticks = || self.memory.iter().filter(|m| m.size.is_some());
         // Fastest standard speed (JEDEC) and standard voltage of each generation.
-        let (speed, volts) = match sticks().find_map(|m| m.kind) {
+        let (speed, volts) = match self.sticks().find_map(|m| m.kind) {
             Some("DDR3") => (2133, 1.5),
             Some("DDR4") => (3200, 1.2),
             Some("DDR5") => (6400, 1.1),
             _ => return Some(RamMode::Rated),
         };
-        let raised = sticks().filter_map(|m| m.voltage).any(|v| v > volts + 0.04);
+        let raised = self.sticks().filter_map(|m| m.voltage).any(|v| v > volts + 0.04);
         Some(if current > speed || raised { RamMode::Profile } else { RamMode::Rated })
     }
 
-    /// Only reported when every module has its channel identified by the name of the slot.
+    /// Channels of 64 bits in use, as in the specifications of the CPU. The soldered chips have narrower ones, which
+    /// count by their width. Only reported when every module has its channel identified by the name of the slot.
     pub fn ram_channels(&self) -> Option<u32> {
-        let sticks = || self.memory.iter().filter(|m| m.size.is_some());
-        let known: std::collections::BTreeSet<char> = sticks().filter_map(|m| m.channel).collect();
-        (!known.is_empty() && sticks().all(|m| m.channel.is_some())).then_some(known.len() as u32)
+        let mut widths = BTreeMap::new();
+        for m in self.sticks() {
+            widths.insert(m.channel?, m.width.or((!self.ram_is_low_power()).then_some(64))?);
+        }
+        let bits: u32 = widths.values().map(|w| u32::from(*w)).sum();
+        (bits > 0).then(|| bits.div_ceil(64))
     }
 
     /// "2×8 GB DDR4 · 3200 MT/s", as in the card of the Overview.
@@ -390,7 +416,7 @@ impl Smbios {
         let mut sizes: Vec<u64> = self.memory.iter().filter_map(|m| m.size).map(|b| b >> 30).collect();
         let kind = self.memory.iter().find_map(|m| m.kind);
         // The chips soldered to the motherboard show up as many small modules that nobody can count or replace.
-        if kind.is_some_and(|k| k.starts_with("LP")) {
+        if self.ram_is_low_power() {
             sizes = vec![sizes.iter().sum()];
         }
         sizes.sort_by(|a, b| b.cmp(a));
@@ -406,10 +432,9 @@ impl Smbios {
     /// `(in use, nominal)` in MT/s. The nominal one is the higher of what the BIOS reports and what the kit's part
     /// number advertises.
     pub fn ram_speed(&self) -> Option<(u32, u32)> {
-        let sticks = || self.memory.iter().filter(|m| m.size.is_some());
-        let nominal = sticks().filter_map(|m| m.speed).max();
-        let kit = sticks().filter_map(|m| m.part.as_deref().and_then(rated_from_part)).min();
-        let cur = sticks().filter_map(|m| m.configured).min()?;
+        let nominal = self.sticks().filter_map(|m| m.speed).max();
+        let kit = self.sticks().filter_map(|m| m.part.as_deref().and_then(rated_from_part)).min();
+        let cur = self.sticks().filter_map(|m| m.configured).min()?;
         let rated = nominal.max(kit)?;
         // Old BIOSes report the clock (MHz) instead of the rate (MT/s), which is twice as much.
         let cur = if cur * 2 == rated || cur * 2 + 1 == rated { cur * 2 } else { cur };
@@ -540,9 +565,9 @@ pub(crate) mod tests {
         assert_eq!((m.kind, m.speed, m.configured), (Some("DDR4"), Some(3200), Some(2933)));
         assert_eq!(m.voltage, Some(1.2));
         assert_eq!(m.manufacturer.as_deref(), Some("Samsung"));
-        assert_eq!(m.channel, Some('A'));
+        assert_eq!(m.channel, Some((0, 'A')));
         assert_eq!(s.memory[1].size, None);
-        assert_eq!(s.memory[1].channel, Some('B'));
+        assert_eq!(s.memory[1].channel, Some((0, 'B')));
     }
 
     #[test]
@@ -594,7 +619,38 @@ pub(crate) mod tests {
         assert_eq!(mode("DDR5", 6000, 6000, 1.35, "F5-6000J3038F16G"), Some(RamMode::Profile));
         assert_eq!(mode("DDR5", 5600, 5600, 1.1, ""), Some(RamMode::Rated));
         assert_eq!(mode("LPDDR5", 6400, 6400, 0.5, ""), Some(RamMode::Rated));
+        // The maker chose the speed of the soldered chips, and nobody can turn a profile on.
+        assert_eq!(mode("LPDDR5", 6400, 5200, 0.5, ""), Some(RamMode::Rated));
         assert_eq!(Smbios::default().ram_mode(), None);
+    }
+
+    /// Names published by the BIOS of real PCs, with the data width of each device in bits.
+    #[test]
+    fn channels_are_counted_like_the_maker_of_the_cpu_does() {
+        let count = |kind, bits: u16, names: &[(&str, &str)]| {
+            let memory = names.iter().map(|(slot, bank)| Dimm {
+                size: Some(8 << 30),
+                kind: Some(kind),
+                width: Some(bits),
+                channel: channel_of(slot, bank),
+                ..Default::default()
+            });
+            Smbios { memory: memory.collect(), ..Default::default() }.ram_channels()
+        };
+        // Intel since Tiger Lake: each controller calls its first channel A.
+        let two = [("Controller0-ChannelA-DIMM0", "BANK 0"), ("Controller1-ChannelA-DIMM0", "BANK 0")];
+        assert_eq!(count("DDR5", 64, &two), Some(2));
+        assert_eq!(count("DDR4", 64, &two[..1]), Some(1));
+        assert_eq!(count("DDR5", 64, &[("DIMM 1", "P0 CHANNEL A"), ("DIMM 1", "P0 CHANNEL B")]), Some(2));
+        assert_eq!(count("DDR4", 64, &[("DIMM_A1", ""), ("DIMM_A2", "")]), Some(1));
+        assert_eq!(count("DDR4", 64, &[("DIMM A", ""), ("DIMM B", "")]), Some(2));
+        assert_eq!(count("DDR4", 64, &[("DIMM_A1", ""), ("Slot 2", "")]), None);
+        // Soldered chips: 8 of 16 bits are the two channels of 64 bits of the CPU.
+        let chips: Vec<String> =
+            (0..2).flat_map(|c| ['A', 'B', 'C', 'D'].map(|l| format!("Controller{c}-Channel{l}"))).collect();
+        let chips: Vec<(&str, &str)> = chips.iter().map(|n| (n.as_str(), "")).collect();
+        assert_eq!(count("LPDDR5", 16, &chips), Some(2));
+        assert_eq!(count("LPDDR5", 16, &chips[..4]), Some(1));
     }
 
     #[test]

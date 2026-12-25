@@ -1,12 +1,16 @@
 //! CPU: load per core, effective clock, power draw (RAPL through Energy Meter) and ACPI thermal zones.
 
 use super::Limit;
-use crate::core::pdh::{Counter, Query};
+use crate::core::pdh::{Counter, Query, Scratch};
 use crate::core::reg::{self, Hive};
 use crate::core::value::{SensorValue, WARMING_UP};
 use crate::i18n::{msg, Text};
 use serde::Serialize;
-use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessorPerformanceInformation};
+use windows::Wdk::System::SystemInformation::{
+    NtQuerySystemInformation, SystemProcessorPerformanceInformation, SYSTEM_INFORMATION_CLASS,
+};
+use windows::Win32::Foundation::NTSTATUS;
+use windows::Win32::System::Threading::GetActiveProcessorGroupCount;
 use windows::Win32::System::WindowsProgramming::SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION as Perf;
 
 const CPU_KEY: &str = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0";
@@ -68,31 +72,54 @@ pub struct Times {
     pub isr: i64,
 }
 
-pub fn read_times() -> Vec<Times> {
-    let mut buf = vec![Perf::default(); 256];
-    let mut len = 0u32;
-    let size = std::mem::size_of::<Perf>();
+windows::core::link!("ntdll.dll" "system" fn NtQuerySystemInformationEx(
+    class: SYSTEM_INFORMATION_CLASS,
+    input: *const u16,
+    input_size: u32,
+    output: *mut Perf,
+    size: u32,
+    used: *mut u32
+) -> NTSTATUS);
+
+/// Windows splits more than 64 logical processors into groups.
+fn groups() -> u16 {
+    unsafe { GetActiveProcessorGroupCount() }
+}
+
+/// Adds the processors of a group to `out`. Without `group`, it's the one of this thread, the only one on most PCs.
+fn read_group(group: Option<u16>, raw: &mut Vec<Perf>, out: &mut Vec<Times>) -> bool {
+    let one = std::mem::size_of::<Perf>();
+    raw.resize(64, Perf::default());
+    let (to, size, mut used) = (raw.as_mut_ptr(), (raw.len() * one) as u32, 0u32);
+    let class = SystemProcessorPerformanceInformation;
     let st = unsafe {
-        NtQuerySystemInformation(
-            SystemProcessorPerformanceInformation,
-            buf.as_mut_ptr() as *mut _,
-            (buf.len() * size) as u32,
-            &mut len,
-        )
+        match group {
+            Some(g) => NtQuerySystemInformationEx(class, &g, 2, to, size, &mut used),
+            None => NtQuerySystemInformation(class, to as *mut _, size, &mut used),
+        }
     };
     if st.is_err() {
-        return vec![];
+        return false;
     }
-    buf.truncate(len as usize / size);
-    buf.iter()
-        .map(|p| Times {
-            idle: p.IdleTime,
-            kernel: p.KernelTime,
-            user: p.UserTime,
-            dpc: p.Reserved1[0],
-            isr: p.Reserved1[1],
-        })
-        .collect()
+    out.extend(raw.iter().take(used as usize / one).map(|p| Times {
+        idle: p.IdleTime,
+        kernel: p.KernelTime,
+        user: p.UserTime,
+        dpc: p.Reserved1[0],
+        isr: p.Reserved1[1],
+    }));
+    true
+}
+
+/// What each logical processor has done since Windows started. `raw` is only memory to be used again.
+fn read_times(raw: &mut Vec<Perf>, out: &mut Vec<Times>) {
+    out.clear();
+    let n = groups();
+    if n > 1 && (0..n).all(|g| read_group(Some(g), raw, out)) {
+        return;
+    }
+    out.clear();
+    read_group(None, raw, out);
 }
 
 /// (load %, DPC %, ISR %) between two readings of the same core.
@@ -109,11 +136,52 @@ pub struct CpuSampler {
     pub name: String,
     base_mhz: f64,
     prev: Vec<Times>,
+    now: Vec<Times>,
+    raw: Vec<Perf>,
     pdh: Option<Query>,
     perf: Option<Counter>,
     limit: Option<Counter>,
     energy: Option<Counter>,
     zones: Option<Counter>,
+    scratch: Scratch,
+    /// (group, core) and % of the base clock.
+    clocks: Vec<((u32, u32), f64)>,
+    /// Energy meters of Windows, in watts.
+    pub rails: Named,
+    /// ACPI zones, in °C. They are places on the motherboard, some with a fixed value, so they never stand in for the CPU
+    /// temperature.
+    pub thermal: Named,
+}
+
+/// Names with a value, in the memory of the last reading.
+#[derive(Default)]
+pub struct Named {
+    list: Vec<(String, f64)>,
+    used: usize,
+}
+
+impl Named {
+    fn clear(&mut self) {
+        self.used = 0;
+    }
+
+    fn put(&mut self, name: &str, v: f64) {
+        match self.list.get_mut(self.used) {
+            Some(x) => {
+                if x.0 != name {
+                    x.0.clear();
+                    x.0.push_str(name);
+                }
+                x.1 = v;
+            }
+            None => self.list.push((name.to_string(), v)),
+        }
+        self.used += 1;
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&str, f64)> {
+        self.list[..self.used].iter().map(|(n, v)| (n.as_str(), *v))
+    }
 }
 
 impl Default for CpuSampler {
@@ -126,31 +194,45 @@ impl CpuSampler {
     pub fn new() -> Self {
         let mut pdh = Query::new();
         let mut add = |p: &str| pdh.as_mut().and_then(|q| q.add(p));
+        let (mut raw, mut prev) = (vec![], vec![]);
+        read_times(&mut raw, &mut prev);
         Self {
             name: cpu_name(),
             base_mhz: reg::read_u32(Hive::Hklm, CPU_KEY, "~MHz").unwrap_or(0) as f64,
-            prev: read_times(),
+            prev,
+            now: vec![],
+            raw,
             perf: add(r"\Processor Information(*)\% Processor Performance"),
             limit: add(r"\Processor Information(_Total)\% Performance Limit"),
             energy: add(r"\Energy Meter(*)\Power"),
             zones: add(r"\Thermal Zone Information(*)\High Precision Temperature"),
             pdh,
+            scratch: Scratch::default(),
+            clocks: vec![],
+            rails: Named::default(),
+            thermal: Named::default(),
         }
     }
 
     pub fn sample(&mut self) -> CpuLive {
         let mut c = CpuLive { name: self.name.clone(), ..Default::default() };
-        let now = read_times();
-        if now.len() == self.prev.len() && !now.is_empty() {
-            let u: Vec<_> = self.prev.iter().zip(&now).map(|(a, b)| usage(a, b)).collect();
-            let n = u.len() as f64;
-            c.load = SensorValue::of(u.iter().map(|x| x.0).sum::<f64>() / n);
-            c.dpc = (u.iter().map(|x| x.1).sum::<f64>() / n) as f32;
-            c.isr = (u.iter().map(|x| x.2).sum::<f64>() / n) as f32;
-            c.cores = u.iter().map(|x| x.0 as f32).collect();
+        read_times(&mut self.raw, &mut self.now);
+        if self.now.len() == self.prev.len() && !self.now.is_empty() {
+            let n = self.now.len() as f64;
+            let (mut load, mut dpc, mut isr) = (0.0, 0.0, 0.0);
+            c.cores.reserve_exact(self.now.len());
+            for (a, b) in self.prev.iter().zip(&self.now) {
+                let u = usage(a, b);
+                (load, dpc, isr) = (load + u.0, dpc + u.1, isr + u.2);
+                c.cores.push(u.0 as f32);
+            }
+            c.load = SensorValue::of(load / n);
+            (c.dpc, c.isr) = ((dpc / n) as f32, (isr / n) as f32);
             c.top_core = c.cores.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map(|x| x.0).unwrap_or(0);
         }
-        self.prev = now;
+        std::mem::swap(&mut self.prev, &mut self.now);
+        self.rails.clear();
+        self.thermal.clear();
 
         let Some(q) = self.pdh.as_mut() else {
             let e = SensorValue::unavailable(msg::cpu_no_counters());
@@ -162,17 +244,29 @@ impl CpuSampler {
         if !q.collect() {
             return c;
         }
-        let perf = core_values(&q.array(self.perf));
-        if perf.is_empty() || self.base_mhz <= 0.0 {
+        self.clocks.clear();
+        q.each(self.perf, &mut self.scratch, |n, v| self.clocks.extend(core_of(n).map(|c| (c, v))));
+        self.clocks.sort_unstable_by_key(|x| x.0);
+        if self.clocks.is_empty() || self.base_mhz <= 0.0 {
             c.clock_mhz = SensorValue::unavailable(msg::cpu_no_clock());
             c.clock_avg_mhz = c.clock_mhz.clone();
         } else {
-            let mhz: Vec<f64> = perf.iter().map(|p| p / 100.0 * self.base_mhz).collect();
-            c.clock_mhz = SensorValue::of(mhz.iter().copied().fold(0.0, f64::max));
-            c.clock_avg_mhz = SensorValue::of(mhz.iter().sum::<f64>() / mhz.len() as f64);
-            c.core_clocks = mhz.iter().map(|v| *v as f32).collect();
+            let mhz = || self.clocks.iter().map(|(_, p)| p / 100.0 * self.base_mhz);
+            c.clock_mhz = SensorValue::of(mhz().fold(0.0, f64::max));
+            c.clock_avg_mhz = SensorValue::of(mhz().sum::<f64>() / self.clocks.len() as f64);
+            c.core_clocks = mhz().map(|v| v as f32).collect();
         }
-        c.power_w = match package_power(&q.array(self.energy)) {
+        q.each(self.energy, &mut self.scratch, |n, mw| {
+            if n != "_Total" {
+                self.rails.put(n, mw / 1000.0);
+            }
+        });
+        q.each(self.zones, &mut self.scratch, |n, v| {
+            if let Some(v) = zone_celsius(v) {
+                self.thermal.put(n, v);
+            }
+        });
+        c.power_w = match package_power(self.rails.iter()) {
             Some(w) => SensorValue::of(w),
             None => SensorValue::unavailable(msg::cpu_no_power()),
         };
@@ -184,29 +278,6 @@ impl CpuSampler {
             c.limits.push(Limit::Policy);
         }
         c
-    }
-
-    /// Energy meters of Windows: `(name, watts)`.
-    pub fn energy_rails(&self) -> Vec<(String, f64)> {
-        self.pdh
-            .as_ref()
-            .map(|q| {
-                q.array(self.energy)
-                    .into_iter()
-                    .filter(|(n, _)| n != "_Total")
-                    .map(|(n, mw)| (n, mw / 1000.0))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// ACPI zones: `(name, °C)`. They are places on the motherboard, some with a fixed value, so they never stand in for
-    /// the CPU temperature.
-    pub fn thermal_zones(&self) -> Vec<(String, f64)> {
-        self.pdh
-            .as_ref()
-            .map(|q| q.array(self.zones).into_iter().filter_map(|(n, v)| zone_celsius(v).map(|c| (n, c))).collect())
-            .unwrap_or_default()
     }
 }
 
@@ -239,24 +310,17 @@ pub fn clean_cpu_name(raw: &str) -> String {
     }
 }
 
-/// Drops the totals ("0,_Total", "_Total") and sorts by group and core.
-fn core_values(items: &[(String, f64)]) -> Vec<f64> {
-    let mut v: Vec<((u32, u32), f64)> = items
-        .iter()
-        .filter_map(|(n, x)| {
-            let (g, c) = n.split_once(',')?;
-            Some(((g.trim().parse().ok()?, c.trim().parse().ok()?), *x))
-        })
-        .collect();
-    v.sort_by_key(|x| x.0);
-    v.into_iter().map(|x| x.1).collect()
+/// "0,3" → group 0, core 3. The totals ("0,_Total", "_Total") aren't cores.
+fn core_of(name: &str) -> Option<(u32, u32)> {
+    let (g, c) = name.split_once(',')?;
+    Some((g.trim().parse().ok()?, c.trim().parse().ok()?))
 }
 
-/// Adds up the RAPL packages ("RAPL_Package0_PKG"). The counter comes in milliwatts.
-fn package_power(items: &[(String, f64)]) -> Option<f64> {
-    let pkg: Vec<f64> =
-        items.iter().filter(|(n, v)| n.to_uppercase().ends_with("_PKG") && *v > 0.0).map(|x| x.1).collect();
-    (!pkg.is_empty()).then(|| pkg.iter().sum::<f64>() / 1000.0)
+/// Adds up the RAPL packages ("RAPL_Package0_PKG"), in watts.
+fn package_power<'a>(rails: impl Iterator<Item = (&'a str, f64)>) -> Option<f64> {
+    let is_package =
+        |n: &str| n.len() >= 4 && n.is_char_boundary(n.len() - 4) && n[n.len() - 4..].eq_ignore_ascii_case("_PKG");
+    rails.filter(|(n, v)| is_package(n) && *v > 0.0).map(|x| x.1).reduce(|a, b| a + b)
 }
 
 /// Tenths of a kelvin → °C, dropping zones without a real reading.
@@ -287,13 +351,24 @@ mod tests {
 
     #[test]
     fn pdh_instances() {
-        let v = [("0,1", 90.0), ("0,_Total", 5.0), ("_Total", 5.0), ("0,0", 120.0), ("0,10", 70.0)]
-            .map(|(n, x)| (n.to_string(), x));
-        assert_eq!(core_values(&v), vec![120.0, 90.0, 70.0]);
-        let e = [("RAPL_Package0_PKG", 45_000.0), ("RAPL_Package0_PP0", 30_000.0), ("_Total", 75_000.0)]
-            .map(|(n, x)| (n.to_string(), x));
-        assert_eq!(package_power(&e), Some(45.0));
-        assert_eq!(package_power(&[]), None);
+        assert_eq!(["0,1", "1, 10", "0,_Total", "_Total"].map(core_of), [Some((0, 1)), Some((1, 10)), None, None]);
+        let e = [("RAPL_Package0_PKG", 45.0), ("rapl_package1_pkg", 5.0), ("RAPL_Package0_PP0", 30.0), ("é", 9.0)];
+        assert_eq!(package_power(e.into_iter()), Some(50.0));
+        assert_eq!(package_power([("RAPL_Package0_PKG", 0.0)].into_iter()), None);
+    }
+
+    #[test]
+    fn names_take_the_memory_of_the_last_reading() {
+        let mut n = Named::default();
+        for (a, b) in [("PKG", "PP0"), ("PKG", "PP0"), ("DRAM", "PKG")] {
+            n.clear();
+            n.put(a, 1.0);
+            n.put(b, 2.0);
+            assert_eq!(n.iter().collect::<Vec<_>>(), [(a, 1.0), (b, 2.0)]);
+        }
+        n.clear();
+        n.put("PKG", 3.0);
+        assert_eq!(n.iter().collect::<Vec<_>>(), [("PKG", 3.0)]);
     }
 
     #[test]
@@ -304,6 +379,29 @@ mod tests {
 
     #[test]
     fn real_reading_of_times() {
-        assert!(!read_times().is_empty());
+        let mut t = vec![Times::default(); 3];
+        read_times(&mut vec![], &mut t);
+        let (n, room) = (t.len(), t.capacity());
+        assert!(n > 0);
+        read_times(&mut vec![], &mut t);
+        assert_eq!((t.len(), t.capacity()), (n, room), "the second reading uses the memory of the first");
+    }
+
+    /// Windows splits more than 64 logical processors into groups, and the ordinary question only tells about one.
+    #[test]
+    fn each_group_of_processors_is_read() {
+        let mut all = vec![];
+        read_times(&mut vec![], &mut all);
+        let mut sum = 0;
+        for g in 0..groups() {
+            let mut one = vec![];
+            // Wine doesn't know this question.
+            if !read_group(Some(g), &mut vec![], &mut one) {
+                return;
+            }
+            sum += one.len();
+        }
+        assert_eq!(sum, all.len());
+        assert!(!read_group(Some(groups()), &mut vec![], &mut vec![]), "a group that doesn't exist");
     }
 }

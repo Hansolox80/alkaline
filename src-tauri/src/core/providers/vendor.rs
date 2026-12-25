@@ -7,11 +7,11 @@ use super::{HardwareSensorProvider, Kind, ProviderState, ProviderStatus, Reading
 use crate::core::error::{ApiError, Res};
 use crate::core::value::SensorValue;
 use crate::core::wmi::{Arg, RowExt, Wmi};
-use crate::i18n::{msg, Text};
+use crate::i18n::{msg, Key, Text};
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const NS: &str = r"ROOT\WMI";
 const CLASS: &str = "AWCCWmiMethodFunction";
@@ -130,6 +130,29 @@ fn read(wmi: &Wmi, l: &Layout) -> Vec<Reading> {
     out
 }
 
+/// Pauses between the attempts while Windows doesn't answer, as it may happen right after signing in.
+const AGAIN: [Duration; 3] = [Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(45)];
+
+/// Asks again only when no answer came: "it doesn't exist" is final.
+fn insist<T>(pauses: &[Duration], stop: &AtomicBool, mut ask: impl FnMut() -> Res<T>) -> Res<T> {
+    for p in pauses {
+        let r = ask();
+        if !r.as_ref().is_err_and(|e| e.message.is(Key::wmi_timeout)) || !nap(*p, stop) {
+            return r;
+        }
+    }
+    ask()
+}
+
+/// `false` = the app is closing.
+fn nap(pause: Duration, stop: &AtomicBool) -> bool {
+    let until = Instant::now() + pause;
+    while Instant::now() < until && !stop.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    !stop.load(Ordering::Relaxed)
+}
+
 /// Zeroes the boost of every fan, leaving only the firmware's curve. It doesn't depend on the provider being active.
 pub fn release_boost(wmi: &Wmi) -> Res<()> {
     let l = discover(wmi)?;
@@ -155,7 +178,7 @@ impl Vendor {
         let (shared, stop, layout, interval) =
             (v.shared.clone(), v.stop.clone(), v.layout.clone(), v.interval_ms.clone());
         let _ = std::thread::Builder::new().name("vendor".into()).spawn(move || {
-            let l = match discover(&wmi) {
+            let l = match insist(&AGAIN, &stop, || discover(&wmi)) {
                 Ok(l) => l,
                 Err(_) => {
                     shared.lock().state = Some(ProviderState::NotPresent);
@@ -167,10 +190,7 @@ impl Vendor {
             while !stop.load(Ordering::Relaxed) {
                 let r = read(&wmi, &l);
                 shared.lock().readings = r;
-                let until = std::time::Instant::now() + Duration::from_millis(interval.load(Ordering::Relaxed));
-                while std::time::Instant::now() < until && !stop.load(Ordering::Relaxed) {
-                    std::thread::sleep(Duration::from_millis(100));
-                }
+                nap(Duration::from_millis(interval.load(Ordering::Relaxed)), &stop);
             }
         });
         v
@@ -246,6 +266,25 @@ impl HardwareSensorProvider for Vendor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Right after signing in, WMI may take longer than usual. That used to turn the sensors off until the app was opened again.
+    #[test]
+    fn a_slow_windows_is_asked_again() {
+        let stop = AtomicBool::new(false);
+        let no = [Duration::ZERO; 3];
+        let ask = |answers: &mut Vec<Res<u8>>| {
+            let r = insist(&no, &stop, || answers.pop().unwrap());
+            (r.ok(), answers.len())
+        };
+        let slow = || Err(ApiError::new(msg::wmi_timeout()));
+        let absent = || Err(ApiError::unsupported(msg::vendor_no_interface()));
+        assert_eq!(ask(&mut vec![Ok(7), slow(), slow()]), (Some(7), 0));
+        // Another brand: there is nothing to wait for.
+        assert_eq!(ask(&mut vec![Ok(7), absent()]), (None, 1));
+        assert_eq!(ask(&mut vec![Ok(7), slow(), slow(), slow(), slow()]), (None, 1));
+        stop.store(true, Ordering::Relaxed);
+        assert_eq!(ask(&mut vec![Ok(7), slow()]), (None, 1));
+    }
 
     #[test]
     fn packs_the_arguments() {

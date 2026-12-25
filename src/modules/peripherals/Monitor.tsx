@@ -3,9 +3,9 @@ import { useState } from 'react'
 import { Badge, Button, Card, KV, Note, Page, Resolve, type BadgeTone } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { openExternal } from '@/lib/app'
-import { hertz } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { openLab } from '@/lib/lab'
+import { canGoFaster, refreshRate } from '@/lib/monitor'
 import { toast } from '@/lib/toast'
 import type { Monitor } from '@/types/ipc'
 
@@ -60,7 +60,7 @@ export default function MonitorPage() {
 function Item({ m, onChange }: { m: Monitor; onChange: () => Promise<void> }) {
   const { t } = useI18n()
   const [busy, setBusy] = useState(false)
-  const slow = m.current.hz + 1 < m.maxHz
+  const slow = canGoFaster(m)
   const native = m.native && (m.native[0] !== m.current.width || m.native[1] !== m.current.height)
   const fix = async () => {
     setBusy(true)
@@ -106,7 +106,7 @@ function Item({ m, onChange }: { m: Monitor; onChange: () => Promise<void> }) {
         cols={2}
         rows={[
           [t('system.resolution'), `${m.current.width} × ${m.current.height}${native ? t('monitor.belowNative') : ''}`],
-          [t('monitor.rate'), hertz(m.current.hz)],
+          [t('monitor.rate'), refreshRate(m)],
           [t('monitor.native'), m.native ? `${m.native[0]} × ${m.native[1]}` : t('monitor.resUnknown')],
           [t('monitor.rates'), m.rates.length ? `${m.rates.join(', ')} Hz` : t('monitor.ratesUnknown')],
         ]}

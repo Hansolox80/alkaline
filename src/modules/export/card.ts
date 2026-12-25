@@ -1,5 +1,6 @@
 import { t } from '@/i18n'
-import { hertz, mem, num } from '@/lib/format'
+import { mem, num } from '@/lib/format'
+import { refreshRate } from '@/lib/monitor'
 import { TONES, type PosterContent } from '@/lib/poster'
 import { scoreLabel } from '@/modules/overview/audit'
 import { busLabel } from '@/modules/system/System'
@@ -31,7 +32,7 @@ export function cardOf(r: Report): PosterContent {
       main?.disk.model ?? none,
       main ? [busLabel(main.disk), main.smart.lifePct.state === 'available' && t('disks.lifeLabel', { p: num(main.smart.lifePct.value) }), disks.length > 1 && `+${disks.length - 1}`].filter(Boolean).join(' · ') : '',
     ],
-    ['Monitor', screen ? t('export.screenLine', { w: screen.current.width, h: screen.current.height, hz: hertz(screen.current.hz) }) : none, screen?.name ?? ''],
+    ['Monitor', screen ? t('export.screenLine', { w: screen.current.width, h: screen.current.height, hz: refreshRate(screen) }) : none, screen?.name ?? ''],
   ]
 
   return {

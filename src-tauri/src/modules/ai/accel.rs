@@ -94,7 +94,7 @@ fn needs(vendor: Vendor, version: Option<&str>, turing: bool, vulkan: Option<&st
 pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     let h = hardware::read(ctx);
     let vulkan = h.vulkan.clone();
-    let hub = ctx.hub.gpus.lock();
+    let hub = ctx.hub.cards();
     let nvidia: Vec<_> = hub.adapters.iter().filter(|a| a.vendor == Vendor::Nvidia).collect();
     let asleep = !nvidia.is_empty() && nvidia.iter().all(|a| GpuHub::is_asleep(a));
     let version = hub.nvml.as_ref().filter(|_| !asleep).and_then(|n| n.cuda_version());

@@ -49,6 +49,12 @@ impl Drop for Handle {
     }
 }
 
+/// Runs what a callback of Windows needs. A panic can't cross Windows' own code: it would end the whole app. The failure
+/// goes to the log, and only this call is lost.
+pub fn guarded(f: impl FnOnce()) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+}
+
 /// Fills the buffer with bytes from the cryptographic generator of Windows.
 pub fn random(buf: &mut [u8]) -> Res<()> {
     unsafe { BCryptGenRandom(None, buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok()?;

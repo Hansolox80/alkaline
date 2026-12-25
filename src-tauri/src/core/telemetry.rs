@@ -14,7 +14,7 @@ use super::value::{SensorValue, WARMING_UP};
 use super::win::{self, now_ms};
 use super::wmi::Wmi;
 use crate::i18n::{msg, Text};
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Mutex, MutexGuard, RwLock};
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -293,6 +293,13 @@ impl Hub {
         }
     }
 
+    /// The graphics cards with the library of their maker, if they are awake.
+    pub fn cards(&self) -> MutexGuard<'_, GpuHub> {
+        let mut g = self.gpus.lock();
+        g.load();
+        g
+    }
+
     pub fn latest(&self) -> Arc<Snapshot> {
         self.latest.read().clone()
     }
@@ -366,7 +373,7 @@ impl Hub {
             state: ProviderState::Active,
             detail: msg::provider_windows_detail(),
         }];
-        v.extend(self.gpus.lock().statuses());
+        v.extend(self.cards().statuses());
         v.push(self.vendor.lock().status());
         v.push(self.sidecar.lock().status());
         v
@@ -643,10 +650,10 @@ fn native_rows(s: &Snapshot, cpu: &CpuSampler, bats: &[Battery]) -> Vec<Reading>
             W,
         ));
     }
-    for (n, w) in cpu.energy_rails() {
-        v.push(Reading::new(format!("cpu/rail/{n}"), hw, rail_name(&n), Kind::Power, rail_power(&n, w), W));
+    for (n, w) in cpu.rails.iter() {
+        v.push(Reading::new(format!("cpu/rail/{n}"), hw, rail_name(n), Kind::Power, rail_power(n, w), W));
     }
-    for (n, t) in cpu.thermal_zones() {
+    for (n, t) in cpu.thermal.iter() {
         let short = n.trim_start_matches(r"\_TZ.").to_string();
         v.push(Reading::new(
             format!("acpi/{short}"),

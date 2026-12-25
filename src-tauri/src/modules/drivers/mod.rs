@@ -168,10 +168,12 @@ pub fn outdated(ctx: &Ctx) -> Vec<(String, String, String)> {
     old.filter_map(|g| Some((g.name, g.version?, g.latest?.version))).collect()
 }
 
-/// Devices with errors, for the audit: `(name, created by a program)`.
-pub fn failing() -> Vec<(String, bool)> {
-    let bad = present().into_iter().filter(|d| d.2 != 22 && !problems::harmless(d.2));
-    bad.map(|(id, dev, _)| (name_of(dev), is_software(&id))).collect()
+/// Devices with errors, for the audit: `(name, created by a program)`. `None` when Windows doesn't list any device.
+pub fn failing() -> Option<Vec<(String, bool)>> {
+    let all = present();
+    let some = !all.is_empty();
+    let bad = all.into_iter().filter(|d| d.2 != 22 && !problems::harmless(d.2));
+    some.then(|| bad.map(|(id, dev, _)| (name_of(dev), is_software(&id))).collect())
 }
 
 /// Devices created by programs (virtual microphone, virtual monitor) aren't parts of the PC.

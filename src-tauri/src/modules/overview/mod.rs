@@ -2,11 +2,12 @@
 
 mod checks;
 
+use crate::core::sys::display;
+use crate::core::sys::power::{self, PROC_MAX_STATES, SUB_PROCESSOR};
 use crate::core::sys::tweaks::{records_background, Tweak};
-use crate::core::sys::{display, power};
 use crate::core::{rollback::Change, ApiError, Ctx, Res};
 use crate::i18n::{msg, Text};
-use crate::modules::{disks, drivers, gpu, system};
+use crate::modules::{disks, drivers, eco, gpu, system};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -129,7 +130,7 @@ fn run(ctx: &Arc<Ctx>) -> Audit {
     let mut f = vec![];
     f.extend(checks::events(&checks::recent_events()));
     f.extend(checks::ram(sm, notebook));
-    f.extend(checks::monitors(&display::monitors()));
+    f.extend(checks::monitors(&display::monitors(), notebook && ps.on_ac == Some(false)));
     f.extend(checks::pcie(&gpu::sheets(ctx, false), notebook));
     if let Ok(d) = disks::list(ctx, Default::default()) {
         f.extend(checks::volumes(&d.volumes));
@@ -140,10 +141,10 @@ fn run(ctx: &Arc<Ctx>) -> Audit {
         let on = if t == Tweak::DisableGameDvr { Ok(!records_background()) } else { t.is_on() };
         f.extend(checks::tweak(t, on));
     }
-    f.extend(checks::power_plan(&checks::PlanState::read(), notebook));
+    f.extend(checks::power_plan(&checks::PlanState::read(eco::is_on(ctx)), notebook));
     f.extend(checks::temperatures(&ctx.hub.history(), notebook));
     f.extend(checks::batteries(&ctx.hub.batteries()));
-    f.extend(checks::drivers(&drivers::failing(), &drivers::outdated(ctx)));
+    f.extend(checks::drivers(drivers::failing().as_deref(), &drivers::outdated(ctx)));
     f.extend(checks::ram_pressure(snap.ram.load, snap.ram.total));
     // Most serious first; the internal order of each level is kept.
     f.sort_by_key(|x| x.severity);
@@ -179,6 +180,15 @@ pub fn apply_fix(ctx: &Arc<Ctx>, module: &str, target: &str) -> Res<Fixed> {
             let id = ctx.rollback.apply(module, &title, Change::display(arg, mode)?)?;
             Fixed { changed: id.is_some() as usize, needs_reboot: false }
         }
+        "power" if arg == "cpu_max" => {
+            let plan = power::active()?;
+            let mut changed = 0;
+            for (setting, values) in at_full(|s| power::read_setting(&plan, SUB_PROCESSOR, s).ok()) {
+                let c = Change::power_setting(&plan, SUB_PROCESSOR, setting, values)?;
+                changed += ctx.rollback.apply(module, msg::audit_cpu_full(), c)?.is_some() as usize;
+            }
+            Fixed { changed, needs_reboot: false }
+        }
         "tweak" => {
             let t: Tweak = serde_json::from_value(arg.into()).map_err(|_| bad())?;
             if t.needs_admin() {
@@ -190,6 +200,12 @@ pub fn apply_fix(ctx: &Arc<Ctx>, module: &str, target: &str) -> Res<Fixed> {
     };
     *LAST.lock() = None;
     Ok(r)
+}
+
+/// What to write so that nothing in the plan holds the CPU back when plugged in: (setting, (plugged in, battery)). The
+/// value on battery stays as it is.
+fn at_full(read: impl Fn(&str) -> Option<(u32, u32)>) -> Vec<(&'static str, (u32, u32))> {
+    PROC_MAX_STATES.into_iter().filter_map(|s| read(s).filter(|v| v.0 < 100).map(|v| (s, (100, v.1)))).collect()
 }
 
 /// The next audit reads everything again.
@@ -207,6 +223,19 @@ mod tests {
         assert_eq!(score(&[f(Severity::Ok), f(Severity::Unknown)]), 100);
         assert_eq!(score(&[f(Severity::Critical), f(Severity::Warn), f(Severity::Info)]), 70);
         assert_eq!(score(&vec![f(Severity::Critical); 9]), 0);
+    }
+
+    #[test]
+    fn the_full_speed_only_touches_what_is_plugged_in() {
+        let [all, performance, third] = PROC_MAX_STATES;
+        let read = |s: &str| match s {
+            _ if s == all => Some((99, 60)),
+            _ if s == performance => Some((100, 80)),
+            _ => None,
+        };
+        assert_eq!(at_full(read), [(all, (100, 60))]);
+        assert_eq!(at_full(|s| (s == third).then_some((50, 50))), [(third, (100, 50))]);
+        assert!(at_full(|_| Some((100, 100))).is_empty());
     }
 
     #[test]

@@ -79,9 +79,15 @@ impl From<windows::core::Error> for ApiError {
     }
 }
 
+/// ERROR_ACCESS_DENIED and ERROR_ELEVATION_REQUIRED. A network port that Windows reserved for itself also comes as
+/// "permission denied", and Administrator doesn't change that.
+fn elevation_helps(e: &std::io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(5 | 740))
+}
+
 impl From<std::io::Error> for ApiError {
     fn from(e: std::io::Error) -> Self {
-        let code = if e.kind() == std::io::ErrorKind::PermissionDenied { denied_code() } else { "error" };
+        let code = if elevation_helps(&e) { denied_code() } else { "error" };
         Self { code, message: Text::plain(e.to_string()) }
     }
 }
@@ -89,5 +95,21 @@ impl From<std::io::Error> for ApiError {
 impl From<serde_json::Error> for ApiError {
     fn from(e: serde_json::Error) -> Self {
         Self::invalid(msg::error_bad_data(e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn full_mode_is_only_offered_when_it_helps() {
+        let reserved_port = Error::from_raw_os_error(10013);
+        assert_eq!(reserved_port.kind(), ErrorKind::PermissionDenied);
+        assert!(!elevation_helps(&reserved_port));
+        assert_eq!(ApiError::from(reserved_port).code, "error");
+        assert!(elevation_helps(&Error::from_raw_os_error(5)) && elevation_helps(&Error::from_raw_os_error(740)));
+        assert!(!elevation_helps(&Error::from(ErrorKind::NotFound)));
     }
 }

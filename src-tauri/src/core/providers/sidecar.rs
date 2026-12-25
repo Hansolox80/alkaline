@@ -20,6 +20,7 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS, HANDLE};
 use windows::Win32::System::JobObjects::{AssignProcessToJobObject, TerminateJobObject};
 use windows::Win32::System::Threading::GetCurrentProcess;
@@ -27,6 +28,12 @@ use windows::Win32::System::Threading::GetCurrentProcess;
 const SRC: &str = "LibreHardwareMonitor";
 /// Without messages for this long, the readings are considered stale.
 const STALE_MS: u64 = 8000;
+/// When the sidecar ends by itself, it comes back after this pause, and only a few times in a row: one that always fails
+/// would keep opening and closing.
+const PAUSE: Duration = Duration::from_secs(10);
+const TRIES: u32 = 3;
+/// After working for this long, the count starts over.
+const SETTLED: Duration = Duration::from_secs(600);
 
 #[derive(Clone, Debug, Deserialize)]
 struct RawSensor {
@@ -96,6 +103,14 @@ pub struct Sidecar {
     shared: Arc<Mutex<Shared>>,
     state: ProviderState,
     proc: Option<Proc>,
+    exe: Option<PathBuf>,
+    /// Pace that the app asked for, repeated to a sidecar that comes back.
+    interval: Option<u64>,
+    /// When it last opened or ended.
+    since: Instant,
+    /// How many times in a row it ended by itself.
+    ended: u32,
+    starts: u32,
 }
 
 struct Proc {
@@ -133,25 +148,64 @@ pub fn pawnio_folder() -> Option<PathBuf> {
 
 impl Sidecar {
     pub fn start(elevated: bool) -> Self {
-        let mut s = Self { shared: Arc::default(), state: ProviderState::NotPresent, proc: None };
-        s.state = if !elevated {
-            ProviderState::RequiresAdmin
-        } else if executable().is_none() || pawnio_version().is_none() {
-            ProviderState::MissingComponent
+        let mut s = Self::of(executable());
+        if !elevated {
+            s.state = ProviderState::RequiresAdmin;
+        } else if s.exe.is_none() || pawnio_version().is_none() {
+            s.state = ProviderState::MissingComponent;
         } else {
-            match s.spawn() {
-                Ok(()) => ProviderState::Active,
-                Err(e) => {
-                    s.shared.lock().error = Some(e.message);
-                    ProviderState::Failed
-                }
-            }
-        };
+            s.open();
+        }
         s
     }
 
+    fn of(exe: Option<PathBuf>) -> Self {
+        Self {
+            shared: Arc::default(),
+            state: ProviderState::NotPresent,
+            proc: None,
+            exe,
+            interval: None,
+            since: Instant::now(),
+            ended: 0,
+            starts: 0,
+        }
+    }
+
+    fn open(&mut self) {
+        self.ended = 0;
+        self.launch();
+    }
+
+    fn launch(&mut self) {
+        self.since = Instant::now();
+        self.shared.lock().error = None;
+        match self.spawn() {
+            Ok(()) => {
+                self.state = ProviderState::Active;
+                self.starts += 1;
+                if let Some(ms) = self.interval {
+                    self.set_interval(ms);
+                }
+            }
+            Err(e) => self.failed(e.message),
+        }
+    }
+
+    fn failed(&mut self, why: Text) {
+        self.ended = if self.since.elapsed() > SETTLED { 1 } else { self.ended + 1 };
+        self.since = Instant::now();
+        self.state = ProviderState::Failed;
+        self.shared.lock().error = Some(why);
+    }
+
+    /// How many times it opened. A new number means that the sidecar no longer knows what was asked of it before.
+    pub fn starts(&self) -> u32 {
+        self.starts
+    }
+
     fn spawn(&mut self) -> Res<()> {
-        let exe = executable().ok_or_else(|| ApiError::unsupported(msg::sidecar_missing()))?;
+        let exe = self.exe.clone().ok_or_else(|| ApiError::unsupported(msg::sidecar_missing()))?;
         let job = kill_on_close_job()?;
         let mut child = Command::new(&exe)
             .arg(std::process::id().to_string())
@@ -187,6 +241,7 @@ impl Sidecar {
     }
 
     pub fn set_interval(&mut self, ms: u64) {
+        self.interval = Some(ms);
         let _ = self.send(serde_json::json!({"cmd": "interval", "ms": ms}));
     }
 
@@ -246,6 +301,7 @@ impl Sidecar {
 impl Sidecar {
     /// Ends in order: closing stdin makes the sidecar restore the fans and exit.
     pub fn stop(&mut self) {
+        self.ended = 0;
         if let Some(p) = self.proc.take() {
             let Proc { mut child, stdin, job } = p;
             drop(stdin);
@@ -330,10 +386,11 @@ impl HardwareSensorProvider for Sidecar {
     fn poll(&mut self, out: &mut Vec<Reading>) {
         if let Some(p) = self.proc.as_mut() {
             if let Ok(Some(_)) = p.child.try_wait() {
-                self.state = ProviderState::Failed;
-                self.shared.lock().error = Some(msg::sidecar_ended());
                 self.proc = None;
+                self.failed(msg::sidecar_ended());
             }
+        } else if (1..=TRIES).contains(&self.ended) && self.since.elapsed() >= PAUSE {
+            self.launch();
         }
         if !self.fresh() {
             return;
@@ -380,6 +437,37 @@ mod tests {
         assert_eq!(convert("SmallData", Some(2048.0)), Some((Kind::Data, Some(2.0))));
         assert_eq!(convert("Throughput", Some(5e6)), Some((Kind::Throughput, Some(5.0))));
         assert_eq!(convert("TimeSpan", Some(1.0)), None);
+    }
+
+    /// A helper that ended used to stay off until the app was opened again.
+    #[test]
+    fn it_comes_back_after_ending_by_itself() {
+        // Ends right after opening, like a helper whose driver fails.
+        let mut s = Sidecar::of(Some(PathBuf::from(r"C:\windows\system32\where.exe")));
+        s.open();
+        let mut starts = 0;
+        loop {
+            assert_eq!(s.state, ProviderState::Active);
+            starts += 1;
+            assert_eq!(s.starts(), starts);
+            let c = std::cell::RefCell::new(&mut s);
+            let ended = || {
+                c.borrow_mut().poll(&mut vec![]);
+                c.borrow().state == ProviderState::Failed
+            };
+            assert!(crate::core::until(20, ended), "the end of the helper wasn't noticed");
+            s.poll(&mut vec![]);
+            assert!(s.proc.is_none(), "it waits a little before trying again");
+            s.since = Instant::now().checked_sub(PAUSE).unwrap();
+            s.poll(&mut vec![]);
+            if s.proc.is_none() {
+                break;
+            }
+        }
+        assert_eq!(starts, 1 + TRIES, "one that always fails isn't opened forever");
+        // Installing the driver again starts over.
+        s.open();
+        assert_eq!((s.state, s.ended), (ProviderState::Active, 0));
     }
 
     #[test]

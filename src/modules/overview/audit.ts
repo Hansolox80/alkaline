@@ -79,5 +79,7 @@ export async function applyWithGuard(f: Pick<Finding, 'action'>, elevated: boole
 const order: Record<Severity, number> = { critical: 0, warn: 1, info: 2, unknown: 3, ok: 4 }
 export const bySeverity = (l: Finding[]) => [...l].sort((a, b) => order[a.severity] - order[b.severity])
 export const isIssue = (f: Finding) => f.severity === 'critical' || f.severity === 'warn' || f.severity === 'info'
+/** Without enough data to judge. It doesn't count in the score. */
+export const isUnknown = (f: Finding) => f.severity === 'unknown'
 
 export const scoreLabel = (n: number) => (n >= 90 ? t('audit.great') : n >= 75 ? t('audit.good') : n >= 50 ? t('audit.attention') : t('state.critical'))

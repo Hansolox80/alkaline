@@ -101,7 +101,7 @@ fn pc(ctx: &Arc<Ctx>) -> Vec<String> {
     let (sm, cpu) = system::static_info();
     let kind = if sm.is_portable { msg::ai_diag_portable() } else { msg::ai_diag_desktop() };
     let mut l = vec![kind.to_string(), cpu.name.clone()];
-    for a in &ctx.hub.gpus.lock().adapters {
+    for a in ctx.hub.gpus.lock().adapters.iter() {
         l.push(if a.integrated { a.name.clone() } else { format!("{} ({})", a.name, size(a.dedicated_bytes)) });
     }
     l.push(msg::ai_diag_ram(size(ctx.hub.latest().ram.total as u64)).to_string());

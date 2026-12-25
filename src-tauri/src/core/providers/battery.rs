@@ -8,7 +8,7 @@ use serde::Serialize;
 use windows::Win32::System::Power::*;
 use windows::Win32::System::IO::DeviceIoControl;
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Battery {
     pub name: String,

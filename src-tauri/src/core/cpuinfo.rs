@@ -150,6 +150,11 @@ fn parse_topology(b: &[u8]) -> Topology {
 
 const CPU_KEY: &str = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0";
 
+/// Base clock, without the turbo.
+pub fn base_mhz() -> Option<u32> {
+    reg::read_u32(Hive::Hklm, CPU_KEY, "~MHz")
+}
+
 pub fn read() -> CpuInfo {
     use std::arch::x86_64::__cpuid;
     let l0 = __cpuid(0);
@@ -181,7 +186,7 @@ pub fn read() -> CpuInfo {
         model,
         stepping,
         microcode,
-        base_mhz: reg::read_u32(Hive::Hklm, CPU_KEY, "~MHz"),
+        base_mhz: base_mhz(),
         topology: topology(),
         features,
         virtualization: hypervisor || unsafe { IsProcessorFeaturePresent(PF_VIRT_FIRMWARE_ENABLED).as_bool() },

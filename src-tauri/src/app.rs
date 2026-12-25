@@ -7,6 +7,7 @@ use crate::core::config::{Config, WindowBounds};
 use crate::core::host::{self, Event};
 use crate::core::paths::Paths;
 use crate::core::reg::{self, Hive};
+use crate::core::win::guarded;
 use crate::core::win::wait_pid_exit;
 use crate::core::{elevation, errlog, ApiError, Ctx, Res};
 use crate::i18n::{msg, Text};
@@ -287,16 +288,17 @@ pub fn show_window(app: &AppHandle, ctx: &Arc<Ctx>) {
     let (app, ctx) = (app.clone(), ctx.clone());
     // Creating the window inside an event handler freezes WebView2; a thread of its own avoids that.
     std::thread::spawn(move || {
-        let c = ctx.config();
-        if ask_for_admin(&c, ctx.elevated, || elevation::relaunch_as_admin(&c.last_tab, None)) {
-            app.exit(0);
-            return;
-        }
-        let r = create_window(&app, &ctx);
+        // After an internal failure too, the next click has to be able to try again.
+        guarded(|| {
+            let c = ctx.config();
+            if ask_for_admin(&c, ctx.elevated, || elevation::relaunch_as_admin(&c.last_tab, None)) {
+                return app.exit(0);
+            }
+            if let Err(e) = create_window(&app, &ctx) {
+                eprintln!("alkaline: failed to create the window: {e}");
+            }
+        });
         CREATING.store(false, Ordering::SeqCst);
-        if let Err(e) = r {
-            eprintln!("alkaline: failed to create the window: {e}");
-        }
     });
 }
 

@@ -48,6 +48,8 @@ const COLOR_RANDOM: u32 = 3;
 /// The zone accepts several LEDs only in the component's effects; per LED it has one color.
 const ZONE_EFFECTS_ONLY: u32 = 1;
 const NO_LED: u32 = u32::MAX;
+/// The protocol counts the colors of a component in 16 bits.
+const MOST_LEDS: usize = u16::MAX as usize;
 
 struct Reader<'a> {
     b: &'a [u8],
@@ -178,7 +180,7 @@ impl Mode {
             }
         } else if m.has(HAS_MODE_COLOR) {
             m.color_mode = COLOR_MODE;
-            let n = m.colors.len().max(m.colors_range.0 as usize).max(1);
+            let n = m.colors.len().max(m.colors_range.0 as usize).clamp(1, MOST_LEDS);
             // Without a brightness setting of its own, it goes into the color.
             let k = if m.has(HAS_BRIGHTNESS) { 1.0 } else { look.brightness as f32 / 100.0 };
             m.colors = vec![look.color.scaled(k).bgr(); n];
@@ -206,7 +208,7 @@ impl Zone {
         let mut z = Self { name: r.text()?, ..Default::default() };
         let _kind = r.u32()?;
         (z.min, z.max, z.count) = (r.u32()?, r.u32()?, r.u32()?);
-        z.lit = z.count as usize;
+        z.lit = Some(z.count as usize).filter(|n| *n <= MOST_LEDS)?;
         let matrix = r.u16()?;
         if matrix > 0 {
             let map = r.take(matrix)?;
@@ -322,11 +324,13 @@ impl Controller {
     fn part(&self, key: String) -> Part {
         let mut zones = vec![];
         let mut pos = vec![];
+        let total = self.colors.len();
         for (i, z) in self.zones.iter().enumerate() {
+            let start = pos.len().min(total);
             zones.push(PartZone {
                 name: z.name.clone(),
-                start: pos.len(),
-                count: z.lit,
+                start,
+                count: z.lit.min(total - start),
                 leds: z.count,
                 min: z.min,
                 max: z.max,
@@ -338,7 +342,7 @@ impl Controller {
                 None => pos.extend((0..z.lit).map(|x| x as f32 / (z.lit - 1).max(1) as f32)),
             }
         }
-        pos.resize(self.colors.len(), 0.0);
+        pos.resize(total, 0.0);
         let mut info = vec![];
         for (k, v) in [
             (Key::rgb_description, &self.description),
@@ -703,5 +707,35 @@ impl Link for OpenRgb {
         log::add(Source::Openrgb, msg::rgb_log_list());
         self.refresh()?;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn zone(count: u32) -> Zone {
+        Zone { count, lit: count as usize, ..Default::default() }
+    }
+
+    #[test]
+    fn the_zones_never_go_past_the_colors() {
+        let c = Controller { zones: vec![zone(3), zone(4), zone(2)], colors: vec![0; 5], ..Default::default() };
+        let p = c.part("x".into());
+        assert_eq!(p.pos.len(), 5);
+        let spans: Vec<_> = p.zones.iter().map(|z| (z.start, z.count)).collect();
+        assert_eq!(spans, [(0, 3), (3, 2), (5, 0)], "what has no color of its own stays out");
+    }
+
+    #[test]
+    fn an_impossible_size_is_refused_without_reserving_memory() {
+        let mut b = vec![1, 0, 0];
+        for v in [1u32, 0, u32::MAX, u32::MAX] {
+            put(&mut b, v);
+        }
+        b.extend([0, 0]);
+        assert!(Zone::read(&mut Reader { b: &b, at: 0 }, 0).is_none());
+        let m = Mode { flags: HAS_MODE_COLOR, colors_range: (u32::MAX, u32::MAX), ..Default::default() };
+        assert_eq!(m.dressed(&Look::default()).colors.len(), MOST_LEDS);
     }
 }

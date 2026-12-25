@@ -1,3 +1,4 @@
+use crate::core::cpuinfo;
 use crate::core::error::{ApiError, Res};
 use crate::core::win::{from_wide, system_dll};
 use crate::i18n::msg;
@@ -115,6 +116,17 @@ pub fn drop_copy(guid: &str) {
             }
         }
     }
+}
+
+/// Lowest maximum processor state of the plan: (plugged in, battery), in %. On hybrid CPUs, the performance cores have
+/// their own setting, which is the one that holds the PC back.
+pub fn cpu_cap(scheme: &str) -> Option<(u32, u32)> {
+    let hybrid = cpuinfo::topology().e_cores > 0;
+    let settings = &PROC_MAX_STATES[..if hybrid { 3 } else { 1 }];
+    settings
+        .iter()
+        .filter_map(|s| read_setting(scheme, SUB_PROCESSOR, s).ok())
+        .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1)))
 }
 
 /// (plugged in, battery)

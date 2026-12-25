@@ -1,7 +1,7 @@
 //! Native thread with a message pump: single instance, end of session, sleep, global shortcuts and the light Win32
 //! windows (overlay and mini-widget).
 
-use super::win::{wait_pid_exit, wide, Handle};
+use super::win::{guarded, wait_pid_exit, wide, Handle};
 use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -97,7 +97,7 @@ fn emit(e: Event) {
     // Copies the list so that a listener can register another one without a deadlock.
     let l: Vec<_> = LISTENERS.lock().clone();
     for f in l {
-        f(e);
+        guarded(|| f(e));
     }
 }
 
@@ -144,7 +144,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             let Some(f) = TASKS.lock().pop_front() else {
                 break;
             };
-            f();
+            guarded(f);
         },
         WM_HOTKEY => emit(Event::Hotkey(w.0 as i32)),
         WM_QUERYENDSESSION => return LRESULT(1),
@@ -233,5 +233,16 @@ mod tests {
         });
         let name = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(name.as_deref(), Some("native-windows"));
+    }
+
+    #[test]
+    fn a_failure_in_one_task_does_not_take_the_app_down() {
+        start();
+        let (tx, rx) = std::sync::mpsc::channel();
+        post(|| std::panic::panic_any("on purpose"));
+        post(move || {
+            let _ = tx.send(());
+        });
+        assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok(), "the next task still runs");
     }
 }

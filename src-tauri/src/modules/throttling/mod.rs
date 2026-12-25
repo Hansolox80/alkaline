@@ -139,8 +139,7 @@ pub struct Status {
 }
 
 fn plan_cap(on_ac: Option<bool>) -> Option<u32> {
-    let g = power::active().ok()?;
-    let (ac, dc) = power::read_setting(&g, power::SUB_PROCESSOR, power::PROC_MAX_STATE).ok()?;
+    let (ac, dc) = power::cpu_cap(&power::active().ok()?)?;
     Some(if on_ac == Some(false) { dc } else { ac }).filter(|v| (1..100).contains(v))
 }
 

@@ -55,27 +55,45 @@ impl Query {
 
     /// Every instance of a counter with a wildcard (`*`).
     pub fn array(&self, c: Option<Counter>) -> Vec<(String, f64)> {
-        let Some(c) = c else { return vec![] };
+        let mut out = vec![];
+        self.each(c, &mut Scratch::default(), |n, v| out.push((n.to_string(), v)));
+        out
+    }
+
+    /// The same without a list: goes through the instances reusing the memory of the last time.
+    pub fn each(&self, c: Option<Counter>, s: &mut Scratch, mut f: impl FnMut(&str, f64)) {
+        let Some(c) = c else { return };
         let fmt = PDH_FMT(PDH_FMT_DOUBLE.0 | NOCAP100);
         let (mut size, mut count) = (0u32, 0u32);
         unsafe {
             let r = PdhGetFormattedCounterArrayW(c.0, fmt, &mut size, &mut count, None);
             if r != PDH_MORE_DATA || size == 0 {
-                return vec![];
+                return;
             }
             // u64 guarantees the alignment that PDH_FMT_COUNTERVALUE_ITEM_W requires.
-            let mut buf = vec![0u64; (size as usize).div_ceil(8)];
-            let items = buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
+            s.raw.resize((size as usize).div_ceil(8), 0);
+            let items = s.raw.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
             if PdhGetFormattedCounterArrayW(c.0, fmt, &mut size, &mut count, Some(items)) != 0 {
-                return vec![];
+                return;
             }
-            std::slice::from_raw_parts(items, count as usize)
-                .iter()
-                .filter(|i| i.FmtValue.CStatus == PDH_CSTATUS_VALID_DATA || i.FmtValue.CStatus == PDH_CSTATUS_NEW_DATA)
-                .map(|i| (super::win::pwstr(i.szName), i.FmtValue.Anonymous.doubleValue))
-                .collect()
+            for i in std::slice::from_raw_parts(items, count as usize) {
+                let ok = i.FmtValue.CStatus == PDH_CSTATUS_VALID_DATA || i.FmtValue.CStatus == PDH_CSTATUS_NEW_DATA;
+                if ok && !i.szName.is_null() {
+                    s.name.clear();
+                    let name = char::decode_utf16(i.szName.as_wide().iter().copied());
+                    s.name.extend(name.map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)));
+                    f(&s.name, i.FmtValue.Anonymous.doubleValue);
+                }
+            }
         }
     }
+}
+
+/// Memory that [`Query::each`] uses again at each reading.
+#[derive(Default)]
+pub struct Scratch {
+    raw: Vec<u64>,
+    name: String,
 }
 
 impl Drop for Query {

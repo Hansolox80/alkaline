@@ -9,6 +9,8 @@ super::messages! {
     action_free_space() = "Free up space";
     action_disk() = "See drive";
     action_power() = "Adjust power";
+    action_eco() = "See Eco Mode";
+    action_full_cpu() = "Use 100%";
     action_settings() = "Open settings";
     action_sensors() = "See sensors";
     action_translate_crash() = "Translate crash";
@@ -301,6 +303,8 @@ super::messages! {
     audit_ram_xmp() = "Turn on the XMP or EXPO profile in the BIOS.";
     audit_ram_at(speed) = "RAM at {speed} MT/s";
     audit_ram_rated(speed, how) = "The modules support {speed} MT/s. {how}";
+    audit_ram_four() = "With four DDR5 modules, most CPUs can't hold the speed of the kit. Try the XMP or EXPO profile, and go back if the PC becomes unstable.";
+    audit_ram_fixed(speed) = "The chips support {speed} MT/s, but the maker of the PC sets the speed. There is nothing to adjust.";
     audit_ram_ok() = "RAM at the speed of the kit";
     audit_ram_unknown() = "RAM speed not reported";
     audit_ram_unknown_text() = "This PC's BIOS doesn't publish the speed of the modules.";
@@ -312,6 +316,9 @@ super::messages! {
     audit_hz_unknown(name) = "{name} without a reported refresh rate";
     audit_hz_unknown_text() = "The graphics driver doesn't report the current refresh rate of this display.";
     audit_hz_accepts(hz, w, h) = "The display accepts {hz} Hz at {w}×{h}.";
+    audit_hz_battery(hz, w, h) = "The display accepts {hz} Hz at {w}×{h}. On battery, many laptops lower the rate by themselves to save power.";
+    audit_hz_dynamic(name) = "{name} with a dynamic refresh rate";
+    audit_hz_dynamic_text(low, high) = "Windows switches between {low} and {high} Hz by itself.";
     audit_hz_use(hz) = "Use {hz} Hz";
     audit_hz_ok(name) = "{name} at its highest refresh rate";
     audit_hz_at(hz, w, h) = "{hz} Hz at {w}×{h}";
@@ -320,15 +327,19 @@ super::messages! {
     audit_pcie_few(name, n) = "{name} with {n} PCIe lanes";
     audit_pcie_laptop(text) = "{text}. That's how this laptop was designed.";
     audit_pcie_slot(text) = "{text}. Check that the card is in the first x16 slot and well seated.";
+    audit_pcie_half(text) = "{text}. The slot may share its lanes with an M.2 SSD. In games, the loss is small.";
     audit_pcie_ok(name) = "{name} with all its PCIe lanes";
     audit_space_free(size) = "{size} free";
-    audit_space_why() = "Nearly full SSDs write more slowly and wear out faster, because there is little room left to reorganize blocks.";
+    audit_space_why() = "Windows needs free space for updates and temporary files. Nearly full SSDs also write more slowly and wear out faster, because there is little room left to reorganize blocks.";
     audit_space_low(letter, p) = "{letter} is {p}% full";
     audit_space_ok() = "Enough free space";
     audit_space_drive(letter, free) = "{letter} with {free}";
     audit_disk(model) = "{model} needs attention";
     audit_disk_why() = "S.M.A.R.T. problems usually come before data loss. Back up your files before anything else.";
     audit_disks_ok(n) = "{n} healthy {n|drive|drives}";
+    audit_disks_some(ok, n) = "{ok}. {n} {n|doesn't report its|don't report their} health.";
+    audit_disks_unknown() = "Drive health not reported";
+    audit_disks_unknown_text(n) = "{n} {n|drive doesn't|drives don't} pass this data on to Windows. It's common in USB and RAID.";
     audit_disks() = "Disk health";
     audit_dvr_on() = "Background recording is on";
     audit_tweak_off(name) = "{name} is off";
@@ -337,8 +348,15 @@ super::messages! {
     audit_hags() = "Your GPU offers the feature, but it's turned off.";
     audit_plan_why() = "Restrictive plans hold the CPU clock back even with temperature and power to spare.";
     audit_plan_saver() = "Power saver plan is active";
-    audit_plan_limits(name) = "The plan \"{name}\" limits the maximum processor state when plugged in.";
+    audit_plan_limits(name) = "Turbo off in the plan \"{name}\".";
     audit_cpu_limited(p) = "CPU limited to {p}%";
+    audit_cpu_limited_why(p, base) = "In this plan, the \"Maximum processor state\" is at {p}% when plugged in. Below 100%, Windows never uses the turbo: the CPU stays {base} or lower, even when it's cool and has power to spare. Some people choose this on purpose, for less heat and noise. If that isn't your case, go back to 100%. You can undo it in Restore.";
+    audit_base_clock(ghz) = "at its base clock ({ghz} GHz)";
+    audit_base_clock_unknown() = "at its base clock";
+    audit_cpu_full() = "CPU back to 100% when plugged in";
+    audit_eco_on() = "Eco Mode is on";
+    audit_eco_on_text(p) = "It keeps the CPU at up to {p}%, without the turbo, as you asked.";
+    audit_eco_on_why() = "Eco Mode holds the PC back on purpose, for less heat, noise and power draw. Turn it off to get the full speed back.";
     audit_efficiency() = "Windows' power mode is set to \"Best power efficiency\".";
     audit_eco_mode() = "Economical power mode";
     audit_plan_ok() = "Power plan without restrictions";
@@ -355,12 +373,16 @@ super::messages! {
     audit_lost_why() = "Without a blue screen, the cause is usually a power cut, a faulty power supply or overheating.";
     audit_whea_text() = "Recorded by Windows in the last 30 days.";
     audit_whea_why() = "WHEA records errors reported by the hardware itself: CPU, RAM or PCIe. An unstable overclock is a common cause.";
+    audit_whea_many(n) = "{n} or more hardware errors (WHEA)";
+    audit_whea_corrected() = "The PCI Express bus corrected all of them by itself.";
+    audit_whea_corrected_why() = "They don't cause freezes or data loss. They usually come from power saving on the bus, and a BIOS or driver update tends to end them.";
     audit_no_crashes() = "No crashes in 30 days";
     audit_no_crashes_text() = "No blue screen, unexpected shutdown or WHEA error.";
     audit_battery(p) = "Battery with {p}% of its original capacity";
     audit_battery_text() = "The battery life dropped in the same proportion.";
     audit_battery_why() = "Worn batteries also limit the peak power on some laptops, even when plugged in.";
     audit_battery_ok() = "Healthy battery";
+    audit_battery_used() = "Some wear is normal. Below 60%, a new battery starts to be worth it.";
     audit_battery_keeps(p) = "{p}% of its original capacity";
     audit_driver_versions(name, now, latest) = "{name}: {now} installed, {latest} available.";
     audit_driver_old() = "There is a newer graphics driver";
@@ -622,6 +644,12 @@ super::messages! {
     clean_update() = "Old Windows Update downloads";
     clean_update_detail() = "Packages untouched for more than 10 days. Windows downloads them again if it still needs any.";
 
+    clean_reports() = "Error reports of programs";
+    clean_reports_detail() = "Saved when a program crashes, to be sent to Microsoft or to its author. Those of the last 7 days stay in place.";
+    clean_dumps() = "Windows crash dumps";
+    clean_dumps_detail() = "Copies of the memory saved on a blue screen or when a driver freezes. The small ones, which the Crashes screen reads, and those of the last 7 days stay in place.";
+    clean_bin() = "Recycle Bin";
+    clean_bin_detail() = "What you deleted, on every drive. After this it can't be restored.";
     cleaner_nothing() = "Choose at least one item to clean.";
     cleaner_windows_files() = "Cleaning Windows files";
 

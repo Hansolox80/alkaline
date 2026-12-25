@@ -25,6 +25,21 @@ pub struct Entry {
     id: u64,
 }
 
+/// The entry of one file, read from the list of its folder: a file that the account can't open is there too. `None` for a
+/// folder.
+pub fn file(path: &Path) -> Option<Entry> {
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    let mut found = None;
+    let dir = format!("{}\\", long(path.parent()?).trim_end_matches('\\'));
+    read_dir(&dir, &mut vec![], |e| {
+        if e.name.eq_ignore_ascii_case(&name) {
+            found = Some(e);
+        }
+    })
+    .ok()?;
+    found.filter(|e| !e.dir)
+}
+
 /// Lists a folder. Shortcuts to other places (junctions and links) are left out, so that nothing counts twice.
 pub fn read_dir(path: &str, buf: &mut Vec<u64>, mut each: impl FnMut(Entry)) -> windows::core::Result<()> {
     if buf.is_empty() {

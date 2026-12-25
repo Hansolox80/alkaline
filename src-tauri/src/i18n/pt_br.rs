@@ -9,6 +9,8 @@ super::translation! {
     action_free_space = "Liberar espaço";
     action_disk = "Ver disco";
     action_power = "Ajustar energia";
+    action_eco = "Ver Modo Eco";
+    action_full_cpu = "Usar 100%";
     action_settings = "Abrir configurações";
     action_sensors = "Ver sensores";
     action_translate_crash = "Traduzir falha";
@@ -301,6 +303,8 @@ super::translation! {
     audit_ram_xmp = "Ative o perfil XMP ou EXPO na BIOS.";
     audit_ram_at = "RAM a {speed} MT/s";
     audit_ram_rated = "Os módulos suportam {speed} MT/s. {how}";
+    audit_ram_four = "Com quatro módulos DDR5, a maioria das CPUs não segura a velocidade do kit. Tente o perfil XMP ou EXPO e volte atrás se o PC ficar instável.";
+    audit_ram_fixed = "Os chips suportam {speed} MT/s, mas quem define a velocidade é o fabricante do PC. Não há o que ajustar.";
     audit_ram_ok = "RAM na velocidade do kit";
     audit_ram_unknown = "Velocidade da RAM não informada";
     audit_ram_unknown_text = "A BIOS deste PC não publica a velocidade dos módulos.";
@@ -312,6 +316,9 @@ super::translation! {
     audit_hz_unknown = "{name} sem taxa informada";
     audit_hz_unknown_text = "O driver de vídeo não informa a frequência atual desta tela.";
     audit_hz_accepts = "A tela aceita {hz} Hz em {w}×{h}.";
+    audit_hz_battery = "A tela aceita {hz} Hz em {w}×{h}. Na bateria, muitos notebooks baixam a taxa sozinhos para economizar energia.";
+    audit_hz_dynamic = "{name} com taxa dinâmica";
+    audit_hz_dynamic_text = "O Windows alterna sozinho entre {low} e {high} Hz.";
     audit_hz_use = "Usar {hz} Hz";
     audit_hz_ok = "{name} na taxa máxima";
     audit_hz_at = "{hz} Hz em {w}×{h}";
@@ -320,15 +327,19 @@ super::translation! {
     audit_pcie_few = "{name} com {n} pistas PCIe";
     audit_pcie_laptop = "{text}. É uma característica do projeto deste notebook.";
     audit_pcie_slot = "{text}. Confira se a placa está no primeiro slot x16 e bem encaixada.";
+    audit_pcie_half = "{text}. O slot pode dividir as pistas com um SSD M.2. Em jogos, a perda é pequena.";
     audit_pcie_ok = "{name} com todas as pistas PCIe";
     audit_space_free = "{size} livres";
-    audit_space_why = "SSDs quase cheios gravam mais devagar e se desgastam mais, porque sobra pouco espaço para reorganizar blocos.";
+    audit_space_why = "O Windows precisa de espaço livre para atualizações e arquivos temporários. SSDs quase cheios também gravam mais devagar e se desgastam mais, porque sobra pouco espaço para reorganizar blocos.";
     audit_space_low = "{letter} com {p}% ocupado";
     audit_space_ok = "Espaço livre suficiente";
     audit_space_drive = "{letter} com {free}";
     audit_disk = "{model} precisa de atenção";
     audit_disk_why = "Problemas no S.M.A.R.T. costumam anteceder a perda de dados. Faça backup antes de qualquer outra coisa.";
     audit_disks_ok = "{n} {n|disco saudável|discos saudáveis}";
+    audit_disks_some = "{ok}. {n} {n|não informa|não informam} a saúde.";
+    audit_disks_unknown = "Saúde dos discos não informada";
+    audit_disks_unknown_text = "{n} {n|disco não repassa|discos não repassam} esse dado ao Windows. É comum em USB e RAID.";
     audit_disks = "Saúde dos discos";
     audit_dvr_on = "Gravação em segundo plano ativa";
     audit_tweak_off = "{name} desativado";
@@ -337,8 +348,15 @@ super::translation! {
     audit_hags = "Sua GPU oferece o recurso, mas ele está desligado.";
     audit_plan_why = "Planos restritivos seguram o clock da CPU mesmo com temperatura e energia de sobra.";
     audit_plan_saver = "Plano de energia econômico ativo";
-    audit_plan_limits = "O plano \"{name}\" limita o estado máximo do processador na tomada.";
+    audit_plan_limits = "Turbo desligado no plano \"{name}\".";
     audit_cpu_limited = "CPU limitada a {p}%";
+    audit_cpu_limited_why = "Neste plano, o \"Estado máximo do processador\" está em {p}% na tomada. Abaixo de 100%, o Windows nunca usa o turbo: a CPU fica {base} ou abaixo dele, mesmo fria e com energia de sobra. Tem gente que escolhe isso de propósito, para o PC esquentar menos e fazer menos barulho. Se não é o seu caso, volte para 100%. Você pode desfazer em Restaurar.";
+    audit_base_clock = "no clock base ({ghz} GHz)";
+    audit_base_clock_unknown = "no clock base";
+    audit_cpu_full = "CPU de volta a 100% na tomada";
+    audit_eco_on = "Modo Eco ligado";
+    audit_eco_on_text = "Ele mantém a CPU em até {p}%, sem o turbo, como você pediu.";
+    audit_eco_on_why = "O Modo Eco segura o PC de propósito, para menos calor, barulho e consumo. Desligue para ter a velocidade total de volta.";
     audit_efficiency = "O modo de energia do Windows está em \"Melhor eficiência\".";
     audit_eco_mode = "Modo de energia econômico";
     audit_plan_ok = "Plano de energia sem restrições";
@@ -355,12 +373,16 @@ super::translation! {
     audit_lost_why = "Sem tela azul, a causa costuma ser queda de energia, fonte com defeito ou superaquecimento.";
     audit_whea_text = "Registrados pelo Windows nos últimos 30 dias.";
     audit_whea_why = "O WHEA registra erros informados pelo próprio hardware: CPU, RAM ou PCIe. Overclock instável é causa comum.";
+    audit_whea_many = "{n} ou mais erros de hardware (WHEA)";
+    audit_whea_corrected = "O barramento PCI Express corrigiu todos sozinho.";
+    audit_whea_corrected_why = "Eles não causam travadas nem perda de dados. Costumam vir da economia de energia do barramento, e uma atualização da BIOS ou do driver tende a acabar com eles.";
     audit_no_crashes = "Sem falhas em 30 dias";
     audit_no_crashes_text = "Nenhuma tela azul, desligamento inesperado ou erro WHEA.";
     audit_battery = "Bateria com {p}% da capacidade original";
     audit_battery_text = "A autonomia caiu na mesma proporção.";
     audit_battery_why = "Baterias gastas também limitam o pico de consumo em alguns notebooks, mesmo na tomada.";
     audit_battery_ok = "Bateria saudável";
+    audit_battery_used = "Algum desgaste é normal. Abaixo de 60%, uma bateria nova começa a valer a pena.";
     audit_battery_keeps = "{p}% da capacidade original";
     audit_driver_versions = "{name}: {now} instalado, {latest} disponível.";
     audit_driver_old = "Há um driver de vídeo mais novo";
@@ -622,6 +644,12 @@ super::translation! {
     clean_update = "Downloads antigos do Windows Update";
     clean_update_detail = "Pacotes parados há mais de 10 dias. O Windows baixa de novo se ainda precisar de algum.";
 
+    clean_reports = "Relatórios de erro dos programas";
+    clean_reports_detail = "Guardados quando um programa trava, para envio à Microsoft ou ao autor dele. Os dos últimos 7 dias ficam no lugar.";
+    clean_dumps = "Despejos de memória do Windows";
+    clean_dumps_detail = "Cópias da memória guardadas em uma tela azul ou quando um driver trava. As pequenas, que a tela Falhas lê, e as dos últimos 7 dias ficam no lugar.";
+    clean_bin = "Lixeira";
+    clean_bin_detail = "O que você apagou, em todas as unidades. Depois disso, não dá mais para restaurar.";
     cleaner_nothing = "Escolha ao menos um item para limpar.";
     cleaner_windows_files = "Limpar os arquivos do Windows";
 

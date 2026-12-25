@@ -94,7 +94,7 @@ fn reading(s: &Snapshot, thread: Option<f64>, fps: Option<f64>) -> Reading {
 }
 
 fn monitor_hz() -> Option<u32> {
-    display::monitors().iter().find(|m| m.primary).map(|m| m.current.hz).filter(|h| *h > 1)
+    display::monitors().iter().find(|m| m.primary).map(|m| m.top_hz()).filter(|h| *h > 1)
 }
 
 pub fn now(ctx: &Arc<Ctx>, _: ()) -> Res<Now> {

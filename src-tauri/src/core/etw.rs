@@ -3,7 +3,7 @@
 //! Each session has a fixed name: if the app crashes, the next run ends the orphan session before creating the new one.
 
 use super::error::{ApiError, Res};
-use super::win::{read_pod, wide};
+use super::win::{guarded, read_pod, wide};
 use crate::i18n::Key;
 use std::ffi::c_void;
 use std::thread::JoinHandle;
@@ -89,7 +89,7 @@ unsafe extern "system" fn callback(rec: *mut EVENT_RECORD) {
     } else {
         std::slice::from_raw_parts(r.UserData as *const u8, r.UserDataLength as usize)
     };
-    sink(&Event {
+    let event = Event {
         provider: r.EventHeader.ProviderId,
         id: r.EventHeader.EventDescriptor.Id,
         opcode: r.EventHeader.EventDescriptor.Opcode,
@@ -98,7 +98,8 @@ unsafe extern "system" fn callback(rec: *mut EVENT_RECORD) {
         cpu: r.BufferContext.Anonymous.ProcessorIndex,
         is_32bit: r.EventHeader.Flags as u32 & EVENT_HEADER_FLAG_32_BIT_HEADER != 0,
         data,
-    });
+    };
+    guarded(|| sink(&event));
 }
 
 impl Session {
@@ -182,8 +183,17 @@ impl Session {
             let _ = ProcessTrace(&[trace], None, None);
             // Once `ProcessTrace` returns, no new call happens.
             drop(Box::from_raw(ctx as *mut Sink));
-        })?;
-        Ok(Self { name, trace, thread: Some(thread) })
+        });
+        match thread {
+            Ok(t) => Ok(Self { name, trace, thread: Some(t) }),
+            Err(e) => {
+                // The session belongs to Windows: without this it would go on after the app exits.
+                stop(&name);
+                let _ = CloseTrace(trace);
+                drop(Box::from_raw(ctx as *mut Sink));
+                Err(e.into())
+            }
+        }
     }
 }
 

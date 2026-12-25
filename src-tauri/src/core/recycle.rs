@@ -126,6 +126,32 @@ pub fn room(file: &Path) -> Option<u64> {
     chosen.or_else(|| super::win::drive_size(file).map(|total| total / 20))
 }
 
+/// Bytes and items in the Recycle Bin of this person, on every drive.
+pub fn contents() -> Res<(u64, u64)> {
+    let mut i = SHQUERYRBINFO { cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+    unsafe { SHQueryRecycleBinW(None, &mut i)? };
+    Ok((i.i64Size.max(0) as u64, i.i64NumItems.max(0) as u64))
+}
+
+/// Deletes for good everything in the Recycle Bin of this person. No test may call it: it would delete real files.
+pub fn empty() -> Res<()> {
+    in_shell(|| unsafe {
+        SHEmptyRecycleBinW(None, None, SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND)?;
+        Ok(())
+    })
+}
+
+/// The shell wants a thread of its own, like the open and save dialogs.
+fn in_shell<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static) -> Res<T> {
+    let run = move || {
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
+        let r = f();
+        unsafe { CoUninitialize() };
+        r
+    };
+    std::thread::spawn(run).join().map_err(|_| ApiError::new(msg::recycle_failed()))?
+}
+
 /// `false` = it doesn't fit in the Recycle Bin and stayed where it was.
 pub fn send(file: &Path) -> Res<bool> {
     let size = std::fs::metadata(file)?.len();
@@ -133,15 +159,7 @@ pub fn send(file: &Path) -> Res<bool> {
         return Ok(false);
     }
     let file = file.to_path_buf();
-    // The shell wants a thread of its own, like the open and save dialogs.
-    std::thread::spawn(move || unsafe {
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
-        let r = recycle(&file);
-        CoUninitialize();
-        r
-    })
-    .join()
-    .map_err(|_| ApiError::new(msg::recycle_failed()))?
+    in_shell(move || unsafe { recycle(&file) })
 }
 
 unsafe fn recycle(file: &Path) -> Res<bool> {
@@ -181,6 +199,12 @@ mod tests {
         assert!(send(&dir.join("missing.bin")).is_err());
     }
 
+    #[test]
+    fn counts_what_is_in_the_bin() {
+        let (bytes, items) = contents().unwrap();
+        assert!(items > 0 || bytes == 0, "{bytes} bytes in {items} items");
+    }
+
     /// Leaves a 1-byte file in the Recycle Bin of the account, so it only runs when asked: `cargo test -- --ignored`.
     #[test]
     #[ignore]
@@ -203,13 +227,8 @@ mod tests {
         drop(f);
         assert!(!send(&big).unwrap(), "caught by its size");
         let direct = big.clone();
-        let asked = std::thread::spawn(move || unsafe {
-            CoInitializeEx(None, COINIT_APARTMENTTHREADED).unwrap();
-            let r = recycle(&direct);
-            CoUninitialize();
-            r
-        });
-        assert!(!asked.join().unwrap().unwrap_or(false), "caught by the question of Windows");
+        let asked = in_shell(move || unsafe { recycle(&direct) });
+        assert!(!asked.unwrap_or(false), "caught by the question of Windows");
         assert!(big.exists());
         std::fs::remove_file(&big).unwrap();
     }

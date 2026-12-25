@@ -3,7 +3,7 @@
 //! GDI draws the text and the rest is painted right here: no Direct2D is loaded and the GPU stays asleep.
 
 use super::host;
-use super::win::wide;
+use super::win::{guarded, wide};
 use crate::i18n::{self, msg};
 use std::cell::{self, RefCell};
 use std::collections::HashMap;
@@ -563,7 +563,7 @@ pub fn on_act(f: impl Fn(Act) + Send + Sync + 'static) {
 
 fn act(a: Act) {
     if let Some(f) = ON_ACT.get() {
-        f(a);
+        guarded(|| f(a));
     }
 }
 

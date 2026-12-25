@@ -1,12 +1,12 @@
-//! Cleaner: measures shader caches, temporary files and old Windows Update downloads, and deletes only after
-//! confirmation.
+//! Cleaner: measures shader caches, temporary files, old Windows Update downloads, crash dumps and the Recycle Bin, and
+//! deletes only after confirmation. What doesn't come back by itself starts out unchecked.
 
 mod places;
 
 use crate::core::sys::storage;
 use crate::core::wipe::{self, Freed};
 use crate::core::worker::{Status, Worker};
-use crate::core::{scan, ApiError, Ctx, Res};
+use crate::core::{recycle, scan, ApiError, Ctx, Res};
 use crate::i18n::{msg, Key};
 use places::{Place, Rule};
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use std::time::Duration;
 #[serde(rename_all = "camelCase")]
 pub struct Item {
     id: &'static str,
-    /// `shaders`, `temp` or `update`
+    /// `shaders`, `temp`, `update` or `optional`
     group: &'static str,
     title: Key,
     detail: Key,
@@ -28,6 +28,8 @@ pub struct Item {
     /// Too recent to delete safely; they stay in place.
     recent: u64,
     needs_admin: bool,
+    /// It doesn't come back by itself: it only goes when the person chooses it.
+    optional: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -89,16 +91,27 @@ fn measure(elevated: bool, w: &Worker<Job>) {
         }
         w.update(|s| s.current = Some(p.title));
         let (mut bytes, mut files, mut recent) = (0, 0, 0);
+        let mut count = |e: &scan::Entry| {
+            if e.dir {
+            } else if p.rule.keeps(e) {
+                recent += 1;
+            } else {
+                bytes += e.disk;
+                files += 1;
+            }
+        };
         for f in &p.found {
-            scan::walk(f, 32, &mut |_, e| {
-                if e.dir {
-                } else if p.rule.keeps(e) {
-                    recent += 1;
-                } else {
-                    bytes += e.disk;
-                    files += 1;
-                }
-            });
+            match scan::file(f) {
+                Some(e) => count(&e),
+                None => scan::walk(f, 32, &mut |_, e| count(e)),
+            }
+        }
+        if p.id == places::BIN {
+            // A PC without any Recycle Bin has nothing to show.
+            match recycle::contents() {
+                Ok(c) => (bytes, files) = c,
+                Err(_) => continue,
+            }
         }
         items.push(Item {
             id: p.id,
@@ -110,6 +123,7 @@ fn measure(elevated: bool, w: &Worker<Job>) {
             files,
             recent,
             needs_admin: p.admin && !elevated,
+            optional: p.optional,
         });
     }
     items.sort_by_key(|i| std::cmp::Reverse(i.bytes));
@@ -157,11 +171,35 @@ pub fn clean(ctx: &Arc<Ctx>, a: CleanArgs) -> Res<Status<Job>> {
 fn empty(p: &Place, cancel: &AtomicBool) -> Freed {
     use std::sync::atomic::Ordering;
     let mut out = Freed::default();
+    // After canceling, the rest counts as kept by the rule and nothing else is deleted.
+    let keep = |e: &scan::Entry| cancel.load(Ordering::Relaxed) || p.rule.keeps(e);
     for f in &p.found {
-        // After canceling, the rest counts as kept by the rule and nothing else is deleted.
-        out.add(wipe::empty_dir(f, &|e| cancel.load(Ordering::Relaxed) || p.rule.keeps(e)));
+        out.add(match scan::file(f) {
+            Some(e) if keep(&e) => Freed::default(),
+            Some(_) => wipe::remove_files(std::slice::from_ref(f)),
+            None => wipe::empty_dir(f, &keep),
+        });
+    }
+    if p.id == places::BIN && !cancel.load(Ordering::Relaxed) {
+        out.add(empty_bin());
     }
     out
+}
+
+/// Windows deletes everything at once, and the difference says what went.
+fn empty_bin() -> Freed {
+    let of = || recycle::contents().unwrap_or_default();
+    let before = of();
+    if before.1 > 0 {
+        let _ = recycle::empty();
+    }
+    let after = of();
+    Freed {
+        bytes: before.0.saturating_sub(after.0),
+        files: before.1.saturating_sub(after.1),
+        kept: after.1,
+        kept_bytes: after.0,
+    }
 }
 
 fn free() -> u64 {
@@ -176,9 +214,11 @@ pub fn shutdown() {
 
 impl Rule {
     fn keeps(self, e: &scan::Entry) -> bool {
+        let recent = |h: u64| e.modified.saturating_add(h * 3_600_000) > crate::core::win::now_ms();
         match self {
             Rule::All => false,
-            Rule::OlderThan(h) => e.modified.saturating_add(h * 3_600_000) > crate::core::win::now_ms(),
+            Rule::OlderThan(h) => recent(h),
+            Rule::FilesOlderThan(h) => e.dir || recent(h),
         }
     }
 }
@@ -187,32 +227,55 @@ impl Rule {
 mod tests {
     use super::*;
     use crate::core::paths::temp_dir;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::path::{Path, PathBuf};
+
+    fn place(rule: Rule, found: Vec<PathBuf>) -> Place {
+        let (title, detail) = (Key::other, Key::other);
+        Place { id: "t", group: "temp", title, detail, admin: false, optional: false, rule, found }
+    }
+
+    /// As if nobody had touched it for two days.
+    fn age(p: &Path) {
+        // Folders only open with FILE_FLAG_BACKUP_SEMANTICS.
+        let f = std::fs::File::options().write(true).custom_flags(0x0200_0000).open(p).unwrap();
+        f.set_modified(std::time::SystemTime::now() - Duration::from_secs(48 * 3600)).unwrap();
+    }
+
+    #[test]
+    fn a_dump_goes_and_the_folders_of_windows_stay() {
+        let r = temp_dir("cleaner-dumps");
+        let (dump, live) = (r.join("MEMORY.DMP"), r.join("LiveKernelReports"));
+        std::fs::create_dir_all(live.join("WATCHDOG")).unwrap();
+        for f in [&dump, &live.join(r"WATCHDOG\old.dmp"), &live.join(r"WATCHDOG\new.dmp")] {
+            std::fs::write(f, vec![1u8; 5000]).unwrap();
+        }
+        let p = place(Rule::FilesOlderThan(24), vec![dump.clone(), live.clone()]);
+        assert_eq!(empty(&p, &AtomicBool::new(false)), Freed::default(), "all of them are recent");
+        for f in [dump.clone(), live.join(r"WATCHDOG\old.dmp"), live.join("WATCHDOG")] {
+            age(&f);
+        }
+        assert_eq!(empty(&p, &AtomicBool::new(true)).files, 0, "canceled");
+        let f = empty(&p, &AtomicBool::new(false));
+        assert_eq!((f.files, f.kept), (2, 0), "{f:?}");
+        assert!(!dump.exists() && live.join(r"WATCHDOG\new.dmp").exists());
+        std::fs::remove_file(live.join(r"WATCHDOG\new.dmp")).unwrap();
+        empty(&p, &AtomicBool::new(false));
+        assert!(live.join("WATCHDOG").is_dir());
+        std::fs::remove_dir_all(r).unwrap();
+    }
 
     #[test]
     fn respects_the_minimum_age() {
-        use std::os::windows::fs::OpenOptionsExt;
         let r = temp_dir("cleaner");
         let d = r.join("Temp");
-        let age = |p: &str| {
-            // Folders only open with FILE_FLAG_BACKUP_SEMANTICS.
-            let f = std::fs::File::options().write(true).custom_flags(0x0200_0000).open(d.join(p)).unwrap();
-            f.set_modified(std::time::SystemTime::now() - Duration::from_secs(48 * 3600)).unwrap();
-        };
         std::fs::create_dir_all(d.join("installer")).unwrap();
         std::fs::create_dir_all(d.join("just-created")).unwrap();
         std::fs::write(d.join(r"installer\old.tmp"), vec![1u8; 8192]).unwrap();
         std::fs::write(d.join("new.tmp"), vec![1u8; 8192]).unwrap();
-        age(r"installer\old.tmp");
-        age("installer");
-        let p = Place {
-            id: "t",
-            group: "temp",
-            title: Key::other,
-            detail: Key::other,
-            admin: false,
-            rule: Rule::OlderThan(24),
-            found: vec![d.clone()],
-        };
+        age(&d.join(r"installer\old.tmp"));
+        age(&d.join("installer"));
+        let p = place(Rule::OlderThan(24), vec![d.clone()]);
         let f = empty(&p, &AtomicBool::new(true));
         assert_eq!(f.files, 0);
         let f = empty(&p, &AtomicBool::new(false));
