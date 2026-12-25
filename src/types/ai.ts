@@ -459,7 +459,8 @@ export interface AiRun {
     /** % of the time with the clock held back by heat and by the power limit. `null` = the hardware doesn't say. */
     thermal: number | null
     power: number | null
-    verdict: 'good' | 'warm' | 'throttled'
+    /** `stopped` = it reached the temperature limit of the person before the end. */
+    verdict: 'good' | 'warm' | 'throttled' | 'stopped'
     samples: {
       t: number
       speed: number

@@ -161,16 +161,21 @@ impl Default for Pace {
 }
 
 impl Pace {
-    /// The best of the tests made on this PC. The slower ones also waited for the drive.
-    pub fn of(runs: &[Run]) -> Self {
-        let best = |whole: bool| {
+    /// What the best of the tests made on this PC says. A test doesn't tell whether the file came from the drive or was
+    /// still in the RAM, so each one gives a range, and the usual pace only changes when it's outside.
+    pub fn of(runs: &[Run], drive: Option<&Drive>) -> Self {
+        let within = |whole: bool, usual: f64| {
             let same = |r: &&Run| (r.gpu_layers >= r.layers && r.cpu_moe == 0) == whole;
             // A small model says more about the start of the engine than about the rest.
-            let large = runs.iter().filter(same).filter(|r| r.bytes > 5e8 && r.load > START + 0.3);
-            large.map(|r| r.bytes / (r.load - START)).max_by(f64::total_cmp)
+            let large = || runs.iter().filter(same).filter(|r| r.bytes > 5e8 && r.load > START + 0.3);
+            let read = |r: &Run| drive.and_then(|d| d.seconds(r.bytes)).unwrap_or(0.0);
+            let pace = |r: &Run, reading: f64| r.bytes / (r.load - START - reading).max(0.01);
+            let Some(least) = large().map(|r| pace(r, 0.0)).max_by(f64::total_cmp) else { return usual };
+            let most = large().map(|r| pace(r, read(r))).fold(least, f64::max);
+            usual.clamp(least, most)
         };
         let usual = Self::default();
-        Self { whole: best(true).unwrap_or(usual.whole), split: best(false).unwrap_or(usual.split) }
+        Self { whole: within(true, usual.whole), split: within(false, usual.split) }
     }
 }
 
@@ -285,7 +290,8 @@ pub fn status(ctx: &Arc<Ctx>, a: Args) -> Res<Answer> {
     let s = Setup { context, batch: a.batch.clamp(32, 4096), cache: a.cache, flash: a.flash };
     // Without Flash Attention, llama.cpp doesn't accept the values of the conversation in a smaller format.
     let s = Setup { cache: if s.flash { s.cache } else { Cache::F16 }, ..s };
-    answer(&hardware::read(ctx), &t, a.quant.as_deref(), &s, Pace::of(&runs::read(ctx)))
+    let h = hardware::read(ctx);
+    answer(&h, &t, a.quant.as_deref(), &s, Pace::of(&runs::read(ctx), h.drive.as_ref()))
 }
 
 // ---------------------------------------------------------------- which models run
@@ -497,10 +503,18 @@ mod tests {
         let run =
             |gb: f64, load, gpu_layers| Run { bytes: gb * GB, load, gpu_layers, layers: 33, ..Default::default() };
         // The first one came from the drive, and the last one is too small to tell the model apart from the engine.
-        let p = Pace::of(&[run(4.0, 6.85, 33), run(4.0, 1.85, 33), run(0.1, 0.9, 33)]);
+        let p = Pace::of(&[run(4.0, 6.85, 33), run(4.0, 1.85, 33), run(0.1, 0.9, 33)], None);
         assert!((p.whole / GB - 4.0).abs() < 0.01, "{p:?}");
         assert_eq!(p.split, Pace::default().split);
-        assert_eq!(Pace::of(&[]), Pace::default());
+        assert_eq!(Pace::of(&[], None), Pace::default());
+        // A single test, with the file still in the drive or not: nobody knows how much of the time was the reading.
+        let d = Drive {
+            speed: Some(hardware::Speed { value: 1800.0, source: hardware::Source::Measured }),
+            ..laptop().drive.unwrap()
+        };
+        assert_eq!(Pace::of(&[run(2.5, 3.6, 33)], Some(&d)), Pace::default(), "the drive explains the difference");
+        let slow = Pace::of(&[run(2.5, 12.0, 33)], Some(&d)).whole / GB;
+        assert!((0.2..0.3).contains(&slow), "the drive doesn't explain this one: {slow}");
     }
 
     #[test]

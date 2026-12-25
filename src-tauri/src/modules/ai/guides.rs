@@ -218,8 +218,10 @@ fn facts(ctx: &Arc<Ctx>) -> Facts {
     });
     let snap = ctx.hub.latest();
     let phase = now.as_ref().map_or(Phase::Off, |n| n.phase);
+    let h = hardware::read(ctx);
     Facts {
-        h: hardware::read(ctx),
+        pace: calc::Pace::of(&runs::read(ctx), h.drive.as_ref()),
+        h,
         error: now.as_ref().and_then(|n| n.error.clone()),
         launch,
         live: now.as_ref().map(|n| n.live.clone()).unwrap_or_default(),
@@ -227,7 +229,6 @@ fn facts(ctx: &Arc<Ctx>) -> Facts {
         model,
         builds: runtime::builds(&ctx.paths).into_iter().map(|b| (b.backend, b.tag)).collect(),
         best: accel::build(),
-        pace: calc::Pace::of(&runs::read(ctx)),
         port_busy: matches!(phase, Phase::Off | Phase::Failed) && ip::is_listening(s.server.port),
         on_battery: snap.on_ac.map(|ac| !ac),
         limits: snap.gpu().filter(|g| !g.integrated).map(|g| g.limits.clone()).unwrap_or_default(),

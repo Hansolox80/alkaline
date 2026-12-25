@@ -116,7 +116,7 @@ describe('the result on the screen', () => {
 })
 
 describe('the end of the long test', () => {
-  const of = (verdict: 'good' | 'warm' | 'throttled', thermal: number | null, power: number | null) => ending(heat({ verdict, thermal, power }))
+  const of = (verdict: NonNullable<AiRun['heat']>['verdict'], thermal: number | null, power: number | null) => ending(heat({ verdict, thermal, power }))
 
   it('blames only what held the clock back', () => {
     // On a laptop, the power limit is always there. It only matters when speed was lost.
@@ -125,6 +125,7 @@ describe('the end of the long test', () => {
     expect(of('throttled', 40, 10)).toBe('throttled')
     expect(of('throttled', 0, 80)).toBe('powered')
     expect([of('throttled', 0, 0), of('throttled', null, null)]).toEqual(['unknown', 'unknown'])
+    expect(of('stopped', 0, 95)).toBe('stopped')
   })
 })
 

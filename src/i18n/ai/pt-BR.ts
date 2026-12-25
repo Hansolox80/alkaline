@@ -533,6 +533,7 @@ export const aiPtBR: AiDictionary = {
   'ai.heat.power': 'Freado pelo limite de energia',
   'ai.heat.ofTime': 'do tempo',
   'ai.heat.good': 'A refrigeração aguenta: a velocidade no fim foi a mesma do início.',
+  'ai.heat.stopped': 'O teste terminou depois de {s} s, no limite de temperatura que você definiu. Esta carga é quente demais para sessões longas com a refrigeração atual.',
   'ai.heat.warm': 'Perda pequena: {pct}% menos velocidade no fim. Sessões longas são tranquilas.',
   'ai.heat.warmHot': 'O calor freou o clock em {n}% do tempo, com pouco efeito na velocidade.',
   'ai.heat.throttled': 'O calor freou o clock em {n}% do tempo. Uma curva de ventoinha mais forte, limpar o cooler ou um limite de energia menor ajudam.',

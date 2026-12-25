@@ -596,7 +596,7 @@ fn sustained(ctx: &Arc<Ctx>, w: Job, o: &Options, minutes: u32) -> Res<()> {
             hot = hot.take().or_else(|| too_hot(&s, &guard, on_card));
             w.update(|x| {
                 x.done = (t as u32).min(total);
-                run.heat = Some(log.heat(t));
+                run.heat = Some(log.heat(t, false));
                 x.run = Some(run.clone());
             });
             stop_now.set(hot.is_some() || t >= f64::from(total));
@@ -612,7 +612,7 @@ fn sustained(ctx: &Arc<Ctx>, w: Job, o: &Options, minutes: u32) -> Res<()> {
         return Ok(());
     }
     // What was measured until the interruption still counts.
-    (run.vram, run.ram, run.heat) = (eyes.vram, eyes.ram, Some(log.heat(t)));
+    (run.vram, run.ram, run.heat) = (eyes.vram, eyes.ram, Some(log.heat(t, hot.is_some())));
     let run = runs::add(ctx, run)?;
     w.update(|s| {
         s.notes.extend(hot);
@@ -687,7 +687,8 @@ impl Log {
         }
     }
 
-    fn heat(&self, seconds: f64) -> Heat {
+    /// `stopped` = the test ended before its time, at the limit of the person.
+    fn heat(&self, seconds: f64, stopped: bool) -> Heat {
         let average = |v: &[Sample]| v.iter().map(|s| s.speed).sum::<f64>() / v.len().max(1) as f64;
         let n = self.samples.len();
         // Leaves out the first seconds, when the clocks are still rising, and compares half a minute of each end.
@@ -698,6 +699,7 @@ impl Log {
         let thermal = share(self.thermal);
         let lost = if first > 0.0 { (first - last) / first * 100.0 } else { 0.0 };
         let verdict = match (thermal.unwrap_or(0.0), lost) {
+            _ if stopped => Verdict::Stopped,
             (t, l) if t >= 5.0 || l >= 15.0 => Verdict::Throttled,
             (t, l) if t > 0.0 || l >= 5.0 => Verdict::Warm,
             _ => Verdict::Good,
@@ -842,7 +844,7 @@ mod tests {
     fn notices_when_the_heat_takes_the_speed() {
         let mut cool = Log::default();
         (0..120).for_each(|i| cool.add(f64::from(i), 40.0, &second(70.0, vec![Limit::Power]), true));
-        let h = cool.heat(120.0);
+        let h = cool.heat(120.0, false);
         assert_eq!((h.verdict, h.thermal, h.power, h.first), (Verdict::Good, Some(0.0), Some(100.0), 40.0));
         let mut hot = Log::default();
         for i in 0..600 {
@@ -850,10 +852,11 @@ mod tests {
             let limits = if slow { vec![Limit::Thermal] } else { vec![] };
             hot.add(f64::from(i), if slow { 30.0 } else { 40.0 }, &second(86.0, limits), true);
         }
-        let h = hot.heat(600.0);
+        let h = hot.heat(600.0, false);
         assert_eq!((h.verdict, h.first, h.last), (Verdict::Throttled, 40.0, 30.0));
         assert!(h.samples.len() <= 240 && h.samples[0].gpu == Some(86.0));
-        assert_eq!(Log::default().heat(0.0).verdict, Verdict::Good);
+        assert_eq!(Log::default().heat(0.0, false).verdict, Verdict::Good);
+        assert_eq!(cool.heat(12.0, true).verdict, Verdict::Stopped, "too hot for a long session, even at full speed");
     }
 
     #[test]

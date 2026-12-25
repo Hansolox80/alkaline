@@ -184,15 +184,15 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: boolean }) {
                       <Td>
                         <Range g={g} scale={scale} mark={mark} />
                       </Td>
-                      <Td className="whitespace-nowrap text-mute">
-                        {g.limit === 'game' ? t('estimate.gameLock', { n: g.lock ?? 0 }) : g.limit.toUpperCase()}
-                        {g.vram && (
-                          <span className="ml-2">
+                      <Td className="text-mute">
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="whitespace-nowrap">{g.limit === 'game' ? t('estimate.gameLock', { n: g.lock ?? 0 }) : g.limit.toUpperCase()}</span>
+                          {g.vram && (
                             <Badge tone="warn" tip={t('estimate.lowVramTip')}>
                               {t('estimate.lowVram')}
                             </Badge>
-                          </span>
-                        )}
+                          )}
+                        </span>
                       </Td>
                       {canAsk && (
                         <Td right>

@@ -532,6 +532,7 @@ export const aiEn = {
   'ai.heat.power': 'Held back by the power limit',
   'ai.heat.ofTime': 'of the time',
   'ai.heat.good': 'The cooling holds: the speed at the end was the same as at the start.',
+  'ai.heat.stopped': 'The test ended after {s} s, at the temperature limit that you set. This load is too hot for long sessions with the current cooling.',
   'ai.heat.warm': 'Small loss: {pct}% less speed at the end. Long sessions are fine.',
   'ai.heat.warmHot': 'The heat held the clock back in {n}% of the time, with little effect on the speed.',
   'ai.heat.throttled': 'The heat held the clock back in {n}% of the time. A stronger fan curve, a clean cooler or a lower power limit help.',

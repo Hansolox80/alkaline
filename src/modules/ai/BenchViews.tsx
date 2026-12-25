@@ -196,8 +196,8 @@ export function HeatView({ r, running }: { r: AiRun; running: boolean }) {
         <Stat label={t('ai.heat.power')} value={h.power === null ? '—' : pct(h.power)} hint={t('ai.heat.ofTime')} tone={end === 'powered' ? 'crit' : 'neutral'} />
       </div>
       {!running && (
-        <Note tone={h.verdict === 'throttled' ? 'warn' : 'neutral'}>
-          {t(`ai.heat.${end}`, { pct: fell, n: num(held, held < 1 ? 1 : 0) })}
+        <Note tone={h.verdict === 'throttled' || h.verdict === 'stopped' ? 'warn' : 'neutral'}>
+          {t(`ai.heat.${end}`, { pct: fell, n: num(held, held < 1 ? 1 : 0), s: num(h.seconds) })}
         </Note>
       )}
       <div>

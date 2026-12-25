@@ -114,6 +114,8 @@ pub enum Verdict {
     Warm,
     /// The temperature cut the speed.
     Throttled,
+    /// It reached the temperature limit of the person before the end.
+    Stopped,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

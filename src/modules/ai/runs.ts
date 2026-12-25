@@ -35,7 +35,8 @@ export const unread = (m: AiMissing) => [m.cpu && 'CPU', m.gpu && 'GPU'].filter(
 export const bound = (m: AiMissing, side: '≥' | '≤') => (unread(m).length ? `${side} ` : '')
 
 /** What the long test ends with: the words of its result (`ai.heat.*`). Only what held the clock back takes the blame. */
-export function ending(h: NonNullable<AiRun['heat']>): 'good' | 'warm' | 'warmHot' | 'throttled' | 'powered' | 'unknown' {
+export function ending(h: NonNullable<AiRun['heat']>): 'good' | 'warm' | 'warmHot' | 'throttled' | 'powered' | 'stopped' | 'unknown' {
+  if (h.verdict === 'stopped') return 'stopped'
   if (h.verdict === 'good') return 'good'
   if (h.verdict === 'warm') return h.thermal ? 'warmHot' : 'warm'
   if (h.thermal) return 'throttled'
