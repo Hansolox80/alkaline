@@ -159,8 +159,10 @@ pub fn run(launch: Launch) {
                     }
                 }
                 WindowEvent::Focused(on) if w.label() == MAIN => focus_changed(w.app_handle(), *on),
-                // Minimized, the window has no size.
-                WindowEvent::Resized(s) if w.label() == MAIN => show_page(w.app_handle(), s.width > 0),
+                // The size that comes with the event isn't zero in a minimized window without a frame.
+                WindowEvent::Resized(_) if w.label() == MAIN => {
+                    show_page(w.app_handle(), !w.is_minimized().unwrap_or(false));
+                }
                 WindowEvent::Destroyed => {
                     match w.label() {
                         // No heavy test goes on without the screen that controls it.
