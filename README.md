@@ -14,12 +14,13 @@
 
 [Download](#download) · [Features](#features) · [Principles](#principles) · [Status](#project-status) · [Build](#build-from-source) · [Contributing](CONTRIBUTING.md) · [Docs](#documentation)
 
-<img src="docs/overview.png" width="100%" alt="The Overview, in dark mode: temperatures over time, the Health Audit and cards for the CPU, graphics card and storage">
+<img src="docs/overview.png" width="100%" alt="The Overview, in dark mode: temperatures over time, the Health Audit and cards for the CPU, graphics card, RAM and storage">
 
 </div>
 
 alkaline reads your hardware, explains what it finds in plain words and lets you act on it: temperatures, throttling,
-blue screens, latency, benchmarks, fans, drivers and Windows tweaks. One window instead of ten utilities.
+blue screens, latency, benchmarks, fans, drivers, Windows tweaks and AI models that run on your own PC. One window instead of
+ten utilities.
 
 ## Download
 
@@ -52,8 +53,9 @@ Get-FileHash .\alkaline-1.0.1-setup.exe
 | **Performance & Stress** | CPU and GPU stress with thermal cutoff, RAM test, six benchmarks, before-and-after snapshots, GPU limit, fan curves, Eco Mode, BIOS Guide |
 | **Network & Peripherals** | Where the lag comes from, bufferbloat, bandwidth by program, ping, devices on your network, tests for monitor, mouse, keyboard, controller and audio |
 | **Tools & Optimization** | Reversible Windows tweaks, cleaner, disk map, startup programs, drivers, phantom USB and COM devices, RGB, dashboard on your phone |
+| **Local AI** | Which models your PC can run and how fast, a GGUF inspector, a one-click llama.cpp server, real benchmarks, an offline chat, and guides |
 
-Press `Ctrl + K` to jump to any of them. [ROADMAP.md](ROADMAP.md) lists all 32 features.
+Press `Ctrl + K` to jump to any of them. [ROADMAP.md](ROADMAP.md) lists every feature.
 
 <div align="center">
 <img src="docs/setup.png" width="80%" alt="The first-run Setup Wizard, in light mode">
@@ -68,6 +70,26 @@ Mode** unlocks them by restarting the app elevated:
 - Motherboard sensors and fans
 - GPU limit
 - Memory dumps
+
+To open in Full Mode every time, turn on **Always start as Administrator** in Settings.
+
+### Local AI
+
+The seventh area is for language models that run on your own PC, with nothing sent to the internet:
+
+- **Before you download**: a score for your hardware, the models that fit on the card, in the RAM or nowhere, and calculators for
+  video memory, layers and formats.
+- **What you already have**: every model of Ollama, LM Studio, Hugging Face and others, what each file really is, and the copies
+  that only take up space.
+- **Running**: alkaline installs the official [llama.cpp](https://github.com/ggml-org/llama.cpp) for your card in one click, chooses the
+  settings and opens a server that any program can use.
+- **Measuring**: tokens per second, time to the first word, tokens per watt, long conversations and sustained load.
+
+### Optional components
+
+Some features need a driver or a program from somebody else. **Settings > Components & Drivers** installs them one by one or all at
+once, from the official pages, and checks each file before running it: PawnIO, WebView2, llama.cpp, OpenRGB, the Visual C++
+runtime and Vulkan.
 
 ## Principles
 
@@ -87,8 +109,9 @@ Mode** unlocks them by restarting the app elevated:
 React 19 + TypeScript          interface, drawn in WebView2 (already part of Windows)
         │  one typed IPC command
 Rust (Tauri v2)                sensors, tests, tweaks, overlay and mini-widget as native windows
-        ├─ NVML · NVAPI · ADL · PDH · WMI · ETW · SMBIOS · SetupAPI
-        └─ alkaline-sensors    optional process with LibreHardwareMonitor, for the motherboard
+        ├─ NVML · NVAPI · ADL · D3DKMT · PDH · WMI · ETW · SMBIOS · SetupAPI
+        ├─ alkaline-sensors    optional process with LibreHardwareMonitor, for the motherboard
+        └─ llama-server        optional process of llama.cpp, for the local models
 ```
 
 There is no chart library, no UI kit and no background service. [CLAUDE.md](CLAUDE.md) has the full architecture, the
@@ -96,13 +119,14 @@ conventions and the Windows pitfalls we found along the way.
 
 ## Project status
 
-Version 1.0 is stable and has been tested on one laptop, with an Intel Core i7-11800H and an NVIDIA RTX 3060. These
-paths **have not been tested on real hardware yet**:
+Version 1.0 is stable. Version 1.1 is in beta. Both have been tested on one laptop, with an Intel Core i7-11800H and an NVIDIA
+RTX 3060. These paths **have not been tested on real hardware yet**:
 
 - AMD graphics cards
 - RGB through Corsair iCUE and Razer Chroma
 - External display on a serial port
 - The PawnIO driver (temperature of each CPU core and RAM timings)
+- New in 1.1: the components that need Administrator, and the AI chat shared with other devices on the network
 
 If you have one of these, a [bug report](https://github.com/Hansolox80/alkaline/issues/new/choose) or a note saying that
 it works is very welcome.
@@ -129,7 +153,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -Check    # t
 |---|---|
 | [CLAUDE.md](CLAUDE.md) | Architecture, conventions and Windows pitfalls |
 | [VERSIONING.md](VERSIONING.md) | Version numbers, channels and codenames |
-| [ROADMAP.md](ROADMAP.md) | The 32 features |
+| [ROADMAP.md](ROADMAP.md) | Every feature, version by version |
 | [PROGRESS.md](PROGRESS.md) | What was built, checked on real hardware and fixed |
 
 ## Contributing

@@ -19,5 +19,8 @@ This project is maintained by one person in their free time. You can expect an a
 
 - Anything that lets another program or user gain Administrator rights through alkaline
 - Loading of libraries or executables from places other people can write to
-- The remote dashboard: access without the code, access from outside the local network, or any way to change the PC
+- The dashboard on the phone and the local AI shared on the network: access without the code, access from outside the local network, or any
+  way to change the PC
+- The components and drivers that alkaline installs: a file that runs without being checked, or changed between the check and the run
+- What a model file can do to the app when it is inspected or opened
 - Changes to Windows that can't be undone by **Restore**

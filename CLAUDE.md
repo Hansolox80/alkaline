@@ -8,7 +8,8 @@ The name is always `alkaline`, lowercase, including window titles, installer and
 1. **Honest data.** No value is made up, simulated or silently approximated. Every reading uses `SensorValue`
    (`Available | RequiresAdmin | Unsupported | Unavailable(reason)`) and the UI shows the state. Estimates are labeled as estimates.
 2. **Everything that changes Windows goes through `core::rollback`.** The record goes to disk *before* the change.
-3. **Offline by default.** The internet is used only after an explicit action of the person (bufferbloat, drivers, HowManyFPS).
+3. **Offline by default.** The internet is used only after an explicit action of the person (bufferbloat, drivers, HowManyFPS,
+   components). The conversations with a local model never leave the PC.
 4. **Without Admin the app opens and works.** Elevated features show the "Unlock Full Mode" banner.
 5. **English in the repository, two languages in the app.** Code, comments, scripts, documents and commits are in English.
    Every text a person sees comes from the dictionaries, in `en` and `pt-BR`. Short sentences, acronyms explained in tooltips
@@ -19,7 +20,8 @@ The name is always `alkaline`, lowercase, including window titles, installer and
 
 ```
 src-tauri/src/
-  main.rs            entry point: --cli, --version, --devbridge (debug), --quit, --webview2 and --uninstall (installer), or the app
+  main.rs            entry point: --cli, --version, --devbridge (debug), --quit, --webview2 and --uninstall (installer), or the app.
+                     With "always start as Administrator" it asks Windows before the window exists, once per run
   uninstall.rs       what is undone in Windows before the app is removed
   webview2.rs        installs the official WebView2 when it is missing (some Windows 10 PCs)
   app.rs             window, tray, Tauri life cycle
@@ -33,20 +35,32 @@ src-tauri/src/
                      fps (ETW meter), hud (native panels: overlay and mini-widget), scan (parallel folder scan),
                      wipe (cleaning that spares files in use), store (names of Store apps), autostart,
                      gpuctl (GPU limit in watts or clock), tweaks (reversible Windows tweaks), folders, fmt,
-                     audio (output volume), ip (connections and ports), httpd (local HTTP and WebSocket), serial (COM ports)
+                     audio (output volume), ip (connections and ports), httpd (local HTTP and WebSocket), serial (COM ports),
+                     host (native thread: hotkeys, sleep, light windows), recycle (Recycle Bin without losing a file),
+                     download + signature + unzip (files from the internet: resumed, checked, extracted),
+                     child (programs opened in the background, never left behind), local (HTTP only with this same PC),
+                     runtime (builds of llama.cpp), llm (memory and speed of a model, pure math),
+                     lan + web (address, QR code, firewall and the shared look of the pages opened on a phone),
+                     heap (counts memory requests, only in tests)
   modules/<module>/  one directory per feature; they don't import each other, only `core`
-                     (documented exception: aggregating modules `overview`, `export`, `snapshots`, `profiles`, `assistant`)
+                     (documented exception: aggregating modules `overview`, `export`, `snapshots`, `profiles`, `assistant`,
+                     `ai` and `remote`)
+  modules/components/  optional components and drivers: catalog, detection, install queue and its elevated copy
+  modules/ai/        the Local AI pillar: hardware score, calculators, GGUF reader, models, engine, benchmarks, chat, sharing
 src/
   components/ui/     design system (Card, Button, Toggle, Tabs, Choices, SensorText, LineChart...)
   layout/            TitleBar, Sidebar, CommandPalette, AdminBanner
   setup/             first-run Setup Wizard, loaded only when it is needed
   modules/<module>/  screens; they mirror the backend modules
-  i18n/              en.ts, pt-BR.ts and the `useI18n()` hook
-  lib/               ipc (transport), telemetry (store), format, units, measure, compare, glossary
+  modules/ai/        the eight Local AI screens. Pure logic lives in files without React, which is what the tests load
+  i18n/              en.ts, pt-BR.ts and the `useI18n()` hook; `ai/` has the texts of the Local AI pillar, loaded with it
+  lib/               ipc (transport), telemetry (store), patch (what changed), window (visible, focused), format, units, measure,
+                     compare, glossary
   lab/               windows of their own: monitor tests and the 3D scenes (WebGL2) of the stress test and the benchmark
   types/ipc.ts       contract mirrored from Rust; `cargo test contract` checks that the commands match
 src-tauri/installer/alkaline.nsi   template of the one-click installer (NSIS), filled in by Tauri
 sidecar/alkaline-sensors/   deep sensors (C# net472 + LibreHardwareMonitorLib), JSON over stdin/stdout
+sidecar/test/               the same program with a fake board, for `scripts/test-sensors.mjs`
 scripts/build-release.ps1   makes the portable, the installer and the checksums in `release/` (`-Check` runs every check first)
 scripts/licenses.mjs        gathers the licenses of everything that is distributed
 scripts/hw/                 validation scripts for the real PC, used by `drive.mjs`
@@ -62,8 +76,10 @@ src-tauri/examples/frames.rs   test program with a known FPS, to check the meter
 - Backend: `msg::some_key(values)` gives a `Text`, which is translated only when it is shown or sent. Files on disk keep the
   key and the values, so old records also change language.
 - Plural: `{n|game|games}`. Values travel in °C; only the text changes unit (`src/lib/units.ts`, `core::fmt`).
-- Portuguese belongs only in `src/i18n/pt-BR.ts`, `src-tauri/src/i18n/pt_br.rs` and the texts of `alkaline.nsi`. The other
-  exceptions are functional: names that Windows itself translates, regional driver pages and the name of the language.
+- The texts of the Local AI pillar (`ai.…`) can only be used under `src/modules/ai/`: they load with it. A test checks.
+- Portuguese belongs only in `src/i18n/pt-BR.ts`, `src/i18n/ai/pt-BR.ts`, `src-tauri/src/i18n/pt_br.rs` and the texts of
+  `alkaline.nsi`. The other exceptions are functional: names that Windows itself translates, regional driver pages and the name of
+  the language.
 - The language is saved as `"language"` in `config.json`. On the first run it is the one of Windows.
 
 ## Version
@@ -76,7 +92,12 @@ and codenames: [VERSIONING.md](VERSIONING.md).
 
 - There is **one** Tauri command, `api(cmd, args)`. It runs `routes::dispatch` in `spawn_blocking`; no handler holds the main thread.
 - To add a command: write the handler `fn(&Ctx, Args) -> Res<T>` in the module, register it in `routes.rs` and declare it in `src/types/ipc.ts`.
-- Long jobs follow the `start` / `status` / `stop` pattern; the UI asks for `status` while the screen is visible (`usePoll`).
+- Long jobs follow the `start` / `status` / `stop` pattern; the UI asks for `status` while the screen is visible (`useJob`).
+- **Live data isn't asked for, it arrives.** `app.live {follow}` returns everything once; after that the backend posts to the window
+  only what changed in each reading (`News { base, changes, points }`), at the pace that the person chose. When a message is late or
+  its `base` doesn't match, the page asks again. In a browser (development) it asks every second.
+- A component takes only its slice: `useReading((s) => …)` for a value, `useLive((l) => …)` for the store, `LiveText` for a number
+  inside a text. `kept` (`lib/patch.ts`) keeps the old object where nothing changed, so memoized components don't draw again.
 - The running state of each module lives in a `static` of the module itself. Shared state lives in `Ctx`.
 - The second command, `frame(source)`, returns an image in bytes (width, height, RGBA): `bench` (benchmarks) or `overlay` (preview).
 - A new read command also goes into `scripts/contract-steps.json`, used to check the contract on real hardware.
@@ -106,7 +127,8 @@ and codenames: [VERSIONING.md](VERSIONING.md).
 - Color only with a meaning. No neon, no flashy gradients, no colored shadows.
 - `tabular-nums` on every number that changes (class `num`).
 - Cards: `rounded-xl`, 1px border, `p-5`/`p-6`.
-- No continuous animation while the window is idle: every redrawn frame costs CPU.
+- No continuous animation while the window is idle: every redrawn frame costs CPU. Hidden, everything stops; without the focus,
+  the charts draw every 5 s (`lib/window.ts`), because alkaline may be on a second monitor.
 - Charts: our own Canvas 2D (`LineChart`). No chart libraries.
 
 ## Conventions
@@ -122,7 +144,17 @@ and codenames: [VERSIONING.md](VERSIONING.md).
 
 - **GPU DLLs** (`nvml.dll`, `nvapi64.dll`, `atiadlxx.dll`, `amdadlx64.dll`): only at runtime, through `core::win::system_dll`. Never `#[link]`.
   That function and the `/DEPENDENTLOADFLAG` in `.cargo/config.toml` limit the search to System32: a DLL dropped next to the exe doesn't get in.
-- **Optimus**: asking NVML wakes up the dedicated GPU on laptops. `core::providers::gpu` checks the power state of the device first.
+- **Optimus**: asking NVML wakes up the dedicated GPU on laptops, and so does loading `nvml.dll`. `core::providers::gpu` checks the
+  power state of the device first, for both.
+- **Load and memory of a card** come from the graphics kernel (`d3dkmt::Meter`), one call per engine, and not from the performance
+  counters, which have hundreds of instances. The voltage of NVIDIA is slow to read: every 5 s (`Slow`), or at every reading for whoever
+  asked with `gpu.look` or `sensors.list` in the last seconds.
+- **A drive that is asleep** wakes up when somebody asks for its health: `core::sys::storage` checks first, and the screen shows the last
+  reading.
+- **Files only in the cloud** (OneDrive) download when they are opened: `win::only_in_cloud` before reading a model.
+- **The Recycle Bin destroys what doesn't fit** even when it was asked to recycle: only through `core::recycle`, which checks the space first.
+- **The clock of Windows goes back** (sync, dual boot): measure time with `Instant`. What is saved with a date starts over.
+- **A panic inside a callback of Windows aborts the process**: wrap the body in `core::win::guarded`.
 - **PDH** has translated names: always use `PdhAddEnglishCounterW`.
 - **WMI/COM**: only through the `core::wmi` thread, with a timeout. Never `CoInitialize` on a Tokio thread.
 - **WebView2 is a separate process**: to spend little in the tray, the window is *destroyed*, not hidden.
@@ -132,7 +164,7 @@ and codenames: [VERSIONING.md](VERSIONING.md).
 - **Console**: child processes (`powercfg`, `schtasks`) use `CREATE_NO_WINDOW`; the output comes in the OEM code page.
 - **SMBIOS** uses 0 and 0xFFFF for "unknown"; size 0x7FFF means an extended field.
 - **Sidecar**: lives inside a Job Object with `KILL_ON_JOB_CLOSE`; when it loses stdin it gives the fans back to automatic.
-  It sends only codes and data: the texts are written by the app.
+  It sends only codes and data: the texts are written by the app. Orders come before readings: a slow board would leave a fan without them.
 - **PawnIO**: without this signed driver, no user program reads MSRs (temperature of each Intel/AMD core). The app says so.
 - **FPS**: only with Admin (ETW session `alkaline-fps`). `core::fps::watch` renews the lease; without requests for 4 s the session closes.
 - **Hidden High Performance plan**: `power::ensure_scheme` makes a copy with a fixed GUID of alkaline; the rollback deletes it.
@@ -150,7 +182,16 @@ and codenames: [VERSIONING.md](VERSIONING.md).
 - **RGB**: a single thread (`rgb::engine`) talks to OpenRGB, iCUE and Chroma. `rgb_original.json` keeps the colors from before and goes away
   once they are given back. `slow` components write to their own memory: no animation on them. The `icue\` library (MIT) goes next to the exe.
 - **Remote dashboard**: read-only, by principle; no route may change the PC. The code goes in the QR code after the `#`, and only
-  devices on the same subnet get in. The page is `modules/remote/page.html`, with nothing from outside.
+  devices on the same subnet get in. The page is `modules/remote/page.html` with `core/web.css` and `core/web.js`, which it shares with
+  the chat page of Local AI (`modules/ai/share.html`), and nothing from outside. On a phone it isn't https: no Wake Lock, no clipboard.
+- **Components**: `modules::components::elevated` is a copy of alkaline that runs as Administrator with a single prompt. It only accepts
+  items of the catalog, by name, and checks each file again after copying it to a folder that only administrators can write.
+- **llama-server**: options change between builds. What isn't essential goes by environment variable (`LLAMA_ARG_…`), which an older
+  build ignores, instead of an argument, which it refuses. It listens only on 127.0.0.1: a phone goes through `ai::share`, which asks
+  for the code of the QR code.
+- **Before opening a model** ask for a fresh reading (`hub.fresh()`): the last one may still count the model that has just closed.
+- **Video memory speed** is measured with a shader that reads (`bench::vram`), timed by the clock of the card. Copying within the card gives
+  less than half of the real number.
 - **Windows Firewall**: block beats allow. Whoever cancels the Windows prompt ends up with block rules turned on.
 - **Window without focus** (`WS_EX_NOACTIVATE`) doesn't follow the mouse in the standard move loop; `core::hud` drags on its own.
 - **Connecting to a closed localhost port** takes more than 1 s on Windows; check first with `core::ip::is_listening`.
@@ -196,5 +237,8 @@ npx tsc --noEmit && npm run build && npm test
 ```
 In the Linux build container add `--target x86_64-pc-windows-msvc` (the tests run in Wine).
 
+Sensors component: `node scripts/test-sensors.mjs` (needs the .NET SDK) runs it with a fake board.
+
 Leaks: `cargo test --lib -- --ignored --nocapture reads_do_not_leak` repeats every reading and counts handles, threads and
-graphics objects; `turning_on_and_off` does the same while turning each feature on and off (it opens a network port). Run one at a time.
+graphics objects; `turning_on_and_off` does the same while turning each feature on and off (it opens network ports). Run one at a time.
+Costs: `what_a_reading_costs` and `what_each_question_costs`, also ignored, print the time and the memory requests of each part of a reading.

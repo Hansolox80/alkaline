@@ -1,7 +1,7 @@
 # ROADMAP — alkaline
 
 Legend: `[ ]` pending · `[x]` done (real backend, interface and checks).
-The number in parentheses is the one in the catalog of 32 features.
+The number in parentheses is the one in the catalog of 32 features of 1.0. The Local AI pillar of 1.1 has a list of its own.
 
 ## Stage 1 — Foundation, identity and base telemetry
 - [x] Tauri v2 project, typed IPC contract, `--cli` mode
@@ -61,7 +61,94 @@ The number in parentheses is the one in the catalog of 32 features.
 - [x] First-run Setup Wizard
 - [x] `VERSIONING.md`, codenames and channels, with a single source for the version
 
+## 1.1 — Sodium
+
+Everything below is in `1.1.0-beta.1`, the first beta of the line (Reagent channel).
+
+### Everyday use
+- [x] Gear in the title bar: opens Settings and goes back to where you were
+- [x] RAM card on the Overview: in use, available, modules, channels, slots, timings
+- [x] "Always start as Administrator", next to "Open with Windows"
+- [x] Components & Drivers: seven optional components, one by one or all at once, with a single permission request
+- [x] Setup Wizard in six steps, with the components
+- [x] Dashboard on the phone with the look of the app: RAM, storage, power, the game in focus and the local AI server
+
+### Local AI pillar
+**Readiness & Calculators**
+- [x] (1) AI readiness score, axis by axis
+- [x] (2) What runs on this PC, model by model
+- [x] (3) Video memory and KV cache calculator
+- [x] (4) Formats (quantization) side by side
+- [x] (5) Layers that fit on the card right now
+- [x] (6) Several cards and `--tensor-split`
+- [x] (7) Upgrade simulator
+- [x] (8) Time to open a model
+
+**Engines & Acceleration**
+- [x] (9) CUDA, Vulkan, DirectML, OpenCL, ROCm, NPU and CPU instructions
+- [x] (10) AI programs installed and open
+- [x] (11) Local model server, with live logs
+- [x] (12) One-click llama.cpp
+- [x] (13) CUDA, Vulkan or CPU, with the fastest one measured here
+- [x] (14) Variables of Ollama and Hugging Face, through the rollback engine
+- [x] (15) Programs that hold video memory
+
+**Models & GGUF Inspector**
+- [x] (16) Every model on the drives, wherever each program keeps it
+- [x] (17) GGUF inspector that doesn't load the model
+- [x] (18) Structure check and SHA-256
+- [x] (19) Repeated models and leftovers of downloads
+- [x] (20) Space by program
+- [x] (21) Move a model to another drive, checked before the original goes away
+- [x] (22) Catalog of recommended models, compared with this PC
+
+**Benchmarks & Efficiency**
+- [x] (23) Speed of the video memory, the RAM and the PCIe bus
+- [x] (24) Reading a prompt (pp512, pp2048)
+- [x] (25) Writing (tg128, tg512), time to first token and between tokens
+- [x] (26) Longer and longer conversations
+- [x] (27) Tokens per watt and cost of a million tokens
+- [x] (28) Sustained load, with temperature and throttling
+- [x] (29) History and comparison of two runs
+
+**Playground & Offline Diagnosis**
+- [x] (30) Chat with llama-server, Ollama, LM Studio or any OpenAI-compatible server of this PC
+- [x] (31) Report of this PC for a local model to explain, shown and editable before it goes
+- [x] (32) Arena: one question, two models
+- [x] (33) Sampling controls and system prompts
+- [x] (34) Commands and Modelfile for this PC
+- [x] (35) Token counter
+- [x] (36) Conversations and arenas in Markdown or JSON
+
+**Optimization & Protection**
+- [x] (37) Dedicate the PC to AI
+- [x] (38) Quiet AI
+- [x] (39) Threads for this processor
+- [x] (40) Warning when a model spills to the RAM
+- [x] (41) Heat limit for the server
+- [x] (42) AI servers exposed to the network
+- [x] (43) Drivers recent enough
+
+**Local API, Network & Savings**
+- [x] (44) Servers on this PC and what they have loaded
+- [x] (45) Live server: requests, conversation memory, tokens
+- [x] (46) Chat on the phone through the local network, off by default
+- [x] (47) Local against cloud
+- [x] (48) AI profile in the report, and a card in PNG
+
+**Guides, Images & Audio**
+- [x] (49) Glossary with the numbers of this PC
+- [x] (50) Which model to choose, in three clicks
+- [x] (51) Troubleshooting that checks this PC
+- [x] (52) Images (Flux, SDXL) and speech to text (Whisper)
+
+### Under the hood
+- [x] Bug hunt in the whole project (list in [PROGRESS.md](PROGRESS.md))
+- [x] Live data sent by the backend, only with what changed
+- [x] A third of the memory requests per reading
+
 ## Next
+- [ ] `1.1.0` in the Base channel, after the beta has been used on more PCs
 - [ ] Validate on AMD hardware, with the PawnIO driver, and with Corsair, Razer and serial devices
 - [ ] Digital signature, so that SmartScreen stops warning on the first run
 - [ ] Reagent and Volatile channels (see [VERSIONING.md](VERSIONING.md))

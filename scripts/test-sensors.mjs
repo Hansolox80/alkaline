@@ -20,6 +20,7 @@ const out = mkdtempSync(join(tmpdir(), 'alkaline-sensors-'))
 const build = spawnSync('dotnet', ['build', project, '-c', 'Release', '-o', out, '--nologo', '-v', 'quiet'], { encoding: 'utf8', env: { ...process.env, DOTNET_CLI_TELEMETRY_OPTOUT: '1' } })
 if (build.status !== 0) {
   console.log(build.stdout || build.error?.message)
+  rmSync(out, { recursive: true, force: true })
   process.exit(1)
 }
 
