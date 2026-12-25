@@ -14,14 +14,15 @@
 
 Known limits of the environment: no AMD hardware, no PawnIO driver and no RGB controller to validate those paths.
 
-## 1.1.0-beta.2 — Sodium
+## 1.1.0-beta.3 — Sodium
 
-What the owner asked for after using the first beta.
+What the owner asked for after using the first beta. The second beta had the same, and the laptop of the tests found two things in it: the
+Overview scrolled 19 points, because Windows cuts the window on a screen of 1080 lines at 125%, and half of the memory in use had no name.
 
 - Overview: every card has a fixed height and fixed lines, so nothing moves when a number grows, and the whole screen fits in the default
-  window (1360×880). The Health Audit shows as many rows as fit.
+  window (1360×880, or 1360×836 on a laptop at 125%). The Health Audit shows as many rows as fit.
 - What is using the RAM: a card on the Overview with the four largest programs, and the new screen Hardware & Sensors > Memory with every
-  program, what Windows keeps compressed, the kernel and what is committed. A program with many processes is one row. Its number is the
+  program, what Windows keeps compressed, what the graphics card borrows, Windows and its drivers, and what is committed. A program with many processes is one row. Its number is the
   private working set, the same one of the Task Manager.
 - Local AI made again in the style of 1.0: one main card in each screen, with the rest in a list of rows that open on a click. Explanations
   moved to an information icon beside the title. Nothing was removed.

@@ -743,7 +743,7 @@ export interface MemoryUse {
   used: number
   committed: number | null
   /** They add up to `used`. */
-  parts: { programs: number; compressed: number; kernel: number | null; rest: number }
+  parts: { programs: number; compressed: number; graphics: number | null; windows: number | null; rest: number }
   programs: MemoryProgram[]
   /** Programs left out of the list. */
   others: number

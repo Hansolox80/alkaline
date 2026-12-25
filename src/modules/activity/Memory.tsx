@@ -66,11 +66,12 @@ function Programs({ m }: { m: MemoryUse }) {
 
 function Division({ m }: { m: MemoryUse }) {
   const { t } = useI18n()
-  const { programs, compressed, kernel, rest } = m.parts
+  const { programs, compressed, graphics, windows, rest } = m.parts
   const parts = [
     { label: t('memory.programs'), tip: t('memory.programsTip'), bytes: programs, fill: 'bg-fill-2' },
-    { label: t('memory.compressed'), tip: t('memory.compressedTip'), bytes: compressed, fill: 'bg-fill-2/70' },
-    { label: t('memory.kernel'), tip: t('memory.kernelTip'), bytes: kernel, fill: 'bg-fill-2/45' },
+    { label: t('memory.compressed'), tip: t('memory.compressedTip'), bytes: compressed, fill: 'bg-fill-2/75' },
+    { label: t('memory.graphics'), tip: t('memory.graphicsTip'), bytes: graphics, fill: 'bg-fill-2/55' },
+    { label: t('memory.windows'), tip: t('memory.windowsTip'), bytes: windows, fill: 'bg-fill-2/40' },
     { label: t('memory.rest'), tip: t('memory.restTip'), bytes: rest, fill: 'bg-fill-2/25' },
   ]
   return (

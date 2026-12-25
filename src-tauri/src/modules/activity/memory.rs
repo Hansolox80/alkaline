@@ -1,5 +1,6 @@
 //! "What is using my RAM?": the programs, from the largest down, and the parts that belong to no program.
 
+use crate::core::pdh::Query;
 use crate::core::procs::{self, Proc};
 use crate::core::sys::is_windows_process;
 use crate::core::win::{commit, file_info, memory as physical, process_path};
@@ -8,7 +9,6 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
-use windows::Win32::System::ProcessStatus::{K32GetPerformanceInfo, PERFORMANCE_INFORMATION};
 
 /// Process where Windows keeps, squeezed, the memory that programs haven't touched for a while.
 const COMPRESSED: &str = "memory compression";
@@ -38,9 +38,11 @@ pub struct Program {
 pub struct Parts {
     programs: u64,
     compressed: u64,
-    /// Kernel and drivers. `null` when Windows doesn't answer: it stays in `rest`.
-    kernel: Option<u64>,
-    /// What programs share, and what Windows doesn't attribute to anybody.
+    /// What graphics cards borrow from the RAM. `null` when there is no reading: it stays in `rest`.
+    graphics: Option<u64>,
+    /// Kernel, drivers and the files that the system keeps open. The same rule for `null`.
+    windows: Option<u64>,
+    /// Libraries and files that programs share, and what Windows doesn't attribute to anybody.
     rest: u64,
 }
 
@@ -72,20 +74,40 @@ fn group(list: &[Proc]) -> Vec<Program> {
 }
 
 /// Each part is read at its own instant, so none may take more than what is left.
-fn divide(used: u64, programs: u64, compressed: u64, kernel: Option<u64>) -> Parts {
-    let programs = programs.min(used);
-    let compressed = compressed.min(used - programs);
-    let left = used - programs - compressed;
-    let kernel = kernel.map(|k| k.min(left));
-    Parts { programs, compressed, kernel, rest: left - kernel.unwrap_or(0) }
+fn divide(used: u64, programs: u64, compressed: u64, graphics: Option<u64>, windows: Option<u64>) -> Parts {
+    let mut rest = used;
+    let mut take = |v: u64| {
+        let v = v.min(rest);
+        rest -= v;
+        v
+    };
+    let (programs, compressed) = (take(programs), take(compressed));
+    let (graphics, windows) = (graphics.map(&mut take), windows.map(&mut take));
+    Parts { programs, compressed, graphics, windows, rest }
 }
 
-/// Memory of the kernel that can't leave the RAM. The other half of it, which can, isn't reported apart.
-fn kernel() -> Option<u64> {
-    let size = std::mem::size_of::<PERFORMANCE_INFORMATION>() as u32;
-    let mut p = PERFORMANCE_INFORMATION { cb: size, ..Default::default() };
-    let ok = unsafe { K32GetPerformanceInfo(&mut p, size) }.as_bool();
-    (ok && p.KernelNonpaged > 0).then_some(p.KernelNonpaged as u64 * p.PageSize as u64)
+/// Memory that Windows itself has in the RAM now. The pools count in only with the part that is really there.
+fn windows() -> Option<u64> {
+    let mut q = Query::new()?;
+    let parts = [
+        "Pool Nonpaged Bytes",
+        "Pool Paged Resident Bytes",
+        "System Cache Resident Bytes",
+        "System Code Resident Bytes",
+        "System Driver Resident Bytes",
+    ]
+    .map(|c| q.add(&format!(r"\Memory\{c}")));
+    q.collect();
+    let sum: f64 = parts.iter().filter_map(|c| q.value(*c)).sum();
+    (sum > 0.0).then_some(sum as u64)
+}
+
+/// What the graphics cards borrow now. It comes from the last reading of the sensors.
+fn graphics(ctx: &Ctx) -> Option<u64> {
+    let last = ctx.hub.latest();
+    let mut known = last.gpus.iter().filter_map(|g| g.vram_shared.get()).peekable();
+    known.peek()?;
+    Some(known.sum::<f64>() as u64)
 }
 
 /// The name that each program gives itself, which costs a file: it's read once.
@@ -102,7 +124,7 @@ fn title(p: &Program) -> Option<String> {
     known.entry(p.name.to_lowercase()).or_insert_with(read).clone()
 }
 
-pub fn status(_: &Arc<Ctx>, a: Args) -> Res<Memory> {
+pub fn status(ctx: &Arc<Ctx>, a: Args) -> Res<Memory> {
     // Without Administrator the list is the same, and the short version costs less.
     let list = procs::list(false);
     let (total, free) = physical();
@@ -116,7 +138,7 @@ pub fn status(_: &Arc<Ctx>, a: Args) -> Res<Memory> {
         p.system = is_windows_process(&p.name);
         p.title = title(p);
     }
-    let parts = divide(used, sum, compressed, kernel());
+    let parts = divide(used, sum, compressed, graphics(ctx), windows());
     Ok(Memory { total, used, committed: commit().map(|c| c.0), parts, programs, others })
 }
 
@@ -144,14 +166,17 @@ mod tests {
 
     #[test]
     fn the_parts_always_add_up_to_what_is_in_use() {
-        let sum = |p: Parts| p.programs + p.compressed + p.kernel.unwrap_or(0) + p.rest;
-        let p = divide(1000, 600, 100, Some(50));
-        assert_eq!(p, Parts { programs: 600, compressed: 100, kernel: Some(50), rest: 250 });
-        for (programs, compressed, kernel) in [(1200, 100, Some(50)), (600, 700, None), (600, 300, Some(900))] {
-            assert_eq!(sum(divide(1000, programs, compressed, kernel)), 1000);
+        let sum = |p: Parts| p.programs + p.compressed + p.graphics.unwrap_or(0) + p.windows.unwrap_or(0) + p.rest;
+        let p = divide(1000, 600, 100, Some(80), Some(50));
+        assert_eq!(p, Parts { programs: 600, compressed: 100, graphics: Some(80), windows: Some(50), rest: 170 });
+        for (programs, compressed, graphics, windows) in
+            [(1200, 100, Some(10), Some(50)), (600, 700, None, None), (600, 300, Some(90), Some(900))]
+        {
+            assert_eq!(sum(divide(1000, programs, compressed, graphics, windows)), 1000);
         }
         // Without an answer from Windows, no part is made up.
-        assert_eq!(divide(1000, 600, 100, None).kernel, None);
+        let p = divide(1000, 600, 100, None, None);
+        assert_eq!((p.graphics, p.windows, p.rest), (None, None, 300));
     }
 
     #[test]
@@ -160,6 +185,7 @@ mod tests {
         let m = status(&ctx, Args { top: 2 }).unwrap();
         assert!(m.total > 0 && m.used <= m.total);
         assert!(m.programs.len() <= 2);
+        assert!(m.parts.windows != Some(0));
         assert!(m.programs.iter().all(|p| p.processes > 0));
     }
 }

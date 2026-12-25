@@ -11,19 +11,19 @@ import type { CpuLive, GpuLive, Limit, Point, SensorValue, SystemInfo } from '@/
 import { AuditCard } from './AuditCard'
 
 /**
- * The whole screen fits in the window that alkaline opens, without scrolling: the chart and the audit take the height that is
- * left. In a smaller window the cards keep their size and the screen scrolls.
+ * The whole screen fits in the window that alkaline opens, also on a laptop of 1080 lines at 125%, where Windows cuts it to 836
+ * points. The chart and the audit take the height that is left. In a smaller window the cards keep their size and the screen scrolls.
  */
 export default function Panel() {
   const { t } = useI18n()
   const info = useApi('system.info').data
   return (
-    <div className="animate-enter mx-auto flex min-h-full w-full max-w-[1480px] shrink-0 flex-col gap-4 px-8 pt-6 pb-6">
+    <div className="animate-enter mx-auto flex min-h-full w-full max-w-[1480px] shrink-0 flex-col gap-3 px-8 py-5">
       <header>
         <h1 className="text-[26px] leading-8 font-semibold tracking-[-0.01em]">{t('panel.title')}</h1>
         <p className="mt-0.5 text-[14px] text-mute">{t('panel.subtitle')}</p>
       </header>
-      <div className="grid flex-1 grid-cols-6 gap-4 xl:min-h-56">
+      <div className="grid flex-1 grid-cols-6 gap-4 xl:min-h-44">
         <ThermalCard className="col-span-6 min-h-72 xl:col-span-4 xl:min-h-0" />
         <AuditCard className="col-span-6 h-72 xl:col-span-2 xl:h-auto" />
       </div>
@@ -95,7 +95,7 @@ function ThermalCard({ className }: { className?: string }) {
         series={series}
         label={t('panel.thermalLabel')}
         height="fill"
-        className="min-h-30"
+        className="min-h-20"
         min={20}
         max={100}
         unit="°C"

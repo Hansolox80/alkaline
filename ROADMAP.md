@@ -63,7 +63,7 @@ The number in parentheses is the one in the catalog of 32 features of 1.0. The L
 
 ## 1.1 — Sodium
 
-Everything below is in `1.1.0-beta.2`, a beta (Reagent channel).
+Everything below is in `1.1.0-beta.3`, a beta (Reagent channel).
 
 ### Everyday use
 - [x] Gear in the title bar: opens Settings and goes back to where you were
