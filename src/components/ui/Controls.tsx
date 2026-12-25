@@ -103,13 +103,26 @@ export function Select<T extends string | number>({
   className,
   disabled,
 }: {
-  options: readonly { value: T; label: string }[]
+  /** Neighbors with the same group appear under its name. */
+  options: readonly { value: T; label: string; group?: string }[]
   value: T
   onChange: (v: T) => void
   label: string
   className?: string
   disabled?: boolean | undefined
 }) {
+  const groups: { name: string | undefined; list: typeof options }[] = []
+  for (const o of options) {
+    const last = groups.at(-1)
+    if (last && last.name === o.group) last.list = [...last.list, o]
+    else groups.push({ name: o.group, list: [o] })
+  }
+  const items = (list: typeof options) =>
+    list.map((o) => (
+      <option key={o.value} value={o.value}>
+        {o.label}
+      </option>
+    ))
   return (
     <select
       aria-label={label}
@@ -120,15 +133,19 @@ export function Select<T extends string | number>({
         if (o) onChange(o.value)
       }}
       className={cn(
-        'h-9 rounded-lg border border-line bg-track px-2.5 pr-8 text-[13.5px] text-ink hover:border-line-strong disabled:opacity-45 [&>option]:bg-raised',
+        'h-9 rounded-lg border border-line bg-track px-2.5 pr-8 text-[13.5px] text-ink hover:border-line-strong disabled:opacity-45 [&_optgroup]:bg-raised [&_option]:bg-raised',
         className,
       )}
     >
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
+      {groups.map((g, i) =>
+        g.name ? (
+          <optgroup key={i} label={g.name}>
+            {items(g.list)}
+          </optgroup>
+        ) : (
+          items(g.list)
+        ),
+      )}
     </select>
   )
 }
@@ -141,6 +158,19 @@ export function TextInput({ className, ...rest }: InputHTMLAttributes<HTMLInputE
       autoComplete="off"
       className={cn(
         'selectable h-9 rounded-lg border border-line bg-track px-3 text-[13.5px] text-ink placeholder:text-faint hover:border-line-strong',
+        className,
+      )}
+      {...rest}
+    />
+  )
+}
+
+export function TextArea({ className, ...rest }: ComponentProps<'textarea'>) {
+  return (
+    <textarea
+      spellCheck={false}
+      className={cn(
+        'selectable w-full resize-none rounded-lg border border-line bg-track px-3 py-2.5 text-[13.5px] leading-5 text-ink placeholder:text-faint hover:border-line-strong',
         className,
       )}
       {...rest}

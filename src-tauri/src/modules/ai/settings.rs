@@ -48,6 +48,19 @@ impl Default for Options {
     }
 }
 
+impl Options {
+    /// The same choices for another model. The number of layers only makes sense for the model it was chosen for.
+    pub fn with_model(self, model: PathBuf) -> Self {
+        let same = self.model.as_ref() == Some(&model);
+        Self {
+            gpu_layers: self.gpu_layers.filter(|_| same),
+            cpu_moe: self.cpu_moe.filter(|_| same),
+            model: Some(model),
+            ..self
+        }
+    }
+}
+
 /// Temperature limits during inference, in °C.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -327,6 +340,16 @@ mod tests {
 
     fn ctx(tag: &str) -> Arc<Ctx> {
         Ctx::new(paths::Paths::at(paths::temp_dir(tag)))
+    }
+
+    #[test]
+    fn the_layers_chosen_by_hand_belong_to_one_model() {
+        let o = Options { model: Some("a.gguf".into()), gpu_layers: Some(20), cpu_moe: Some(3), ..Default::default() };
+        let o = Options { context: 4096, ..o };
+        assert_eq!(o.clone().with_model("a.gguf".into()), o);
+        let other = o.with_model("b.gguf".into());
+        assert_eq!((other.gpu_layers, other.cpu_moe, other.context), (None, None, 4096));
+        assert_eq!(other.model, Some("b.gguf".into()));
     }
 
     #[test]

@@ -171,6 +171,20 @@ fn os_name(product: &str, build: u32) -> String {
     }
 }
 
+impl Os {
+    /// Such as "Windows 11 Pro 25H2 (26200.1)".
+    pub fn label(&self) -> String {
+        os_label(&self.name, self.version.as_deref(), &self.build)
+    }
+}
+
+fn os_label(name: &str, version: Option<&str>, build: &str) -> String {
+    match version.filter(|v| !v.is_empty()) {
+        Some(v) => format!("{name} {v} ({build})"),
+        None => format!("{name} ({build})"),
+    }
+}
+
 fn tpm_version() -> Option<&'static str> {
     type Get = unsafe extern "system" fn(u32, *mut [u32; 4]) -> u32;
     unsafe {
@@ -381,6 +395,13 @@ mod tests {
     fn windows_name() {
         assert_eq!(os_name("Windows 10 Pro", 26100), "Windows 11 Pro");
         assert_eq!(os_name("Windows 10 Home", 19045), "Windows 10 Home");
+    }
+
+    #[test]
+    fn windows_label_without_a_version_has_no_gap() {
+        assert_eq!(os_label("Windows 10 Pro", Some("22H2"), "19045.1"), "Windows 10 Pro 22H2 (19045.1)");
+        assert_eq!(os_label("Windows 10 Pro", Some(""), "19045.1"), "Windows 10 Pro (19045.1)");
+        assert_eq!(os_label("Windows 10 Pro", None, "10240.0"), "Windows 10 Pro (10240.0)");
     }
 
     #[test]

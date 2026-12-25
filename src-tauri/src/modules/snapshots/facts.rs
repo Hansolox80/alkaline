@@ -132,13 +132,7 @@ pub fn hardware(ctx: &Arc<Ctx>) -> Vec<Fact> {
         ));
     }
 
-    let os = &s.os;
-    out.push(Fact::text(
-        Versions,
-        "windows",
-        Text::plain("Windows"),
-        format!("{} {} ({})", os.name, os.version.as_deref().unwrap_or(""), os.build).replace("  ", " "),
-    ));
+    out.push(Fact::text(Versions, "windows", Text::plain("Windows"), s.os.label()));
     if let Some(v) = &s.smbios.bios_version {
         let date = s.smbios.bios_date.as_deref().and_then(Day::parse);
         out.push(Fact::text(Versions, "bios", Text::plain("BIOS"), dated(v, date)));
@@ -209,7 +203,7 @@ pub fn hardware(ctx: &Arc<Ctx>) -> Vec<Fact> {
             out.push(Fact::value(Settings, format!("gpu.{i}.limit"), Key::fact_gpu_limit, l.current_w, "W"));
         }
     }
-    if let Some(v) = os.hvci {
+    if let Some(v) = s.os.hvci {
         out.push(Fact::text(Settings, "hvci", Key::fact_hvci, on_off(v)));
     }
     for (i, m) in s.monitors.iter().enumerate() {

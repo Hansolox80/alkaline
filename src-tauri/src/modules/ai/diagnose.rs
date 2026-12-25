@@ -106,8 +106,7 @@ fn pc(ctx: &Arc<Ctx>) -> Vec<String> {
         l.push(if a.integrated { a.name.clone() } else { format!("{} ({})", a.name, size(a.dedicated_bytes)) });
     }
     l.push(msg::ai_diag_ram(size(ctx.hub.latest().ram.total as u64)).to_string());
-    let os = system::os_info(&ctx.wmi);
-    l.push(format!("{} {} ({})", os.name, os.version.unwrap_or_default(), os.build));
+    l.push(system::os_info(&ctx.wmi).label());
     l
 }
 

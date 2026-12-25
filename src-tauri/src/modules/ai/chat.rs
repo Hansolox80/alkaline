@@ -250,7 +250,7 @@ fn fight(ctx: &Arc<Ctx>, w: &'static Worker<Arena>, i: usize, c: &Contestant, m:
     let to = match c {
         Contestant::Server { server } => Server { once: true, ..server.clone() },
         Contestant::File { file } => {
-            let o = Options { model: Some(file.clone()), port: engine::free_port()?, ..settings::read(ctx).server };
+            let o = Options { port: engine::free_port()?, ..settings::read(ctx).server.with_model(file.clone()) };
             let launch = engine::resolve(ctx, &o)?;
             let began = Instant::now();
             let engine = Engine::start(launch)?;

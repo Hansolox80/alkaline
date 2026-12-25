@@ -433,7 +433,7 @@ export interface AiRun {
     seconds: number
     first: number
     last: number
-    /** Parts of the time (0 to 1) with the card held back by heat or by power. */
+    /** % of the time with the clock held back by heat and by the power limit. `null` = the hardware doesn't say. */
     thermal: number | null
     power: number | null
     verdict: 'good' | 'warm' | 'throttled'
@@ -485,7 +485,7 @@ export interface AiSampling {
   topK: number
   minP: number
   repeatPenalty: number
-  /** 0 = until the model finishes. */
+  /** Longest answer: 16 to 32,768. */
   maxTokens: number
   seed: number | null
   think: boolean

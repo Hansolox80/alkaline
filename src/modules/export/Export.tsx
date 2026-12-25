@@ -4,6 +4,7 @@ import { Button, Card, ErrorNote, Loading, Note, Page, SettingRow, Toggle } from
 import { useI18n } from '@/i18n'
 import { stamp } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
+import { saveFile } from '@/lib/save'
 import { toast } from '@/lib/toast'
 import { drawCard } from './card'
 import { toHtml } from './html'
@@ -35,8 +36,7 @@ export default function Export() {
         await drawCard(c, r)
         data = c.toDataURL('image/png').split(',')[1]!
       }
-      const { path } = await api('export.save', { ext, name: `alkaline_${stamp(r.generatedMs)}${anonymize ? '_anonymous' : ''}`, data })
-      if (path) toast.ok(t('export.saved'), { label: t('export.showFolder'), run: () => void api('app.reveal', { target: path }) })
+      await saveFile(ext, `alkaline_${stamp(r.generatedMs)}${anonymize ? '_anonymous' : ''}`, data)
     } catch (e) {
       toast.error(errorText(e))
     }

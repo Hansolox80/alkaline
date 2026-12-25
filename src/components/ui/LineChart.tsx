@@ -34,6 +34,8 @@ interface Props {
   windowMs?: number
   yAxis?: boolean
   xAxis?: 'ago' | 'clock' | 'elapsed' | false
+  /** Name of each point, when the horizontal axis isn't time. */
+  names?: string[]
   refs?: { value: number; label: string }[]
   /** Marked moments. Without a tone it is only a divider, with its name written on the chart; with a tone, the name appears on hover. */
   marks?: { t: number; label: string; tone?: 'warn' | 'crit' }[]
@@ -83,7 +85,7 @@ function useChosenUnit(p: Props): Pick<Props, 'series' | 'refs' | 'min' | 'max'>
 }
 
 export function LineChart(props: Props) {
-  const { times, label, height: wanted = 200, digits = 0, windowMs, yAxis = true, xAxis = 'ago', marks, maxGap = 6000, empty, className } = props
+  const { times, label, height: wanted = 200, digits = 0, windowMs, yAxis = true, xAxis = 'ago', names, marks, maxGap = 6000, empty, className } = props
   const { series, refs, min, max, unit } = useChosenUnit(props)
   const { t, lang } = useI18n()
   const wrap = useRef<HTMLDivElement>(null)
@@ -179,19 +181,20 @@ export function LineChart(props: Props) {
     })
     g.setLineDash([])
 
-    if (xAxis && t1 > t0) {
-      g.textBaseline = 'alphabetic'
+    const below = (text: string, t: number) => {
+      const half = g.measureText(text).width / 2
+      g.textAlign = 'center'
+      g.fillText(text, Math.min(right - half, Math.max(left + half, X(t))), height - 5)
+    }
+    g.textBaseline = 'alphabetic'
+    if (names) names.forEach((text, i) => below(text, times[i]!))
+    else if (xAxis && t1 > t0) {
       const step = timeStep(t1 - t0, Math.max(2, Math.min(6, Math.floor((right - left) / 110))))
       // "How long ago" counts from the end; the other axes count from the start or from the full hour.
       const list: number[] = []
       if (xAxis === 'ago') for (let t = t1; t >= t0 - 1; t -= step) list.push(t)
       else for (let t = xAxis === 'elapsed' ? t0 : Math.ceil(t0 / step) * step; t <= t1 + 1; t += step) list.push(t)
-      for (const t of list) {
-        const text = xLabel(xAxis, t, t0, t1)
-        const half = g.measureText(text).width / 2
-        g.textAlign = 'center'
-        g.fillText(text, Math.min(right - half, Math.max(left + half, X(t))), height - 5)
-      }
+      for (const t of list) below(xLabel(xAxis, t, t0, t1), t)
     }
 
     g.save()
@@ -237,6 +240,15 @@ export function LineChart(props: Props) {
         g.setLineDash(s.dash ?? DEFAULT_DASH[si] ?? [])
         g.stroke(path)
         g.setLineDash([])
+        // With few points, each one is a measurement of its own.
+        if (names) {
+          g.fillStyle = color
+          xs.forEach((x, i) => {
+            g.beginPath()
+            g.arc(x, ys[i]!, 3, 0, Math.PI * 2)
+            g.fill()
+          })
+        }
       }
     })
 
@@ -287,7 +299,7 @@ export function LineChart(props: Props) {
         g.stroke()
       })
     }
-  }, [times, series, width, height, range, unit, windowMs, yAxis, xAxis, refs, marks, maxGap, hover, theme, lang])
+  }, [times, series, width, height, range, unit, windowMs, yAxis, xAxis, names, refs, marks, maxGap, hover, theme, lang])
 
   const pick = (clientX: number) => {
     const r = geo.current
@@ -345,7 +357,7 @@ export function LineChart(props: Props) {
           className="pointer-events-none absolute top-1 z-20 rounded-lg border border-line-strong bg-raised px-3 py-2 text-[12.5px] whitespace-nowrap shadow-pop"
           style={tipX > width / 2 ? { right: width - tipX + 12 } : { left: tipX + 12 }}
         >
-          <div className="num mb-1 text-mute">{xAxis === 'elapsed' ? elapsed(at - (g?.t0 ?? 0)) : clockText(at)}</div>
+          <div className="num mb-1 text-mute">{names?.[hover] ?? (xAxis === 'elapsed' ? elapsed(at - (g?.t0 ?? 0)) : clockText(at))}</div>
           {series.map((s, i) => {
             const v = s.values[hover]
             if ((v === null || v === undefined) && series.some((o) => typeof o.values[hover] === 'number')) return null

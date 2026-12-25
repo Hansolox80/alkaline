@@ -12,6 +12,7 @@ export {
   SettingRow,
   Slider,
   TempInput,
+  TextArea,
   TextInput,
   Toggle,
   type Option,

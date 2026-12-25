@@ -1,13 +1,14 @@
 import { useEffect, type ReactNode } from 'react'
-import { Badge, cn, Select, type BadgeTone } from '@/components/ui'
+import { Badge, Button, cn, Note, Select, type BadgeTone } from '@/components/ui'
 import { useI18n, type I18n, type PlainKey } from '@/i18n'
 import { fail } from '@/lib/fail'
 import { num, size } from '@/lib/format'
-import { api } from '@/lib/ipc'
+import { api, useApi } from '@/lib/ipc'
 import { useJob, type Job } from '@/lib/job'
+import { go } from '@/lib/nav'
 import { createStore, useStore } from '@/lib/store'
 import type { AiFile, AiFit, AiPlan, AiScan, AiSettings, AiSource, Range } from '@/types/ai'
-import type { Commands } from '@/types/ipc'
+import type { AiBackend, Commands } from '@/types/ipc'
 
 /** Terms of this pillar, explained in the tooltips and in the glossary of the Guides tab. */
 export const TERMS = ['token', 'gguf', 'quant', 'kv', 'context', 'flash', 'batch', 'offload', 'moe', 'spill', 'cores', 'ttft', 'tpot', 'mmap', 'template'] as const
@@ -178,6 +179,40 @@ export function ModelSelect({ value, onChange, label, disabled, className }: { v
 
 /** Names of the backends of llama.cpp, the same on every screen. */
 export const BACKENDS = { cuda13: 'CUDA 13', cuda12: 'CUDA 12', vulkan: 'Vulkan', cpu: 'CPU' } as const
+
+export interface EngineState {
+  /** At least one build of llama.cpp is on this PC. */
+  ready: boolean
+  known: boolean
+  builds: AiBackend[]
+}
+
+/** The builds of llama.cpp installed by alkaline. */
+export function useEngine(): EngineState {
+  const q = useApi('components.status')
+  const builds = q.data?.items.find((i) => i.id === 'llama')?.builds?.map((b) => b.backend) ?? []
+  return { ready: builds.length > 0, known: q.data !== undefined, builds: (Object.keys(BACKENDS) as AiBackend[]).filter((b) => builds.includes(b)) }
+}
+
+/** What is still missing to run a model here, with the way to solve it. */
+export function Needs({ engine }: { engine: EngineState }) {
+  const { t } = useI18n()
+  const scan = useModels()
+  const none = (scan.data?.at ?? 0) > 0 && !scan.running && !scan.data!.items.some(canChat)
+  if (engine.known && !engine.ready)
+    return (
+      <Note tone="warn" action={<Button size="sm" onClick={() => go('ai.engines')}>{t('ai.need.engineGo')}</Button>}>
+        {t('ai.need.engine')}
+      </Note>
+    )
+  if (none)
+    return (
+      <Note tone="warn" action={<Button size="sm" onClick={() => go('ai.models')}>{t('ai.need.modelGo')}</Button>}>
+        {t('ai.need.model')}
+      </Note>
+    )
+  return null
+}
 
 /** Text of a value that may not exist. */
 export const or = (v: string | null | undefined | false) => v || '—'
