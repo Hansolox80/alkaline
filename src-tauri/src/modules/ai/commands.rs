@@ -108,7 +108,17 @@ fn ollama(name: &str, l: &Launch) -> String {
 fn short(name: &str) -> String {
     let mut out = String::new();
     for c in name.to_lowercase().chars() {
-        let c = if c.is_ascii_alphanumeric() || c == '.' { c } else { '-' };
+        let c = match c {
+            'a'..='z' | '0'..='9' | '.' => c,
+            'à'..='å' => 'a',
+            'ç' => 'c',
+            'è'..='ë' => 'e',
+            'ì'..='ï' => 'i',
+            'ñ' => 'n',
+            'ò'..='ö' => 'o',
+            'ù'..='ü' => 'u',
+            _ => '-',
+        };
         if c != '-' || !(out.is_empty() || out.ends_with('-')) {
             out.push(c);
         }
@@ -146,7 +156,7 @@ mod tests {
             "{f}"
         );
         assert!(f.contains("PARAMETER seed 3\n") && f.ends_with("SYSTEM \"\"\"Say \"hi\".\n\"\"end\"\"\"\n"), "{f}");
-        assert_eq!(short("Olá Model 8B (Q4_K_M)"), "ol-model-8b-q4-k-m");
+        assert_eq!(short("Olá Português 8B (Q4_K_M)"), "ola-portugues-8b-q4-k-m");
         assert_eq!(short("你好"), "local-model");
         let o = ollama("m", &launch());
         assert!(o.contains("OLLAMA_KV_CACHE_TYPE = 'q8_0'") && o.ends_with("ollama run m"), "{o}");
