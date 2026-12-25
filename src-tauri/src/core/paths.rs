@@ -94,9 +94,20 @@ pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     }
 }
 
+/// An empty folder for one test. All of them go away when the tests end.
 #[cfg(test)]
 pub fn temp_dir(tag: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!("alkaline-test-{tag}-{}", std::process::id()));
+    extern "C" {
+        fn atexit(f: extern "C" fn()) -> i32;
+    }
+    extern "C" fn clean() {
+        let _ = std::fs::remove_dir_all(&*ALL);
+    }
+    static ALL: std::sync::LazyLock<PathBuf> = std::sync::LazyLock::new(|| {
+        unsafe { atexit(clean) };
+        std::env::temp_dir().join(format!("alkaline-test-{}", std::process::id()))
+    });
+    let p = ALL.join(tag);
     let _ = std::fs::remove_dir_all(&p);
     std::fs::create_dir_all(&p).unwrap();
     p

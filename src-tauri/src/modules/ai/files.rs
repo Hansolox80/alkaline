@@ -448,7 +448,7 @@ enum End {
 }
 
 pub fn delete(_: &Arc<Ctx>, a: Delete) -> Res<Deleted> {
-    let mut out = Deleted::default();
+    let (mut out, mut batch) = (Deleted::default(), recycle::Batch::default());
     for path in a.paths {
         let (files, links, bytes, tags) = match (models::find(&path), models::leftover(&path)) {
             (Some(i), _) => (i.files, i.links, i.bytes, i.tags),
@@ -462,7 +462,8 @@ pub fn delete(_: &Arc<Ctx>, a: Delete) -> Res<Deleted> {
             out.failed.push(Failure { path, error: msg::ai_in_use() });
             continue;
         }
-        let r = if tags.is_empty() { remove(&files, a.forever) } else { ollama_remove(&tags) };
+        let bin = (!a.forever).then_some(&mut batch);
+        let r = if tags.is_empty() { remove(&files, bin) } else { ollama_remove(&tags) };
         match r {
             Ok(End::Gone) => {
                 // The other names of the same content would keep the space taken.
@@ -474,16 +475,23 @@ pub fn delete(_: &Arc<Ctx>, a: Delete) -> Res<Deleted> {
                 out.paths.push(path);
             }
             Ok(End::TooBig) => out.too_big.push(path),
-            Err(e) => out.failed.push(Failure { path, error: e.message }),
+            Err(e) => {
+                if !path.exists() {
+                    models::forget(std::slice::from_ref(&path));
+                }
+                out.failed.push(Failure { path, error: e.message });
+            }
         }
     }
     models::forget(&out.paths);
     Ok(out)
 }
 
-fn remove(files: &[PathBuf], forever: bool) -> Res<End> {
+/// `bin`: what this batch already sent to the Recycle Bin. `None` = delete for good.
+fn remove(files: &[PathBuf], mut bin: Option<&mut recycle::Batch>) -> Res<End> {
+    let forever = bin.is_none();
     // All or nothing: a model with only some of its parts is of no use.
-    if !forever && files.iter().any(|f| fits(f) == Some(false)) {
+    if bin.as_mut().is_some_and(|b| !b.add(files)) {
         return Ok(End::TooBig);
     }
     for f in files {
@@ -500,11 +508,6 @@ fn remove(files: &[PathBuf], forever: bool) -> Res<End> {
         }
     }
     Ok(End::Gone)
-}
-
-fn fits(f: &Path) -> Option<bool> {
-    let size = std::fs::metadata(f).ok()?.len();
-    Some(recycle::room(f).is_some_and(|r| size <= r))
 }
 
 /// The files of Ollama are shared between models. Only Ollama knows which ones can go, so it does the work.

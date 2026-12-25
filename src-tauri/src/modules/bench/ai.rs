@@ -1,17 +1,15 @@
 //! Local AI: measures the real speed of the memories a language model lives in (VRAM, PCI Express and RAM) and estimates
 //! which models run well on this PC. The math is the same one of the Local AI pillar (`core::llm`).
 
+use super::vram;
 use crate::core::llm::{self, Model, Setup, SYSTEM};
 pub use crate::core::llm::{Fit, Room};
 use crate::core::providers::gpu::Adapter;
-use crate::core::win::system_dll;
 use crate::core::{ApiError, Res};
 use crate::i18n::{msg, Key};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use windows::core::Interface;
-use windows::Win32::Foundation::HMODULE;
-use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::*;
 
@@ -79,24 +77,12 @@ pub fn estimate(gpu: Option<Room>, ram_total: f64, ram_gbps: f64) -> Vec<Row> {
     FILES.iter().map(row).collect()
 }
 
-type CreateDevice = unsafe extern "system" fn(
-    *mut std::ffi::c_void,
-    D3D_DRIVER_TYPE,
-    HMODULE,
-    u32,
-    *const D3D_FEATURE_LEVEL,
-    u32,
-    u32,
-    *mut *mut std::ffi::c_void,
-    *mut D3D_FEATURE_LEVEL,
-    *mut *mut std::ffi::c_void,
-) -> windows::core::HRESULT;
-
 /// Speeds in GB/s.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Card {
-    /// Copying within the video memory itself, counting reads and writes.
+    /// Reading the video memory. Where the shader doesn't run, copying within it, counting reads and writes.
     pub vram: f64,
+    pub read: bool,
     /// From the RAM to the card and back, through the PCI Express bus.
     pub up: f64,
     pub down: f64,
@@ -104,7 +90,7 @@ pub struct Card {
     pub budget: u64,
 }
 
-/// The three copies measured, in the order they run.
+/// What is measured, in the order it runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Path {
     Vram,
@@ -116,8 +102,8 @@ pub enum Path {
 const VRAM_TIME: (f64, f64) = (1.5, 4.5);
 const BUS_TIME: (f64, f64) = (0.4, 1.6);
 
-/// Measures the memory of the card and the bus by copying large blocks. `on` receives the path being measured, the speed
-/// so far and the progress from 0 to 1. It cancels with `false`.
+/// Measures the memory of the card by reading large blocks, and the bus by copying them. `on` receives the path being
+/// measured, the speed so far and the progress from 0 to 1. It cancels with `false`.
 pub fn card(a: &Adapter, on: &mut dyn FnMut(Path, f64, f64) -> bool) -> Res<Option<Card>> {
     let err = |what: Key| move |e: windows::core::Error| ApiError::from(e).context(what);
     unsafe {
@@ -129,26 +115,8 @@ pub fn card(a: &Adapter, on: &mut dyn FnMut(Path, f64, f64) -> bool) -> Res<Opti
                     .is_ok_and(|d| (d.AdapterLuid.LowPart, d.AdapterLuid.HighPart) == (a.luid.LowPart, a.luid.HighPart))
             })
             .ok_or_else(|| ApiError::new(msg::gpu_unavailable()))?;
-        // Loaded only here: the app doesn't spend memory on Direct3D outside this test.
-        let lib = system_dll("d3d11.dll").ok_or_else(|| ApiError::unsupported(msg::ai_no_d3d11()))?;
-        let create: libloading::os::windows::Symbol<CreateDevice> =
-            lib.get(b"D3D11CreateDevice\0").map_err(|e| ApiError::unsupported(e.to_string()))?;
-        let (mut dev, mut ctx) = (std::ptr::null_mut(), std::ptr::null_mut());
-        create(
-            adapter.as_raw(),
-            D3D_DRIVER_TYPE_UNKNOWN,
-            HMODULE::default(),
-            0,
-            std::ptr::null(),
-            0,
-            D3D11_SDK_VERSION,
-            &mut dev,
-            std::ptr::null_mut(),
-            &mut ctx,
-        )
-        .ok()
-        .map_err(err(Key::ai_refused))?;
-        let (dev, ctx) = (ID3D11Device::from_raw(dev), ID3D11DeviceContext::from_raw(ctx));
+        let d = vram::device(Some(&adapter))?;
+        let (dev, ctx) = (&d.dev, &d.ctx);
         let budget = adapter
             .cast::<IDXGIAdapter3>()
             .and_then(|x| {
@@ -183,13 +151,10 @@ pub fn card(a: &Adapter, on: &mut dyn FnMut(Path, f64, f64) -> bool) -> Res<Opti
             .map_err(err(Key::ai_refused))?;
         let done = done.ok_or_else(|| ApiError::new(msg::ai_refused_end()))?;
 
-        // Copies in short batches: the driver doesn't report a hang and the screen keeps responding.
-        let batch = |ways: [(&ID3D11Buffer, &ID3D11Buffer); 2], copies: u32| -> Res<f64> {
+        // Short batches: the driver doesn't report a hang and the screen keeps responding.
+        let batch = |work: &dyn Fn(u32), times: u32| -> Res<f64> {
             let t = Instant::now();
-            for i in 0..copies {
-                let (from, to) = ways[i as usize % 2];
-                ctx.CopyResource(to, from);
-            }
+            (0..times).for_each(work);
             ctx.End(&done);
             ctx.Flush();
             loop {
@@ -209,40 +174,49 @@ pub fn card(a: &Adapter, on: &mut dyn FnMut(Path, f64, f64) -> bool) -> Res<Opti
         };
         let total = VRAM_TIME.1 + 2.0 * BUS_TIME.1;
         let mut gone = 0.0;
-        // Speed of one path, or `None` if it was cancelled. `bytes` is what crosses the path in each copy.
-        let mut measure =
-            |path: Path, ways: [(&ID3D11Buffer, &ID3D11Buffer); 2], bytes: f64, (warm, time): (f64, f64)| {
-                let first = batch(ways, 2)?.max(1e-5);
-                let copies = ((0.06 / first * 2.0) as u32).clamp(2, 4000);
-                let start = Instant::now();
-                let mut all = vec![];
-                while start.elapsed().as_secs_f64() < time {
-                    let v = bytes * copies as f64 / batch(ways, copies)? / GB;
-                    let t = start.elapsed().as_secs_f64();
-                    if t > warm {
-                        all.push(v);
-                    }
-                    if !on(path, v, ((gone + t.min(time)) / total).min(1.0)) {
-                        return Ok(None);
-                    }
+        // Speed of one path, or `None` if it was cancelled. `bytes` is what crosses the path each time.
+        let mut measure = |path: Path, work: &dyn Fn(u32), bytes: f64, (warm, time): (f64, f64)| {
+            let first = batch(work, 2)?.max(1e-5);
+            let times = ((0.06 / first * 2.0) as u32).clamp(2, 4000);
+            let start = Instant::now();
+            let mut all = vec![];
+            while start.elapsed().as_secs_f64() < time {
+                let v = bytes * times as f64 / batch(work, times)? / GB;
+                let t = start.elapsed().as_secs_f64();
+                if t > warm {
+                    all.push(v);
                 }
-                gone += time;
-                all.sort_by(f64::total_cmp);
-                Ok::<_, ApiError>(Some(all.get(all.len() * 3 / 4).copied().unwrap_or(0.0)))
-            };
+                if !on(path, v, ((gone + t.min(time)) / total).min(1.0)) {
+                    return Ok(None);
+                }
+            }
+            gone += time;
+            all.sort_by(f64::total_cmp);
+            Ok::<_, ApiError>(Some(all.get(all.len() * 3 / 4).copied().unwrap_or(0.0)))
+        };
         let mut out = Card { budget, ..Default::default() };
-        {
+        let copy = |ways: [(&ID3D11Buffer, &ID3D11Buffer); 2], i: u32| {
+            let (from, to) = ways[i as usize % 2];
+            ctx.CopyResource(to, from);
+        };
+        // Larger than the cache of any card, and without pushing the other programs out of the memory.
+        let sizes = [512u32, 256, 128, 64].map(|mb| mb << 20);
+        let block = sizes.iter().filter(|b| **b as u64 <= budget / 4);
+        if let Some((size, r)) = block.clone().find_map(|b| Some((*b, vram::Reader::new(&d, *b).ok()?))) {
+            let Some(v) = measure(Path::Vram, &|_| r.pass(), size as f64, VRAM_TIME)? else { return Ok(None) };
+            (out.vram, out.read) = (v, true);
+        } else {
             let (size, x, y) = pair(&[256, 128, 64], false).ok_or_else(|| ApiError::new(msg::ai_no_vram()))?;
-            let Some(v) = measure(Path::Vram, [(&x, &y), (&y, &x)], 2.0 * size as f64, VRAM_TIME)? else {
-                return Ok(None);
-            };
+            let work = |i| copy([(&x, &y), (&y, &x)], i);
+            let Some(v) = measure(Path::Vram, &work, 2.0 * size as f64, VRAM_TIME)? else { return Ok(None) };
             out.vram = v;
         }
         // Without room for these blocks the bus is left out: the VRAM was already measured.
         if let (Some((size, x, y)), Some((_, a, b))) = (pair(&[64], false), pair(&[64], true)) {
-            let Some(v) = measure(Path::Up, [(&a, &x), (&b, &y)], size as f64, BUS_TIME)? else { return Ok(None) };
+            let (up, down) = ([(&a, &x), (&b, &y)], [(&x, &a), (&y, &b)]);
+            let Some(v) = measure(Path::Up, &|i| copy(up, i), size as f64, BUS_TIME)? else { return Ok(None) };
             out.up = v;
-            let Some(v) = measure(Path::Down, [(&x, &a), (&y, &b)], size as f64, BUS_TIME)? else { return Ok(None) };
+            let Some(v) = measure(Path::Down, &|i| copy(down, i), size as f64, BUS_TIME)? else { return Ok(None) };
             out.down = v;
         }
         Ok(Some(out))
@@ -270,6 +244,24 @@ mod tests {
         assert!(b.on_gpu > 0.6 && b.on_gpu < 0.9 && b.tokens.unwrap().1 < 25.0, "{b:?}");
         assert_eq!(of(&r, "32B", "Q4").fit, Fit::No);
         assert_eq!(of(&r, "32B", "Q4").tokens, None);
+    }
+
+    /// Prints the speeds of the real cards along the test: `cargo test --lib what_the_cards_reach -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn what_the_cards_reach() {
+        for a in crate::core::providers::gpu::GpuHub::new().adapters.iter().filter(|a| !a.integrated) {
+            let (began, mut last) = (Instant::now(), -1.0);
+            let r = card(a, &mut |path, v, _| {
+                let t = began.elapsed().as_secs_f64();
+                if t - last > 0.25 {
+                    println!("{:5.2} s  {path:?} {v:7.1} GB/s", t);
+                    last = t;
+                }
+                true
+            });
+            println!("{}: {r:?}", a.name);
+        }
     }
 
     #[test]

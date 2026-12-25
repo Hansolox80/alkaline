@@ -282,6 +282,20 @@ fn metric(results: &[bench::Entry], id: bench::Bench, name: &str, same: impl Fn(
     e.map(|m| m.value).filter(|v| *v > 0.0)
 }
 
+/// The best number there is for the memory of a card, in GB/s.
+fn card_speed(results: &[bench::Entry], name: &str, calculated: Option<f64>, table: Option<f64>) -> Option<Speed> {
+    let measured = |method: &str| {
+        metric(results, bench::Bench::Ai, "vram", |e| {
+            e.gpu.as_deref() == Some(name) && e.key.split('|').next() == Some(method)
+        })
+    };
+    let of = |v: Option<f64>, source| v.map(|value| Speed { value, source });
+    of(measured(bench::AI_READ), Source::Measured)
+        .or(of(calculated, Source::Calculated))
+        .or(of(table, Source::Table))
+        .or(of(measured(bench::AI_COPY), Source::Measured))
+}
+
 fn fixed(ctx: &Arc<Ctx>) -> Fixed {
     if let Some((t, f)) = FIXED.lock().as_ref() {
         if t.elapsed() < FRESH {
@@ -315,10 +329,8 @@ fn fixed(ctx: &Arc<Ctx>) -> Fixed {
         let speed = if a.integrated {
             ram
         } else {
-            metric(&results, Bench::Ai, "vram", |e| e.gpu.as_deref() == Some(a.name.as_str()))
-                .map(|value| Speed { value, source: Source::Measured })
-                .or(known.as_ref().map(|k| Speed { value: k.gbps, source: Source::Calculated }))
-                .or(gpus::find(&a.name, vram, portable).map(|c| Speed { value: c.gbps, source: Source::Table }))
+            let table = gpus::find(&a.name, vram, portable).map(|c| c.gbps);
+            card_speed(&results, &a.name, known.as_ref().map(|k| k.gbps), table)
         };
         Card { id: a.id.clone(), speed, compute: known.map(|k| k.compute) }
     });
@@ -588,6 +600,27 @@ mod tests {
         assert_eq!(s.total, expected.round());
         let slow = Drive { media: "hdd", bus: "SATA".into(), ..pc.drive.clone().unwrap() };
         assert!(with(Some(&slow)).total < with(pc.drive.as_ref()).total);
+    }
+
+    #[test]
+    fn a_copy_within_the_card_only_counts_without_anything_better() {
+        let saved = |key: &str, gpu: &str, value: f64| bench::Entry {
+            id: bench::Bench::Ai,
+            key: format!("{key}|{gpu}"),
+            gpu: Some(gpu.into()),
+            metrics: vec![bench::Metric::new("vram", Key::bench_vram, value, "GB/s")],
+            ..Default::default()
+        };
+        let speed = |v: f64, source| Some(Speed { value: v, source });
+        let copy = saved(bench::AI_COPY, "RTX", 140.0);
+        let results = [copy.clone(), saved(bench::AI_READ, "Other", 900.0)];
+        // Copying gives less than half of what a model reaches on some cards.
+        assert_eq!(card_speed(&results, "RTX", Some(336.0), Some(320.0)), speed(336.0, Source::Calculated));
+        assert_eq!(card_speed(&results, "RTX", None, Some(320.0)), speed(320.0, Source::Table));
+        assert_eq!(card_speed(&results, "RTX", None, None), speed(140.0, Source::Measured));
+        let results = [saved(bench::AI_READ, "RTX", 310.0), copy];
+        assert_eq!(card_speed(&results, "RTX", Some(336.0), Some(320.0)), speed(310.0, Source::Measured));
+        assert_eq!(card_speed(&[], "RTX", None, None), None);
     }
 
     #[test]

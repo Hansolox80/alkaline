@@ -737,6 +737,7 @@ super::messages! {
 
     dialog_failed() = "The file dialog failed";
     recycle_failed() = "Windows couldn't send the file to the Recycle Bin.";
+    recycle_lost() = "Windows deleted the file for good instead of sending it to the Recycle Bin.";
     dialog_programs() = "Programs";
 
     disk_unnamed() = "Unnamed drive";

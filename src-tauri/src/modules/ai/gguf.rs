@@ -842,6 +842,7 @@ mod tests {
         let whole = sample::small();
         let header = 1500.min(whole.len());
         let mut seed = 0x2545_F491u32;
+        let dir = temp_dir("gguf-changed");
         for _ in 0..3000 {
             let mut b = whole.clone();
             for _ in 0..3 {
@@ -850,7 +851,7 @@ mod tests {
                 seed ^= seed << 5;
                 b[8 + seed as usize % (header - 8)] = (seed >> 24) as u8;
             }
-            let p = std::env::temp_dir().join(format!("alkaline-gguf-{}.gguf", std::process::id()));
+            let p = dir.join("changed.gguf");
             std::fs::write(&p, &b).unwrap();
             if let Ok(g) = Gguf::open(&p) {
                 check(&g);

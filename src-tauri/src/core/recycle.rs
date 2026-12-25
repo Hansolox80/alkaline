@@ -1,10 +1,11 @@
 //! Sends files to the Recycle Bin. A file that doesn't fit there stays where it is: nothing is deleted for good without
-//! the person knowing.
+//! the person knowing. Windows destroys what doesn't fit without a word, so the space is checked before.
 
 use super::reg::{self, Hive};
 use super::win::{from_wide, wide};
 use super::{ApiError, Res};
 use crate::i18n::msg;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -17,16 +18,22 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::WindowsProgramming::DRIVE_FIXED;
 use windows::Win32::UI::Shell::*;
 
+#[derive(Default)]
+struct Seen {
+    refused: AtomicBool,
+    lost: AtomicBool,
+}
+
 /// Windows asks this before each deletion. The answer is "no" when the file would go straight to nothing.
 #[implement(IFileOperationProgressSink)]
-struct OnlyToTheBin(Arc<AtomicBool>);
+struct OnlyToTheBin(Arc<Seen>);
 
 impl IFileOperationProgressSink_Impl for OnlyToTheBin_Impl {
     fn PreDeleteItem(&self, flags: u32, _: Ref<IShellItem>) -> Result<()> {
         if flags & TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32 != 0 {
             return Ok(());
         }
-        self.0.store(true, Ordering::SeqCst);
+        self.0.refused.store(true, Ordering::SeqCst);
         Err(E_ABORT.into())
     }
     fn StartOperations(&self) -> Result<()> {
@@ -69,7 +76,11 @@ impl IFileOperationProgressSink_Impl for OnlyToTheBin_Impl {
     ) -> Result<()> {
         Ok(())
     }
-    fn PostDeleteItem(&self, _: u32, _: Ref<IShellItem>, _: HRESULT, _: Ref<IShellItem>) -> Result<()> {
+    fn PostDeleteItem(&self, _: u32, _: Ref<IShellItem>, r: HRESULT, now: Ref<IShellItem>) -> Result<()> {
+        // The place of the item inside the Recycle Bin. Windows gives none for what it deleted for good.
+        if r.is_ok() && now.is_null() {
+            self.0.lost.store(true, Ordering::SeqCst);
+        }
         Ok(())
     }
     fn PreNewItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> Result<()> {
@@ -101,14 +112,41 @@ impl IFileOperationProgressSink_Impl for OnlyToTheBin_Impl {
     }
 }
 
+/// What Windows has written down about the Recycle Bin of a drive.
+#[derive(Default)]
+struct Rules {
+    /// Deletes right away, by choice of the person or of the company.
+    off: bool,
+    /// Size chosen by the person, in MB.
+    chosen: Option<u32>,
+    /// Largest part of the drive that the company allows, in %.
+    most: Option<u32>,
+}
+
+impl Rules {
+    fn room(&self, drive: Option<u64>) -> Option<u64> {
+        // Without a number of its own, Windows uses a little more than 5 % of the drive.
+        let own = self.chosen.map(|mb| mb as u64 * 1024 * 1024).or(drive.map(|d| d / 20))?;
+        let most = self.most.zip(drive).map_or(u64::MAX, |(p, d)| d / 100 * p as u64);
+        // A tenth is left over, because the limit isn't checked in the same way by every Windows.
+        (!self.off).then(|| own.min(most) / 10 * 9)
+    }
+}
+
+/// Folder where the drive of this file starts.
+fn root(file: &Path) -> Option<[u16; 260]> {
+    let (path, mut root) = (wide(&file.to_string_lossy()), [0u16; 260]);
+    unsafe { GetVolumePathNameW(PCWSTR(path.as_ptr()), &mut root).ok()? };
+    Some(root)
+}
+
 /// Space that the Recycle Bin of the drive of this file may use, in bytes. `None` = the drive has none, or the person
 /// chose to delete right away.
 pub fn room(file: &Path) -> Option<u64> {
-    const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume";
-    let path = wide(&file.to_string_lossy());
-    let (mut root, mut volume) = ([0u16; 260], [0u16; 64]);
+    const OF_THE_DRIVES: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume";
+    const OF_THE_COMPANY: &str = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
+    let (root, mut volume) = (root(file)?, [0u16; 64]);
     unsafe {
-        GetVolumePathNameW(PCWSTR(path.as_ptr()), &mut root).ok()?;
         // Pen drives, memory cards and network folders have no Recycle Bin.
         if GetDriveTypeW(PCWSTR(root.as_ptr())) != DRIVE_FIXED {
             return None;
@@ -116,14 +154,39 @@ pub fn room(file: &Path) -> Option<u64> {
         GetVolumeNameForVolumeMountPointW(PCWSTR(root.as_ptr()), &mut volume).ok()?;
     }
     let volume = from_wide(&volume);
-    let id = &volume[volume.find('{')?..=volume.find('}')?];
-    let key = format!(r"{KEY}\{id}");
-    if reg::read_u32(Hive::Hkcu, &key, "NukeOnDelete") == Some(1) {
-        return None;
+    let key = format!(r"{OF_THE_DRIVES}\{}", &volume[volume.find('{')?..=volume.find('}')?]);
+    let person = |name: &str| reg::read_u32(Hive::Hkcu, &key, name);
+    let company = |name: &str| [Hive::Hklm, Hive::Hkcu].iter().find_map(|h| reg::read_u32(*h, OF_THE_COMPANY, name));
+    let rules = Rules {
+        off: person("NukeOnDelete") == Some(1) || company("NoRecycleFiles") == Some(1),
+        chosen: person("MaxCapacity"),
+        most: company("RecycleBinSize"),
+    };
+    rules.room(super::win::drive_size(file))
+}
+
+/// What goes to the Recycle Bin in one go. When it fills up, Windows takes out the oldest files for good, and those
+/// could be the first ones of the same batch.
+#[derive(Default)]
+pub struct Batch(HashMap<String, u64>);
+
+impl Batch {
+    /// Counts these files, which belong together. `false` = they don't fit and aren't counted.
+    pub fn add(&mut self, files: &[impl AsRef<Path>]) -> bool {
+        let size = |f: &Path| std::fs::metadata(f).map_or(0, |m| m.len());
+        let Some(first) = files.first().map(AsRef::as_ref) else { return true };
+        let drive = root(first).map(|r| from_wide(&r)).unwrap_or_default();
+        self.adds(&drive, files.iter().map(|f| size(f.as_ref())).sum(), room(first))
     }
-    // Without a number of its own, Windows uses about 5 % of the drive.
-    let chosen = reg::read_u32(Hive::Hkcu, &key, "MaxCapacity").map(|mb| mb as u64 * 1024 * 1024);
-    chosen.or_else(|| super::win::drive_size(file).map(|total| total / 20))
+
+    fn adds(&mut self, drive: &str, bytes: u64, room: Option<u64>) -> bool {
+        let sent = self.0.get(drive).copied().unwrap_or(0) + bytes;
+        let fits = room.is_some_and(|r| sent <= r);
+        if fits {
+            self.0.insert(drive.to_string(), sent);
+        }
+        fits
+    }
 }
 
 /// Bytes and items in the Recycle Bin of this person, on every drive.
@@ -169,14 +232,17 @@ unsafe fn recycle(file: &Path) -> Res<bool> {
     )?;
     let name = wide(&file.to_string_lossy());
     let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None)?;
-    let refused = Arc::new(AtomicBool::new(false));
-    let sink: IFileOperationProgressSink = OnlyToTheBin(refused.clone()).into();
+    let seen = Arc::new(Seen::default());
+    let sink: IFileOperationProgressSink = OnlyToTheBin(seen.clone()).into();
     op.DeleteItem(&item, &sink)?;
     let done = op.PerformOperations();
-    if refused.load(Ordering::SeqCst) {
+    if seen.refused.load(Ordering::SeqCst) {
         return Ok(false);
     }
     done?;
+    if seen.lost.load(Ordering::SeqCst) {
+        return Err(ApiError::new(msg::recycle_lost()));
+    }
     if op.GetAnyOperationsAborted()?.as_bool() || file.exists() {
         return Err(ApiError::new(msg::recycle_failed()));
     }
@@ -197,6 +263,29 @@ mod tests {
         assert_ne!(room(&f), Some(0));
         assert_eq!(room(Path::new(r"\\does-not-exist\share\a.bin")), None);
         assert!(send(&dir.join("missing.bin")).is_err());
+    }
+
+    #[test]
+    fn the_space_follows_the_choices_of_the_person_and_of_the_company() {
+        const DRIVE: Option<u64> = Some(1000 << 30);
+        let room = |r: Rules| r.room(DRIVE).map(|b| b >> 30);
+        // Windows gives a little more than 5 % of the drive, and nothing goes close to the limit.
+        assert_eq!(room(Rules::default()), Some(45));
+        assert_eq!(room(Rules { chosen: Some(20 << 10), ..Default::default() }), Some(18));
+        assert_eq!(room(Rules { off: true, chosen: Some(20 << 10), ..Default::default() }), None);
+        assert_eq!(room(Rules { most: Some(1), chosen: Some(20 << 10), ..Default::default() }), Some(9));
+        assert_eq!(room(Rules { most: Some(50), ..Default::default() }), Some(45));
+        assert_eq!(Rules::default().room(None), None, "nothing is known about the drive");
+    }
+
+    #[test]
+    fn a_batch_does_not_push_its_own_files_out_of_the_bin() {
+        let mut b = Batch::default();
+        assert!(b.adds("C:", 6, Some(10)));
+        assert!(!b.adds("C:", 5, Some(10)), "the first file would leave the bin");
+        assert!(b.adds("C:", 4, Some(10)));
+        assert!(b.adds("D:", 10, Some(10)), "each drive has its own");
+        assert!(!b.adds("E:", 1, None));
     }
 
     #[test]
@@ -226,10 +315,13 @@ mod tests {
         }
         drop(f);
         assert!(!send(&big).unwrap(), "caught by its size");
+        // Windows says that it can recycle a file like this one and destroys it. It can't be undone, but it's told.
         let direct = big.clone();
         let asked = in_shell(move || unsafe { recycle(&direct) });
-        assert!(!asked.unwrap_or(false), "caught by the question of Windows");
-        assert!(big.exists());
-        std::fs::remove_file(&big).unwrap();
+        match asked {
+            Ok(sent) => assert!(!sent && big.exists(), "said that it's in the Recycle Bin"),
+            Err(e) => assert_eq!(big.exists(), e.message != msg::recycle_lost(), "{e:?}"),
+        }
+        let _ = std::fs::remove_file(&big);
     }
 }

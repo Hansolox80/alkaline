@@ -9,6 +9,7 @@ mod memory;
 mod physics;
 mod pool;
 mod render;
+mod vram;
 
 use crate::app;
 use crate::core::frametimes::smoothness;
@@ -27,6 +28,10 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 const MB: u64 = 1 << 20;
+/// How the video memory was measured, at the start of the key of the result: reading it, or copying within it. The two
+/// numbers are very different, so one is never compared with the other.
+pub const AI_READ: &str = "ai.read";
+pub const AI_COPY: &str = "ai";
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -551,7 +556,7 @@ fn run_ai(s: Stage, ctx: &Arc<Ctx>) -> Res<Option<Outcome>> {
         return Ok(None);
     }
     let gpu = dedicated(ctx);
-    let mut room = None;
+    let (mut room, mut method) = (None, AI_COPY);
     if let Some(a) = &gpu {
         s.phase(Key::bench_vram_speed);
         let mut now: Vec<Metric> = metrics.clone();
@@ -578,11 +583,12 @@ fn run_ai(s: Stage, ctx: &Arc<Ctx>) -> Res<Option<Outcome>> {
         }
         metrics.push(Metric::new("budget", Key::bench_budget, v.budget as f64 / 1e9, "GB"));
         room = Some(ai::Room { bytes: v.budget as f64, gbps: v.vram });
+        method = if v.read { AI_READ } else { AI_COPY };
     }
     let name = gpu.map(|g| g.name);
     Ok(Some(Outcome {
         config: name.clone().map_or_else(msg::bench_ram_only, Text::plain),
-        key: format!("ai|{}", name.as_deref().unwrap_or("ram")),
+        key: format!("{method}|{}", name.as_deref().unwrap_or("ram")),
         models: ai::estimate(room, installed as f64, ram),
         metrics,
         gpu: name,

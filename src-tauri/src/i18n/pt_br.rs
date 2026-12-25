@@ -737,6 +737,7 @@ super::translation! {
 
     dialog_failed = "O diálogo de arquivo falhou";
     recycle_failed = "O Windows não conseguiu enviar o arquivo para a Lixeira.";
+    recycle_lost = "O Windows apagou o arquivo de vez em vez de enviá-lo para a Lixeira.";
     dialog_programs = "Programas";
 
     disk_unnamed = "Disco sem nome";
