@@ -32,6 +32,14 @@ Overview scrolled 19 points, because Windows cuts the window on a screen of 1080
 - The Programs screen shows the model that each program has open, the queue of ComfyUI and a button to free the memory, for the six
   programs that have an official way to do it: Ollama, LM Studio, ComfyUI, TextGen, Lemonade and Stable Diffusion WebUI.
 
+**Validated**
+- 1.1.0-beta.2 on the Alienware, without Administrator: 694 backend tests and 171 interface tests, 0 failed. The cards of the Overview kept
+  one single layout for 40 s with real readings.
+- 1.1.0-beta.3 only in the build container: the same tests, and the Overview at 1360×836, which needs 732 points and has 732. The two
+  corrections were not run on the laptop yet.
+- Not tried with real copies of the eleven new programs, nor the button that frees memory: only with test servers that answer like them.
+- The pictures of the README are still of the first beta.
+
 ## 1.1.0-beta.1 — Sodium
 
 **Built**
