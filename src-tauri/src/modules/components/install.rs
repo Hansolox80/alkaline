@@ -584,7 +584,8 @@ mod tests {
         assert_eq!(steps, [(Id::Llama, Step::Done)], "{:?}", job.tasks[0]);
         let home = dir.join("llama").join("b7-cpu");
         assert_eq!(std::fs::read(home.join("ggml.dll")).unwrap(), [7; 5000]);
-        let paths = crate::core::paths::Paths { root: dir.clone(), local: dir.parent().unwrap().into() };
+        let local = dir.parent().unwrap().into();
+        let paths = crate::core::paths::Paths { local, ..crate::core::paths::Paths::at(dir.clone()) };
         assert_ne!(runtime::folder(&paths), dir);
         assert!(!dir.join("downloads").exists());
         assert_eq!(std::fs::read_dir(dir.join("llama")).unwrap().count(), 1);

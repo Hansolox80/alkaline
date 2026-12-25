@@ -29,13 +29,12 @@ const STEP = {
 
 /**
  * Optional components and drivers, one line each, with a button that installs everything. Used in the settings and in the
- * Setup Wizard. `collapse` shows only the summary when there is nothing to do.
+ * Setup Wizard.
  */
-export default function ComponentsList({ collapse }: { collapse?: boolean }) {
+export default function ComponentsList() {
   const { t } = useI18n()
   const app = useApp()
   const job = useJob('components.status', 'components.install', 'components.stop', 400)
-  const [open, setOpen] = useState(!collapse)
   const [checking, setChecking] = useState(false)
   const s = job.data
 
@@ -72,7 +71,6 @@ export default function ComponentsList({ collapse }: { collapse?: boolean }) {
     }
   }
   const all = sum.installed === sum.total
-  const shown = open || !all || s.running
   const restart = names(s, (x) => x.restart)
 
   return (
@@ -106,11 +104,6 @@ export default function ComponentsList({ collapse }: { collapse?: boolean }) {
               {t('comp.installAll', { n: sum.pending.length })}
             </Button>
           )}
-          {collapse && all && !s.running && (
-            <Button variant="ghost" onClick={() => setOpen(!open)} aria-expanded={open}>
-              {open ? t('comp.hide') : t('comp.show')}
-            </Button>
-          )}
         </div>
       </div>
 
@@ -122,13 +115,11 @@ export default function ComponentsList({ collapse }: { collapse?: boolean }) {
         </div>
       )}
 
-      {shown && (
-        <ul className="mt-3 flex flex-col divide-y divide-line-soft">
-          {s.items.map((i) => (
-            <Item key={i.id} item={i} task={taskOf(s, i.id)} locked={s.running || job.busy || checking} onInstall={() => install([i.id])} onChanged={() => void job.refresh()} />
-          ))}
-        </ul>
-      )}
+      <ul className="mt-3 flex flex-col divide-y divide-line-soft">
+        {s.items.map((i) => (
+          <Item key={i.id} item={i} task={taskOf(s, i.id)} locked={s.running || job.busy || checking} onInstall={() => install([i.id])} onChanged={() => void job.refresh()} />
+        ))}
+      </ul>
     </div>
   )
 }

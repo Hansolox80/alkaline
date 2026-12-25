@@ -29,7 +29,7 @@ Get the files from the [latest release](https://github.com/Hansolox80/alkaline/r
 | Package | File | How to use | How to remove |
 |---|---|---|---|
 | **Installer** | `alkaline-X.Y.Z-setup.exe` | One click, no Administrator needed. Opens the app at the end. | **Settings > Apps** |
-| **Portable** | `alkaline-X.Y.Z-portable-win64.zip` | Extract the folder and open `alkaline.exe`. | Undo your changes in **Restore**, then delete the folder |
+| **Portable** | `alkaline-X.Y.Z-portable-win64.zip` | Extract the folder and open `alkaline.exe`. Its data stays in the same folder. | Undo your changes in **Restore**, then delete the folder |
 
 On first run, a short setup asks for your language, theme and preferences. You can skip it.
 
@@ -71,7 +71,7 @@ Mode** unlocks them by restarting the app elevated:
 - GPU limit
 - Memory dumps
 
-To open in Full Mode every time, turn on **Always start as Administrator** in Settings.
+To open in Full Mode every time, turn on **Always start as Administrator** in **Settings > Permissions & Startup**.
 
 ### Local AI
 

@@ -1,9 +1,10 @@
 //! Native thread with a message pump: single instance, end of session, sleep, global shortcuts and the light Win32
 //! windows (overlay and mini-widget).
 
-use super::win::{guarded, wait_pid_exit, wide, Handle};
+use super::win::{guarded, process_path, wait_pid_exit, wide, Handle};
 use parking_lot::Mutex;
 use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::Duration;
 use windows::core::{w, PCWSTR};
@@ -42,51 +43,58 @@ static WINDOW: AtomicIsize = AtomicIsize::new(0);
 /// Owner of the single instance. The mutex is released when the process ends.
 pub struct Instance(#[allow(dead_code)] Option<Handle>);
 
-/// `None` = another instance already exists, and it was told to show up.
+/// `None` = another copy of alkaline is open, and two of them would fight for the same sensors and fans.
 pub fn claim() -> Option<Instance> {
     unsafe {
         match CreateMutexW(None, false, w!("Local\\alkaline-instance")) {
             Ok(h) => {
                 let exists = GetLastError() == ERROR_ALREADY_EXISTS;
                 let h = Handle(h);
-                if exists {
-                    signal_existing();
-                    None
-                } else {
-                    Some(Instance(Some(h)))
-                }
+                (!exists).then_some(Instance(Some(h)))
             }
             // Access denied: the other instance runs elevated.
-            Err(_) if signal_existing() => None,
+            Err(_) if running().is_some() => None,
             Err(_) => Some(Instance(None)),
         }
     }
 }
 
-unsafe fn signal_existing() -> bool {
-    match FindWindowW(CLASS, None) {
-        Ok(h) if !h.is_invalid() => {
-            let mut pid = 0;
-            GetWindowThreadProcessId(h, Some(&mut pid));
-            // Lets the existing instance take the foreground.
-            let _ = AllowSetForegroundWindow(pid);
-            PostMessageW(Some(h), WM_SHOW, WPARAM(0), LPARAM(0)).is_ok()
-        }
-        _ => false,
+/// Window and process of the copy that is open.
+fn running() -> Option<(HWND, u32)> {
+    let h = unsafe { FindWindowW(CLASS, None) }.ok().filter(|h| !h.is_invalid())?;
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    Some((h, pid))
+}
+
+/// Brings up the window of the copy that is open.
+pub fn show_running() {
+    let Some((h, pid)) = running() else { return };
+    unsafe {
+        // Lets it take the foreground.
+        let _ = AllowSetForegroundWindow(pid);
+        let _ = PostMessageW(Some(h), WM_SHOW, WPARAM(0), LPARAM(0));
     }
+}
+
+/// Where the copy that is open runs from, when it isn't this same program: the installed one, for whoever opens the
+/// portable, or an older version left in the tray.
+pub fn running_elsewhere() -> Option<PathBuf> {
+    let theirs = PathBuf::from(process_path(running()?.1)?);
+    let ours = std::env::current_exe().ok()?;
+    (!same_file(&ours, &theirs)).then_some(theirs)
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    let real = |p: &Path| p.canonicalize().unwrap_or(p.into()).to_string_lossy().to_lowercase();
+    real(a) == real(b)
 }
 
 /// Asks the open instance to exit and waits for it to end. `true` = none was left open. Leaving this way, instead of
 /// killing the process, gives back fans, lights and limits first.
 pub fn quit_running(timeout: Duration) -> bool {
-    unsafe {
-        let Ok(h) = FindWindowW(CLASS, None) else {
-            return true;
-        };
-        let mut pid = 0;
-        GetWindowThreadProcessId(h, Some(&mut pid));
-        PostMessageW(Some(h), WM_LEAVE, WPARAM(0), LPARAM(0)).is_ok() && wait_pid_exit(pid, timeout)
-    }
+    let Some((h, pid)) = running() else { return true };
+    unsafe { PostMessageW(Some(h), WM_LEAVE, WPARAM(0), LPARAM(0)) }.is_ok() && wait_pid_exit(pid, timeout)
 }
 
 pub fn on_event(f: impl Fn(Event) + Send + Sync + 'static) {
@@ -233,6 +241,23 @@ mod tests {
         });
         let name = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(name.as_deref(), Some("native-windows"));
+    }
+
+    #[test]
+    fn knows_whether_the_open_copy_is_this_one() {
+        start();
+        let (_, pid) = running().expect("the native thread has its window");
+        assert_eq!(pid, std::process::id());
+        assert_eq!(running_elsewhere(), None, "the copy that is open is this same program");
+        let d = crate::core::paths::temp_dir("copies");
+        let (installed, portable) = (d.join("alkaline.exe"), d.join("Portátil"));
+        std::fs::create_dir_all(&portable).unwrap();
+        let portable = portable.join("alkaline.exe");
+        for f in [&installed, &portable] {
+            std::fs::write(f, b"MZ").unwrap();
+        }
+        assert!(!same_file(&installed, &portable));
+        assert!(same_file(&installed, &d.join(r"Portátil\..\ALKALINE.exe")), "one file, written in two ways");
     }
 
     #[test]

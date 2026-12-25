@@ -299,6 +299,7 @@ super::translation! {
 
     app_bad_config = "Configuração inválida: {e}";
     app_no_window = "Sem janela neste modo";
+    app_other_copy = "Outra cópia do alkaline já está aberta:\n{path}\n\nSó uma pode funcionar por vez, porque as duas controlariam os mesmos sensores e ventoinhas.\n\nFechar aquela e abrir esta?";
     app_bad_target = "Este endereço não pode ser aberto pelo alkaline";
 
     arch_64 = "64 bits";

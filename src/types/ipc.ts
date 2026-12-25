@@ -107,7 +107,10 @@ export interface AppInfo {
   adminAccount: boolean | null
   /** The app runs under someone else's account (`app`), not the account of the person using the PC (`person`). */
   otherAccount: { app: string; person: string } | null
+  /** Folder of the settings and, inside it, of the histories. */
   dataDir: string
+  /** In the portable copy, where what undoes the changes in this Windows stays. `null` = in the same folder. */
+  undoDir: string | null
   startedMs: number
   webview: string | null
   config: Config

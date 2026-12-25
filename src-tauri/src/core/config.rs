@@ -226,7 +226,7 @@ impl Config {
     }
 
     pub fn load(paths: &Paths) -> Self {
-        read_json::<Value>(&paths.file("config.json")).map(Self::read).unwrap_or_default().sanitized()
+        read_json::<Value>(&paths.settings.join("config.json")).map(Self::read).unwrap_or_default().sanitized()
     }
 
     fn read(mut v: Value) -> Self {
@@ -234,7 +234,16 @@ impl Config {
         if v.get("kwhPrice").is_some() && v.get("currency").is_none() {
             v["currency"] = "BRL".into();
         }
-        serde_json::from_value(v).unwrap_or_default()
+        serde_json::from_value(v.clone()).unwrap_or_else(|_| {
+            // One damaged field doesn't take the others along: the person would have to choose everything again.
+            if let Value::Object(fields) = &mut v {
+                fields.retain(|k, x| {
+                    let alone = serde_json::Map::from_iter([(k.clone(), x.clone())]);
+                    serde_json::from_value::<Self>(Value::Object(alone)).is_ok()
+                });
+            }
+            serde_json::from_value(v).unwrap_or_default()
+        })
     }
 
     /// Values that nobody has touched follow a change of currency and, during the first setup, a change of language.
@@ -274,7 +283,7 @@ impl Config {
     }
 
     pub fn save(&self, paths: &Paths) -> std::io::Result<()> {
-        write_json(&paths.file("config.json"), self)
+        write_json(&paths.settings.join("config.json"), self)
     }
 
     /// Keeps values edited by hand (or coming from the interface) inside safe ranges.
@@ -322,6 +331,35 @@ mod tests {
         assert_eq!((c.language, c.temperature_unit), (Lang::En, TempUnit::C));
         assert!(!c.onboarding_completed && c.blackbox_enabled && c.overlay.corner == "tl");
         assert!(!c.always_admin, "nobody is asked for Administrator without choosing it");
+    }
+
+    #[test]
+    fn a_portable_copy_has_a_first_run_of_its_own() {
+        use super::super::paths::{temp_dir, PORTABLE};
+        let d = temp_dir("first-run");
+        let app = d.join("app");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join(PORTABLE), "").unwrap();
+        let copy = |app: &std::path::Path| Paths::of_copy(app, d.join("roaming"), d.join("local"), || "1f".into());
+        // The installed alkaline of this PC was set up long ago.
+        let installed = copy(&d.join("elsewhere"));
+        Config { onboarding_completed: true, theme: "light".into(), ..Default::default() }.save(&installed).unwrap();
+        let portable = copy(&app);
+        let first = Config::load(&portable);
+        assert!(!first.onboarding_completed && first.theme == "dark", "the first run starts clean");
+        // Finishing and skipping save the same thing, and neither opens it again.
+        Config { onboarding_completed: true, ..first }.save(&portable).unwrap();
+        assert!(Config::load(&copy(&app)).onboarding_completed);
+        assert_eq!(Config::load(&installed).theme, "light", "the other copy keeps its own choices");
+    }
+
+    #[test]
+    fn a_field_with_the_wrong_type_does_not_lose_the_others() {
+        let c = read(
+            r#"{"onboarding_completed": true, "theme": "light", "window": "large", "overlay": 3, "kwhPrice": "x"}"#,
+        );
+        assert!(c.onboarding_completed && c.theme == "light", "{c:?}");
+        assert_eq!((c.window, c.overlay), (None, OverlayConfig::default()));
     }
 
     #[test]

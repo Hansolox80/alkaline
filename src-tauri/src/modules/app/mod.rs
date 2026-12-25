@@ -21,7 +21,10 @@ pub struct Info {
     admin_account: Option<bool>,
     /// The app runs under someone else's account.
     other_account: Option<elevation::Accounts>,
+    /// Folder of the settings and, inside it, of the histories.
     data_dir: String,
+    /// In the portable copy, where what is needed to undo changes in this Windows stays. `null` = in the same folder.
+    undo_dir: Option<String>,
     started_ms: u64,
     webview: Option<String>,
     config: Arc<Config>,
@@ -39,7 +42,8 @@ pub fn info(ctx: &Arc<Ctx>, _: ()) -> Res<Info> {
         elevated: ctx.elevated,
         admin_account: elevation::admin_account(),
         other_account: elevation::other_account(),
-        data_dir: ctx.paths.root.to_string_lossy().into_owned(),
+        data_dir: ctx.paths.settings.to_string_lossy().into_owned(),
+        undo_dir: ctx.paths.is_portable().then(|| ctx.paths.undo.to_string_lossy().into_owned()),
         started_ms: ctx.started_ms,
         webview: tauri::webview_version().ok(),
         config: ctx.config(),
@@ -191,7 +195,7 @@ pub fn elevate(ctx: &Arc<Ctx>, a: ElevateArgs) -> Res<()> {
     if ctx.elevated {
         return Ok(());
     }
-    elevation::relaunch_as_admin(&a.tab, a.setup.map(|step| (step, ctx.paths.root.as_path())))?;
+    elevation::relaunch_as_admin(&a.tab, a.setup.map(|step| (step, ctx.paths.settings.as_path())))?;
     // The new instance waits for this process to end before taking over.
     if let Some(app) = ctx.app() {
         app.exit(0);

@@ -1,11 +1,23 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// Everything alkaline saves lives in `%APPDATA%\alkaline\`. Big files that can be downloaded again live in
-/// `%LOCALAPPDATA%\alkaline\`, which doesn't follow the person to other PCs.
+/// The file that makes a copy portable, next to the executable. The .zip brings it and the installer doesn't.
+pub const PORTABLE: &str = "portable.txt";
+
+/// Where alkaline keeps its files. Installed, everything but `local` is `%APPDATA%\alkaline\`.
+///
+/// The portable copy uses the `data` folder beside it: the settings go along to any PC, and what was measured in each
+/// PC has a folder of its own, because the history of one says nothing about another.
 #[derive(Clone, Debug)]
 pub struct Paths {
+    /// Histories and measurements of this PC.
     pub root: PathBuf,
+    /// `config.json`.
+    pub settings: PathBuf,
+    /// What is needed to give Windows back its original state. Always in the account that was changed: anywhere else it
+    /// would be wrong, and every copy of alkaline on this PC has to see the same list.
+    pub undo: PathBuf,
+    /// Big files that can be downloaded again: `%LOCALAPPDATA%\alkaline\`, which doesn't follow the person to other PCs.
     pub local: PathBuf,
 }
 
@@ -24,14 +36,32 @@ impl Paths {
             return Self::at(PathBuf::from(chosen));
         }
         let of = |var: &str| std::env::var_os(var).map(|p| PathBuf::from(p).join("alkaline"));
-        let root = of("APPDATA").unwrap_or_else(|| std::env::temp_dir().join("alkaline"));
-        let local = of("LOCALAPPDATA").unwrap_or_else(|| root.clone());
-        Self { local, ..Self::at(root) }
+        let roaming = of("APPDATA").unwrap_or_else(|| std::env::temp_dir().join("alkaline"));
+        let local = of("LOCALAPPDATA").unwrap_or_else(|| roaming.clone());
+        let exe = std::env::current_exe().unwrap_or_default();
+        Self::of_copy(exe.parent().unwrap_or(Path::new("")), roaming, local, this_pc)
+    }
+
+    /// The folders of the copy of alkaline that is in `app`. `pc` tells one PC from another.
+    pub(super) fn of_copy(app: &Path, roaming: PathBuf, local: PathBuf, pc: impl FnOnce() -> String) -> Self {
+        if app.join(PORTABLE).is_file() {
+            let settings = app.join("data");
+            let root = settings.join(format!("pc-{}", pc()));
+            // On a disc or in a folder of another account there is no place for them, and nothing would be saved.
+            if can_write(&settings) && can_write(&root) {
+                return Self { root, settings, undo: roaming, local };
+            }
+        }
+        Self { local, ..Self::at(roaming) }
     }
 
     pub fn at(root: PathBuf) -> Self {
         let _ = std::fs::create_dir_all(&root);
-        Self { local: root.clone(), root }
+        Self { local: root.clone(), settings: root.clone(), undo: root.clone(), root }
+    }
+
+    pub fn is_portable(&self) -> bool {
+        self.settings != self.undo
     }
 
     pub fn file(&self, name: &str) -> PathBuf {
@@ -43,6 +73,22 @@ impl Paths {
         let _ = std::fs::create_dir_all(&p);
         p
     }
+}
+
+/// Tells one installation of Windows from another, without its name or its real identifier.
+fn this_pc() -> String {
+    use super::reg::{read_str, Hive};
+    let id = read_str(Hive::Hklm, r"SOFTWARE\Microsoft\Cryptography", "MachineGuid").unwrap_or_default();
+    let hash = super::signature::sha256(id.as_bytes(), |_| true).ok().flatten().unwrap_or_default();
+    hash.chars().take(8).collect()
+}
+
+/// Creates the folder if needed and tries it for real: the permissions of Windows don't tell about a protected drive.
+fn can_write(dir: &Path) -> bool {
+    let test = dir.join(format!("write-{}.tmp", std::process::id()));
+    let ok = std::fs::create_dir_all(dir).is_ok() && std::fs::write(&test, b"").is_ok();
+    let _ = std::fs::remove_file(test);
+    ok
 }
 
 /// An antivirus or a backup may hold the file for an instant. Insists for up to a second before giving up.
@@ -116,6 +162,46 @@ pub fn temp_dir(tag: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_portable_copy_keeps_its_files_beside_it() {
+        let d = temp_dir("portable");
+        let app = d.join("usb");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join(PORTABLE), "").unwrap();
+        let (roaming, local) = (d.join("roaming"), d.join("local"));
+        let p = Paths::of_copy(&app, roaming.clone(), local.clone(), || "1f".into());
+        assert!(p.is_portable());
+        assert_eq!((&p.settings, &p.root), (&app.join("data"), &app.join("data").join("pc-1f")));
+        // Undoing only makes sense in the Windows that was changed.
+        assert_eq!((&p.undo, &p.local), (&roaming, &local));
+        assert!(!roaming.exists() && !local.exists(), "opening it leaves nothing in the account");
+        // The settings go along; the history of a PC doesn't follow to the next one.
+        let other = Paths::of_copy(&app, roaming, local, || "2e".into());
+        assert!(other.settings == p.settings && other.root != p.root);
+        assert_eq!(std::fs::read_dir(&p.root).unwrap().count(), 0, "the test of the folder leaves nothing behind");
+        // The package has the mark, under the same name.
+        assert!(Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts").join(PORTABLE).is_file());
+    }
+
+    #[test]
+    fn without_the_mark_everything_stays_in_the_account() {
+        let d = temp_dir("installed");
+        let p = Paths::of_copy(&d.join("app"), d.join("roaming"), d.join("local"), || "1f".into());
+        assert!(!p.is_portable() && !d.join("app").exists());
+        assert!([&p.root, &p.settings, &p.undo].iter().all(|x| **x == d.join("roaming")));
+        assert_eq!(p.local, d.join("local"));
+    }
+
+    #[test]
+    fn a_portable_copy_without_a_place_to_write_uses_the_account() {
+        let d = temp_dir("portable-locked");
+        std::fs::write(d.join(PORTABLE), "").unwrap();
+        // A file where the folder should be is as good as a protected drive.
+        std::fs::write(d.join("data"), "").unwrap();
+        let p = Paths::of_copy(&d, d.join("roaming"), d.join("local"), || "1f".into());
+        assert!(!p.is_portable() && p.root == d.join("roaming"));
+    }
 
     #[test]
     fn simultaneous_writes_do_not_trample_each_other() {

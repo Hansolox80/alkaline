@@ -297,7 +297,7 @@ impl Engine {
                 continue;
             }
             let r = match source {
-                Source::Openrgb => OpenRgb::open(self.plan.port, self.ctx.paths.file("rgb_original.json"))
+                Source::Openrgb => OpenRgb::open(self.plan.port, self.ctx.paths.undo.join("rgb_original.json"))
                     .map(|l| (msg::rgb_protocol(l.version()), self.openrgb = Some(l)).0),
                 Source::Icue => Icue::open().map(|(l, v)| (Text::Plain(v), self.icue = Some(l)).0),
                 Source::Chroma => Chroma::open().map(|(l, v)| (Text::Plain(v), self.chroma = Some(l)).0),

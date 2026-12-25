@@ -72,7 +72,7 @@ export default async function run({ api, go, shot, usage, sleep, log, save, fail
     await shot(`map-${root[0]}`)
   }
 
-  for (const [tab, name] of [['overview.newpc', 'new-pc'], ['bench.tuning', 'power-limit'], ['bench.fans', 'fans'], ['bench.eco', 'eco-mode'], ['bench.bios', 'bios'], ['tools.startup', 'startup'], ['tools.usbcom', 'usb'], ['tools.optimizer', 'optimizer'], ['tools.settings', 'settings']]) {
+  for (const [tab, name] of [['overview.newpc', 'new-pc'], ['bench.tuning', 'power-limit'], ['bench.fans', 'fans'], ['bench.eco', 'eco-mode'], ['bench.bios', 'bios'], ['tools.startup', 'startup'], ['tools.usbcom', 'usb'], ['tools.optimizer', 'optimizer'], ['settings.permissions', 'permissions']]) {
     await go(tab, 2500)
     await shot(name)
   }

@@ -4,3 +4,4 @@ scripts/README.txt text eol=crlf
 *.ico binary
 *.png binary
 *.jpeg binary
+scripts/portable.txt text eol=crlf

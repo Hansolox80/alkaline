@@ -1,16 +1,15 @@
 //! WebView2, the Microsoft component that draws the interface. Windows 11 already brings it. On some Windows 10 PCs
 //! it's missing, and then the app downloads the official installer, but only if the person accepts.
 
+use crate::core::dialogs::confirm;
 use crate::core::http::Client;
 use crate::core::signature::{hold, signer};
-use crate::core::win::{shell_open, wide};
+use crate::core::win::shell_open;
 use crate::core::{ApiError, Res};
-use crate::i18n::{msg, Text};
+use crate::i18n::msg;
 use std::io::Write;
 use std::path::Path;
 use std::process::Command;
-use windows::core::PCWSTR;
-use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO};
 
 const SETUP: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 const PAGE: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
@@ -24,7 +23,7 @@ pub fn ensure() -> bool {
     if present() {
         return true;
     }
-    if !ask(msg::webview_ask()) {
+    if !confirm(&msg::webview_ask()) {
         return false;
     }
     let why = match install(false) {
@@ -32,7 +31,7 @@ pub fn ensure() -> bool {
         Ok(()) => msg::webview_nothing(),
         Err(e) => e.message,
     };
-    if ask(msg::webview_failed(why)) {
+    if confirm(&msg::webview_failed(why)) {
         let _ = shell_open(PAGE);
     }
     false
@@ -41,12 +40,6 @@ pub fn ensure() -> bool {
 /// Used by alkaline's installer: the person already asked to install.
 pub fn prepare(quiet: bool) -> bool {
     present() || (install(quiet).is_ok() && present())
-}
-
-fn ask(text: Text) -> bool {
-    let (text, title) = (wide(&text.to_string()), wide("alkaline"));
-    let style = MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND;
-    unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), style) == IDYES }
 }
 
 /// Downloads the official installer (about 2 MB), checks its signature and runs it. Without `quiet`, its window shows

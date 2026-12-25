@@ -9,7 +9,7 @@ use crate::core::paths::Paths;
 use crate::core::reg::{self, Hive};
 use crate::core::win::guarded;
 use crate::core::win::wait_pid_exit;
-use crate::core::{elevation, errlog, ApiError, Ctx, Res};
+use crate::core::{dialogs, elevation, errlog, ApiError, Ctx, Res};
 use crate::i18n::{msg, Text};
 use crate::{modules, routes, webview2};
 use serde_json::{json, Value};
@@ -96,13 +96,13 @@ pub fn run(launch: Launch) {
     if let Some(pid) = launch.wait_pid {
         wait_pid_exit(pid, Duration::from_secs(15));
     }
-    let Some(_instance) = host::claim() else {
-        return;
-    };
     let paths = Paths::discover();
-    errlog::install(&paths.root);
     let config = Config::load(&paths);
     config.speak();
+    let Some(_instance) = host::claim().or_else(|| take_over(launch.minimized)) else {
+        return;
+    };
+    errlog::install(&paths.root);
     ASKED.store(launch.args.iter().any(|a| a == elevation::ATTEMPT), Ordering::SeqCst);
     // Before WebView2 and the window, so that nothing is loaded twice. In the tray at sign-in nobody is waiting for a
     // prompt: it's left for when the person opens the window.
@@ -187,6 +187,23 @@ pub fn run(launch: Launch) {
         RunEvent::Exit => shutdown(&ctx),
         _ => {}
     });
+}
+
+/// Another copy of alkaline is open. If it's this same program, its window comes up. If it runs from another folder, such
+/// as the installed one for whoever opens the portable, the person chooses: showing that one without a word would look
+/// like this one had opened.
+fn take_over(minimized: bool) -> Option<host::Instance> {
+    // At sign-in nobody is waiting for a window.
+    if minimized {
+        return None;
+    }
+    let close =
+        host::running_elsewhere().is_some_and(|p| dialogs::confirm(&msg::app_other_copy(p.display().to_string())));
+    if close && host::quit_running(Duration::from_secs(20)) {
+        return host::claim();
+    }
+    host::show_running();
+    None
 }
 
 /// "Always as Administrator": asks Windows, once per process. `true` = the elevated copy takes over from here.
@@ -346,6 +363,15 @@ fn boot(ctx: &Ctx, setup: Option<u8>, lab: Option<&Lab>) -> String {
     format!("window.__ALKALINE__ = {boot};")
 }
 
+/// Step of the first setup that a new window opens on: the one where a restart as Administrator left it, or the first
+/// one for as long as nobody finishes or skips it.
+fn setup_step(resumed: u8, c: &Config) -> Option<u8> {
+    match resumed {
+        0 => (!c.onboarding_completed).then_some(1),
+        step => Some(step),
+    }
+}
+
 fn units(c: &Config) -> Value {
     json!({ "temp": c.temperature_unit, "currency": c.currency })
 }
@@ -353,10 +379,7 @@ fn units(c: &Config) -> Value {
 fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
     let cfg = ctx.config();
     let light = cfg.theme == "light";
-    let setup = match SETUP.swap(0, Ordering::SeqCst) {
-        0 => (!cfg.onboarding_completed).then_some(1),
-        step => Some(step),
-    };
+    let setup = setup_step(SETUP.swap(0, Ordering::SeqCst), &cfg);
     let bg = if light { (0xF4, 0xF5, 0xF7) } else { (0x1A, 0x1D, 0x20) };
     let w = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .title("alkaline")
@@ -690,6 +713,17 @@ fn tray_icon() -> tauri::Result<Image<'static>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_setup_opens_until_it_is_finished_or_skipped() {
+        let c = Config::default();
+        assert_eq!(setup_step(0, &c), Some(1));
+        assert_eq!(setup_step(5, &c), Some(5), "after a restart it goes on from where it was");
+        let done = Config { onboarding_completed: true, ..c };
+        assert_eq!(setup_step(0, &done), None);
+        // Asked for in the settings, and restarted in the middle.
+        assert_eq!(setup_step(5, &done), Some(5));
+    }
 
     /// One test, because the flags belong to the process.
     #[test]

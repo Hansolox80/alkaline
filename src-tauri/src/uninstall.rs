@@ -56,7 +56,7 @@ pub fn run(args: &[String]) -> i32 {
     let mut left = pass(&paths, restore);
     if !left.is_empty() && !quiet && !is_elevated() {
         let flag = if restore { " --restore" } else { "" };
-        let params = format!("--uninstall --quiet{flag} --data \"{}\"", paths.root.display());
+        let params = format!("--uninstall --quiet{flag} --data \"{}\"", paths.undo.display());
         if run_as_admin(&params, true).is_ok() {
             left = pass(&paths, restore);
         }

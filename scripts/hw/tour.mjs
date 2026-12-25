@@ -8,11 +8,11 @@ import { join, resolve } from 'node:path'
 const ps = (c) => spawnSync('powershell', ['-NoProfile', '-Command', `[Console]::OutputEncoding=[Text.Encoding]::UTF8; ${c}`], { encoding: 'utf8', maxBuffer: 1 << 26 }).stdout.trim()
 
 const TABS = `overview.panel overview.newpc overview.blackbox hw.system hw.buses hw.sensors hw.gpu hw.disks hw.energy hw.throttling
-hw.usage hw.crashes hw.latency hw.export games.fps games.bottleneck games.overlay games.profiles games.library bench.stress bench.ram
+hw.memory hw.usage hw.crashes hw.latency hw.export games.fps games.bottleneck games.overlay games.profiles games.library bench.stress bench.ram
 bench.benchmarks bench.snapshots bench.tuning bench.fans bench.eco bench.stability bench.bios net.lag net.bufferbloat net.usage net.ping
 net.lan net.monitor net.mouse net.keyboard net.gamepad net.audio tools.optimizer tools.cleaner tools.diskmap tools.startup tools.drivers
-tools.usbcom tools.rgb tools.remote tools.changes tools.settings ai.readiness ai.engines ai.models ai.bench ai.playground ai.optimize
-ai.api ai.guides`.split(/\s+/)
+tools.usbcom tools.rgb tools.remote tools.changes settings.general settings.components settings.permissions settings.about
+ai.readiness ai.engines ai.models ai.bench ai.playground ai.optimize ai.api ai.guides`.split(/\s+/)
 
 const NATIVE = `Add-Type -AssemblyName System.Drawing
 Add-Type -Namespace W -Name U -MemberDefinition @'
@@ -84,7 +84,7 @@ $ok = [W.U]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc); $b.Save('${file}'); "$
   await sleep(25000)
   await usage('dashboard after three laps around all the screens', 20)
 
-  for (const [tab, name] of [['overview.panel', 'dashboard'], ['tools.drivers', 'drivers'], ['tools.rgb', 'rgb'], ['tools.remote', 'remote'], ['tools.settings', 'settings'], ['hw.sensors', 'sensors']]) {
+  for (const [tab, name] of [['overview.panel', 'dashboard'], ['tools.drivers', 'drivers'], ['tools.rgb', 'rgb'], ['tools.remote', 'remote'], ['settings.general', 'settings'], ['settings.permissions', 'permissions'], ['settings.about', 'about'], ['hw.sensors', 'sensors']]) {
     await go(tab, 3000)
     await shot(name)
   }

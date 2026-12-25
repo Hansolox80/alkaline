@@ -351,7 +351,7 @@ impl Engine {
         let mut l = pending(&self.ctx.paths);
         l.retain(|p| p.id != fan);
         l.push(Pending { id: fan.into(), original });
-        write_json(&self.ctx.paths.file(HELD), &l)?;
+        write_json(&self.ctx.paths.undo.join(HELD), &l)?;
         if self.guard.is_none() {
             self.guard = Guard::start(&self.ctx.paths);
         }
@@ -436,14 +436,14 @@ struct Pending {
 }
 
 fn pending(p: &Paths) -> Vec<Pending> {
-    read_json(&p.file(HELD)).unwrap_or_default()
+    read_json(&p.undo.join(HELD)).unwrap_or_default()
 }
 
 fn save_pending(p: &Paths, l: &[Pending]) {
     if l.is_empty() {
-        let _ = std::fs::remove_file(p.file(HELD));
+        let _ = std::fs::remove_file(p.undo.join(HELD));
     } else {
-        let _ = write_json(&p.file(HELD), &l);
+        let _ = write_json(&p.undo.join(HELD), &l);
     }
 }
 
@@ -469,7 +469,7 @@ impl Guard {
         let exe = std::env::current_exe().ok()?;
         Command::new(exe)
             .arg("--fan-guard")
-            .arg(&paths.root)
+            .arg(&paths.undo)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -631,7 +631,7 @@ mod tests {
         recover(&p, &Wmi::default());
         assert_eq!(pending(&p).len(), 1);
         save_pending(&p, &[]);
-        assert!(!p.file(HELD).exists());
+        assert!(!p.undo.join(HELD).exists());
 
         assert!(watch(&b"ok\n"[..]));
         assert!(!watch(&b""[..]));

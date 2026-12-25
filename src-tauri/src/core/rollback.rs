@@ -364,7 +364,7 @@ const MAX_REVERTED: usize = 200;
 
 impl Rollback {
     pub fn load(paths: &Paths) -> Self {
-        let file = paths.file("rollback_history.json");
+        let file = paths.undo.join("rollback_history.json");
         let (mut data, mut blocked, mut lost) = (History::default(), false, None);
         match insist(|| std::fs::read(&file)) {
             Ok(b) => match serde_json::from_slice(&b) {

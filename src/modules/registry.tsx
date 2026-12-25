@@ -20,6 +20,7 @@ import {
   HardDrive,
   History,
   Hourglass,
+  Info,
   Joystick,
   Keyboard,
   Layers,
@@ -35,6 +36,7 @@ import {
   Monitor,
   MonitorSmartphone,
   Mouse,
+  Package,
   PackageCheck,
   PieChart,
   Radar,
@@ -151,7 +153,6 @@ export const PILLARS = [
       tab('tools.rgb', Lightbulb, () => import('./rgb/Rgb')),
       tab('tools.remote', Smartphone, () => import('./remote/Remote')),
       tab('tools.changes', History, () => import('./app/Changes')),
-      tab('tools.settings', Settings, () => import('./app/Settings')),
     ],
   },
   {
@@ -166,6 +167,17 @@ export const PILLARS = [
       tab('ai.optimize', Shield, ai(() => import('./ai/Optimize'))),
       tab('ai.api', Waypoints, ai(() => import('./ai/Api'))),
       tab('ai.guides', BookOpen, ai(() => import('./ai/Guides'))),
+    ],
+  },
+  // The last one stays at the bottom of the sidebar, apart from the tools.
+  {
+    id: 'settings',
+    icon: Settings,
+    tabs: [
+      tab('settings.general', SlidersHorizontal, () => import('./app/General')),
+      tab('settings.components', Package, () => import('./app/Components')),
+      tab('settings.permissions', ShieldCheck, () => import('./app/Permissions')),
+      tab('settings.about', Info, () => import('./app/About')),
     ],
   },
 ] as const

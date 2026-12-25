@@ -326,8 +326,9 @@ pub fn remove(ctx: &Arc<Ctx>, a: RemoveArgs) -> Res<Status<Job>> {
     }
     let ctx = ctx.clone();
     let total = targets.iter().map(|g| g.parts.len()).sum();
+    let dir = ctx.paths.undo.join("devices");
+    std::fs::create_dir_all(&dir)?;
     JOB.start("usbcom", Job { total, ..Job::default() }, move |w| {
-        let dir = ctx.paths.dir("devices");
         let mut freed = vec![];
         for g in targets {
             w.update(|s| s.current = Some(g.name.clone()));

@@ -65,7 +65,7 @@ static LOCK: Mutex<()> = Mutex::new(());
 static CACHE: Mutex<Option<(PathBuf, Store)>> = Mutex::new(None);
 
 fn read(ctx: &Ctx) -> Store {
-    let path = ctx.paths.file(FILE);
+    let path = ctx.paths.undo.join(FILE);
     let mut c = CACHE.lock();
     match c.as_ref() {
         Some((p, s)) if *p == path => s.clone(),
@@ -78,7 +78,7 @@ fn read(ctx: &Ctx) -> Store {
 }
 
 fn write(ctx: &Ctx, s: &Store) -> Res<()> {
-    let path = ctx.paths.file(FILE);
+    let path = ctx.paths.undo.join(FILE);
     write_json(&path, s).map_err(|e| ApiError::from(e).context(msg::eco_not_saved()))?;
     *CACHE.lock() = Some((path, s.clone()));
     Ok(())

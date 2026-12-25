@@ -13,7 +13,16 @@ use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FileOpenDialog, FileSaveDialog, IFileDialog, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
 };
-use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, MessageBoxW, IDYES, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO,
+};
+
+/// A question for before the app has a window. `true` = yes.
+pub fn confirm(text: &Text) -> bool {
+    let (text, title) = (wide(&text.to_string()), wide("alkaline"));
+    let style = MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND;
+    unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), style) == IDYES }
+}
 
 pub enum Pick {
     Save { default_name: String, ext: String },

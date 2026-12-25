@@ -1,0 +1,4 @@
+This file makes this copy of alkaline portable: it keeps its settings and histories in the "data" folder, next to
+alkaline.exe.
+
+Without this file, alkaline uses the folders of the installed version: %APPDATA%\alkaline and %LOCALAPPDATA%\alkaline.

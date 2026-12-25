@@ -32,7 +32,7 @@ export default async function run({ api, go, shot, sleep, log, fail, data }) {
   const online = await read('components.check')
   log('official pages', online?.online)
   show(online)
-  await go('tools.settings')
+  await go('settings.components')
   await shot('components')
 
   // The build that fits this PC and the smallest one, both started once by the app itself.
@@ -56,7 +56,7 @@ export default async function run({ api, go, shot, sleep, log, fail, data }) {
   if (engine?.builds?.length !== 2) fail('expected two builds of the AI engine')
   // Installed behind the screen's back: it reads the state again when it opens.
   await go('overview.panel')
-  await go('tools.settings')
+  await go('settings.components')
   await shot('components-engine')
   for (const b of engine?.builds ?? []) await read('components.remove', { tag: b.tag, backend: b.backend })
   if ((await read('components.status'))?.items.find((i) => i.id === 'llama')?.builds?.length) fail('a build of the AI engine stayed')

@@ -14,10 +14,30 @@
 
 Known limits of the environment: no AMD hardware, no PawnIO driver and no RGB controller to validate those paths.
 
-## 1.1.0-beta.3 — Sodium
+## 1.1.0-beta.1 — Sodium
 
-What the owner asked for after using the first beta. The second beta had the same, and the laptop of the tests found two things in it: the
-Overview scrolled 19 points, because Windows cuts the window on a screen of 1080 lines at 125%, and half of the memory in use had no name.
+The first beta of the line. Nothing of 1.1 was published before it. Three internal builds came first, numbered beta.1 to beta.3 at the
+time. Everything they had is here, and by decision of the owner the number went back to the first one after the revision below.
+
+### Revision of the whole app
+
+**Settings, and the first run of the portable**
+- Settings has a place of its own at the bottom of the sidebar, with four screens: General & Appearance, Components & Drivers, Permissions
+  & Startup, About & Diagnostics. The gear left the title bar. A last screen saved by an older build still opens the right place, and a
+  test follows every link of the interface and of the backend to a screen that exists.
+- The Setup Wizard didn't open in the portable on a PC that already had alkaline: both copies used the settings in `%APPDATA%\alkaline`,
+  where the setup was already done. The portable now keeps its settings and histories in a `data` folder beside it (the mark is
+  `portable.txt`, documented in the `README.txt` of the package), with a folder for each PC, because the history of one PC says nothing
+  about another. What undoes the changes made to Windows stays in the account that was changed.
+- With another copy open, for example the installed one in the tray, opening the portable only brought up that one, without a word. Now
+  it says which copy is open and asks whether to close it.
+- One damaged field in `config.json` lost every other setting and opened the setup again. Now only that field goes back to its default.
+
+### Third internal build
+
+What the owner asked for after using the first internal build. The second one had the same, and the laptop of the tests found two things in
+it: the Overview scrolled 19 points, because Windows cuts the window on a screen of 1080 lines at 125%, and half of the memory in use had
+no name.
 
 - Overview: every card has a fixed height and fixed lines, so nothing moves when a number grows, and the whole screen fits in the default
   window (1360×880, or 1360×836 on a laptop at 125%). The Health Audit shows as many rows as fit.
@@ -33,17 +53,17 @@ Overview scrolled 19 points, because Windows cuts the window on a screen of 1080
   programs that have an official way to do it: Ollama, LM Studio, ComfyUI, TextGen, Lemonade and Stable Diffusion WebUI.
 
 **Validated**
-- 1.1.0-beta.2 on the Alienware, without Administrator: 694 backend tests and 171 interface tests, 0 failed. The cards of the Overview kept
+- The second build on the Alienware, without Administrator: 694 backend tests and 171 interface tests, 0 failed. The cards of the Overview kept
   one single layout for 40 s with real readings.
-- 1.1.0-beta.3 only in the build container: the same tests, and the Overview at 1360×836, which needs 732 points and has 732. The two
+- The third one only in the build container: the same tests, and the Overview at 1360×836, which needs 732 points and has 732. The two
   corrections were not run on the laptop yet.
 - Not tried with real copies of the eleven new programs, nor the button that frees memory: only with test servers that answer like them.
-- The pictures of the README are still of the first beta.
+- The pictures of the README are still of the first internal build.
 
-## 1.1.0-beta.1 — Sodium
+### First internal build
 
 **Built**
-- Title bar with a gear that opens Settings and goes back; a RAM card on the Overview, with modules, channels, slots, timings and what is
+- A RAM card on the Overview, with modules, channels, slots, timings and what is
   still available; "Always start as Administrator", decided before the window exists and refused at most once per run.
 - Components & Drivers, in Settings and in a new step of the Setup Wizard: PawnIO, WebView2, llama.cpp, OpenRGB, the Visual C++ runtime, the
   deep sensors and Vulkan. Downloads resume, every file is checked by signature or SHA-256 before it runs, and Windows asks for permission
@@ -112,7 +132,7 @@ Overview scrolled 19 points, because Windows cuts the window on a screen of 1080
 All of it on the Alienware, without Administrator. "Before" is 1.0.0 where the journal of that version has the number. The other
 numbers come from 1.0.1, which reads and draws like 1.0.0, measured on the same day and in the same way as 1.1.
 
-| | Before | 1.1.0-beta.1 | Goal |
+| | Before | First internal build | Goal |
 |---|---|---|---|
 | Open window at rest, alkaline and WebView2 | 77 MB, 0.2% of the CPU (1.0.0); 77.9 MB, 0.213% (1.0.1) | 76.0 and 77.1 MB, 0.138 and 0.143% | 80 to 95 MB, 0.2% |
 | Minimized window | 32.0 and 53.7 MB, 0.247 and 0.257% (1.0.1) | 6.6 and 6.7 MB, 0.036% | none |

@@ -140,7 +140,8 @@ try {
 
     $out = Join-Path $root "src-tauri/target/$target/release"
     Copy-Item (Join-Path $out 'alkaline.exe') $app
-    Copy-Item scripts/README.txt $app
+    # The mark that keeps the data next to the executable. Only in the .zip: the installed copy uses the account folders.
+    Copy-Item scripts/README.txt, scripts/portable.txt $app
 
     $setup = Join-Path $release "alkaline-$version-setup.exe"
     $zip = Join-Path $release "alkaline-$version-portable-win64.zip"
@@ -156,6 +157,19 @@ try {
             [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $f.FullName, $name, 'Optimal') | Out-Null
         }
     } finally { $archive.Dispose() }
+
+    # A file of settings in the package would skip the Setup Wizard for everybody.
+    Step 'Contents of the portable' {
+        $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+        $names = @($archive.Entries | ForEach-Object { $_.FullName })
+        $archive.Dispose()
+        foreach ($need in 'alkaline/alkaline.exe', 'alkaline/portable.txt', 'alkaline/README.txt', 'alkaline/LICENSES.txt') {
+            if ($names -notcontains $need) { throw "$need is missing from the portable package." }
+        }
+        $extra = $names | Where-Object { $_ -match '^alkaline/data/|\.json$|\.bin$|\.log$' }
+        if ($extra) { throw "The portable package has data in it: $($extra -join ', ')" }
+        Write-Host "  $($names.Count) files, no settings"
+    }
 
     # The format of sha256sum, so that `sha256sum -c SHA256SUMS.txt` also works.
     $lines = Get-Item $setup, $zip | ForEach-Object { '{0}  {1}' -f (Get-Sha256 $_.FullName), $_.Name }

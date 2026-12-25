@@ -369,7 +369,7 @@ fn slow(f: &Facts) -> Vec<Step> {
     match (&f.launch, card) {
         (_, None) => steps.push(bad(title, msg::ai_fix_card_none(), "ai.guides")),
         (Some(l), Some(_)) if f.is_on() => steps.push(if l.backend == Backend::Cpu {
-            bad(title, msg::ai_fix_card_cpu(f.best.label()), "tools.settings")
+            bad(title, msg::ai_fix_card_cpu(f.best.label()), "settings.components")
         } else if l.gpu_layers == 0 {
             bad(title, msg::ai_fix_card_idle(), "ai.engines")
         } else if l.gpu_layers < l.layers || l.cpu_moe > 0 {
@@ -513,7 +513,7 @@ fn stuck(f: &Facts) -> Vec<Step> {
     let title = Key::ai_fix_runtime_title;
     steps.push(match f.builds.first() {
         Some((b, tag)) => ok(title, msg::ai_fix_runtime_ok(b.label(), tag)),
-        None => bad(title, msg::ai_no_runtime(), "tools.settings"),
+        None => bad(title, msg::ai_no_runtime(), "settings.components"),
     });
     match &f.model {
         Some(m) => {

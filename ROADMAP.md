@@ -63,10 +63,11 @@ The number in parentheses is the one in the catalog of 32 features of 1.0. The L
 
 ## 1.1 — Sodium
 
-Everything below is in `1.1.0-beta.3`, a beta (Reagent channel).
+Everything below is in `1.1.0-beta.1`, a beta (Reagent channel).
 
 ### Everyday use
-- [x] Gear in the title bar: opens Settings and goes back to where you were
+- [x] Settings in the sidebar, with four screens: general, components, permissions and startup, about
+- [x] Portable copy that keeps its data beside it, with a first run of its own
 - [x] RAM card on the Overview: in use, available, modules, channels, slots, timings
 - [x] What is using the RAM, program by program: on the Overview and in Hardware & Sensors > Memory
 - [x] The whole Overview in the default window, with cards that keep their size

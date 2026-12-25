@@ -299,6 +299,7 @@ super::messages! {
 
     app_bad_config(e) = "Invalid settings: {e}";
     app_no_window() = "No window in this mode";
+    app_other_copy(path) = "Another copy of alkaline is already open:\n{path}\n\nOnly one can run at a time, because both would control the same sensors and fans.\n\nClose that one and open this one?";
     app_bad_target() = "alkaline can't open this address";
 
     arch_64() = "64-bit";

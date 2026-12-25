@@ -107,9 +107,20 @@ and codenames: [VERSIONING.md](VERSIONING.md).
 ## Setup Wizard
 
 - It opens when `onboarding_completed` is `false` or missing in `config.json`. Settings opens it again.
+- The portable copy has a `config.json` of its own, so its first run is always a first run (see "Data folders").
 - Every choice is saved the moment it is made, through the same commands that Settings uses. Skipping keeps the defaults.
 - "Open with Windows" is off by default and only writes the startup entry, through the rollback engine, if the person turns it on.
 - Restarting as Administrator carries the step and the data folder (`--setup-step`, `--setup-from`), and the wizard resumes on step 5 (components).
+
+## Data folders (`core::paths`)
+
+- Installed: everything in `%APPDATA%\alkaline`, and what can be downloaded again in `%LOCALAPPDATA%\alkaline`.
+- Portable: the file `portable.txt` next to the executable (only the .zip has it) moves the data to `data\` beside it: `config.json` in
+  the folder itself (`paths.settings`) and the histories of each PC in `data\pc-<id>` (`paths.root`).
+- What is needed to give Windows back its original state is always in `%APPDATA%` (`paths.undo`): it only makes sense in the Windows
+  that was changed, and every copy of alkaline there has to see the same list. A new file goes there if it says what to undo or give back.
+- `ALKALINE_DATA_DIR` puts everything in one folder. Tests and scripts use it.
+- Only one copy runs at a time. `app::take_over` asks which one stays when the open one runs from another folder.
 
 ## Design tokens (`src/index.css`)
 
