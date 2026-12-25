@@ -1,5 +1,6 @@
 //! Local AI: what this PC can run, the programs that run it, the models on the drives, benchmarks, a chat and the care that
-//! the hardware needs. Nothing here works in the background, except the server that the person turned on.
+//! the hardware needs. Nothing here works in the background, except the server that the person turned on. A model opened by
+//! a message leaves the memory by itself.
 
 pub mod accel;
 pub mod bench;
@@ -40,10 +41,11 @@ pub fn start(ctx: &Arc<Ctx>) {
     mode::start(ctx);
 }
 
-/// What ends with the main window. The server stays, because other programs may be using it.
+/// What ends with the main window. The server that the person turned on stays, because other programs may be using it.
 pub fn stop_tests() {
     bench::shutdown();
     chat::shutdown();
+    server::window_closed();
 }
 
 pub fn shutdown() {

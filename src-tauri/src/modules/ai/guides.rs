@@ -6,7 +6,7 @@ use super::gguf::{Info, Integrity};
 use super::hardware::{self, Drive, Hardware};
 use super::server::{self, Phase};
 use super::settings::{self, Options, Sampling};
-use super::{accel, calc, files, models};
+use super::{accel, calc, files, models, runs};
 use crate::core::llm::{self, Cache, Fit, Plan, Room, Setup};
 use crate::core::providers::Limit;
 use crate::core::runtime::{self, Backend};
@@ -188,6 +188,8 @@ struct Facts {
     /// Builds of llama.cpp that are ready to use, and the best one for this PC.
     builds: Vec<(Backend, String)>,
     best: Backend,
+    /// How fast this PC opens models.
+    pace: calc::Pace,
     port_busy: bool,
     on_battery: Option<bool>,
     /// Why the card is slowing down at this moment.
@@ -225,6 +227,7 @@ fn facts(ctx: &Arc<Ctx>) -> Facts {
         model,
         builds: runtime::builds(&ctx.paths).into_iter().map(|b| (b.backend, b.tag)).collect(),
         best: accel::build(),
+        pace: calc::Pace::of(&runs::read(ctx)),
         port_busy: matches!(phase, Phase::Off | Phase::Failed) && ip::is_listening(s.server.port),
         on_battery: snap.on_ac.map(|ac| !ac),
         limits: snap.gpu().filter(|g| !g.integrated).map(|g| g.limits.clone()).unwrap_or_default(),
@@ -276,6 +279,11 @@ impl Facts {
         Setup { context: o.context, cache, flash: o.flash, ..Default::default() }
     }
 
+    /// How the model is divided with the memory that is free now.
+    fn plan(&self, m: &Loaded) -> llm::Plan {
+        llm::plan(&m.info.model, m.info.bytes as f64, &self.setup(), self.h.room_now, self.h.ram_room_now())
+    }
+
     fn no_model(&self, title: Key) -> Step {
         unknown(title, msg::ai_fix_choose_model(), Some("ai.engines"))
     }
@@ -309,13 +317,21 @@ fn memory(f: &Facts) -> Vec<Step> {
     if f.is_on() {
         steps.push(ok(title, msg::ai_fix_size_open(&m.name)));
     } else {
-        let need = model.need(bytes, &s).total as f64;
-        let plan = llm::plan(model, bytes, &s, f.h.room_now, f.h.ram_room_now());
-        let (need, card) = (size(need), size(f.h.room_now.map_or(0.0, |r| r.bytes)));
-        steps.push(match plan.fit {
-            Fit::Gpu => ok(title, msg::ai_fix_size_ok(&m.name, need, card)),
-            Fit::Split | Fit::Ram => ok(title, msg::ai_fix_size_split(&m.name, need, card)),
-            Fit::No => bad(title, msg::ai_fix_size_bad(&m.name, need, card), "ai.readiness"),
+        let need = size(model.need(bytes, &s).total as f64);
+        let plan = f.plan(m);
+        steps.push(match f.h.room_now.map(|r| size(r.bytes)) {
+            Some(card) => match plan.fit {
+                Fit::Gpu => ok(title, msg::ai_fix_size_ok(&m.name, need, card)),
+                Fit::Split | Fit::Ram => ok(title, msg::ai_fix_size_split(&m.name, need, card)),
+                Fit::No => bad(title, msg::ai_fix_size_bad(&m.name, need, card), "ai.readiness"),
+            },
+            None => {
+                let (need, free) = (size(plan.ram as f64), size(f.h.ram_room_now().bytes));
+                match plan.fit {
+                    Fit::No => bad(title, msg::ai_fix_size_ram_bad(&m.name, need, free), "ai.readiness"),
+                    _ => ok(title, msg::ai_fix_size_ram_ok(&m.name, need, free)),
+                }
+            }
         });
         let title = Key::ai_fix_layers_title;
         steps.push(match f.options.gpu_layers {
@@ -474,13 +490,14 @@ fn whole(m: &Loaded) -> Step {
     }
 }
 
-/// Time that the file takes to come from the drive.
-fn first_load(m: &Loaded) -> Step {
+/// Time until the model answers when its file still has to come from the drive.
+fn first_load(f: &Facts, m: &Loaded) -> Step {
     let title = Key::ai_fix_drive_title;
     let Some(d) = &m.drive else { return unknown(title, msg::ai_fix_drive_where(), None) };
-    let speed = d.speed.map(|s| s.value).filter(|v| *v > 0.0);
-    match speed.map(|v| (m.info.bytes as f64 / (v * 1e6)).ceil() as u64) {
-        Some(seconds) if seconds > 60 => bad(title, msg::ai_fix_drive_bad(&d.letter, seconds), "ai.models"),
+    let bytes = m.info.bytes as f64;
+    let slow = d.seconds(bytes).is_some_and(|s| s > 60.0);
+    match calc::opening(bytes, d, f.plan(m).fit == Fit::Gpu, f.pace).0.map(|s| s.ceil() as u64) {
+        Some(seconds) if slow => bad(title, msg::ai_fix_drive_bad(&d.letter, seconds), "ai.models"),
         Some(seconds) => ok(title, msg::ai_fix_drive_ok(&d.letter, seconds)),
         None if d.media == "hdd" => bad(title, msg::ai_fix_drive_hdd(&d.letter), "ai.models"),
         None => unknown(title, msg::ai_fix_drive_unknown(&d.letter), Some("ai.readiness")),
@@ -500,10 +517,10 @@ fn stuck(f: &Facts) -> Vec<Step> {
     match &f.model {
         Some(m) => {
             steps.push(whole(m));
-            steps.push(first_load(m));
+            steps.push(first_load(f, m));
             if !f.is_on() {
                 let title = Key::ai_fix_ram_title;
-                let plan = llm::plan(&m.info.model, m.info.bytes as f64, &f.setup(), f.h.room_now, f.h.ram_room_now());
+                let plan = f.plan(m);
                 let (need, free) = (size(plan.ram as f64), size(f.h.ram.free));
                 steps.push(if plan.fit == Fit::No {
                     bad(title, msg::ai_fix_ram_bad(need, free), "ai.readiness")
@@ -610,6 +627,7 @@ mod tests {
             model: Some(model()),
             builds: vec![(Backend::Cuda13, "b13368".into())],
             best: Backend::Cuda13,
+            pace: Default::default(),
             port_busy: false,
             on_battery: Some(false),
             limits: vec![],
@@ -651,6 +669,45 @@ mod tests {
         let s = stuck(&f);
         assert!(read(&s, Key::ai_fix_ram_title).iter().all(|t| !t.contains("0 B")), "{s:?}");
         assert!(read(&s, Key::ai_fix_drive_title).iter().all(|t| !t.contains('?')), "{s:?}");
+    }
+
+    /// Without a card with its own memory, everything runs from the RAM: there's no card to blame.
+    #[test]
+    fn a_pc_without_a_card_reads_about_its_ram() {
+        let mut f = calm();
+        f.h.gpus.clear();
+        (f.h.room, f.h.room_now) = (None, None);
+        for t in read(&memory(&f), Key::ai_fix_size_title) {
+            assert!(t.contains("RAM") && !t.contains("0 B") && !t.contains("card") && !t.contains("placa"), "{t}");
+        }
+        f.model.as_mut().unwrap().info = {
+            let mut i = INFO.clone();
+            (i.model, i.bytes) = (llm::typical(400.0), 240_000_000_000);
+            Arc::new(i)
+        };
+        let s = memory(&f);
+        assert_eq!(state(&s, Key::ai_fix_size_title), State::Bad);
+        assert!(read(&s, Key::ai_fix_size_title).iter().all(|t| !t.contains("0 B")), "{s:?}");
+    }
+
+    /// The drive is only a part of the wait: the engine starts and takes the model to the card.
+    #[test]
+    fn the_first_load_is_not_only_the_drive() {
+        let mut f = calm();
+        let speed = |mb: f64| Some(hardware::Speed { value: mb, source: hardware::Source::Measured });
+        let mut with = |mb: f64| {
+            let drive = f.h.drive.clone().map(|d| Drive { speed: speed(mb), ..d });
+            f.model.as_mut().unwrap().drive = drive;
+            let s = stuck(&f);
+            (state(&s, Key::ai_fix_drive_title), read(&s, Key::ai_fix_drive_title))
+        };
+        // 4.9 GB with a part in the RAM: 2.7 s to read, and more than twice that until it answers.
+        let (state, [en, pt]) = with(1800.0);
+        assert_eq!(state, State::Ok);
+        assert!(en.contains("about 9 seconds") && pt.contains("cerca de 9 segundos"), "{en} {pt}");
+        assert!(!en.contains("next") && !pt.contains("próximas"), "only when the RAM can keep the file: {en} {pt}");
+        // On a hard drive, the drive is what takes long.
+        assert_eq!(with(70.0).0, State::Bad);
     }
 
     #[test]

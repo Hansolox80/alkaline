@@ -73,6 +73,8 @@ super::translation! {
     ai_move_differs = "A cópia saiu diferente do original, que ficou no lugar. A unidade de destino pode ter defeito.";
     ai_move_left = "A cópia está pronta, mas outro programa está usando o original. Feche-o e apague {path}.";
     ai_open_ollama = "Abra o Ollama e tente de novo: ele divide arquivos entre modelos, e só ele sabe quais podem ser apagados.";
+    ai_ollama_part = "Este arquivo é uma parte de {names}. Ele sai junto com o modelo.";
+    ai_ollama_kept = "O Ollama ainda tem o {name}. Se você mudou a pasta dos modelos dele, feche-o, abra de novo e tente outra vez.";
     ai_bad_repo = "{repo} não é o nome de um repositório. Ele tem duas partes, como em dono/modelo.";
     ai_no_model = "Escolha um modelo primeiro.";
     ai_no_runtime = "O llama.cpp ainda não está instalado. É ele que roda os modelos.";
@@ -149,6 +151,8 @@ super::translation! {
     ai_fix_size_ok = "{name} precisa de {need} e a placa tem {free} livres.";
     ai_fix_size_split = "{name} precisa de {need} para ficar inteiro na placa, que tem {free} livres. Uma parte vai ficar na RAM, e funciona, só que mais devagar.";
     ai_fix_size_bad = "{name} precisa de {need}, a placa tem {free} livres e a RAM não comporta o resto. Escolha um formato ou um modelo menor.";
+    ai_fix_size_ram_ok = "{name} precisa de {need} e há {free} de RAM livres. Neste PC quem faz o trabalho é o processador.";
+    ai_fix_size_ram_bad = "{name} precisa de {need} e só há {free} de RAM livres. Escolha um formato ou um modelo menor.";
     ai_fix_layers_title = "Camadas na placa";
     ai_fix_layers_auto = "No automático: o alkaline conta a memória livre e deixa na RAM o que não cabe.";
     ai_fix_layers_fixed = "Você fixou {count} {count|camada|camadas}, e elas cabem neste momento.";
@@ -204,7 +208,7 @@ super::translation! {
     ai_fix_runtime_title = "llama.cpp";
     ai_fix_runtime_ok = "Versão {build} pronta para usar ({tag}).";
     ai_fix_drive_title = "Velocidade do disco";
-    ai_fix_drive_ok = "A primeira carga a partir de {letter} leva cerca de {seconds} {seconds|segundo|segundos}. As próximas são mais rápidas.";
+    ai_fix_drive_ok = "A primeira carga a partir de {letter} leva cerca de {seconds} {seconds|segundo|segundos}.";
     ai_fix_drive_bad = "A primeira carga a partir de {letter} leva cerca de {seconds} segundos: parece travado, mas está lendo. Mova o modelo para um disco mais rápido.";
     ai_fix_drive_hdd = "O modelo está em {letter}, um HD: a primeira carga pode levar vários minutos. Mova para um SSD.";
     ai_fix_drive_where = "O disco do modelo não foi reconhecido, então não há estimativa para a primeira carga.";

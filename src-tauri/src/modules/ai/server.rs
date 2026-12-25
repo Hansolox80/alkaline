@@ -5,6 +5,7 @@
 
 use super::engine::{self, Engine, Launch};
 use super::mode;
+use super::runs::Missing;
 use super::settings::{self, Guard, Totals};
 use super::vram::Meter;
 use crate::core::fmt::temp;
@@ -16,7 +17,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -24,6 +25,10 @@ use std::time::{Duration, Instant};
 const EVERY: Duration = Duration::from_secs(1);
 /// With nobody using it or looking at it.
 const QUIET: Duration = Duration::from_secs(5);
+/// A model opened by a message, and not by the button, leaves the memory after this long without a request.
+const IDLE: Duration = Duration::from_secs(600);
+/// The same with the main window closed, a game for example.
+const ALONE: Duration = Duration::from_secs(20);
 /// How often the totals go to the disk.
 const SAVE: Duration = Duration::from_secs(300);
 
@@ -63,6 +68,21 @@ pub struct Session {
     pub wh: f64,
     /// Tokens written while the energy was being measured.
     pub measured: u64,
+    pub missing: Missing,
+}
+
+impl Session {
+    pub fn add_to(self, t: &mut Totals) {
+        if t.since == 0 && self != Self::default() {
+            t.since = win::now_ms();
+        }
+        t.prompt += self.prompt;
+        t.tokens += self.tokens;
+        t.seconds += self.seconds;
+        t.wh += self.wh;
+        t.measured += self.measured;
+        t.missing = t.missing.or(self.missing);
+    }
 }
 
 /// A temperature above the limit of the person.
@@ -76,6 +96,8 @@ pub struct Hot {
 #[derive(Default)]
 struct State {
     phase: Phase,
+    /// Opened by a message, and not by the button: it closes by itself.
+    guest: bool,
     error: Option<Text>,
     engine: Option<Arc<Engine>>,
     launch: Option<Launch>,
@@ -98,11 +120,14 @@ static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 static ORDER: Mutex<()> = Mutex::new(());
 /// Last time a screen asked.
 static SEEN: Mutex<Option<Instant>> = Mutex::new(None);
+/// The main window was closed, and no screen has asked since.
+static CLOSED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub phase: Phase,
+    pub guest: bool,
     pub error: Option<Text>,
     pub launch: Option<Launch>,
     /// The choices changed after it opened: it takes another start to use them.
@@ -117,10 +142,12 @@ pub struct Status {
 
 pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     *SEEN.lock() = Some(Instant::now());
+    CLOSED.store(false, Ordering::Relaxed);
     let (options, quiet) = (settings::read(ctx).server, mode::is_quiet(ctx));
     let s = STATE.lock();
     Ok(Status {
         phase: s.phase,
+        guest: s.guest,
         error: s.error.clone(),
         launch: s.launch.clone(),
         stale: s.launch.as_ref().is_some_and(|l| l.is_stale(&options, quiet)),
@@ -150,16 +177,35 @@ pub fn log(_: &Arc<Ctx>, a: After) -> Res<Lines> {
     Ok(Lines { next, lines })
 }
 
+#[derive(Debug, Deserialize)]
+pub struct Open {
+    /// A message of the chat needs the model. `false` = the person turned the server on.
+    pub message: bool,
+}
+
 /// Turns it on with the saved options. If it was already on, it closes and opens again.
-pub fn start(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
+pub fn start(ctx: &Arc<Ctx>, a: Option<Open>) -> Res<Status> {
     if let Some(test) = Heavy::current() {
         return Err(ApiError::new(msg::heavy_busy(test)));
     }
+    // The chat may change the model of a server that the person turned on. It still doesn't close by itself.
+    let guest = a.is_some_and(|a| a.message) && (!is_on() || STATE.lock().guest);
     // The memory of the old one has to be free before the plan.
     close();
     let launch = engine::prepare(ctx, &settings::read(ctx).server)?;
-    open(ctx, launch)?;
+    open(ctx, launch, guest)?;
     status(ctx, ())
+}
+
+/// The person wants the model there, whoever opened it.
+pub fn keep(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
+    STATE.lock().guest = false;
+    status(ctx, ())
+}
+
+/// Nobody is looking anymore. A model opened by a message doesn't wait for long.
+pub fn window_closed() {
+    CLOSED.store(true, Ordering::Relaxed);
 }
 
 pub fn stop(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
@@ -167,13 +213,14 @@ pub fn stop(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     status(ctx, ())
 }
 
-fn open(ctx: &Arc<Ctx>, launch: Launch) -> Res<()> {
+fn open(ctx: &Arc<Ctx>, launch: Launch, guest: bool) -> Res<()> {
     let _one = ORDER.lock();
     let idle = watts(&ctx.hub.latest());
     let engine = Arc::new(Engine::start(launch.clone())?);
     let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
     *STATE.lock() = State {
         phase: Phase::Loading,
+        guest,
         engine: Some(engine.clone()),
         launch: Some(launch),
         since: win::now_ms(),
@@ -218,23 +265,25 @@ pub fn uses(path: &Path) -> bool {
 }
 
 /// Turned off for a test that needs the whole card. It comes back when this value ends.
-pub struct Paused(Option<(Arc<Ctx>, Launch)>);
+pub struct Paused(Option<(Arc<Ctx>, Launch, bool)>);
 
 pub fn pause(ctx: &Arc<Ctx>) -> Paused {
-    let launch = {
+    let (launch, guest) = {
         let s = STATE.lock();
-        s.launch.clone().filter(|_| matches!(s.phase, Phase::Loading | Phase::Ready))
+        (s.launch.clone().filter(|_| matches!(s.phase, Phase::Loading | Phase::Ready)), s.guest)
     };
     if launch.is_some() {
         close();
     }
-    Paused(launch.map(|l| (ctx.clone(), l)))
+    Paused(launch.map(|l| (ctx.clone(), l, guest)))
 }
 
 impl Drop for Paused {
     fn drop(&mut self) {
-        if let Some((ctx, launch)) = self.0.take() {
-            let _ = open(&ctx, launch);
+        if let Some((ctx, launch, guest)) = self.0.take() {
+            if let Err(e) = open(&ctx, launch, guest) {
+                fail(e.message);
+            }
         }
     }
 }
@@ -271,6 +320,9 @@ fn follow(ctx: &Arc<Ctx>, engine: &Engine, turn: u64, idle: Option<(f64, &'stati
         if w.tick(ctx, engine) {
             busy = Instant::now();
         }
+        if is_over(STATE.lock().guest, CLOSED.load(Ordering::Relaxed), busy.elapsed()) {
+            break None;
+        }
         if let Some(h) = w.hot.filter(|_| settings::read(ctx).guard.stop) {
             let (now, limit) = (temp(h.temp), temp(h.limit));
             break Some(if h.gpu { msg::ai_stopped_gpu(now, limit) } else { msg::ai_stopped_cpu(now, limit) });
@@ -292,8 +344,11 @@ fn follow(ctx: &Arc<Ctx>, engine: &Engine, turn: u64, idle: Option<(f64, &'stati
     engine.stop();
     w.save(ctx);
     *ctx.hub.ai.write() = None;
-    if let Some(e) = error {
-        fail(e);
+    match error {
+        Some(e) => fail(e),
+        // It closed by itself. Whoever turns it off cleans up on its own.
+        None if mine() => *STATE.lock() = State::default(),
+        None => {}
     }
 }
 
@@ -416,7 +471,7 @@ impl Watch {
         }
     }
 
-    /// Returns whether it's answering someone.
+    /// Returns whether it answered someone since the last time.
     fn tick(&mut self, ctx: &Arc<Ctx>, engine: &Engine) -> bool {
         let hours = self.began.elapsed().as_secs_f64() / 3600.0;
         self.began = Instant::now();
@@ -426,7 +481,8 @@ impl Watch {
             get("/slots").and_then(|(_, t)| serde_json::from_str(&t).ok()).map_or((false, 0, 0), |v| slot(&v));
         let now = get("/metrics").map_or(self.last, |(_, t)| metrics(&t));
         let snap = ctx.hub.latest();
-        let wh = self.energy.add(busy || now != self.last, watts(&snap), hours);
+        let worked = busy || now != self.last;
+        let wh = self.energy.add(worked, watts(&snap), hours);
         let new = (now.tokens - self.last.tokens).max(0.0);
         let seconds = (now.seconds - self.last.seconds).max(0.0);
         // The one being written now or, when an answer ends, its average.
@@ -449,6 +505,7 @@ impl Watch {
         if let Some(wh) = wh {
             s.session.wh += wh;
             s.session.measured += new as u64;
+            s.session.missing = s.session.missing.or(Missing::of(&snap.power));
         }
         self.last = now;
         s.live = Live {
@@ -473,30 +530,24 @@ impl Watch {
         };
         drop(s);
         *ctx.hub.ai.write() = Some(live);
-        busy
+        worked
     }
 
     fn save(&mut self, ctx: &Ctx) {
         self.saved = Instant::now();
-        let new = unsaved();
-        if new == Session::default() {
+        if unsaved() == Session::default() {
             return;
         }
-        let add = |t: &mut Totals| {
-            if t.since == 0 {
-                t.since = win::now_ms();
-            }
-            t.prompt += new.prompt;
-            t.tokens += new.tokens;
-            t.seconds += new.seconds;
-            t.wh += new.wh;
-            t.measured += new.measured;
-        };
-        if settings::update(ctx, |s| add(&mut s.totals)).is_ok() {
-            let mut s = STATE.lock();
-            s.counted = s.session;
+        if settings::update(ctx, |s| unsaved().add_to(&mut s.totals)).is_ok() {
+            settle();
         }
     }
+}
+
+/// Everything until now is already in the totals.
+pub fn settle() {
+    let mut s = STATE.lock();
+    s.counted = s.session;
 }
 
 /// What the server has done since the last time that the totals were saved.
@@ -509,6 +560,31 @@ pub fn unsaved() -> Session {
         seconds: now.seconds - before.seconds,
         wh: now.wh - before.wh,
         measured: now.measured - before.measured,
+        missing: if now.measured > before.measured { now.missing } else { Missing::default() },
+    }
+}
+
+/// Is it time to close the model that a message opened? `idle` = since the last request.
+fn is_over(guest: bool, closed: bool, idle: Duration) -> bool {
+    guest && idle >= if closed { ALONE } else { IDLE }
+}
+
+#[cfg(test)]
+pub mod sample {
+    use super::*;
+
+    /// As if the server had written this many tokens since it was turned on.
+    pub fn wrote(tokens: u64) {
+        STATE.lock().session.tokens = tokens;
+    }
+
+    pub fn without_the_card() {
+        let mut s = STATE.lock();
+        (s.session.measured, s.session.missing.gpu) = (s.session.measured + 1, true);
+    }
+
+    pub fn clear() {
+        *STATE.lock() = State::default();
     }
 }
 
@@ -539,6 +615,27 @@ mod tests {
         // On battery the measurement is of the whole PC: the previous base doesn't apply.
         assert_eq!(e.add(true, Some((90.0, "battery")), 0.5), None);
         assert_eq!(e.add(true, None, 0.5), None);
+    }
+
+    #[test]
+    fn a_model_opened_by_a_message_leaves_the_memory_by_itself() {
+        let min = |n: u64| Duration::from_secs(n * 60);
+        assert!(!is_over(true, false, min(9)) && is_over(true, false, min(10)));
+        // With the window closed, a game may need the memory of the card.
+        assert!(!is_over(true, true, Duration::from_secs(10)) && is_over(true, true, min(1)));
+        // The one that the person turned on stays until the person turns it off.
+        assert!(!is_over(false, true, min(600)));
+    }
+
+    /// A benchmark borrows the memory of the server, and another program may take its port in the meantime.
+    #[test]
+    fn a_server_that_does_not_come_back_says_why() {
+        let ctx = Ctx::new(crate::core::paths::Paths::at(crate::core::paths::temp_dir("ai-server-back")));
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let launch = Launch { port: taken.local_addr().unwrap().port(), ..engine::sample::launch() };
+        drop(Paused(Some((ctx, launch, false))));
+        let s = std::mem::take(&mut *STATE.lock());
+        assert_eq!((s.phase, s.error.is_some()), (Phase::Failed, true));
     }
 
     #[test]

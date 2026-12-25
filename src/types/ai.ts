@@ -132,7 +132,8 @@ export interface AiAnswer {
   quants: { id: string; bits: number; loss: number | null; bytes: number; exact: boolean; total: number; plan: AiPlan }[]
   /** What each number of layers on the card uses and gives. */
   curve: { layers: number; vram: number; tokens: Range }[]
-  load: { drive: AiDrive; seconds: number | null; cached: boolean } | null
+  /** Estimated seconds to open it, from the drive and with the file still in the RAM (`null` = it can't keep the file). */
+  load: { drive: AiDrive; seconds: number | null; again: number | null } | null
   vramTotal: number
   /** Counts as free what the model that alkaline has open takes (`open`), because it leaves first. */
   vramFree: number
@@ -208,6 +209,8 @@ export interface AiLaunch {
 
 export interface AiServer {
   phase: 'off' | 'loading' | 'ready' | 'failed'
+  /** Opened by a message, and not by the person: it closes by itself. */
+  guest: boolean
   error: string | null
   launch: AiLaunch | null
   /** The choices changed after it opened. */
@@ -225,7 +228,7 @@ export interface AiServer {
     ram: number | null
   }
   /** `measured` = tokens written with a reading of the consumption. */
-  session: { prompt: number; tokens: number; seconds: number; wh: number; measured: number }
+  session: { prompt: number; tokens: number; seconds: number; wh: number; measured: number; missing: AiMissing }
   hot: { gpu: boolean; temp: number; limit: number } | null
   /** Bytes of the model that ended up in the RAM because the card is full. */
   spill: number | null
@@ -251,7 +254,8 @@ export interface AiVram {
   asleep: boolean
   total: number
   used: number | null
-  users: { exe: string; title: string; processes: number; dedicated: number; shared: number; closable: boolean }[]
+  /** Without a `window`, a program ends at once when it's closed. */
+  users: { exe: string; title: string; processes: number; dedicated: number; shared: number; closable: boolean; window: boolean }[]
 }
 
 /* ───────────── Models ───────────── */
@@ -296,10 +300,14 @@ export interface AiFile {
   missing: number
   /** Names in Ollama. */
   tags: string[]
+  /** A piece of models of Ollama (the part that sees, an adapter, a draft): it goes away with them. */
+  part: boolean
   /** Other names of the same content, without more space. */
   links: string[]
   repo: string | null
-  /** Of a model in parts, the one of each part, joined by "+". */
+  /** The hash that it should have, written in the name by Ollama and by Hugging Face. */
+  official: string | null
+  /** The hash that it has, once the whole content was read. Of a model in parts, the one of each part, joined by "+". */
   sha256: string | null
 }
 
@@ -367,6 +375,8 @@ export interface AiFileTask extends JobState {
 
 export interface AiDeleted {
   paths: string[]
+  /** Names deleted by Ollama. Their file stays while another name uses it. */
+  names: string[]
   bytes: number
   /** Larger than the Recycle Bin: they stay in place. */
   tooBig: string[]
@@ -396,6 +406,12 @@ export interface AiCard {
 }
 
 /* ───────────── Benchmarks ───────────── */
+
+/** Parts of the PC without a reading of the consumption: the real one is higher. */
+export interface AiMissing {
+  cpu: boolean
+  gpu: boolean
+}
 
 export interface AiRun {
   id: string
@@ -434,7 +450,7 @@ export interface AiRun {
     p99: number | null
   }
   /** `rest` = consumption before the test. `whole` = of the whole PC, from the battery. */
-  energy: { watts: number; rest: number; whole: boolean; perWatt: number; kwhMillion: number | null } | null
+  energy: { watts: number; rest: number; whole: boolean; missing: AiMissing; perWatt: number; kwhMillion: number | null } | null
   curve: { context: number; reading: number; writing: number; vram: number | null; shared: number | null; layers: number }[]
   heat: {
     seconds: number
@@ -564,6 +580,7 @@ export interface AiTotals {
   seconds: number
   wh: number
   measured: number
+  missing: AiMissing
 }
 
 export interface AiGuard {

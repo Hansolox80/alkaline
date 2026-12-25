@@ -19,6 +19,9 @@ use std::time::{Duration, Instant};
 const LINES: usize = 600;
 /// A 40 GB model on a slow hard drive takes several minutes.
 const LOADING: Duration = Duration::from_secs(20 * 60);
+/// Reading the file at once opens the model in about half the time, but Windows can't let go of that memory when another
+/// program needs it: only when the part in the RAM takes up to half of what is free.
+const SPARE: f64 = 0.5;
 
 /// Everything decided about how to open the model.
 #[derive(Clone, Debug, Serialize)]
@@ -41,6 +44,9 @@ pub struct Launch {
     pub tag: String,
     #[serde(skip)]
     pub exe: PathBuf,
+    /// Reads the file at once, instead of bringing each page when it's used.
+    #[serde(skip)]
+    pub at_once: bool,
     /// What the person had chosen, and whether the quiet mode was on.
     #[serde(skip)]
     pub asked: (Options, bool),
@@ -100,16 +106,19 @@ fn decide(m: &Model, bytes: f64, o: &Options, backend: Backend, h: &hardware::Ha
     }
     let layers = m.layers + 1;
     let (threads, batch) = (h.cpu.best.max(1), h.cpu.batch.max(1));
-    let gpu_layers = o.gpu_layers.unwrap_or(plan.on_gpu).min(layers);
+    let gpu_layers = if backend == Backend::Cpu { 0 } else { o.gpu_layers.unwrap_or(plan.on_gpu).min(layers) };
+    // The two automatic numbers belong together.
+    let cpu_moe = o.cpu_moe.unwrap_or(if o.gpu_layers.is_none() { plan.cpu_moe } else { 0 }).min(m.layers);
+    let ram = h.ram_room_now();
+    let in_ram = llm::divide(m, bytes, &s, gpu_layers, cpu_moe, gpu, ram).ram as f64;
     Ok(Launch {
         model: PathBuf::new(),
         name: String::new(),
         port: o.port,
         context,
-        gpu_layers: if backend == Backend::Cpu { 0 } else { gpu_layers },
+        gpu_layers,
         layers,
-        // The two automatic numbers belong together.
-        cpu_moe: o.cpu_moe.unwrap_or(if o.gpu_layers.is_none() { plan.cpu_moe } else { 0 }).min(m.layers),
+        cpu_moe,
         threads: o.threads.unwrap_or(threads),
         batch_threads: o.threads.unwrap_or(0).max(batch),
         cache,
@@ -118,6 +127,7 @@ fn decide(m: &Model, bytes: f64, o: &Options, backend: Backend, h: &hardware::Ha
         label: backend.label(),
         tag: String::new(),
         exe: PathBuf::new(),
+        at_once: in_ram <= ram.bytes * SPARE,
         asked: (o.clone(), false),
     })
 }
@@ -128,11 +138,9 @@ impl Launch {
         self.asked.0 != *now || (now.threads.is_none() && self.asked.1 != quiet)
     }
 
-    /// With everything on the card, the file is read at once: half the time of bringing each page when it's used. It goes in
-    /// a variable because a build that doesn't know an option refuses to start.
+    /// They go in variables because a build that doesn't know an option refuses to start.
     pub fn vars(&self) -> Vec<(&'static str, &'static str)> {
-        let whole = self.gpu_layers >= self.layers && self.cpu_moe == 0;
-        whole.then_some(("LLAMA_ARG_LOAD_MODE", "none")).into_iter().collect()
+        self.at_once.then_some(("LLAMA_ARG_LOAD_MODE", "none")).into_iter().collect()
     }
 
     /// The options of llama-server, in the order of its own documentation.
@@ -305,6 +313,7 @@ pub mod sample {
             label: "CUDA 13",
             tag: "b1".into(),
             exe: r"C:\x\llama-server.exe".into(),
+            at_once: true,
             asked: Default::default(),
         }
     }
@@ -335,19 +344,25 @@ mod tests {
         assert_eq!(decide(&m, bytes, &mine, Backend::Cpu, &h).unwrap().gpu_layers, 0);
     }
 
-    /// With everything on the card, reading the file at once takes half the time of bringing each page when it's used.
+    /// Reading the file at once takes half the time of bringing each page when it's used.
     #[test]
-    fn a_model_that_goes_to_the_card_is_read_at_once() {
-        let h = sample::laptop();
-        let (m, bytes) = model(4.9);
-        let with = |layers, backend| {
+    fn the_file_is_read_at_once_while_there_is_memory_to_spare() {
+        const AT_ONCE: [(&str, &str); 1] = [("LLAMA_ARG_LOAD_MODE", "none")];
+        let mut h = sample::laptop();
+        let vars = |h: &hardware::Hardware, gb, layers, backend| {
+            let (m, bytes) = model(gb);
             let o = Options { gpu_layers: Some(layers), ..Default::default() };
-            decide(&m, bytes, &o, backend, &h).unwrap().vars()
+            decide(&m, bytes, &o, backend, h).unwrap().vars()
         };
-        assert_eq!(with(99, Backend::Cuda13), [("LLAMA_ARG_LOAD_MODE", "none")]);
-        // In RAM, Windows can still let go of the pages of the file when another program needs the memory.
-        assert_eq!(with(20, Backend::Cuda13), []);
-        assert_eq!(with(99, Backend::Cpu), []);
+        assert_eq!(vars(&h, 4.9, 99, Backend::Cuda13), AT_ONCE);
+        // A third of the model stays in the RAM, and there's twice that free.
+        assert_eq!(vars(&h, 4.9, 20, Backend::Cuda13), AT_ONCE);
+        assert_eq!(vars(&h, 1.5, 0, Backend::Cpu), AT_ONCE);
+        // With little to spare, Windows has to be able to let go of the file when another program needs the memory.
+        assert_eq!(vars(&h, 4.9, 0, Backend::Cpu), []);
+        h.ram.free = 4.0 * llm::GB;
+        assert_eq!(vars(&h, 4.9, 20, Backend::Cuda13), []);
+        assert_eq!(vars(&h, 4.9, 99, Backend::Cuda13), AT_ONCE);
     }
 
     #[test]

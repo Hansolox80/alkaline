@@ -10,13 +10,16 @@ import { api, useApi } from '@/lib/ipc'
 import { useJob, type Job } from '@/lib/job'
 import { go } from '@/lib/nav'
 import { toast } from '@/lib/toast'
-import type { AiFile, AiFileTask, AiInspection, AiIntegrity } from '@/types/ai'
+import type { AiFile, AiFileTask, AiInspection, AiIntegrity, AiSource } from '@/types/ai'
 import type { Commands } from '@/types/ipc'
 import { attention } from './describe'
 import { kilo, million } from './format'
-import { AiTerm, canChat, fileName, saveAi, sourceName, useAiSettings } from './shared'
+import { AiTerm, canChat, fileName, hashed, saveAi, sourceName, useAiSettings } from './shared'
 
 type Published = Commands['ai.official']['res']
+
+/** Programs that only show what is in a folder of their own. */
+const OWN_FOLDER: AiSource[] = ['lmstudio', 'jan', 'gpt4all', 'comfyui', 'webui']
 
 /** Everything the header of a model says, and what can be done with the file. */
 export function Inspector({ path, file, onPath, refresh }: { path: string | null; file: AiFile | undefined; onPath: (p: string | null) => void; refresh: () => Promise<void> }) {
@@ -141,59 +144,79 @@ function Actions({ path, name, file, job, onPath, refresh }: { path: string; nam
     try {
       const to = await api('app.pickFolder')
       if (!to) return
-      const body = [t('ai.move.body', { name, to }), file?.source === 'lmstudio' && t('ai.move.lmstudio')].filter(Boolean).join(' ')
+      const body = [t('ai.move.body', { name, to }), file && OWN_FOLDER.includes(file.source) && t('ai.move.leaves', { program: sourceName(t, file.source) })].filter(Boolean).join(' ')
       if (await ask({ title: t('ai.move.title'), body, confirm: t('ai.move.ok') })) await job.start({ action: 'move', path, to })
     } catch (e) {
       fail(e)
     }
   }
-  const remove = async () => {
+  const remove = async (names: string[]) => {
+    if (!file) return
     setBusy(true)
-    if (file && (await removeModels(t, [path], name, file.tags.length > 0))) onPath(null)
+    if ((await removeModels(t, name, [path], { ...file, tags: names })).includes(path)) onPath(null)
     await refresh()
     setBusy(false)
   }
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line-soft pt-4">
-      {(!file || canChat(file)) && (
-        <Button size="sm" icon={Play} onClick={() => void use()}>
-          {t('ai.look.use')}
-        </Button>
+    <>
+      {file && file.tags.length > 1 && !file.part && (
+        <div className="mt-4 border-t border-line-soft pt-4 text-[13px]">
+          <div className="text-mute">{t('ai.look.names')}</div>
+          <ul className="mt-1">
+            {file.tags.map((n) => (
+              <li key={n} className="flex items-center gap-3">
+                <span className="min-w-0 flex-1 truncate" data-tip={n}>
+                  {n}
+                </span>
+                <IconButton icon={Trash2} size={14} label={t('ai.look.deleteName', { name: n })} disabled={job.running || busy} onClick={() => void remove([n])} />
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-[12.5px] text-mute">{t('ai.look.namesAbout')}</p>
+        </div>
       )}
-      <Button size="sm" icon={ShieldCheck} disabled={job.running} onClick={() => void job.start({ action: 'check', path })} tip={t('ai.look.checkTip')}>
-        {t('ai.look.check')}
-      </Button>
-      {file && (
-        <>
-          <Button size="sm" icon={MoveRight} disabled={job.running} onClick={() => void move()} tip={t('ai.look.moveTip')}>
-            {t('ai.look.move')}
+      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line-soft pt-4">
+        {(!file || canChat(file)) && (
+          <Button size="sm" icon={Play} onClick={() => void use()}>
+            {t('ai.look.use')}
           </Button>
-          <IconButton icon={Trash2} label={t('ai.look.delete')} disabled={job.running || busy} onClick={() => void remove()} />
-        </>
-      )}
-    </div>
+        )}
+        <Button size="sm" icon={ShieldCheck} disabled={job.running} onClick={() => void job.start({ action: 'check', path })} tip={t('ai.look.checkTip')}>
+          {t('ai.look.check')}
+        </Button>
+        {file && (
+          <>
+            <Button size="sm" icon={MoveRight} disabled={job.running} onClick={() => void move()} tip={t('ai.look.moveTip')}>
+              {t('ai.look.move')}
+            </Button>
+            <IconButton icon={Trash2} label={file.part ? t('ai.look.part', { names: list(file.tags) }) : t('ai.look.delete')} disabled={job.running || busy || file.part} onClick={() => void remove(file.tags)} />
+          </>
+        )}
+      </div>
+    </>
   )
 }
 
-/** Asks and deletes. `true` when something was deleted. */
-export async function removeModels(t: I18n['t'], paths: string[], name: string, ollama: boolean): Promise<boolean> {
-  const body = ollama ? t('ai.del.ollama', { name }) : t('ai.del.body', { name })
-  if (!(await ask({ title: t('ai.del.title'), body, confirm: t('ai.del.ok'), danger: true }))) return false
+/** Asks and deletes, by the names of Ollama or by the files. Returns the files that left. */
+export async function removeModels(t: I18n['t'], name: string, paths: string[], { tags, links }: Pick<AiFile, 'tags' | 'links'> = { tags: [], links: [] }): Promise<string[]> {
+  const body = tags.length ? t('ai.del.ollama', { name: list(tags) }) : [t('ai.del.body', { name }), links.length > 0 && t('ai.del.links', { paths: list(links) })].filter(Boolean).join(' ')
+  if (!(await ask({ title: t('ai.del.title'), body, confirm: t('ai.del.ok'), danger: true }))) return []
   try {
-    let r = await api('ai.deleteFiles', { paths, forever: false })
-    let gone = r.paths.length
+    let r = await api('ai.deleteFiles', { paths, forever: false, names: tags })
+    const gone = r.paths
     if (r.tooBig.length && (await ask({ title: t('ai.del.bigTitle'), body: t('ai.del.bigBody', { names: list(r.tooBig.map(fileName)) }), confirm: t('ai.del.bigOk'), danger: true }))) {
       const failed = r.failed
       r = await api('ai.deleteFiles', { paths: r.tooBig, forever: true })
       r.failed.push(...failed)
-      gone += r.paths.length
+      gone.push(...r.paths)
     }
-    if (r.failed.length) toast.error(r.failed.map((f) => `${fileName(f.path)}: ${f.error}`).join(' '))
-    else if (gone) toast.ok(t('ai.del.done', { n: gone }))
-    return gone > 0
+    const n = tags.length ? r.names.length : gone.length
+    if (r.failed.length) toast.error(r.failed.map((f) => `${hashed(f.path) ? name : fileName(f.path)}: ${f.error}`).join(' '))
+    else if (n) toast.ok(t('ai.del.done', { n }))
+    return gone
   } catch (e) {
     fail(e)
-    return false
+    return []
   }
 }
 

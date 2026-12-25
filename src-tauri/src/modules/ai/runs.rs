@@ -4,6 +4,7 @@ use super::engine::Launch;
 use super::gguf;
 use crate::core::llm::Cache;
 use crate::core::runtime::Backend;
+use crate::core::telemetry::Power;
 use crate::core::{paths, win, Ctx, Res};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -43,6 +44,24 @@ pub struct Speed {
     pub p99: Option<f64>,
 }
 
+/// Parts of the PC without a power reading during a measurement: the real draw is higher.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Missing {
+    pub cpu: bool,
+    pub gpu: bool,
+}
+
+impl Missing {
+    pub fn of(p: &Power) -> Self {
+        Self { cpu: p.missing.contains(&"CPU"), gpu: p.missing.contains(&"GPU") }
+    }
+
+    pub fn or(self, other: Self) -> Self {
+        Self { cpu: self.cpu || other.cpu, gpu: self.gpu || other.gpu }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Energy {
@@ -51,6 +70,7 @@ pub struct Energy {
     pub rest: f64,
     /// The measurement is of the whole PC (battery) and not only of the CPU and the GPU.
     pub whole: bool,
+    pub missing: Missing,
     /// Tokens per second for each watt.
     pub per_watt: f64,
     /// Energy spent above the rest to write one million tokens, in kWh.
@@ -176,11 +196,13 @@ impl Run {
     }
 }
 
-/// Newest first.
+/// The newest at the end, as in the other benchmarks.
 pub fn read(ctx: &Ctx) -> Vec<Run> {
     let list: Vec<serde_json::Value> = paths::read_json(&ctx.paths.file(FILE)).unwrap_or_default();
     // One damaged result doesn't erase the others.
-    list.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect()
+    let mut all: Vec<Run> = list.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect();
+    all.sort_by_key(|r| r.ts);
+    all
 }
 
 pub fn add(ctx: &Ctx, mut run: Run) -> Res<Run> {
@@ -189,8 +211,8 @@ pub fn add(ctx: &Ctx, mut run: Run) -> Res<Run> {
     while all.iter().any(|r| r.id == run.id) {
         run.id.push('x');
     }
-    all.insert(0, run.clone());
-    all.truncate(KEEP);
+    all.push(run.clone());
+    all.drain(..all.len().saturating_sub(KEEP));
     paths::write_json(&ctx.paths.file(FILE), &all)?;
     Ok(run)
 }
@@ -232,13 +254,17 @@ mod tests {
             add(&ctx, Run { id: "same".into(), context: i as u32, ..Default::default() }).unwrap();
         }
         let all = read(&ctx);
-        assert_eq!((all.len(), all[0].context), (KEEP, KEEP as u32 + 2));
+        assert_eq!((all.len(), all[0].context, all[KEEP - 1].context), (KEEP, 3, KEEP as u32 + 2), "newest at the end");
         let ids: std::collections::HashSet<_> = all.iter().map(|r| &r.id).collect();
         assert_eq!(ids.len(), KEEP, "each result can be deleted on its own");
         let left = delete(&ctx, ById { id: all[0].id.clone() }).unwrap();
         assert_eq!(left.len(), KEEP - 1);
         std::fs::write(ctx.paths.file(FILE), r#"[{"id":"ok","ts":5},{"id":7},"x"]"#).unwrap();
         assert_eq!(read(&ctx).iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["ok"]);
+        // The interface takes the last one as the newest, whatever the order in the file.
+        std::fs::write(ctx.paths.file(FILE), r#"[{"id":"new","ts":9},{"id":"old","ts":2},{"id":"mid","ts":5}]"#)
+            .unwrap();
+        assert_eq!(read(&ctx).iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["old", "mid", "new"]);
         std::fs::write(ctx.paths.file(FILE), "{broken").unwrap();
         assert!(read(&ctx).is_empty());
     }
@@ -250,8 +276,8 @@ mod tests {
         add(&ctx, Run { kind: Kind::Sustained, heat: Some(heat), ..Default::default() }).unwrap();
         add(&ctx, Run { model: "Model".into(), ..Default::default() }).unwrap();
         let all = brief(&ctx);
-        assert_eq!((all.len(), all[0].model.as_str()), (2, "Model"));
-        let heat = all[1].heat.as_ref().unwrap();
+        assert_eq!((all.len(), all[1].model.as_str()), (2, "Model"));
+        let heat = all[0].heat.as_ref().unwrap();
         assert_eq!((heat.last, heat.samples.len()), (21.0, 0));
     }
 }

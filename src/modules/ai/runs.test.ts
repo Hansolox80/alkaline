@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AiRun } from '@/types/ai'
-import { best, changed, compare, main, most } from './runs'
+import { best, bound, changed, compare, ending, main, most, shown, unread } from './runs'
 
 const run = (r: Partial<AiRun>): AiRun => ({
   id: 'a',
@@ -35,6 +35,7 @@ const run = (r: Partial<AiRun>): AiRun => ({
 })
 const sample = (t: number, gpu: number | null) => ({ t, speed: 50, gpu, hotspot: null, memory: null, cpu: null, mhz: null, watts: null })
 const heat = (o: Partial<NonNullable<AiRun['heat']>>) => ({ seconds: 300, first: 60, last: 48, thermal: null, power: null, verdict: 'warm' as const, samples: [], ...o })
+const energy = (o: Partial<NonNullable<AiRun['energy']>>) => ({ watts: 60, rest: 20, whole: false, missing: { cpu: false, gpu: false }, perWatt: 1, kwhMillion: 0.2, ...o })
 const point = (context: number, writing: number, vram: number | null = null) => ({ context, reading: writing * 20, writing, vram, shared: null, layers: 37 })
 
 describe('comparison of two benchmarks', () => {
@@ -70,6 +71,15 @@ describe('comparison of two benchmarks', () => {
     expect(changed(run({ gpuLayers: 37 }), run({ gpuLayers: 20 }))).toEqual(['layers'])
     expect(changed(run({}), run({ quant: 'Q8_0', model: 'Qwen3.5-4B-Q8_0' }))).toEqual(['model', 'quant'])
   })
+
+  it('warns when the consumption of the two did not count the same parts', () => {
+    const all = run({ energy: energy({}) })
+    expect(changed(all, run({ energy: energy({ missing: { cpu: true, gpu: false } }) }))).toEqual(['sensors'])
+    expect(changed(all, run({ energy: energy({ whole: true }) }))).toEqual(['sensors'])
+    expect(changed(all, run({ energy: energy({ watts: 80 }) }))).toEqual([])
+    // Without a reading in one of them, there is no consumption to compare.
+    expect(changed(all, run({ energy: null }))).toEqual([])
+  })
 })
 
 describe('numbers of one benchmark', () => {
@@ -80,9 +90,41 @@ describe('numbers of one benchmark', () => {
     expect(main(run({ speed: { ...run({}).speed, tg128: null } }))).toBeNull()
   })
 
+  it('names the parts that had no reading of the consumption', () => {
+    expect(unread({ cpu: false, gpu: false })).toEqual([])
+    expect(unread({ cpu: true, gpu: true })).toEqual(['CPU', 'GPU'])
+    // The number is then a limit, and not the consumption.
+    expect([bound({ cpu: false, gpu: false }, '≥'), bound({ cpu: false, gpu: true }, '≥')]).toEqual(['', '≥ '])
+  })
+
   it('finds the highest reading and accepts its absence', () => {
     expect(most([sample(1, 70), sample(2, null), sample(3, 81)], 'gpu')).toBe(81)
     expect(most([sample(1, null)], 'gpu')).toBeNull()
+  })
+})
+
+describe('the result on the screen', () => {
+  // The list comes from the oldest to the newest.
+  const all = [run({ id: 'old' }), run({ id: 'new' }), run({ id: 'hot', kind: 'sustained', heat: heat({}) })]
+
+  it('is the chosen one, or the last test of that kind', () => {
+    expect(shown(all, 'speed', null)?.id).toBe('new')
+    expect(shown(all, 'speed', 'old')?.id).toBe('old')
+    expect(shown(all, 'sustained', 'old')?.id).toBe('hot')
+    expect(shown(all, 'context', null)).toBeNull()
+  })
+})
+
+describe('the end of the long test', () => {
+  const of = (verdict: 'good' | 'warm' | 'throttled', thermal: number | null, power: number | null) => ending(heat({ verdict, thermal, power }))
+
+  it('blames only what held the clock back', () => {
+    // On a laptop, the power limit is always there. It only matters when speed was lost.
+    expect(of('good', 0, 95)).toBe('good')
+    expect([of('warm', 0, 95), of('warm', 2, 0)]).toEqual(['warm', 'warmHot'])
+    expect(of('throttled', 40, 10)).toBe('throttled')
+    expect(of('throttled', 0, 80)).toBe('powered')
+    expect([of('throttled', 0, 0), of('throttled', null, null)]).toEqual(['unknown', 'unknown'])
   })
 })
 

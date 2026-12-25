@@ -107,6 +107,13 @@ pub struct Drive {
     pub speed: Option<Speed>,
 }
 
+impl Drive {
+    /// Time to read a file of this size.
+    pub fn seconds(&self, bytes: f64) -> Option<f64> {
+        self.speed.filter(|s| s.value > 0.0).map(|s| bytes / (s.value * 1e6))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Axis {

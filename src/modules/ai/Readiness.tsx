@@ -233,14 +233,17 @@ interface Calc {
   known: string
   file: string | null
   quant: string
+  /** Of the chosen file. `null` = its own. */
+  fileQuant: string | null
   context: number
   batch: number
   cache: AiCache
   flash: boolean
 }
 
-const calc = persisted<Calc>('ai-calc', { kind: 'known', billions: 8, known: 'llama-3.1-8b', file: null, quant: 'Q4_K_M', context: 8192, batch: 512, cache: 'f16', flash: true })
+const calc = persisted<Calc>('ai-calc', { kind: 'known', billions: 8, known: 'llama-3.1-8b', file: null, quant: 'Q4_K_M', fileQuant: null, context: 8192, batch: 512, cache: 'f16', flash: true })
 const setCalc = (patch: Partial<Calc>) => calc.set((c) => ({ ...c, ...patch }))
+const setQuant = (quant: string) => setCalc(calc.get().kind === 'file' ? { fileQuant: quant } : { quant })
 
 function pickOf(c: Calc): AiPick | null {
   if (c.kind === 'size') return { kind: 'size', billions: c.billions }
@@ -253,21 +256,23 @@ function Calculator({ refresh }: { refresh: () => Promise<void> }) {
   const { t } = useI18n()
   const c = useStore(calc)
   const pick = pickOf(c)
-  const q = useApi('ai.calc', { pick: pick ?? { kind: 'size', billions: c.billions }, quant: c.quant, context: c.context, batch: c.batch, cache: c.cache, flash: c.flash }, { enabled: pick !== null, every: 8000 })
-  const a = pick ? q.data : undefined
+  const quant = c.kind === 'file' ? c.fileQuant : c.quant
+  const q = useApi('ai.calc', { pick: pick ?? { kind: 'size', billions: c.billions }, quant, context: c.context, batch: c.batch, cache: c.cache, flash: c.flash }, { enabled: pick !== null, every: 8000 })
+  // Next to an error, the last answer would be about another model.
+  const a = pick && !q.error ? q.data : undefined
   return (
     <>
       <Card title={t('ai.calc.title')} subtitle={t('ai.calc.about')}>
         <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[320px_minmax(0,1fr)]">
           <Inputs c={c} a={a} />
           <div className="flex min-w-0 flex-col">
-            {q.error && !q.data ? <Note tone="crit">{q.error.message}</Note> : a ? <Needs a={a} /> : <p className="py-10 text-center text-[13.5px] text-mute">{t('ai.calc.choose')}</p>}
+            {pick && q.error ? <Note tone="crit">{q.error.message}</Note> : a ? <Needs a={a} /> : <p className="py-10 text-center text-[13.5px] text-mute">{t('ai.calc.choose')}</p>}
           </div>
         </div>
       </Card>
       {a && (
         <div className="grid items-start gap-5 xl:grid-cols-2">
-          <Formats a={a} quant={c.quant} />
+          <Formats a={a} />
           <div className="flex min-w-0 flex-col gap-5">
             <Layers a={a} />
             <Load a={a} file={c.kind === 'file' ? c.file : null} after={async () => void (await Promise.all([q.refresh(), refresh()]))} />
@@ -281,9 +286,10 @@ function Calculator({ refresh }: { refresh: () => Promise<void> }) {
 function Inputs({ c, a }: { c: Calc; a: AiAnswer | undefined }) {
   const { t } = useI18n()
   const catalog = useApi('ai.catalog', undefined, { enabled: c.kind === 'known' })
-  const quants = a?.quants.map((x) => x.id) ?? [c.quant]
-  // Another model may not have the format chosen before.
-  const quant = a && c.kind === 'file' ? a.quant : c.quant
+  const own = c.kind === 'file'
+  // The file has its real size only in its own format: the others are estimates for the same model.
+  const quants = a?.quants.map((x) => ({ value: x.id, label: own && x.exact ? t('ai.quants.own', { name: x.id }) : x.id })) ?? [{ value: c.quant, label: c.quant }]
+  const quant = own && a ? a.quant : c.quant
   return (
     <div className="flex flex-col gap-4">
       <Field label={t('ai.calc.model')}>
@@ -301,7 +307,7 @@ function Inputs({ c, a }: { c: Calc; a: AiAnswer | undefined }) {
           {c.kind === 'known' && (
             <Select label={t('ai.calc.known')} className="w-full" value={c.known} onChange={(known) => setCalc({ known })} options={(catalog.data ?? [{ id: c.known, name: '…' }]).map((m) => ({ value: m.id, label: m.name }))} />
           )}
-          {c.kind === 'file' && <ModelSelect label={t('ai.calc.mine')} value={c.file} onChange={(file) => setCalc({ file })} />}
+          {c.kind === 'file' && <ModelSelect label={t('ai.calc.mine')} value={c.file} onChange={(file) => setCalc({ file, fileQuant: null })} />}
           {c.kind === 'size' && (
             <div className="flex items-center gap-3">
               <Slider label={t('ai.calc.bySize')} min={0} max={SIZES.length - 1} value={Math.max(0, SIZES.indexOf(c.billions))} onChange={(i) => setCalc({ billions: SIZES[i] ?? 8 })} />
@@ -310,9 +316,10 @@ function Inputs({ c, a }: { c: Calc; a: AiAnswer | undefined }) {
           )}
         </div>
       </Field>
-      {c.kind !== 'file' && (
+      {(!own || a) && (
         <Field label={<AiTerm k="quant" />}>
-          <Select label={t('ai.term.quant.name')} className="w-full" value={quants.includes(quant) ? quant : quants[0]!} onChange={(q) => setCalc({ quant: q })} options={quants.map((q) => ({ value: q, label: q }))} />
+          {/* Another model may not have the format chosen before. */}
+          <Select label={t('ai.term.quant.name')} className="w-full" value={quants.some((q) => q.value === quant) ? quant : quants[0]!.value} onChange={setQuant} options={quants} />
         </Field>
       )}
       <Field label={<AiTerm k="context" />}>
@@ -401,7 +408,7 @@ function Needs({ a }: { a: AiAnswer }) {
 }
 
 /** The same model in every format, side by side. */
-function Formats({ a, quant }: { a: AiAnswer; quant: string }) {
+function Formats({ a }: { a: AiAnswer }) {
   const { t } = useI18n()
   return (
     <Card title={t('ai.quants.title')} subtitle={t('ai.quants.about')}>
@@ -417,9 +424,9 @@ function Formats({ a, quant }: { a: AiAnswer; quant: string }) {
         </thead>
         <tbody>
           {a.quants.map((q) => (
-            <Tr key={q.id} selected={q.id === quant} onClick={() => setCalc({ quant: q.id })} className="cursor-pointer">
+            <Tr key={q.id} selected={q.id === a.quant} onClick={() => setQuant(q.id)} className="cursor-pointer">
               <Td className="font-medium">
-                <button type="button" onClick={() => setCalc({ quant: q.id })}>
+                <button type="button" onClick={() => setQuant(q.id)}>
                   {q.id}
                 </button>
               </Td>
@@ -485,6 +492,7 @@ function Load({ a, file, after }: { a: AiAnswer; file: string | null; after: () 
   const { t } = useI18n()
   const [busy, setBusy] = useState(false)
   const l = a.load
+  const short = (seconds: number) => num(seconds, seconds < 10 ? 1 : 0)
   const measure = async () => {
     setBusy(true)
     try {
@@ -508,9 +516,9 @@ function Load({ a, file, after }: { a: AiAnswer; file: string | null; after: () 
     >
       <KV
         rows={[
-          [t('ai.load.first'), l?.seconds == null ? t('ai.ready.notMeasured') : t('ai.load.seconds', { n: num(l.seconds, l.seconds < 10 ? 1 : 0) })],
+          [t('ai.load.first'), l?.seconds == null ? t('ai.ready.notMeasured') : t('ai.load.estimate', { n: short(l.seconds) })],
           l && [t('ai.load.drive'), [l.drive.model, l.drive.speed && rate(l.drive.speed.value * 1e6)].filter(Boolean).join(' · ')],
-          l && [<AiTerm key="m" k="mmap">{t('ai.load.again')}</AiTerm>, l.cached ? t('ai.load.cached') : t('ai.load.notCached')],
+          l && [<AiTerm key="m" k="mmap">{t('ai.load.again')}</AiTerm>, l.again === null ? t('ai.load.notCached') : t('ai.load.cached', { n: short(l.again) })],
         ]}
       />
     </Card>

@@ -5,11 +5,11 @@ import { delta } from '@/lib/compare'
 import { ago, mem, money, num, pct, temp, watts } from '@/lib/format'
 import type { AiRun } from '@/types/ai'
 import { kilo, tokens, wait } from './format'
-import { MEASURES, type MeasureId, type MeasureUnit } from './runs'
+import { ending, MEASURES, type MeasureId, type MeasureUnit } from './runs'
 import { AiTerm, cacheName } from './shared'
 
 /** An amount of money that may be smaller than a cent. */
-export const cost = (v: number) => (v > 0 && v < 0.005 ? `< ${money(0.01)}` : money(v))
+export const cost = (v: number, mark = '') => (!mark && v > 0 && v < 0.005 ? `< ${money(0.01)}` : mark + money(v))
 
 /** A measurement with its unit. `kwh` = price of one kWh, to show the energy as money. */
 export function measureText(t: I18n['t'], id: MeasureId, v: number, kwh: number): string {
@@ -174,7 +174,8 @@ export function HeatView({ r, running }: { r: AiRun; running: boolean }) {
   if (!h) return null
   const lost = delta(h.last, h.first, false)
   const fell = num(Math.max(0, -(lost.pct ?? 0)))
-  const hot = h.thermal !== null && h.thermal > 0
+  const end = ending(h)
+  const held = (end === 'powered' ? h.power : h.thermal) ?? 0
   const clock = r.gpuLayers > 0 ? t('ai.heat.clock') : t('ai.heat.clockCpu')
   // The lines may be many seconds apart in a long test.
   const chart = { times, xAxis: 'elapsed' as const, maxGap: 120_000 }
@@ -191,20 +192,12 @@ export function HeatView({ r, running }: { r: AiRun; running: boolean }) {
             </span>
           }
         />
-        <Stat label={t('ai.heat.thermal')} value={h.thermal === null ? '—' : pct(h.thermal)} hint={t('ai.heat.ofTime')} tone={hot && h.verdict === 'throttled' ? 'crit' : 'neutral'} />
-        <Stat label={t('ai.heat.power')} value={h.power === null ? '—' : pct(h.power)} hint={t('ai.heat.ofTime')} />
+        <Stat label={t('ai.heat.thermal')} value={h.thermal === null ? '—' : pct(h.thermal)} hint={t('ai.heat.ofTime')} tone={end === 'throttled' ? 'crit' : 'neutral'} />
+        <Stat label={t('ai.heat.power')} value={h.power === null ? '—' : pct(h.power)} hint={t('ai.heat.ofTime')} tone={end === 'powered' ? 'crit' : 'neutral'} />
       </div>
       {!running && (
         <Note tone={h.verdict === 'throttled' ? 'warn' : 'neutral'}>
-          {h.verdict === 'good'
-            ? t('ai.heat.good')
-            : h.verdict === 'warm'
-              ? hot
-                ? t('ai.heat.warmHot', { n: num(h.thermal!, h.thermal! < 1 ? 1 : 0) })
-                : t('ai.heat.warm', { pct: fell })
-              : hot
-                ? t('ai.heat.throttled', { n: num(h.thermal!) })
-                : t('ai.heat.unknown', { pct: fell })}
+          {t(`ai.heat.${end}`, { pct: fell, n: num(held, held < 1 ? 1 : 0) })}
         </Note>
       )}
       <div>

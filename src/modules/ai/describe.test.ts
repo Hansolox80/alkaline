@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { AiCard, AiFit, AiMedia, AiTask } from '@/types/ai'
-import { attention, linesFor } from './describe'
+import type { AiCard, AiFit, AiMedia, AiTask, AiVram } from '@/types/ai'
+import { attention, closing, compared, linesFor } from './describe'
 
 const card = (id: string, tasks: AiTask[], rank: number, fit: AiFit): AiCard =>
   ({ id, name: id, maker: 'M', license: 'MIT', tasks, rank, billions: 8, best: 0, files: [{ quant: 'Q4_K_M', bytes: 5e9, plan: { fit, tokens: null } }] }) as unknown as AiCard
@@ -21,6 +21,34 @@ describe('recommended models', () => {
     expect(linesFor('image', cards, media)).toMatchObject([{ id: 'flux', fit: 'split', file: expect.stringContaining('Q4_K_M') as string }])
     expect(linesFor('audio', cards, media).map((l) => l.id)).toEqual(['large', 'tiny'])
     expect(linesFor('chat', cards, media)).toHaveLength(4)
+  })
+})
+
+describe('full comparison of copies', () => {
+  const read = (path: string, sha256: string) => ({ path, sha256 })
+
+  it('looks at every part of every copy', () => {
+    const one = [read('a', '1'), read('b', '1')]
+    expect(compared(one, [['a'], ['b']])).toBe('same')
+    expect(compared([...one, read('c', '2')], [['a'], ['b'], ['c']])).toBe('different')
+    // Models in two parts, with the second one damaged.
+    expect(compared([read('a1', '1'), read('a2', '2'), read('b1', '1'), read('b2', '9')], [['a1', 'a2'], ['b1', 'b2']])).toBe('different')
+  })
+
+  it('says nothing about what it did not read to the end', () => {
+    expect(compared([read('a', '1')], [['a'], ['b']])).toBeNull()
+    expect(compared([], [])).toBeNull()
+  })
+})
+
+describe('programs to close', () => {
+  const t = ((key: string, vars: Record<string, string | number>) => [key, ...Object.values(vars)].join('|')) as never
+  const program = (title: string, window: boolean) => ({ title, window }) as AiVram['users'][number]
+
+  it('says which ones end without asking about anything to save', () => {
+    expect(closing(t, [program('Chrome', true)])).toBe('ai.hogs.closeBody|Chrome')
+    expect(closing(t, [program('Wallpaper', false)])).toBe('ai.hogs.closeNow|Wallpaper|1')
+    expect(closing(t, [program('Chrome', true), program('Wallpaper', false), program('Overlay', false)])).toBe('ai.hogs.closeBody|Chrome ai.hogs.closeNow|Wallpaper and Overlay|2')
   })
 })
 

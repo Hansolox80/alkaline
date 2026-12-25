@@ -73,6 +73,8 @@ super::messages! {
     ai_move_differs() = "The copy came out different from the original, which stayed in place. The destination drive may have a defect.";
     ai_move_left(path) = "The copy is ready, but another program is using the original. Close it and delete {path}.";
     ai_open_ollama() = "Open Ollama and try again: it shares files between models, and only it knows which ones can be deleted.";
+    ai_ollama_part(names) = "This file is a part of {names}. It goes away with the model.";
+    ai_ollama_kept(name) = "Ollama still has {name}. If you changed the folder of its models, close it, open it again and try once more.";
     ai_bad_repo(repo) = "{repo} isn't the name of a repository. It has two parts, as in owner/model.";
     ai_no_model() = "Choose a model first.";
     ai_no_runtime() = "llama.cpp isn't installed yet. It's what runs the models.";
@@ -149,6 +151,8 @@ super::messages! {
     ai_fix_size_ok(name, need, free) = "{name} needs {need} and the card has {free} free.";
     ai_fix_size_split(name, need, free) = "{name} needs {need} to stay whole on the card, which has {free} free. Part of it will stay in RAM, and it works, only slower.";
     ai_fix_size_bad(name, need, free) = "{name} needs {need}, the card has {free} free and the RAM can't hold the rest. Choose a smaller format or a smaller model.";
+    ai_fix_size_ram_ok(name, need, free) = "{name} needs {need} and there are {free} of RAM free. On this PC the processor does the work.";
+    ai_fix_size_ram_bad(name, need, free) = "{name} needs {need} and only {free} of RAM are free. Choose a smaller format or a smaller model.";
     ai_fix_layers_title() = "Layers on the card";
     ai_fix_layers_auto() = "On automatic: alkaline counts the free memory and leaves in RAM what doesn't fit.";
     ai_fix_layers_fixed(count) = "You fixed {count} {count|layer|layers}, and they fit at this moment.";
@@ -204,7 +208,7 @@ super::messages! {
     ai_fix_runtime_title() = "llama.cpp";
     ai_fix_runtime_ok(build, tag) = "{build} build ready to use ({tag}).";
     ai_fix_drive_title() = "Speed of the drive";
-    ai_fix_drive_ok(letter, seconds) = "The first load from {letter} takes about {seconds} {seconds|second|seconds}. The next ones are faster.";
+    ai_fix_drive_ok(letter, seconds) = "The first load from {letter} takes about {seconds} {seconds|second|seconds}.";
     ai_fix_drive_bad(letter, seconds) = "The first load from {letter} takes about {seconds} seconds: it seems stuck, but it's reading. Move the model to a faster drive.";
     ai_fix_drive_hdd(letter) = "The model is on {letter}, a hard drive: the first load can take several minutes. Move it to an SSD.";
     ai_fix_drive_where() = "The drive of the model wasn't recognized, so there is no estimate for the first load.";

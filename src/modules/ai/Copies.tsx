@@ -1,10 +1,12 @@
 import { ScanSearch, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Badge, Button, Card, Checkbox, IconButton, Meter } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { size } from '@/lib/format'
+import { list, size } from '@/lib/format'
 import { useJob } from '@/lib/job'
+import { toast } from '@/lib/toast'
 import type { AiScan } from '@/types/ai'
+import { compared } from './describe'
 import { removeModels } from './Inspector'
 import { fileName, sourceName } from './shared'
 
@@ -29,28 +31,33 @@ export function Copies({ s, refresh }: { s: AiScan; refresh: () => Promise<void>
 function Groups({ s, refresh }: { s: AiScan; refresh: () => Promise<void> }) {
   const { t } = useI18n()
   const job = useJob('ai.file', 'ai.fileStart', 'ai.fileStop', 400)
-  const [asked, setAsked] = useState<string | null>(null)
+  /** The files of each copy in the comparison that this screen started. */
+  const [asked, setAsked] = useState<string[][] | null>(null)
   const compare = async (paths: string[]) => {
-    setAsked(paths[0] ?? null)
-    await job.start({ action: 'check', path: paths[0], also: paths.slice(1) })
+    const copies = paths.map((p) => s.items.find((i) => i.path === p)?.files ?? [p])
+    if (await job.start({ action: 'check', path: paths[0], also: paths.slice(1) })) setAsked(copies)
   }
-  // The comparison changes the list of the search.
-  const [was, setWas] = useState(false)
-  if (was !== job.running) {
-    setWas(job.running)
-    if (was) void refresh()
-  }
+  const d = job.data
+  useEffect(() => {
+    if (!asked || !d || d.running) return
+    setAsked(null)
+    // The list changes with what the comparison found, so the answer can't stay in it.
+    void refresh()
+    const found = compared(d.checked, asked)
+    if (d.error) toast.error(d.error)
+    else if (found) (found === 'same' ? toast.ok : toast.info)(t(`ai.copies.${found}`))
+  }, [asked, d, refresh, t])
   const waste = s.groups.reduce((sum, g) => sum + g.bytes * (g.paths.length - 1), 0)
   return (
     <section>
       <h3 className="text-[13px] text-mute">{t('ai.copies.groups', { n: s.groups.length, size: size(waste) })}</h3>
       <ul className="mt-2 flex flex-col divide-y divide-line-soft">
         {s.groups.map((g) => {
-          const working = job.running && asked === g.paths[0]
+          const working = job.running && d?.path === g.paths[0]
           return (
             <li key={g.paths[0]} className="py-3 first:pt-1 last:pb-0">
-              <div className="flex items-center gap-3">
-                <span className="num min-w-0 flex-1 font-medium">{t('ai.copies.each', { n: g.paths.length, size: size(g.bytes) })}</span>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <span className="num grow whitespace-nowrap font-medium">{t('ai.copies.each', { n: g.paths.length, size: size(g.bytes) })}</span>
                 {g.sure ? (
                   <Badge tone="ok">{t('ai.copies.sure')}</Badge>
                 ) : (
@@ -62,7 +69,7 @@ function Groups({ s, refresh }: { s: AiScan; refresh: () => Promise<void> }) {
                   </>
                 )}
               </div>
-              {working && job.data && <Meter className="mt-2 h-1.5" value={job.data.done} max={job.data.total} label={t('common.progress')} />}
+              {working && d && <Meter className="mt-2 h-1.5" value={d.done} max={d.total} label={t('common.progress')} />}
               <ul className="mt-1.5">
                 {g.paths.map((p) => {
                   const f = s.items.find((i) => i.path === p)
@@ -75,9 +82,9 @@ function Groups({ s, refresh }: { s: AiScan; refresh: () => Promise<void> }) {
                       <IconButton
                         icon={Trash2}
                         size={14}
-                        label={g.sure ? t('ai.copies.delete') : t('ai.copies.compareFirst')}
-                        disabled={!g.sure || job.running}
-                        onClick={() => void removeModels(t, [p], f?.name ?? fileName(p), Boolean(f?.tags.length)).then(refresh)}
+                        label={f?.part ? t('ai.look.part', { names: list(f.tags) }) : g.sure ? t('ai.copies.delete') : t('ai.copies.compareFirst')}
+                        disabled={!g.sure || job.running || f?.part}
+                        onClick={() => void removeModels(t, f?.name ?? fileName(p), [p], f).then(refresh)}
                       />
                     </li>
                   )
@@ -98,7 +105,7 @@ function Leftovers({ s, refresh }: { s: AiScan; refresh: () => Promise<void> }) 
   const total = s.leftovers.reduce((sum, l) => sum + l.bytes, 0)
   const remove = async () => {
     const names = chosen.length === 1 ? fileName(chosen[0]!.path) : t('ai.copies.files', { n: chosen.length })
-    if (await removeModels(t, chosen.map((l) => l.path), names, false)) setMarked([])
+    if ((await removeModels(t, names, chosen.map((l) => l.path))).length) setMarked([])
     await refresh()
   }
   return (

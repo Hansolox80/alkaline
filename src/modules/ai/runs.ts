@@ -1,4 +1,4 @@
-import type { AiRun } from '@/types/ai'
+import type { AiMissing, AiRun } from '@/types/ai'
 
 type Sample = NonNullable<AiRun['heat']>['samples'][number]
 
@@ -20,6 +20,26 @@ export function main(r: AiRun): number | null {
   if (r.kind === 'speed') return r.speed.tg128
   if (r.kind === 'context') return r.curve.at(-1)?.writing ?? null
   return r.heat?.last ?? null
+}
+
+/** The result on the screen: the chosen one, or the last test of that kind. The list goes from the oldest to the newest. */
+export function shown(runs: readonly AiRun[], kind: AiRun['kind'], picked: string | null): AiRun | null {
+  const same = runs.filter((r) => r.kind === kind)
+  return same.find((r) => r.id === picked) ?? same.at(-1) ?? null
+}
+
+/** Parts of the PC that gave no reading of the consumption. */
+export const unread = (m: AiMissing) => [m.cpu && 'CPU', m.gpu && 'GPU'].filter((x) => x !== false)
+
+/** Mark of a number that is only a limit: a part without a reading spends more than what shows. */
+export const bound = (m: AiMissing, side: '≥' | '≤') => (unread(m).length ? `${side} ` : '')
+
+/** What the long test ends with: the words of its result (`ai.heat.*`). Only what held the clock back takes the blame. */
+export function ending(h: NonNullable<AiRun['heat']>): 'good' | 'warm' | 'warmHot' | 'throttled' | 'powered' | 'unknown' {
+  if (h.verdict === 'good') return 'good'
+  if (h.verdict === 'warm') return h.thermal ? 'warmHot' : 'warm'
+  if (h.thermal) return 'throttled'
+  return h.power ? 'powered' : 'unknown'
 }
 
 /** The fastest result of each model, the larger models first. */
@@ -113,11 +133,13 @@ export function compare(a: AiRun, b: AiRun): Row[] {
   })
 }
 
-export type Change = 'model' | 'quant' | 'engine' | 'tag' | 'layers' | 'context' | 'cache' | 'flash' | 'threads' | 'power'
+export type Change = 'model' | 'quant' | 'engine' | 'tag' | 'layers' | 'context' | 'cache' | 'flash' | 'threads' | 'power' | 'sensors'
 
 /** What was different when they ran: without this, a difference of speed says nothing. */
 export function changed(a: AiRun, b: AiRun): Change[] {
   const onCard = (r: AiRun) => Math.min(r.gpuLayers, r.layers + 1)
+  const counted = (e: NonNullable<AiRun['energy']>) => `${e.whole} ${unread(e.missing)}`
+  const both = a.energy && b.energy
   const pairs: [Change, unknown, unknown][] = [
     ['model', a.model, b.model],
     ['quant', a.quant, b.quant],
@@ -130,6 +152,8 @@ export function changed(a: AiRun, b: AiRun): Change[] {
     ['flash', a.flash, b.flash],
     ['threads', a.threads, b.threads],
     ['power', a.onAc, b.onAc],
+    // Without a reading in one of them, the consumption isn't compared.
+    ['sensors', both && counted(a.energy!), both && counted(b.energy!)],
   ]
   return pairs.filter(([, x, y]) => x !== y).map(([id]) => id)
 }

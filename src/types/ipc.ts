@@ -1983,7 +1983,7 @@ export interface Commands {
   'ai.hardware': { args: void; res: Ai.AiHardware }
   'ai.matrix': { args: void; res: Ai.AiRow[] }
   'ai.calc': {
-    args: { pick: Ai.AiPick; quant: string; context: number; batch: number; cache: Ai.AiCache; flash: boolean }
+    args: { pick: Ai.AiPick; quant: string | null; context: number; batch: number; cache: Ai.AiCache; flash: boolean }
     res: Ai.AiAnswer
   }
   'ai.upgrade': { args: { gpu?: [string, number] | null; ram?: number | null }; res: Ai.AiUpgrade }
@@ -1992,7 +1992,10 @@ export interface Commands {
   'ai.programs': { args: void; res: Ai.AiProgram[] }
   'ai.server': { args: void; res: Ai.AiServer }
   'ai.serverLog': { args: { after: number }; res: { next: number; lines: string[] } }
-  'ai.serverStart': { args: void; res: Ai.AiServer }
+  /** `message` = the chat needs the model: it closes by itself some time after the last request. */
+  'ai.serverStart': { args: void | { message: boolean }; res: Ai.AiServer }
+  /** It no longer closes by itself. */
+  'ai.serverKeep': { args: void; res: Ai.AiServer }
   'ai.serverStop': { args: void; res: Ai.AiServer }
   'ai.env': { args: void; res: Ai.AiEnv }
   'ai.setEnv': { args: { name: string; value: string | null }; res: Ai.AiEnv }
@@ -2007,7 +2010,8 @@ export interface Commands {
   /** `also` = other models for the same check. */
   'ai.fileStart': { args: { action: 'check'; path: string; also?: string[] } | { action: 'move'; path: string; to: string }; res: Ai.AiFileTask }
   'ai.fileStop': { args: void; res: Ai.AiFileTask }
-  'ai.deleteFiles': { args: { paths: string[]; forever: boolean }; res: Ai.AiDeleted }
+  /** `names` = models of Ollama that the person agreed to delete. */
+  'ai.deleteFiles': { args: { paths: string[]; forever: boolean; names?: string[] }; res: Ai.AiDeleted }
   'ai.official': { args: { path: string; repo: string }; res: { file: string; sha256: string; bytes: number }[] }
   'ai.catalog': { args: void; res: Ai.AiCard[] }
   'ai.bench': { args: void; res: Ai.AiBench }

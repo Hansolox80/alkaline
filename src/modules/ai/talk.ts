@@ -33,7 +33,7 @@ async function open(file: string): Promise<AiTarget | null> {
   if (s.phase === 'ready' && there) return at(s)
   const { server } = await api('ai.settings')
   if (server.model !== file) setAi(await api('ai.save', { server: { ...server, model: file, gpuLayers: null, cpuMoe: null } }))
-  if (s.phase !== 'loading' || !there) s = await api('ai.serverStart')
+  if (s.phase !== 'loading' || !there) s = await api('ai.serverStart', { message: true })
   while (s.phase === 'loading') {
     await nap(400)
     if (stopping) return null

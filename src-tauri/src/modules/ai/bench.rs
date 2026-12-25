@@ -2,7 +2,7 @@
 //! conversations, and minutes without a pause.
 
 use super::engine::{self, Engine};
-use super::runs::{self, Energy, Heat, Kind, Point, Run, Sample, Verdict};
+use super::runs::{self, Energy, Heat, Kind, Missing, Point, Run, Sample, Verdict};
 use super::settings::{self, Options};
 use super::vram::Meter;
 use super::{calc, gguf, server};
@@ -269,6 +269,7 @@ struct Draw {
     ts: u64,
     source: Option<&'static str>,
     values: Vec<f64>,
+    missing: Missing,
 }
 
 impl Draw {
@@ -277,9 +278,10 @@ impl Draw {
         self.ts = s.ts;
         if self.source.replace(s.power.source) != Some(s.power.source) {
             // It was unplugged or plugged in: the two measurements can't be mixed.
-            self.values.clear();
+            (self.values, self.missing) = Default::default();
         }
         self.values.push(w);
+        self.missing = self.missing.or(Missing::of(&s.power));
     }
 
     fn average(&self) -> Option<f64> {
@@ -323,6 +325,7 @@ fn energy(rest: &Draw, busy: &Draw, speed: f64) -> Option<Energy> {
         watts,
         rest: before,
         whole: busy.source == Some("battery"),
+        missing: rest.missing.or(busy.missing),
         per_watt: speed / watts,
         // One million tokens take 1,000,000 / speed seconds; 3,600,000 joules are one kWh.
         kwh_million: (extra > 0.0).then(|| extra / speed / 3.6),
@@ -798,7 +801,12 @@ mod tests {
 
     #[test]
     fn the_energy_is_what_goes_above_the_rest() {
-        let draw = |w: f64, source: &'static str| Draw { ts: 1, source: Some(source), values: vec![w; 4] };
+        let draw = |w: f64, source: &'static str| Draw {
+            ts: 1,
+            source: Some(source),
+            values: vec![w; 4],
+            ..Default::default()
+        };
         let e = energy(&draw(40.0, "components"), &draw(130.0, "components"), 50.0).unwrap();
         assert!((e.per_watt - 50.0 / 130.0).abs() < 1e-9);
         // 90 W for 20,000 seconds are 0.5 kWh.
@@ -806,6 +814,23 @@ mod tests {
         assert_eq!(energy(&draw(40.0, "components"), &draw(130.0, "battery"), 50.0), None);
         assert_eq!(energy(&draw(40.0, "components"), &draw(39.0, "components"), 50.0).unwrap().kwh_million, None);
         assert_eq!(energy(&Draw::default(), &draw(130.0, "components"), 50.0), None);
+    }
+
+    #[test]
+    fn a_part_without_a_reading_stays_written_in_the_result() {
+        let snapshot = |ts: u64, watts: f64, missing: Vec<&'static str>| {
+            let mut s = Snapshot { ts, ..Default::default() };
+            (s.power.measured_w, s.power.source, s.power.missing) = (SensorValue::of(watts), "components", missing);
+            s
+        };
+        let (mut rest, mut busy) = (Draw::default(), Draw::default());
+        for i in 1..=4 {
+            rest.add(&snapshot(i, 20.0, vec![]));
+            // Windows stopped giving the watts of the processor in the middle.
+            busy.add(&snapshot(i, 90.0, if i > 2 { vec!["CPU"] } else { vec![] }));
+        }
+        assert_eq!(energy(&rest, &busy, 50.0).unwrap().missing, Missing { cpu: true, gpu: false });
+        assert_eq!(energy(&rest, &rest, 50.0).unwrap().missing, Missing::default());
     }
 
     fn second(temp: f64, limits: Vec<Limit>) -> Snapshot {

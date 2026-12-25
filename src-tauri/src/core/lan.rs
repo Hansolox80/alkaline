@@ -2,7 +2,7 @@
 //! firewall. Used by the remote dashboard and by the shared AI chat, and both start turned off.
 
 use super::ip::{self, Adapter};
-use super::sys::firewall::{self, Access};
+use super::sys::firewall::{self, Access, Look};
 use super::{fps, ApiError, Res};
 use crate::i18n::msg;
 use parking_lot::Mutex;
@@ -120,7 +120,8 @@ pub fn firewall_now(port: u16, fresh: bool) -> Option<Access> {
             return a;
         }
     }
-    let a = std::env::current_exe().ok().and_then(|e| firewall::access(&e.to_string_lossy(), port).ok());
+    let a =
+        std::env::current_exe().ok().and_then(|e| firewall::access(&e.to_string_lossy(), port, Look::Strictest).ok());
     *g = Some((Instant::now(), port, a));
     a
 }

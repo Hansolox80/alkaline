@@ -3,7 +3,7 @@
 
 use super::programs::{self, KNOWN};
 use super::settings;
-use crate::core::sys::firewall::{self, Access};
+use crate::core::sys::firewall::{self, Access, Look};
 use crate::core::{ip, local, win, Ctx, Res};
 use crate::i18n::{msg, Key, Text};
 use serde::{Deserialize, Serialize};
@@ -75,8 +75,13 @@ pub fn all(ctx: &Ctx) -> Vec<u16> {
 /// Port where Ollama answers now.
 pub fn ollama() -> Option<u16> {
     let is = |pid: u32| win::process_path(pid).is_some_and(|p| p.to_lowercase().ends_with(r"\ollama.exe"));
-    let open = ip::listeners();
-    open.iter().find(|l| is(l.pid)).or_else(|| open.iter().find(|l| l.port == 11434)).map(|l| l.port)
+    server_of(&ip::listeners(), is, |port| ask(port, "/api/version").is_some_and(|v| v["version"].is_string()))
+}
+
+/// Ollama opens another port, with the same program, for each model that it runs. Only the one of its server says a version.
+fn server_of(open: &[ip::Listener], is: impl Fn(u32) -> bool, answers: impl Fn(u16) -> bool) -> Option<u16> {
+    let usual = open.iter().filter(|l| l.port == 11434);
+    usual.chain(open.iter().filter(|l| l.port != 11434 && is(l.pid))).map(|l| l.port).find(|p| answers(*p))
 }
 
 fn ask(port: u16, path: &str) -> Option<Value> {
@@ -111,7 +116,8 @@ fn online(model: &str) -> bool {
     tag == "cloud" || (!tag.contains('/') && tag.ends_with("-cloud"))
 }
 
-/// What a server is, by the pages that only it has.
+/// What a server is, by the pages that only it has. The order matters: KoboldCpp also answers as Ollama and as llama.cpp,
+/// and LM Studio answers any page, with an error inside.
 fn identify(port: u16) -> Endpoint {
     let e = |kind: Kind| Endpoint {
         port,
@@ -124,7 +130,16 @@ fn identify(port: u16) -> Endpoint {
         models: vec![],
         chats: kind.chats(),
     };
-    if let Some(ps) = ask(port, "/api/ps") {
+    if let Some(v) = ask(port, "/api/extra/version").filter(|v| v["result"] == "KoboldCpp") {
+        let model = ask(port, "/api/v1/model").and_then(|m| text(&m["result"]));
+        return Endpoint {
+            version: text(&v["version"]),
+            loaded: model.iter().map(|m| Loaded { name: m.clone(), ..Default::default() }).collect(),
+            models: model.into_iter().collect(),
+            ..e(Kind::Koboldcpp)
+        };
+    }
+    if let Some(ps) = ask(port, "/api/ps").filter(|v| v["models"].is_array()) {
         let loaded = ps["models"].as_array().map(Vec::as_slice).unwrap_or_default();
         return Endpoint {
             version: ask(port, "/api/version").and_then(|v| text(&v["version"])),
@@ -161,15 +176,6 @@ fn identify(port: u16) -> Endpoint {
                 .collect(),
             models: ids,
             ..e(Kind::Llama)
-        };
-    }
-    if let Some(v) = ask(port, "/api/extra/version").filter(|v| v["result"] == "KoboldCpp") {
-        let model = ask(port, "/api/v1/model").and_then(|m| text(&m["result"]));
-        return Endpoint {
-            version: text(&v["version"]),
-            loaded: model.iter().map(|m| Loaded { name: m.clone(), ..Default::default() }).collect(),
-            models: model.into_iter().collect(),
-            ..e(Kind::Koboldcpp)
         };
     }
     if let Some(v) = ask(port, "/system_stats").filter(|v| !v["system"].is_null()) {
@@ -311,7 +317,7 @@ pub fn audit(ctx: &Arc<Ctx>, _: ()) -> Res<Audit> {
             (false, _) => Reach::Local,
             // The process belongs to Windows or to another account: without its path there's no rule to look for.
             (true, true) => Reach::Network,
-            (true, false) => match firewall::access(&path, l.port) {
+            (true, false) => match firewall::access(&path, l.port, Look::Widest) {
                 Ok(Access::Open) | Err(_) => Reach::Network,
                 Ok(Access::Blocked | Access::Ask) => Reach::Blocked,
             },
@@ -349,7 +355,7 @@ pub mod sample {
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
-    /// A server that answers these pages and says 404 to the others.
+    /// A server that answers these pages and says 404 to the others. The page "*" answers in place of that 404.
     pub fn server(pages: &'static [(&'static str, &'static str)]) -> u16 {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
@@ -360,8 +366,8 @@ pub mod sample {
                 let n = s.read(&mut buf).unwrap_or(0);
                 let head = String::from_utf8_lossy(&buf[..n]).into_owned();
                 let path = head.split_whitespace().nth(1).unwrap_or_default();
-                let (status, body) =
-                    pages.iter().find(|p| p.0 == path).map_or(("404 Not Found", "{}"), |p| ("200 OK", p.1));
+                let page = |name: &str| pages.iter().find(|p| p.0 == name);
+                let (status, body) = page(path).or(page("*")).map_or(("404 Not Found", "{}"), |p| ("200 OK", p.1));
                 let len = body.len();
                 let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n{body}");
             }
@@ -419,6 +425,42 @@ mod tests {
         let other = identify(server(&[("/", "hello")]));
         assert_eq!((other.kind, other.healthy, other.chats), (Kind::Other, false, false));
         assert_eq!(latency(1, Kind::Other), None);
+    }
+
+    #[test]
+    fn programs_that_answer_for_others_are_not_mixed_up() {
+        // LM Studio says 200 to any page, with an error inside.
+        let studio = server(&[
+            ("/api/v0/models", r#"{"data":[{"id":"a","state":"loaded","loaded_context_length":2048}]}"#),
+            ("/v1/models", r#"{"data":[{"id":"a"}]}"#),
+            ("*", r#"{"error":"Unexpected endpoint or method. (GET /api/ps)"}"#),
+        ]);
+        let e = identify(studio);
+        assert_eq!((e.kind, e.models.len(), e.chats), (Kind::Lmstudio, 1, true));
+        // KoboldCpp imitates the pages of Ollama and of llama.cpp.
+        let kobold = server(&[
+            ("/api/ps", r#"{"models":[{"name":"koboldcpp/x","size":1}]}"#),
+            ("/api/tags", r#"{"models":[{"name":"koboldcpp/x"}]}"#),
+            ("/api/version", r#"{"version":"0.7.0"}"#),
+            ("/props", r#"{"default_generation_settings":{"n_ctx":4096}}"#),
+            ("/api/extra/version", r#"{"result":"KoboldCpp","version":"1.98"}"#),
+            ("/api/v1/model", r#"{"result":"koboldcpp/x"}"#),
+        ]);
+        let e = identify(kobold);
+        assert_eq!((e.kind, e.version.as_deref()), (Kind::Koboldcpp, Some("1.98")));
+    }
+
+    #[test]
+    fn the_port_of_ollama_is_the_one_of_its_server() {
+        // Ollama also opens a port for each model that it runs, with the same program.
+        let l = |port: u16, pid: u32| ip::Listener { port, pid, open: false };
+        let open = [l(53_211, 7), l(11_500, 7), l(80, 4)];
+        let mine = |pid: u32| pid == 7;
+        assert_eq!(server_of(&open, mine, |p| p == 11_500), Some(11_500));
+        assert_eq!(server_of(&open, mine, |_| false), None);
+        // From Docker or from the Linux of Windows, the port belongs to another program.
+        assert_eq!(server_of(&[l(53_211, 7), l(11_434, 9)], mine, |_| true), Some(11_434));
+        assert_eq!(server_of(&[l(80, 4)], mine, |_| true), None);
     }
 
     #[test]

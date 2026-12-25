@@ -77,7 +77,7 @@ export function ChatView() {
       >
         <div className="mb-3 flex items-center gap-2">
           <TargetSelect all={all} label={t('ai.to.label')} value={to} onChange={target.set} disabled={busy} className="flex-1" />
-          {server.data?.phase === 'ready' && <Close busy={busy} refresh={server.refresh} />}
+          {server.data?.phase === 'ready' && <Close busy={busy} guest={server.data.guest} refresh={server.refresh} />}
         </div>
         <ServerAlerts s={server.data} />
         <Needs engine={engine} />
@@ -96,7 +96,7 @@ export function ChatView() {
 }
 
 /** The model stays in the memory after the conversation. This button gives the memory back. */
-function Close({ busy, refresh }: { busy: boolean; refresh: () => Promise<void> }) {
+function Close({ busy, guest, refresh }: { busy: boolean; guest: boolean; refresh: () => Promise<void> }) {
   const { t } = useI18n()
   const [closing, setClosing] = useState(false)
   const close = async () => {
@@ -106,7 +106,7 @@ function Close({ busy, refresh }: { busy: boolean; refresh: () => Promise<void> 
     setClosing(false)
   }
   return (
-    <Button icon={X} disabled={busy} busy={closing} tip={t('ai.chat.closeTip')} onClick={() => void close()}>
+    <Button icon={X} disabled={busy} busy={closing} tip={t(guest ? 'ai.chat.closeGuest' : 'ai.chat.closeTip')} onClick={() => void close()}>
       {t('ai.chat.closeServer')}
     </Button>
   )

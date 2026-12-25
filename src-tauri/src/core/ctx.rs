@@ -25,9 +25,13 @@ pub struct Ctx {
 
 impl Ctx {
     pub fn new(paths: Paths) -> Arc<Self> {
+        Self::with_rights(paths, elevation::is_elevated())
+    }
+
+    /// Apart from `new` for the tests of what changes with Administrator.
+    pub(crate) fn with_rights(paths: Paths, elevated: bool) -> Arc<Self> {
         let config = Config::load(&paths);
         config.speak();
-        let elevated = elevation::is_elevated();
         let wmi = Arc::new(Wmi::default());
         Arc::new(Self {
             rollback: Rollback::load(&paths),

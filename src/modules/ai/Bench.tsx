@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Badge, Button, Card, Empty, Meter, Note, Page, Resolve, Segmented, Select, Table, Td, Th, Toggle, Tr } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { useConfig } from '@/lib/app'
-import { ago, money, num, watts } from '@/lib/format'
+import { ago, list, money, num, watts } from '@/lib/format'
 import { useApi, type Query } from '@/lib/ipc'
 import { useJob } from '@/lib/job'
 import { metricText } from '@/lib/measure'
@@ -14,6 +14,7 @@ import type { AiBackend, BenchEntry } from '@/types/ipc'
 import { ContextView, cost, HeatView, RunLine, SpeedView } from './BenchViews'
 import { kilo, tokens } from './format'
 import { History } from './History'
+import { bound, shown, unread } from './runs'
 import { AiTerm, BACKENDS, cacheName, Field, ModelSelect, Needs, useAiSettings, useEngine } from './shared'
 
 const KINDS = ['speed', 'context', 'sustained'] as const
@@ -73,8 +74,7 @@ function Test({ runs, picked, setPicked }: { runs: Query<AiRun[]>; picked: strin
 
   const model = p.model ?? settings?.server.model ?? null
   const mine = running && s?.kind === p.kind
-  const list = (runs.data ?? []).filter((r) => r.kind === p.kind)
-  const run = mine ? s!.run : (list.find((r) => r.id === picked) ?? list.at(-1) ?? null)
+  const run = mine ? s!.run : shown(runs.data ?? [], p.kind, picked)
   const start = async () => {
     if (!settings || !model) return
     setPicked(null)
@@ -107,7 +107,7 @@ function Test({ runs, picked, setPicked }: { runs: Query<AiRun[]>; picked: strin
               {p.kind === 'speed' && <SpeedView r={run} running={mine} />}
               {p.kind === 'context' && <ContextView r={run} running={mine} />}
               {p.kind === 'sustained' && <HeatView r={run} running={mine} />}
-              {p.kind === 'speed' && (s?.saved.length ?? 0) > 1 && <Engines runs={list.filter((r) => s!.saved.includes(r.id))} onShow={setPicked} shown={run.id} />}
+              {p.kind === 'speed' && (s?.saved.length ?? 0) > 1 && <Engines runs={(runs.data ?? []).filter((r) => s!.saved.includes(r.id))} onShow={setPicked} shown={run.id} />}
             </>
           ) : (
             !running && (
@@ -318,6 +318,7 @@ function Efficiency({ runs }: { runs: AiRun[] }) {
     return [...last.values()].sort((a, b) => b.energy!.perWatt - a.energy!.perWatt)
   }, [runs])
   const tested = runs.some((r) => r.kind === 'speed')
+  const without = ['CPU', 'GPU'].filter((part) => rows.some((r) => unread(r.energy!.missing).includes(part)))
   return (
     <Card title={t('ai.eff.title')} subtitle={t('ai.eff.about')}>
       {rows.length === 0 ? (
@@ -343,19 +344,22 @@ function Efficiency({ runs }: { runs: AiRun[] }) {
                     </div>
                     <div className="text-[12.5px] text-mute">{r.label}</div>
                   </Td>
-                  <Td right data-tip={e.whole ? t('ai.eff.whole') : t('ai.eff.parts')}>
+                  <Td right data-tip={e.whole ? t('ai.eff.whole') : unread(e.missing).length ? t('energy.missing', { list: list(unread(e.missing)) }) : t('ai.eff.parts')}>
+                    {bound(e.missing, '≥')}
                     {watts(e.watts)}
                   </Td>
                   <Td right className="font-semibold">
+                    {bound(e.missing, '≤')}
                     {t('ai.eff.perWatt', { n: num(e.perWatt, e.perWatt < 10 ? 2 : 1) })}
                   </Td>
-                  <Td right>{e.kwhMillion === null ? <span className="text-mute">{t('ai.eff.free')}</span> : cost(e.kwhMillion * price)}</Td>
+                  <Td right>{e.kwhMillion === null ? <span className="text-mute">{t('ai.eff.free')}</span> : cost(e.kwhMillion * price, bound(e.missing, '≥'))}</Td>
                 </Tr>
               )
             })}
           </tbody>
         </Table>
       )}
+      {without.length > 0 && <p className="mt-3 text-[13px] text-mute">{t('energy.missing', { list: list(without) })}</p>}
       <div className="mt-auto flex items-center justify-between gap-4 pt-4 text-[13px] text-mute">
         <span>{t('ai.eff.note', { price: money(price) })}</span>
         <Button size="sm" onClick={() => go('hw.energy')}>

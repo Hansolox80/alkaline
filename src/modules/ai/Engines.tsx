@@ -16,6 +16,7 @@ import { Progress } from '@/modules/components/ComponentsList'
 import type { AcceleratorId, AiEnv, AiLaunch, AiOptions, AiProgram, AiServer, AiVram } from '@/types/ai'
 import type { AiBackend } from '@/types/ipc'
 import { ServerAlerts } from './Alerts'
+import { closing } from './describe'
 import { kilo, tokens } from './format'
 import { AiTerm, BACKENDS, cacheName, Field, ModelSelect, saveAi, useAiSettings } from './shared'
 import { VramUsers } from './VramUsers'
@@ -62,7 +63,7 @@ function Server() {
   if (!settings || !s) return <Card title={t('ai.server.title')}>{q.error ? <Note tone="crit">{q.error.message}</Note> : null}</Card>
   const o = settings.server
   const set = (patch: Partial<AiOptions>) => void saveAi({ server: { ...o, ...patch } })
-  const run = async (cmd: 'ai.serverStart' | 'ai.serverStop') => {
+  const run = async (cmd: 'ai.serverStart' | 'ai.serverStop' | 'ai.serverKeep') => {
     setBusy(true)
     await api(cmd).catch(fail)
     await q.refresh()
@@ -156,6 +157,19 @@ function Server() {
           )}
         </span>
       </div>
+      {on && s.guest && (
+        <div className="mt-4">
+          <Note
+            action={
+              <Button size="sm" busy={busy} onClick={() => void run('ai.serverKeep')}>
+                {t('ai.server.keep')}
+              </Button>
+            }
+          >
+            {t('ai.server.guest')}
+          </Note>
+        </div>
+      )}
       {s.phase === 'failed' && s.error && (
         <div className="mt-4">
           <Note tone="crit">{s.error}</Note>
@@ -419,7 +433,7 @@ function HogList({ v, refresh }: { v: AiVram; refresh: () => Promise<void> }) {
   const chosen = v.users.filter((u) => u.closable && marked.includes(u.exe))
   const freed = chosen.reduce((s, u) => s + u.dedicated, 0)
   const close = async () => {
-    const ok = await ask({ title: t('ai.hogs.closeTitle'), body: t('ai.hogs.closeBody', { names: list(chosen.map((u) => u.title)) }), confirm: t('ai.hogs.closeOk') })
+    const ok = await ask({ title: t('ai.hogs.closeTitle'), body: closing(t, chosen), confirm: t('ai.hogs.closeOk') })
     if (!ok) return
     setBusy(true)
     try {

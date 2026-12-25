@@ -24,6 +24,8 @@ use std::time::{Duration, Instant, SystemTime};
 const BLOCK: usize = 4 << 20;
 /// Space left on the destination after a move.
 const SPARE: u64 = 1 << 30;
+/// End of the name of a copy that isn't ready.
+pub const MOVING: &str = ".moving";
 
 static JOB: LazyLock<Worker<Task>> = LazyLock::new(Default::default);
 /// Size, date and SHA-256 of each file.
@@ -160,8 +162,10 @@ fn loose(path: &Path) -> Res<Item> {
         problem: None,
         missing: 0,
         tags: vec![],
+        part: false,
         links: vec![],
         repo: None,
+        official: None,
         sha256: None,
     })
 }
@@ -222,8 +226,6 @@ fn tick(w: &Worker<Task>, began: Instant, phase: Phase, done: u64) {
 fn check<'a>(items: impl Iterator<Item = &'a Item>, w: &'static Worker<Task>, began: Instant) -> Res<()> {
     let mut before = 0;
     for item in items {
-        // The name that Ollama and Hugging Face give to a file is its hash. It says nothing about a model in parts.
-        let named = item.files.len() == 1 && matches!(item.source, Source::Ollama | Source::Huggingface);
         let mut parts = vec![];
         for f in &item.files {
             // Straight from the drive: the copy in the RAM wouldn't tell if the file there is good.
@@ -243,7 +245,7 @@ fn check<'a>(items: impl Iterator<Item = &'a Item>, w: &'static Worker<Task>, be
             };
             remember(f, &sha256);
             parts.push(sha256.clone());
-            let expected = item.sha256.clone().filter(|_| named);
+            let expected = item.official.clone();
             w.update(|t| t.checked.push(Checked { path: f.clone(), bytes, sha256, integrity, expected }));
         }
         models::learned(&item.path, &parts.join("+"));
@@ -312,6 +314,19 @@ fn same_drive(a: &Path, b: &Path) -> bool {
     drive(a).is_some() && drive(a) == drive(b)
 }
 
+/// All or nothing: a part that another program holds sends the others back.
+fn rename_all(pairs: &[(PathBuf, PathBuf)]) -> Res<()> {
+    for (i, (from, to)) in pairs.iter().enumerate() {
+        if let Err(e) = std::fs::rename(from, to) {
+            for (from, to) in &pairs[..i] {
+                let _ = std::fs::rename(to, from);
+            }
+            return Err(e.into());
+        }
+    }
+    Ok(())
+}
+
 /// Deletes the unfinished copies, whatever happens.
 struct Pending(Vec<PathBuf>);
 
@@ -333,15 +348,13 @@ fn relocate(
     let folder = pairs[0].1.parent().map(Path::to_path_buf).unwrap_or_default();
     std::fs::create_dir_all(&folder)?;
     if same_drive(&item.path, &folder) {
-        for (from, to) in pairs {
-            std::fs::rename(from, to)?;
-        }
+        rename_all(pairs)?;
     } else {
         let mut pending = Pending(vec![]);
         let mut before = 0;
         for (from, to) in pairs {
             let mut temp = to.clone().into_os_string();
-            temp.push(".moving");
+            temp.push(MOVING);
             let temp = PathBuf::from(temp);
             pending.0.push(temp.clone());
             let Some(hash) = copy(from, &temp, |n| {
@@ -364,9 +377,8 @@ fn relocate(
                 Some(_) => {}
             }
         }
-        for ((_, to), temp) in pairs.iter().zip(&pending.0) {
-            std::fs::rename(temp, to)?;
-        }
+        let ready: Vec<_> = pending.0.iter().cloned().zip(pairs.iter().map(|p| p.1.clone())).collect();
+        rename_all(&ready)?;
         pending.0.clear();
         for (from, _) in pairs {
             // The copy is good and in place. A program holding the original only leaves it there.
@@ -377,6 +389,9 @@ fn relocate(
     let _ = settings::update(ctx, |s| {
         if !s.folders.iter().any(|f| folder.starts_with(f)) {
             s.folders.push(folder.clone());
+        }
+        if s.server.model.as_ref() == Some(&item.path) {
+            s.server.model = Some(pairs[0].1.clone());
         }
     });
     w.update(|t| (t.done, t.to) = (t.total, Some(pairs[0].1.clone())));
@@ -429,6 +444,9 @@ pub struct Delete {
     pub paths: Vec<PathBuf>,
     /// Without going through the Recycle Bin.
     pub forever: bool,
+    /// Names of Ollama that the person saw before agreeing. No other name is deleted.
+    #[serde(default)]
+    pub names: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -441,6 +459,8 @@ pub struct Failure {
 #[serde(rename_all = "camelCase")]
 pub struct Deleted {
     pub paths: Vec<PathBuf>,
+    /// Names that Ollama deleted. Their file stays while another name uses it.
+    pub names: Vec<String>,
     pub bytes: u64,
     /// Larger than the Recycle Bin. They stay in place until the person chooses to delete them for good.
     pub too_big: Vec<PathBuf>,
@@ -452,24 +472,32 @@ enum End {
     TooBig,
 }
 
-pub fn delete(_: &Arc<Ctx>, a: Delete) -> Res<Deleted> {
+pub fn delete(ctx: &Arc<Ctx>, a: Delete) -> Res<Deleted> {
+    delete_with(ctx, a, ports::ollama)
+}
+
+fn delete_with(ctx: &Arc<Ctx>, a: Delete, ollama: impl Fn() -> Option<u16>) -> Res<Deleted> {
     let (mut out, mut batch) = (Deleted::default(), recycle::Batch::default());
     for path in a.paths {
-        let (files, links, bytes, tags) = match (models::find(&path), models::leftover(&path)) {
-            (Some(i), _) => (i.files, i.links, i.bytes, i.tags),
-            (_, Some(l)) => (l.files, vec![], l.bytes, vec![]),
+        let (files, links, bytes) = match (models::find(&path), models::leftover(&path)) {
+            (Some(i), _) if i.files.iter().any(|f| server::uses(f)) => {
+                out.failed.push(Failure { path, error: msg::ai_in_use() });
+                continue;
+            }
+            (Some(i), _) if !i.tags.is_empty() => {
+                if let Err(e) = ollama_remove(&i, &a.names, &ollama, &mut out) {
+                    out.failed.push(Failure { path, error: e.message });
+                }
+                continue;
+            }
+            (Some(i), _) => (i.files, i.links, i.bytes),
+            (_, Some(l)) => (l.files, vec![], l.bytes),
             _ => {
                 out.failed.push(Failure { path, error: msg::ai_not_in_list() });
                 continue;
             }
         };
-        if files.iter().any(|f| server::uses(f)) {
-            out.failed.push(Failure { path, error: msg::ai_in_use() });
-            continue;
-        }
-        let bin = (!a.forever).then_some(&mut batch);
-        let r = if tags.is_empty() { remove(&files, bin) } else { ollama_remove(&tags) };
-        match r {
+        match remove(&files, (!a.forever).then_some(&mut batch)) {
             Ok(End::Gone) => {
                 // The other names of the same content would keep the space taken.
                 for l in links {
@@ -489,6 +517,10 @@ pub fn delete(_: &Arc<Ctx>, a: Delete) -> Res<Deleted> {
         }
     }
     models::forget(&out.paths);
+    let gone = |p: &PathBuf| out.paths.contains(p);
+    if settings::read(ctx).server.model.as_ref().is_some_and(gone) {
+        let _ = settings::update(ctx, |s| (s.server.model, s.server.gpu_layers, s.server.cpu_moe) = (None, None, None));
+    }
     Ok(out)
 }
 
@@ -515,19 +547,42 @@ fn remove(files: &[PathBuf], mut bin: Option<&mut recycle::Batch>) -> Res<End> {
     Ok(End::Gone)
 }
 
-/// The files of Ollama are shared between models. Only Ollama knows which ones can go, so it does the work.
-fn ollama_remove(tags: &[String]) -> Res<End> {
-    let port = ports::ollama().ok_or_else(|| ApiError::new(msg::ai_open_ollama()))?;
-    for t in tags {
+/// Several models of Ollama may use the same file, and only Ollama knows which files can go. So what is deleted are the
+/// names that the person agreed to, by Ollama itself.
+fn ollama_remove(i: &Item, agreed: &[String], ollama: &impl Fn() -> Option<u16>, out: &mut Deleted) -> Res<()> {
+    if i.part {
+        return Err(ApiError::invalid(msg::ai_ollama_part(i.tags.join(", "))));
+    }
+    let names: Vec<&String> = i.tags.iter().filter(|t| agreed.contains(t)).collect();
+    if names.is_empty() {
+        return Err(ApiError::invalid(msg::ai_not_in_list()));
+    }
+    let port = ollama().ok_or_else(|| ApiError::new(msg::ai_open_ollama()))?;
+    let mut r = Ok(());
+    for t in &names {
         let body = serde_json::json!({ "model": t }).to_string();
         let call =
             local::Call { method: "DELETE", ..local::Call::post(port, "/api/delete", &body, Duration::from_secs(60)) };
-        let answer = call.send()?;
-        if answer.status != 200 && answer.status != 404 {
-            return Err(ApiError::new(msg::local_refused(answer.status)));
+        r = call.send().and_then(|a| match a.status {
+            200 | 404 => Ok(()),
+            s => Err(ApiError::new(msg::local_refused(s))),
+        });
+        if r.is_err() {
+            break;
         }
     }
-    Ok(End::Gone)
+    // What counts is what is on the drive: Ollama answers "not found" when it looks at another folder.
+    let left = models::tags(&i.path);
+    let kept = names.iter().find(|n| left.contains(n)).map(|n| n.to_string());
+    out.names.extend(names.into_iter().filter(|n| !left.contains(n)).cloned());
+    if left.is_empty() && !i.path.exists() {
+        // Another program may have its own name for the same content.
+        out.bytes += if i.links.iter().any(|l| l.exists()) { 0 } else { i.bytes };
+        out.paths.push(i.path.clone());
+    }
+    models::renamed(&i.path);
+    r?;
+    kept.map_or(Ok(()), |n| Err(ApiError::new(msg::ai_ollama_kept(n))))
 }
 
 // ---------------------------------------------------------------- official hash
@@ -664,6 +719,43 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_file_is_never_its_own_reference() {
+        let _one = ALONE.lock();
+        let ctx = Ctx::new(Paths::at(temp_dir("ai-damaged-data")));
+        let o = FakeOllama::new("ai-damaged", true);
+        let (weights, w) = o.blob(&sample::small());
+        o.name("llama:8b", &[("model", &w)]);
+        let mut data = sample::small();
+        *data.last_mut().unwrap() ^= 0xFF;
+        std::fs::write(&weights, data).unwrap();
+        found(&o.root, Source::Ollama);
+        for round in 0..2 {
+            start(&ctx, Start { action: Action::Check, path: weights.clone(), also: vec![], to: None }).unwrap();
+            let c = wait().checked.remove(0);
+            assert_eq!(c.expected.as_ref(), Some(&w), "round {round}");
+            assert_ne!(c.sha256, w);
+        }
+    }
+
+    #[test]
+    fn a_move_that_fails_in_the_middle_gives_everything_back() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = temp_dir("ai-move-back");
+        let pairs: Vec<_> =
+            (1..=3).map(|n| (dir.join(format!("{n}.gguf")), dir.join(format!("moved-{n}.gguf")))).collect();
+        for (from, _) in &pairs {
+            std::fs::write(from, b"x").unwrap();
+        }
+        // Another program holds the last part.
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&pairs[2].0).unwrap();
+        assert!(rename_all(&pairs).is_err());
+        assert!(pairs.iter().all(|(from, to)| from.exists() && !to.exists()));
+        drop(held);
+        rename_all(&pairs).unwrap();
+        assert!(pairs.iter().all(|(from, to)| !from.exists() && to.exists()));
+    }
+
+    #[test]
     fn moves_only_what_was_found_and_leaves_nothing_behind() {
         let _one = ALONE.lock();
         let (from, to) = (temp_dir("ai-move"), temp_dir("ai-move-to"));
@@ -678,9 +770,14 @@ mod tests {
         assert!(go(&file, &to).is_err(), "not in the list");
         let item = found(&from, Source::Lmstudio).remove(0);
         assert!(go(&item.path, Path::new("models")).is_err());
+        let chosen = settings::Options { model: Some(file.clone()), gpu_layers: Some(20), ..Default::default() };
+        settings::update(&ctx, |s| s.server = chosen).unwrap();
         go(&item.path, &to).unwrap();
         let t = wait();
         assert_eq!((t.error.is_none(), t.to), (true, Some(to.join(r"Repo\model.gguf"))));
+        // The model of the server goes along, with its layers.
+        let now = settings::read(&ctx).server;
+        assert_eq!((now.model, now.gpu_layers), (Some(to.join(r"Repo\model.gguf")), Some(20)));
         assert!(!file.exists() && !from.join("owner").exists());
         assert!(settings::read(&ctx).folders.contains(&to.join("Repo")));
         // These two manage their own files.
@@ -714,10 +811,154 @@ mod tests {
         std::fs::write(&other, b"x").unwrap();
         found(&dir, Source::Custom);
         assert_eq!(models::leftover(&cut).map(|l| l.why), Some(Why::Partial));
-        let d = delete(&ctx, Delete { paths: vec![cut.clone(), other.clone()], forever: true }).unwrap();
+        let chosen = |f: &Path| settings::Options { model: Some(f.into()), gpu_layers: Some(9), ..Default::default() };
+        settings::update(&ctx, |s| s.server = chosen(&other)).unwrap();
+        let d = delete(&ctx, Delete { paths: vec![cut.clone(), other.clone()], forever: true, names: vec![] }).unwrap();
         assert_eq!((d.paths, d.failed.len()), (vec![cut.clone()], 1));
         assert!(!cut.exists() && other.exists());
         assert!(models::leftover(&cut).is_none());
+        assert_eq!(settings::read(&ctx).server, chosen(&other), "it's still there");
+        // A model that left the drive is no longer the one of the server.
+        let model = dir.join("x.gguf");
+        std::fs::write(&model, sample::small()).unwrap();
+        found(&dir, Source::Custom);
+        settings::update(&ctx, |s| s.server = chosen(&model)).unwrap();
+        delete(&ctx, Delete { paths: vec![model], forever: true, names: vec![] }).unwrap();
+        let now = settings::read(&ctx).server;
+        assert_eq!((now.model, now.gpu_layers), (None, None));
+    }
+
+    /// A folder of Ollama and a stand-in for its server, which deletes names and the files that nobody else uses.
+    struct FakeOllama {
+        root: PathBuf,
+        port: u16,
+        asked: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl FakeOllama {
+        fn blob(&self, data: &[u8]) -> (PathBuf, String) {
+            let h = crate::core::signature::sha256(data, |_| true).unwrap().unwrap();
+            let p = self.root.join("blobs").join(format!("sha256-{h}"));
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, data).unwrap();
+            (p, h)
+        }
+
+        /// `layers`: kind and hash of each file. `name`: "model:tag" of the public library.
+        fn name(&self, name: &str, layers: &[(&str, &str)]) {
+            let (model, tag) = name.split_once(':').unwrap();
+            let layers: Vec<Value> = layers
+                .iter()
+                .map(|(kind, h)| {
+                    serde_json::json!({
+                        "mediaType": format!("application/vnd.ollama.image.{kind}"), "digest": format!("sha256:{h}"),
+                    })
+                })
+                .collect();
+            let p = self.root.join(r"manifests\registry.ollama.ai\library").join(model).join(tag);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, serde_json::json!({ "layers": layers }).to_string()).unwrap();
+        }
+
+        /// `works` = the server looks at this same folder.
+        fn new(tag: &str, works: bool) -> Self {
+            use std::net::TcpListener;
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = l.local_addr().unwrap().port();
+            let (root, asked) = (temp_dir(tag), Arc::new(Mutex::new(vec![])));
+            let (home, log) = (root.clone(), asked.clone());
+            std::thread::spawn(move || {
+                for s in l.incoming() {
+                    let Ok(mut s) = s else { break };
+                    let (mut buf, mut n) = ([0u8; 4096], 0);
+                    let name = loop {
+                        let Ok(got @ 1..) = s.read(&mut buf[n..]) else { break None };
+                        n += got;
+                        let text = String::from_utf8_lossy(&buf[..n]).into_owned();
+                        let body = text.split_once("\r\n\r\n").map(|x| x.1.to_string()).unwrap_or_default();
+                        if let Ok(v) = serde_json::from_str::<Value>(&body) {
+                            break v["model"].as_str().map(str::to_string);
+                        }
+                    };
+                    let Some(name) = name else { continue };
+                    log.lock().push(name.clone());
+                    let there = works && Self::forget(&home, &name);
+                    let status = if there { "200 OK" } else { "404 Not Found" };
+                    let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                }
+            });
+            Self { root, port, asked }
+        }
+
+        fn forget(root: &Path, name: &str) -> bool {
+            let all = root.join(r"manifests\registry.ollama.ai\library");
+            let there = std::fs::remove_file(all.join(name.replace(':', "\\"))).is_ok();
+            let mut left = String::new();
+            scan::walk(&all, 2, &mut |p, e| {
+                if !e.dir {
+                    left += &std::fs::read_to_string(p).unwrap();
+                }
+            });
+            for f in std::fs::read_dir(root.join("blobs")).unwrap().flatten() {
+                let hash = f.file_name().to_string_lossy().replace("sha256-", "");
+                if !left.contains(&hash) {
+                    std::fs::remove_file(f.path()).unwrap();
+                }
+            }
+            there
+        }
+
+        fn delete(&self, path: &Path, names: &[&str]) -> Deleted {
+            let ctx = Ctx::new(Paths::at(temp_dir("ai-ollama-delete-data")));
+            let names = names.iter().map(|n| n.to_string()).collect();
+            delete_with(&ctx, Delete { paths: vec![path.into()], forever: false, names }, || Some(self.port)).unwrap()
+        }
+    }
+
+    #[test]
+    fn ollama_deletes_only_the_names_that_the_person_saw() {
+        let _one = ALONE.lock();
+        let o = FakeOllama::new("ai-ollama-delete", true);
+        let (weights, w) = o.blob(&sample::small());
+        let (sight, s) = o.blob(&[7; 5000]);
+        o.name("llama:8b", &[("model", &w), ("projector", &s)]);
+        o.name("teacher:latest", &[("model", &w), ("projector", &s)]);
+        o.name("writer:latest", &[("model", &w)]);
+        found(&o.root, Source::Ollama);
+
+        // The part that sees belongs to two models: deleting it would take both.
+        let part = models::find(&sight).unwrap();
+        assert!(part.part && part.tags.len() == 2, "{part:?}");
+        let d = o.delete(&sight, &["llama:8b", "teacher:latest"]);
+        assert!(d.names.is_empty() && d.failed.len() == 1 && o.asked.lock().is_empty(), "{d:?}");
+
+        // Without a name nothing goes, and a name that the person didn't see stays.
+        assert_eq!(o.delete(&weights, &[]).failed.len(), 1);
+        assert!(o.asked.lock().is_empty());
+        let d = o.delete(&weights, &["teacher:latest", "somebody:else"]);
+        assert_eq!((d.names, d.paths.len(), d.bytes), (vec!["teacher:latest".to_string()], 0, 0));
+        assert_eq!(*o.asked.lock(), ["teacher:latest"]);
+        let left = models::find(&weights).unwrap();
+        assert_eq!((left.tags, weights.exists()), (vec!["llama:8b".to_string(), "writer:latest".into()], true));
+        assert_eq!(models::find(&sight).unwrap().tags, ["llama:8b"]);
+
+        // The last names take the file, and the part that sees goes with its model.
+        let d = o.delete(&weights, &["llama:8b", "writer:latest"]);
+        assert_eq!((d.names.len(), d.paths, d.bytes > 0), (2, vec![weights.clone()], true));
+        assert!(!weights.exists() && models::find(&weights).is_none() && models::find(&sight).is_none());
+    }
+
+    #[test]
+    fn a_name_that_ollama_kept_is_not_called_deleted() {
+        let _one = ALONE.lock();
+        // Its folder was changed and it wasn't restarted: it doesn't know this name.
+        let o = FakeOllama::new("ai-ollama-other", false);
+        let (weights, w) = o.blob(&sample::small());
+        o.name("llama:8b", &[("model", &w)]);
+        found(&o.root, Source::Ollama);
+        let d = o.delete(&weights, &["llama:8b"]);
+        assert_eq!((d.names.len(), d.paths.len(), d.failed.len()), (0, 0, 1), "{d:?}");
+        assert!(models::find(&weights).is_some());
     }
 
     #[test]

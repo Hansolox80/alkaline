@@ -1,5 +1,6 @@
 //! What the person chose in the Local AI pillar, in `ai.json`. A damaged file goes back to the defaults, piece by piece.
 
+use super::runs::Missing;
 use crate::core::llm::Cache;
 use crate::core::runtime::Backend;
 use crate::core::{paths, win, Ctx, Res};
@@ -139,6 +140,7 @@ pub struct Totals {
     pub wh: f64,
     /// Tokens written while the energy was being measured.
     pub measured: u64,
+    pub missing: Missing,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -329,7 +331,11 @@ pub fn save(ctx: &Arc<Ctx>, p: Patch) -> Res<View> {
 
 /// Starts counting tokens and energy again.
 pub fn reset_totals(ctx: &Arc<Ctx>, _: ()) -> Res<View> {
-    update(ctx, |s| s.totals = Totals { since: win::now_ms(), ..Default::default() })?;
+    update(ctx, |s| {
+        s.totals = Totals { since: win::now_ms(), ..Default::default() };
+        // The minutes of the server that is on would come back with the next save.
+        super::server::settle();
+    })?;
     status(ctx, ())
 }
 

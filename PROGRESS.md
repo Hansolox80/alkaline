@@ -14,6 +14,82 @@
 
 Known limits of the environment: no AMD hardware, no PawnIO driver and no RGB controller to validate those paths.
 
+## 1.1.0-beta.1 — Sodium
+
+**Built**
+- Title bar with a gear that opens Settings and goes back; a RAM card on the Overview, with modules, channels, slots, timings and what is
+  still available; "Always start as Administrator", decided before the window exists and refused at most once per run.
+- Components & Drivers, in Settings and in a new step of the Setup Wizard: PawnIO, WebView2, llama.cpp, OpenRGB, the Visual C++ runtime, the
+  deep sensors and Vulkan. Downloads resume, every file is checked by signature or SHA-256 before it runs, and Windows asks for permission
+  only once for all of them. What needs Administrator is copied to a folder that only administrators can write, and checked again there.
+- Local AI, a seventh area with eight screens and 52 features (list in `ROADMAP.md`): score and calculators, managed llama-server, GGUF
+  reader, scanner and file tasks, real benchmarks with energy and heat, chat, arena, offline diagnosis, modes, protection, local API,
+  sharing on the local network and guides. Nothing there works in the background while its screen is closed, unless the person turned the
+  server on.
+- Dashboard on the phone made again with the look of the app: the cards of the Overview, light and dark, upright, on its side and on a
+  tablet.
+- Cleaner: error reports, crash dumps and the Recycle Bin as optional items that start unchecked.
+
+**Bugs of 1.0 fixed**
+- Fans: the sensors component read its orders only while it waited for the next reading. On a motherboard that takes longer than that to
+  read, a fan was never given back to automatic control, not even when alkaline closed.
+- Health Audit, false alarms: "single channel" on Intel since Tiger Lake and on soldered memory, LPDDR below its chip speed, one module in a
+  PC with one slot, virtual machines, screens on battery or with the dynamic rate of Windows 11, a GPU still cooling after a game or with
+  its fans stopped, large drives with lots of room, recovery partitions, errors that the bus corrected and the Eco Mode of alkaline itself.
+- "CPU limited to 99%" now says why it matters, who may want it, and undoes it with one click. "+N issues" opens inside the card.
+- Blue screens could be pushed out of the reading by a flood of hardware events.
+- A failure inside a callback of Windows (overlay, hotkeys, event tracing) closed the whole app. Now only that call is lost, and it is
+  logged.
+- After a driver update, or with an external card plugged in later, the readings of the graphics card stayed dead until the app was
+  reopened.
+- Opening the app could wake up the sleeping card of a laptop, and reading the health of the drives woke up the ones that were asleep.
+- The sensors component and the sensors of Alienware didn't come back after a failure or a slow sign-in.
+- The CPU load only counted the first 64 logical processors.
+- A clock of Windows set back froze the charts and stopped the Black Box until it caught up.
+- With readings every 10 s, the sensors were empty part of the time.
+- The memory benchmark copied within the graphics card, which gives less than half of the real speed of its memory. Now a shader reads it.
+- OpenRGB answers with impossible sizes could take gigabytes of memory. Event tracing could be left open when its thread didn't start.
+- Two cuts in the smallest window, a click on the tray without an answer after a failure, and test folders left in `%TEMP%`.
+
+**Found while building it, before anybody used it**
+- Every download failed on a real Windows (Wine accepts what Windows refuses): a file opened only for appending can't change its size.
+- Windows destroys a file that is too large for the Recycle Bin even when it says that it can recycle it. The space is now checked first,
+  for the whole batch, and a file deleted for good is told.
+- The first model of the arena got fewer layers on the card than the second one, because the last reading still counted the model that had
+  just closed. The memory is read again before a model opens.
+- The tests of the dashboard listened to the network, and Windows created two rules to block them. Now tests only listen to 127.0.0.1.
+- One independent review of the whole branch found 2 serious problems, 8 important ones and 12 small ones. All are fixed, each one with a
+  test that failed first when a test could reach it:
+  - deleting one file of Ollama deleted every model that used it, and the question named only one;
+  - when a benchmark ended, the screen showed the oldest result instead of the new one;
+  - a damaged model became its own reference in the second check, and a name was enough to call two files identical;
+  - the memory calculator answered about another format than the one of the chosen file;
+  - "New conversation" in the middle of an answer broke the chat of the phone until it was reloaded;
+  - the exposure audit looked only at the strictest network, and could say that nothing was exposed;
+  - LM Studio and KoboldCpp imitate the pages of Ollama and passed for it;
+  - a model opened by a message stayed in the video memory. Now it leaves after 10 minutes without use, or 20 seconds after the window
+    closes;
+  - the energy of the answers didn't say when a part of the PC had no reading. Now the numbers show "at least" or "at most";
+  - the server and the chat kept the path of a model that had been moved or deleted.
+- The time to open a model was only the time to read its drive, less than half of the real one. It now counts the engine and the card, and
+  follows the tests of the PC. Reading the file at once opens a model in 40 to 55% less time.
+- A minimized window kept receiving the readings, because WebView2 says that its page is still visible until the app says otherwise.
+
+**Speed and memory**
+
+SPEED_TABLE
+
+**Where it comes from**
+- The backend sends the window only what changed, never faster than the chosen pace, instead of answering a request every second. Only the
+  parts of the screen that changed are drawn again.
+- The table of sensors is written in place, and the load and memory of the graphics cards come from the statistics of the graphics kernel
+  instead of hundreds of performance counters.
+- The Local AI screens, their texts, the catalog of models and the components are loaded only when they open.
+- Charts stop while the window is hidden, and are drawn every 5 s while it is behind another one. They don't stop there on purpose: a second
+  monitor during a game is one of the uses of alkaline.
+
+VALIDATED
+
 ## 1.0.1 — Lithium
 
 **Fixed**
@@ -137,7 +213,7 @@ Not checked yet on the PC with the Gigabyte motherboard.
 - Windows optimizer with six tweaks, background programs by real RAM use and a one-click restore point. "Restore" lists every change and undoes one or all of them.
 - Startup: Registry, folders, scheduled tasks and Store apps in the same place, with the impact measured by Windows itself. It uses the same switch as Task Manager.
 - USB and COM: missing devices grouped by product, and stuck COM numbers.
-- Cleaner (shaders, temporary files, dumps, Windows Update, Recycle Bin) that shows the size first and spares what is in use; disk map that reads each folder once, with hard links counted only once.
+- Cleaner (shaders, temporary files, downloads of Windows Update) that shows the size first and spares what is in use; disk map that reads each folder once, with hard links counted only once.
 - Power limit in watts, or by clock when the laptop doesn't accept watts; fan curves with an editor, a source for each sensor, mixed curve and hysteresis; Eco Mode with a shortcut in the tray; BIOS Guide based on the detected processor, memory and motherboard.
 - New PC assistant and the option to open with Windows (normal or in Full Mode).
 

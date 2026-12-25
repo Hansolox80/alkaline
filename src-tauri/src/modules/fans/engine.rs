@@ -21,7 +21,7 @@ use crate::core::{ApiError, Ctx, Res};
 use crate::i18n::{msg, Text};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, Write};
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
@@ -57,15 +57,37 @@ pub struct FanLive {
     pub error: Option<Text>,
 }
 
+/// Who can ask for one curve in all the fans, the most important first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum By {
+    /// The profile of the open game.
+    Game,
+    /// The PC dedicated to AI.
+    Ai,
+}
+
 #[derive(Default)]
 pub struct Runtime {
     alive: bool,
-    /// Curve requested by the profile of the open game.
-    pub game: Option<u32>,
+    asked: BTreeMap<By, u32>,
     /// Fan being identified, at 100%, until this moment.
     pub probe: Option<(String, Instant)>,
     pub fans: HashMap<String, FanLive>,
     pub curves: HashMap<u32, CurveLive>,
+}
+
+impl Runtime {
+    pub fn ask(&mut self, by: By, curve: Option<u32>) {
+        match curve {
+            Some(id) => self.asked.insert(by, id),
+            None => self.asked.remove(&by),
+        };
+    }
+
+    /// The curve that all the fans follow, when somebody asks for it.
+    pub fn asked(&self) -> Option<u32> {
+        self.asked.values().next().copied()
+    }
 }
 
 pub static RUN: Mutex<Option<Runtime>> = Mutex::new(None);
@@ -76,7 +98,8 @@ pub fn with<R>(f: impl FnOnce(&mut Runtime) -> R) -> R {
 }
 
 fn wanted(r: &Runtime, on: bool) -> bool {
-    !STOP.load(Ordering::Relaxed) && (on || r.game.is_some() || r.probe.as_ref().is_some_and(|p| p.1 > Instant::now()))
+    !STOP.load(Ordering::Relaxed)
+        && (on || r.asked().is_some() || r.probe.as_ref().is_some_and(|p| p.1 > Instant::now()))
 }
 
 /// Starts the engine if there is something to control.
@@ -251,17 +274,17 @@ impl Engine {
         }
         let seconds = self.last.elapsed().as_secs_f64().clamp(0.5, 5.0);
         self.last = Instant::now();
-        let (game, probe) = with(|r| (r.game, r.probe.clone().filter(|p| p.1 > Instant::now()).map(|p| p.0)));
+        let (asked, probe) = with(|r| (r.asked(), r.probe.clone().filter(|p| p.1 > Instant::now()).map(|p| p.0)));
         let snap = self.ctx.hub.latest();
 
-        // Fan → curve. The game profile swaps the curve of all of them.
+        // Fan → curve. A game profile or the mode for AI swaps the curve of all of them.
         let mut plan: HashMap<String, u32> =
-            if cfg.on || game.is_some() { cfg.assign.clone().into_iter().collect() } else { HashMap::new() };
-        if let Some(g) = game {
+            if cfg.on || asked.is_some() { cfg.assign.clone().into_iter().collect() } else { HashMap::new() };
+        if let Some(one) = asked {
             if plan.is_empty() {
-                plan = super::fan_ids(&self.ctx).into_iter().map(|f| (f, g)).collect();
+                plan = super::fan_ids(&self.ctx).into_iter().map(|f| (f, one)).collect();
             }
-            plan.values_mut().for_each(|c| *c = g);
+            plan.values_mut().for_each(|c| *c = one);
         }
         let mut curves = HashMap::new();
         for c in cfg.curves.iter().filter(|c| plan.values().any(|v| *v == c.id)) {
@@ -514,6 +537,22 @@ mod tests {
 
     fn curve() -> Curve {
         super::super::curve::defaults(false).remove(1)
+    }
+
+    #[test]
+    fn a_game_comes_before_the_mode_for_ai_and_neither_erases_the_other() {
+        let mut r = Runtime::default();
+        r.ask(By::Ai, Some(3));
+        r.ask(By::Game, Some(1));
+        assert_eq!(r.asked(), Some(1));
+        r.ask(By::Game, None);
+        assert_eq!(r.asked(), Some(3), "the end of the game took the curve of the mode");
+        // The mode ends in the middle of a game.
+        r.ask(By::Game, Some(1));
+        r.ask(By::Ai, None);
+        assert_eq!(r.asked(), Some(1));
+        r.ask(By::Game, None);
+        assert_eq!(r.asked(), None);
     }
 
     #[test]

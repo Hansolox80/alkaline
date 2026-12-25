@@ -1,6 +1,7 @@
 import type { I18n } from '@/i18n'
 import { dateTime, num } from '@/lib/format'
 import { gbps, tokens } from '@/modules/ai/format'
+import { bound } from '@/modules/ai/runs'
 import type { Report } from '@/types/ipc'
 import type { Block } from './data'
 
@@ -22,7 +23,7 @@ export function aiBlocks(t: I18n['t'], s: Report['ai']): Block[] {
       ],
     },
   ]
-  const runs = s.runs.filter((r) => r.kind === 'speed' && r.speed.tg128)
+  const runs = s.runs.filter((r) => r.kind === 'speed' && r.speed.tg128).reverse()
   if (runs.length) {
     const speed = (v: number | null) => (v ? tokens(v) : null)
     out.push({
@@ -35,7 +36,7 @@ export function aiBlocks(t: I18n['t'], s: Report['ai']): Block[] {
           speed(r.speed.pp2048 ?? r.speed.pp512),
           speed(r.speed.tg128),
           r.speed.ttft ? `${num(r.speed.ttft)} ms` : null,
-          r.energy ? num(r.energy.perWatt, 2) : null,
+          r.energy ? bound(r.energy.missing, '≤') + num(r.energy.perWatt, 2) : null,
           dateTime(r.ts),
         ]),
       },

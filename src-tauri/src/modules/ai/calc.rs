@@ -5,6 +5,7 @@ use super::catalog::{self, Entry};
 use super::gguf;
 use super::gpus;
 use super::hardware::{self, Drive, Hardware};
+use super::runs::{self, Run};
 use crate::core::llm::{self, Cache, Fit, Model, Need, Plan, Room, Setup, GB, SYSTEM};
 use crate::core::{ApiError, Ctx, Res};
 use crate::i18n::msg;
@@ -101,7 +102,8 @@ pub fn target(pick: &Pick) -> Res<Target> {
 #[serde(rename_all = "camelCase")]
 pub struct Args {
     pub pick: Pick,
-    pub quant: String,
+    /// `null` = the format of the file.
+    pub quant: Option<String>,
     pub context: u32,
     pub batch: u32,
     pub cache: Cache,
@@ -134,10 +136,48 @@ pub struct Step {
 #[serde(rename_all = "camelCase")]
 pub struct Load {
     pub drive: Drive,
-    /// The first time, from the drive.
+    /// Estimated seconds the first time, from the drive.
     pub seconds: Option<f64>,
-    /// From the second time on, Windows keeps the file in the free RAM.
-    pub cached: bool,
+    /// The same with the file still in the RAM. `null` = the free RAM can't keep it.
+    pub again: Option<f64>,
+}
+
+/// Seconds that the engine takes to start, whatever the size of the model.
+const START: f64 = 0.85;
+
+/// Bytes per second from the file, already in the RAM, to where each layer runs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pace {
+    /// With everything on the card, and with a part in the RAM.
+    whole: f64,
+    split: f64,
+}
+
+/// What the validation PC does, for the ones that still haven't tested a model.
+impl Default for Pace {
+    fn default() -> Self {
+        Self { whole: 1.8e9, split: 1.1e9 }
+    }
+}
+
+impl Pace {
+    /// The best of the tests made on this PC. The slower ones also waited for the drive.
+    pub fn of(runs: &[Run]) -> Self {
+        let best = |whole: bool| {
+            let same = |r: &&Run| (r.gpu_layers >= r.layers && r.cpu_moe == 0) == whole;
+            // A small model says more about the start of the engine than about the rest.
+            let large = runs.iter().filter(same).filter(|r| r.bytes > 5e8 && r.load > START + 0.3);
+            large.map(|r| r.bytes / (r.load - START)).max_by(f64::total_cmp)
+        };
+        let usual = Self::default();
+        Self { whole: best(true).unwrap_or(usual.whole), split: best(false).unwrap_or(usual.split) }
+    }
+}
+
+/// Estimated seconds until a model answers: the first time, from the drive, and with the file still in the RAM.
+pub fn opening(bytes: f64, drive: &Drive, whole: bool, pace: Pace) -> (Option<f64>, f64) {
+    let ready = START + bytes / if whole { pace.whole } else { pace.split };
+    (drive.seconds(bytes).map(|read| read + ready), ready)
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -181,8 +221,9 @@ fn longest(m: &Model, bytes: f64, s: &Setup, room: Room) -> Option<u32> {
     (low > 0).then_some(low * 1024)
 }
 
-pub fn answer(h: &Hardware, t: &Target, quant: &str, s: &Setup) -> Res<Answer> {
+pub fn answer(h: &Hardware, t: &Target, quant: Option<&str>, s: &Setup, pace: Pace) -> Res<Answer> {
     let m = &t.model;
+    let quant = quant.or(t.files.first().map(|f| f.0.as_str())).unwrap_or("Q4_K_M");
     let (bytes, exact) = t.bytes(quant).ok_or_else(|| ApiError::invalid(msg::ai_unknown_quant(quant)))?;
     let row = |id: &str, bits: f64, loss: Option<f64>, bytes: f64, exact: bool| QuantRow {
         id: id.into(),
@@ -211,10 +252,11 @@ pub fn answer(h: &Hardware, t: &Target, quant: &str, s: &Setup) -> Res<Answer> {
             .filter_map(|p| Some(Step { layers: p.on_gpu, vram: p.vram, tokens: p.tokens? }))
             .collect()
     });
-    let load = h.drive.clone().map(|drive| Load {
-        seconds: drive.speed.filter(|v| v.value > 0.0).map(|v| bytes / (v.value * 1e6)),
-        cached: bytes < h.ram_room_now().bytes,
-        drive,
+    let now = llm::plan(m, bytes, s, h.room_now, h.ram_room_now());
+    let load = h.drive.clone().map(|drive| {
+        let (seconds, again) = opening(bytes, &drive, now.fit == Fit::Gpu, pace);
+        // Windows keeps in the free RAM the files that were read.
+        Load { seconds, again: (bytes < h.ram_room_now().bytes).then_some(again), drive }
     });
     Ok(Answer {
         name: t.name.clone(),
@@ -224,7 +266,7 @@ pub fn answer(h: &Hardware, t: &Target, quant: &str, s: &Setup) -> Res<Answer> {
         exact,
         need: m.need(bytes, s),
         longest: h.room.and_then(|r| longest(m, bytes, s, r)),
-        now: llm::plan(m, bytes, s, h.room_now, h.ram_room_now()),
+        now,
         clean: llm::plan(m, bytes, s, h.room, h.ram_room()),
         quants,
         curve,
@@ -243,7 +285,7 @@ pub fn status(ctx: &Arc<Ctx>, a: Args) -> Res<Answer> {
     let s = Setup { context, batch: a.batch.clamp(32, 4096), cache: a.cache, flash: a.flash };
     // Without Flash Attention, llama.cpp doesn't accept the values of the conversation in a smaller format.
     let s = Setup { cache: if s.flash { s.cache } else { Cache::F16 }, ..s };
-    answer(&hardware::read(ctx), &t, &a.quant, &s)
+    answer(&hardware::read(ctx), &t, a.quant.as_deref(), &s, Pace::of(&runs::read(ctx)))
 }
 
 // ---------------------------------------------------------------- which models run
@@ -376,7 +418,7 @@ mod tests {
     use crate::modules::ai::hardware::sample::laptop;
 
     fn ask(id: &str, quant: &str, s: Setup) -> Answer {
-        answer(&laptop(), &target(&Pick::Known { id: id.into() }).unwrap(), quant, &s).unwrap()
+        answer(&laptop(), &target(&Pick::Known { id: id.into() }).unwrap(), Some(quant), &s, Pace::default()).unwrap()
     }
 
     #[test]
@@ -404,7 +446,7 @@ mod tests {
         assert_eq!(a.clean.fit, Fit::Split);
         assert!(a.clean.cpu_moe > 0, "the experts go to the RAM: {:?}", a.clean);
         let t = target(&Pick::Size { billions: 7.0 }).unwrap();
-        assert!(answer(&laptop(), &t, "Q9", &Setup::default()).is_err());
+        assert!(answer(&laptop(), &t, Some("Q9"), &Setup::default(), Pace::default()).is_err());
         assert!(target(&Pick::Known { id: "x".into() }).is_err());
     }
 
@@ -418,10 +460,47 @@ mod tests {
         assert_eq!(t.files.len(), 1);
         let (q, b) = t.files[0].clone();
         assert_eq!((b, t.bytes(&q)), (size, Some((size, true))));
+        // Without a choice, the answer is about the file itself, and never about another format of it.
+        let a = answer(&laptop(), &t, None, &Setup::default(), Pace::default()).unwrap();
+        assert_eq!((a.quant, a.bytes, a.exact), (q, size, true));
         // The second question doesn't open the file again.
         assert!(Arc::ptr_eq(&file_info(&f).unwrap(), &file_info(&f).unwrap()));
         std::fs::write(&f, b"not a model").unwrap();
         assert!(target(&Pick::File { path: f }).is_err());
+    }
+
+    /// Measured on the validation PC with 2.5 GB: 2.2 s whole on the card, 3.1 s on the processor. The drive alone, which
+    /// was the estimate of before, says 1.4 s.
+    #[test]
+    fn opening_a_model_takes_more_than_reading_the_drive() {
+        let mut h = laptop();
+        let mut d = h.drive.take().unwrap();
+        d.speed = Some(hardware::Speed { value: 1800.0, source: hardware::Source::Measured });
+        let whole = opening(2.5e9, &d, true, Pace::default());
+        assert!((3.0..4.5).contains(&whole.0.unwrap()) && (1.9..2.6).contains(&whole.1), "{whole:?}");
+        let split = opening(2.5e9, &d, false, Pace::default());
+        assert!(split.1 > whole.1 && split.0 > whole.0, "{split:?}");
+        // The second time doesn't depend on the drive, if the RAM can keep the file.
+        d.speed = None;
+        let of = |free: f64| {
+            let mut h = Hardware { drive: Some(d.clone()), ..laptop() };
+            h.ram.free = free * GB;
+            let t = target(&Pick::Known { id: "llama-3.1-8b".into() }).unwrap();
+            answer(&h, &t, Some("Q4_K_M"), &Setup::default(), Pace::default()).unwrap().load.unwrap()
+        };
+        assert!(of(8.0).seconds.is_none() && of(8.0).again.is_some_and(|s| s > 2.0));
+        assert_eq!(of(5.0).again, None);
+    }
+
+    #[test]
+    fn the_tests_of_this_pc_say_how_fast_it_opens_models() {
+        let run =
+            |gb: f64, load, gpu_layers| Run { bytes: gb * GB, load, gpu_layers, layers: 33, ..Default::default() };
+        // The first one came from the drive, and the last one is too small to tell the model apart from the engine.
+        let p = Pace::of(&[run(4.0, 6.85, 33), run(4.0, 1.85, 33), run(0.1, 0.9, 33)]);
+        assert!((p.whole / GB - 4.0).abs() < 0.01, "{p:?}");
+        assert_eq!(p.split, Pace::default().split);
+        assert_eq!(Pace::of(&[]), Pace::default());
     }
 
     #[test]

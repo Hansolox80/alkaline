@@ -44,6 +44,8 @@ struct Store {
     eco: Option<eco::Level>,
     /// What didn't work when it was turned on.
     notes: Vec<Text>,
+    /// Why the curve didn't come back when the app opened.
+    fans: Option<Text>,
 }
 
 fn read(ctx: &Ctx) -> Store {
@@ -107,7 +109,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
         mode,
         since: (mode != Mode::Off).then_some(s.since),
         closed: if s.reopen { s.closed.iter().map(|p| file_name(p)).collect() } else { vec![] },
-        notes: if mode == Mode::Off { vec![] } else { s.notes },
+        notes: if mode == Mode::Off { vec![] } else { s.notes.into_iter().chain(s.fans).collect() },
         curves: curves.into_iter().map(|(id, name)| Curve { id, name }).collect(),
         elevated: ctx.elevated,
     })
@@ -146,7 +148,7 @@ pub fn set(ctx: &Arc<Ctx>, a: Args) -> Res<Status> {
             // From here on, nothing stops the mode: what fails is told.
             write(ctx, &s)?;
             if let Some(id) = a.curve {
-                match fans::set_game(ctx, Some(id)) {
+                match fans::follow(ctx, fans::By::Ai, Some(id)) {
                     Ok(()) => s.curve = Some(id),
                     Err(e) => s.notes.push(msg::ai_mode_fans_failed(&e.message)),
                 }
@@ -175,7 +177,7 @@ fn undo(ctx: &Arc<Ctx>) -> Res<()> {
     let was = current(ctx, &s);
     let failed = ctx.rollback.revert_all(Some(MODULE)).1.into_iter().next();
     if s.curve.is_some() {
-        let _ = fans::set_game(ctx, None);
+        let _ = fans::follow(ctx, fans::By::Ai, None);
     }
     if was == Mode::Quiet {
         eco::turn(ctx, s.eco)?;
@@ -193,8 +195,16 @@ fn undo(ctx: &Arc<Ctx>) -> Res<()> {
 /// The curve of the fans only exists while the app is open: with the mode on, it comes back here.
 pub fn start(ctx: &Arc<Ctx>) {
     let s = read(ctx);
-    if let Some(id) = s.curve.filter(|_| ctx.elevated && current(ctx, &s) == Mode::Dedicated) {
-        let _ = fans::set_game(ctx, Some(id));
+    if let Some(id) = s.curve.filter(|_| current(ctx, &s) == Mode::Dedicated) {
+        note_fans(ctx, fans::follow_soon(ctx, fans::By::Ai, Some(id)).err());
+    }
+}
+
+fn note_fans(ctx: &Ctx, failed: Option<ApiError>) {
+    let s = read(ctx);
+    let why = failed.map(|e| msg::ai_mode_fans_failed(&e.message));
+    if s.fans != why {
+        let _ = write(ctx, &Store { fans: why, ..s });
     }
 }
 
@@ -218,6 +228,20 @@ mod tests {
         // Someone turned Eco Mode off on its own screen.
         write(&ctx, &Store { mode: Mode::Quiet, ..Default::default() }).unwrap();
         assert!(!is_quiet(&ctx));
+    }
+
+    #[test]
+    fn says_when_the_curve_did_not_come_back_with_the_app() {
+        let ctx = Ctx::with_rights(Paths::at(temp_dir("ai-mode-fans")), false);
+        write(&ctx, &Store { mode: Mode::Dedicated, curve: Some(2), ..Default::default() }).unwrap();
+        // Opened without Administrator, which the fans need.
+        start(&ctx);
+        start(&ctx);
+        let notes = status(&ctx, ()).unwrap().notes;
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        // In another opening it works again, and the warning leaves.
+        note_fans(&ctx, None);
+        assert!(status(&ctx, ()).unwrap().notes.is_empty());
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use crate::core::reg::{self, Hive, RegValue};
 use crate::core::rollback::{Change, Entry};
-use crate::core::{win, ApiError, Ctx, Res};
+use crate::core::{cmdline, win, ApiError, Ctx, Res};
 use crate::i18n::{msg, Key, Text};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -90,6 +90,7 @@ pub fn value(name: &str) -> Option<String> {
     reg::read_str(Hive::Hkcu, USER, name)
         .or_else(|| reg::read_str(Hive::Hklm, MACHINE, name))
         .filter(|v| !v.trim().is_empty())
+        .map(|v| cmdline::expand(&v))
 }
 
 pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
@@ -192,6 +193,15 @@ mod tests {
         assert!(set(&ctx, Args { name: "OLLAMA_MODELS".into(), value: Some(dir.clone()) }).is_ok());
         assert_eq!(value("OLLAMA_MODELS"), Some(dir));
         set(&ctx, Args { name: "OLLAMA_MODELS".into(), value: None }).unwrap();
+    }
+
+    /// The window of Windows that changes variables suggests folders written with other variables.
+    #[test]
+    fn a_folder_written_with_another_variable_is_found() {
+        reg::write(Hive::Hkcu, USER, "HF_HOME", &RegValue::ExpandSz(r"%USERPROFILE%\models".into())).unwrap();
+        let v = value("HF_HOME").unwrap();
+        reg::delete_value(Hive::Hkcu, USER, "HF_HOME").unwrap();
+        assert!(v.ends_with(r"\models") && Path::new(&v).is_absolute(), "{v}");
     }
 
     #[test]

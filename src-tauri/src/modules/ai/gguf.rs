@@ -30,15 +30,17 @@ pub enum Bad {
     Header,
     /// Only in the cloud. Not even the beginning is read, because Windows would download the whole file.
     Cloud,
+    /// Moved or deleted.
+    Gone,
     Io(String),
 }
 
 impl From<std::io::Error> for Bad {
     fn from(e: std::io::Error) -> Self {
-        if e.kind() == std::io::ErrorKind::UnexpectedEof {
-            Self::Header
-        } else {
-            Self::Io(e.to_string())
+        match e.kind() {
+            std::io::ErrorKind::UnexpectedEof => Self::Header,
+            std::io::ErrorKind::NotFound => Self::Gone,
+            _ => Self::Io(e.to_string()),
         }
     }
 }
@@ -51,6 +53,7 @@ impl From<Bad> for ApiError {
             Bad::BigEndian => msg::gguf_big_endian(),
             Bad::Header => msg::gguf_header(),
             Bad::Cloud => msg::gguf_in_cloud(),
+            Bad::Gone => msg::win_file_gone(),
             Bad::Io(e) => return ApiError::new(crate::i18n::Text::plain(e)),
         })
     }
@@ -305,7 +308,7 @@ impl Gguf {
         if win::only_in_cloud(path) {
             return Err(Bad::Cloud);
         }
-        let f = File::open(path).map_err(|e| Bad::Io(e.to_string()))?;
+        let f = File::open(path)?;
         let size = f.metadata()?.len();
         let mut i = Input { r: BufReader::with_capacity(256 << 10, f), at: 0, size };
         if size < 24 || &i.take::<4>()? != b"GGUF" {
@@ -791,6 +794,10 @@ mod tests {
         assert_eq!(open(&whole[..300]).unwrap_err(), Bad::Header);
         assert_eq!(open(b"GGUF").unwrap_err(), Bad::NotGguf);
         assert_eq!(open(&[b"PK\x03\x04".as_slice(), &[0; 60]].concat()).unwrap_err(), Bad::NotGguf);
+        // The words of Windows for this come in the language of Windows, with a number in front.
+        let gone = Gguf::open(&crate::core::paths::temp_dir("gguf-gone").join("x.gguf")).unwrap_err();
+        assert_eq!(gone, Bad::Gone);
+        assert_eq!(ApiError::from(gone).message, msg::win_file_gone());
     }
 
     #[test]

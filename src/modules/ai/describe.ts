@@ -1,7 +1,8 @@
 /** What the screens say about a model, without anything of the interface. */
 
-import { mem, num } from '@/lib/format'
-import type { AiCard, AiFit, AiMedia, AiMediaFormat, AiTask, Range } from '@/types/ai'
+import type { I18n } from '@/i18n'
+import { list, mem, num } from '@/lib/format'
+import type { AiCard, AiFit, AiMedia, AiMediaFormat, AiTask, AiVram, Range } from '@/types/ai'
 
 export interface Line {
   id: string
@@ -51,6 +52,20 @@ export function linesFor(task: AiTask, cards: readonly AiCard[], m: AiMedia | un
   // From the largest to the smallest.
   if (task === 'audio') list.push(...(m?.audio ?? []).map((x) => ofMedia(x, 'OpenAI')).reverse())
   return list.sort((a, b) => ORDER.indexOf(a.fit) - ORDER.indexOf(b.fit))
+}
+
+/** What happens to the programs that the person chose to close. The ones without a window can't ask about unsaved work. */
+export function closing(t: I18n['t'], users: AiVram['users']): string {
+  const names = (window: boolean) => users.filter((u) => u.window === window).map((u) => u.title)
+  const [asked, ended] = [names(true), names(false)]
+  return [asked.length > 0 && t('ai.hogs.closeBody', { names: list(asked) }), ended.length > 0 && t('ai.hogs.closeNow', { names: list(ended), n: ended.length })].filter(Boolean).join(' ')
+}
+
+/** What the full reading of the copies of a model found, part by part. `null` = it didn't reach the end. */
+export function compared(checked: readonly { path: string; sha256: string }[], copies: readonly (readonly string[])[]): 'same' | 'different' | null {
+  const read = copies.map((files) => files.map((f) => checked.find((c) => c.path === f)?.sha256))
+  if (!read.length || read.some((h) => h.includes(undefined))) return null
+  return new Set(read.map((h) => h.join('+'))).size === 1 ? 'same' : 'different'
 }
 
 /** Heads that hold keys and values. `ratio` = how many heads share each one (GQA). `null` = none do, or it changes by layer. */

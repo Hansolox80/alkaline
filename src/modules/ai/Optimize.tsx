@@ -11,6 +11,7 @@ import { live, primaryGpu, useReading, val } from '@/lib/telemetry'
 import type { AiGuard, AiMode, AiPorts } from '@/types/ai'
 import type { Commands, EcoLevel } from '@/types/ipc'
 import { ServerAlerts } from './Alerts'
+import { closing } from './describe'
 import { coreMap, isSpilled } from './hardware'
 import { AiTerm, saveAi, useAiSettings } from './shared'
 import { VramUsers } from './VramUsers'
@@ -75,7 +76,7 @@ function Dedicated({ m, set, busy }: ModeProps) {
   const curve = m.curves.some((c) => c.id === p.curve) ? p.curve : null
   const nothing = !p.power && curve === null && !chosen.length
   const start = async () => {
-    const ok = !chosen.length || (await ask({ title: t('ai.hogs.closeTitle'), body: t('ai.hogs.closeBody', { names: list(chosen.map((u) => u.title)) }), confirm: t('ai.hogs.closeOk') }))
+    const ok = !chosen.length || (await ask({ title: t('ai.hogs.closeTitle'), body: closing(t, chosen), confirm: t('ai.hogs.closeOk') }))
     if (ok) await set({ mode: 'dedicated', power: p.power, curve, close: chosen.map((u) => u.exe), reopen: p.reopen })
   }
   return (

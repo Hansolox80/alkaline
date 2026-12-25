@@ -159,6 +159,8 @@ pub fn run(launch: Launch) {
                     }
                 }
                 WindowEvent::Focused(on) if w.label() == MAIN => focus_changed(w.app_handle(), *on),
+                // Minimized, the window has no size.
+                WindowEvent::Resized(s) if w.label() == MAIN => show_page(w.app_handle(), s.width > 0),
                 WindowEvent::Destroyed => {
                     match w.label() {
                         // No heavy test goes on without the screen that controls it.
@@ -230,6 +232,19 @@ fn focus_changed(app: &AppHandle, on: bool) {
             browser_memory(&app, true);
             trim_memory();
         }
+    });
+}
+
+/// The page of a minimized window still believes that it's visible, and would go on receiving the readings. WebView2
+/// leaves it to the app to say so: https://learn.microsoft.com/microsoft-edge/webview2/reference/win32/icorewebview2controller
+fn show_page(app: &AppHandle, on: bool) {
+    static HIDDEN: AtomicBool = AtomicBool::new(false);
+    if HIDDEN.swap(!on, Ordering::SeqCst) != on {
+        return;
+    }
+    let Some(w) = app.get_webview_window(MAIN) else { return };
+    let _ = w.with_webview(move |v| unsafe {
+        let _ = v.controller().SetIsVisible(on);
     });
 }
 

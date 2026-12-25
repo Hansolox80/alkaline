@@ -112,6 +112,10 @@ const GB = 1024 ** 3
 const MINUTE = 60000
 /** Moment and temperatures of the CPU, the GPU and its hotspot, in °C, for the last 15 minutes. */
 let points = []
+
+/** Adds a reading. When the clock of the PC goes back, the ones from the future leave. */
+const grow = (list, now) => [...list.filter((p) => p[0] < now[0] && now[0] - p[0] <= 15 * MINUTE), now]
+
 /** Last reading, and what the PC only sends when it changes. */
 let reading = null
 let who = {}
@@ -484,8 +488,7 @@ function take(d) {
   wait = 1000
   silent = 0
   off = false
-  if (d.t > (points.at(-1)?.[0] || 0)) points.push([d.t, d.cpu.temp, d.gpu ? d.gpu.temp : null, d.gpu ? d.gpu.hotspot : null])
-  while (d.t - points[0][0] > 15 * MINUTE) points.shift()
+  points = grow(points, [d.t, d.cpu.temp, d.gpu ? d.gpu.temp : null, d.gpu ? d.gpu.hotspot : null])
   if (shown[1] !== 'on') state('web_live', 'on')
   // Each beat of the dot is a reading that arrived.
   $('dot').classList.remove('beat')

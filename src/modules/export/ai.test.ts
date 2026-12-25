@@ -32,6 +32,17 @@ describe('AI in the report of the PC', () => {
     expect(bench!.table!.body.map((r) => r.slice(0, 6))).toEqual([['Qwen', 'CUDA 13 b13368', '1,200 tok/s', '58 tok/s', '210 ms', null]])
   })
 
+  it('puts the last measurement at the top', () => {
+    const all = aiBlocks(t, { hardware, runs: [run('speed', 'Before', 40), run('speed', 'Now', 50)] })
+    expect(all[1]!.table!.body.map((r) => r[0])).toEqual(['Now', 'Before'])
+  })
+
+  it('does not call the tokens per watt exact when a part had no reading', () => {
+    const energy = (cpu: boolean) => ({ watts: 60, rest: 20, whole: false, missing: { cpu, gpu: false }, perWatt: 1.504, kwhMillion: null })
+    const all = aiBlocks(t, { hardware, runs: [{ ...run('speed', 'Whole', 40), energy: energy(false) }, { ...run('speed', 'Part', 50), energy: energy(true) }] })
+    expect(all[1]!.table!.body.map((r) => r[5])).toEqual(['≤ 1.50', '1.50'])
+  })
+
   it('says nothing about benchmarks that were never run, and explains an error', () => {
     const bare = { ...hardware, gpus: [], vulkan: null, ram: { speed: null }, cpu: { best: 4, features: ['AVX2'] } } as unknown as AiHardware
     const all = aiBlocks(t, { hardware: bare, runs: [] })

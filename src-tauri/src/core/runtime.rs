@@ -79,9 +79,13 @@ pub fn llama_folder(paths: &Paths) -> PathBuf {
     folder(paths).join("llama")
 }
 
-/// The builds ready to use, the newest first. A folder without the note is an extraction that didn't finish.
 pub fn builds(paths: &Paths) -> Vec<Build> {
-    let Ok(dir) = std::fs::read_dir(llama_folder(paths)) else { return vec![] };
+    builds_in(&llama_folder(paths))
+}
+
+/// The builds ready to use, the newest first. A folder without the note is an extraction that didn't finish.
+pub fn builds_in(folder: &Path) -> Vec<Build> {
+    let Ok(dir) = std::fs::read_dir(folder) else { return vec![] };
     let mut all: Vec<Build> = dir
         .filter_map(|e| {
             let dir = e.ok()?.path();

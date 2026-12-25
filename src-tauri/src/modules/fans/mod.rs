@@ -7,7 +7,7 @@ mod curve;
 mod engine;
 
 pub use curve::{Curve, Mix};
-pub use engine::guard_main;
+pub use engine::{guard_main, By};
 
 use crate::core::gpuctl::{self, GpuFan};
 use crate::core::paths::{read_json, write_json};
@@ -181,7 +181,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
                 (f.target, f.error) = (l.target, l.error.clone());
             }
         }
-        (r.curves.clone(), r.game)
+        (r.curves.clone(), r.asked())
     });
     for f in &mut fans {
         f.curve = cfg.assign.get(&f.id).copied();
@@ -272,7 +272,7 @@ pub fn power(ctx: &Arc<Ctx>, a: PowerArgs) -> Res<Status> {
     if !a.on {
         // The answer only comes back with the fans already given back.
         for _ in 0..40 {
-            if !engine::is_running() || engine::with(|r| r.game.is_some()) {
+            if !engine::is_running() || engine::with(|r| r.asked().is_some()) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -307,18 +307,24 @@ pub fn ready(ctx: &Arc<Ctx>) -> bool {
     !fan_ids(ctx).is_empty()
 }
 
-/// Swaps the curve of all the fans while a game is open. `None` gives back the usual choice.
-pub fn set_game(ctx: &Arc<Ctx>, curve: Option<u32>) -> Res<()> {
+/// One curve for all the fans, while a game is open or the PC is dedicated to AI. `None` gives back the usual choice.
+pub fn follow(ctx: &Arc<Ctx>, by: By, curve: Option<u32>) -> Res<()> {
+    if curve.is_some() && !ready(ctx) {
+        ctx.require_admin(msg::fans_curve())?;
+        return Err(ApiError::unsupported(msg::fans_none()));
+    }
+    follow_soon(ctx, by, curve)
+}
+
+/// The same when the app opens: the fans only show up seconds later, with the sensors, and the engine waits for them.
+pub fn follow_soon(ctx: &Arc<Ctx>, by: By, curve: Option<u32>) -> Res<()> {
     if let Some(id) = curve {
         ctx.require_admin(msg::fans_curve())?;
         if !config(ctx).curves.iter().any(|c| c.id == id) {
             return Err(ApiError::invalid(msg::fans_curve_deleted()));
         }
-        if fan_ids(ctx).is_empty() {
-            return Err(ApiError::unsupported(msg::fans_none()));
-        }
     }
-    engine::with(|r| r.game = curve);
+    engine::with(|r| r.ask(by, curve));
     engine::ensure(ctx);
     Ok(())
 }

@@ -119,6 +119,8 @@ pub fn set(ctx: &Arc<Ctx>, a: Args) -> Res<Status> {
     match (a.on.unwrap_or(old.is_some()), old) {
         // The new port has to work before it's saved.
         (true, _) if old != Some(port) => {
+            // The other devices may ask at any time, with the window closed too.
+            server::keep(ctx, ())?;
             stop();
             if let Err(e) = open(ctx, port) {
                 if let Some(old) = old {

@@ -362,6 +362,12 @@ impl Queue<'_> {
         let _ = std::fs::remove_dir_all(&fresh);
         if matches!(r, Ok(true)) {
             files.iter().for_each(|f| drop(std::fs::remove_file(f)));
+            // An update takes the place of the older builds of the same type. One that is open waits for the next.
+            let new = runtime::number(&e.tag).unwrap_or(0);
+            let old = |b: &runtime::Build| b.backend == e.backend && b.number() < new && !runtime::in_use(b);
+            for b in runtime::builds_in(&llama).into_iter().filter(old) {
+                let _ = std::fs::remove_dir_all(b.dir);
+            }
         }
         r
     }
@@ -595,5 +601,27 @@ mod tests {
         run(&f, &w, &dir, orders, &|_| {});
         assert_eq!(w.get().tasks[0].error, Some(msg::comp_engine_broken()));
         assert!(old.exists() && !dir.join("llama").join("b7-cpu").exists());
+    }
+
+    #[test]
+    fn an_update_takes_the_place_of_the_old_build() {
+        let dir = temp_dir("components-engine-update");
+        let build = |tag: &str, backend, name: &str| {
+            let home = dir.join("llama").join(name);
+            std::fs::create_dir_all(&home).unwrap();
+            std::fs::write(home.join(SERVER), b"MZ").unwrap();
+            sign(&home, tag, backend, 1).unwrap();
+            home
+        };
+        let (old, other) = (build("b6", Backend::Cpu, "b6-cpu"), build("b6", Backend::Vulkan, "b6-vulkan"));
+        let newer = build("b8", Backend::Cpu, "b8-cpu");
+        let f = Fake { zip: pack(&[(SERVER, b"MZ")]), ..Default::default() };
+        let w = Worker::<Job>::default();
+        let orders = vec![Order::Engine(engine("b7"))];
+        w.update(|j| *j = start(&orders));
+        run(&f, &w, &dir, orders, &|_| {});
+        assert_eq!(w.get().tasks[0].error, None);
+        assert!(dir.join("llama").join("b7-cpu").exists() && !old.exists());
+        assert!(other.exists() && newer.exists(), "only the older ones of the same type leave");
     }
 }

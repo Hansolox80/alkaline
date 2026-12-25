@@ -147,7 +147,10 @@ async function check() {
 }
 
 async function send(text) {
-  talk.push({ role: 'user', content: text })
+  // Another conversation can start before this answer ends.
+  const mine = talk
+  const stop = (busy = new AbortController())
+  mine.push({ role: 'user', content: text })
   $('list').append(el('div', 'mine', text))
   const box = el('div', 'answer card')
   const numbers = el('div', 'numbers mute')
@@ -156,7 +159,6 @@ async function send(text) {
   const all = el('div')
   all.append(box, numbers)
   $('list').append(all)
-  busy = new AbortController()
   paint()
   down()
   let out = ''
@@ -182,7 +184,7 @@ async function send(text) {
     }
   }
   try {
-    const r = await ask('/chat', { method: 'POST', body: JSON.stringify(talk), signal: busy.signal })
+    const r = await ask('/chat', { method: 'POST', body: JSON.stringify(mine), signal: stop.signal })
     if (!r.ok) throw r
     const reader = r.body.getReader()
     const decoder = new TextDecoder()
@@ -199,14 +201,15 @@ async function send(text) {
     if (e.name !== 'AbortError') check()
   }
   cancelAnimationFrame(drawn)
+  if (talk !== mine) return
   if (out) {
     draw()
-    talk.push({ role: 'assistant', content: out })
+    mine.push({ role: 'assistant', content: out })
   } else {
     // Without an answer, the question goes back to be sent again.
     all.remove()
     $('list').lastChild.remove()
-    talk.pop()
+    mine.pop()
     if (!$('text').value) $('text').value = text
   }
   busy = null
@@ -235,7 +238,8 @@ $('text').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy) $('form').requestSubmit() }
 })
 $('new').addEventListener('click', () => {
-  if (busy) busy.abort()
+  busy?.abort()
+  busy = null
   talk = []
   $('list').replaceChildren()
   paint()

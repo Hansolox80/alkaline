@@ -16,7 +16,7 @@ const answer = (work: number, longest: number | null): AiAnswer =>
       { id: 'FP16', bytes: 14.9 * GB },
       { id: 'Q4_K_M', bytes: 4.6 * GB },
     ],
-    load: { drive: { letter: 'C:' }, seconds: 1.7, cached: false },
+    load: { drive: { letter: 'C:' }, seconds: 8.4, again: null },
     ramFree: 7.5 * GB,
   }) as never
 const hardware = (gpu: boolean): AiHardware =>
@@ -55,7 +55,7 @@ describe('examples of the glossary', () => {
     expect(says('cores')).toBe('ai.here.cores|i7-11800H|8')
     expect(says('template')).toBe('ai.here.template|1|2')
     expect(says('ttft')).toContain('ai.here.time|')
-    expect(says('mmap')).toContain('ai.here.mmap|7.5 GB')
+    expect(says('mmap')).toBe('ai.here.mmap|7.5 GB ai.here.load|C:|8')
   })
 
   it('see the spill at the moment it happens', () => {

@@ -413,10 +413,15 @@ impl GpuHub {
         }
         let mut g = GpuLive::blank(a, SensorValue::Unsupported);
         g.vram_total = total;
+        let nvidia = self.nvml.as_ref().zip(a.nvml);
+        let own = nvidia.map(|(n, i)| (n.utilization(i), n.video_utilization(i)));
         if let Some(m) = &mut k.meter {
-            let (load, video) = m.load().unzip();
-            g.load = SensorValue::from_opt(load, SensorValue::unavailable(WARMING_UP));
-            g.video_load = SensorValue::from_opt(video, SensorValue::unavailable(WARMING_UP));
+            // Adding up the work of every program is the most expensive part of a reading, and NVIDIA already says it.
+            if !matches!(own, Some((Some(_), Some(_)))) {
+                let (load, video) = m.load().unzip();
+                g.load = SensorValue::from_opt(load, SensorValue::unavailable(WARMING_UP));
+                g.video_load = SensorValue::from_opt(video, SensorValue::unavailable(WARMING_UP));
+            }
             if let Some((own, borrowed)) = m.memory() {
                 g.vram_used = SensorValue::of(if a.integrated { own + borrowed } else { own });
                 if !a.integrated {
@@ -430,7 +435,15 @@ impl GpuHub {
             g.fan_rpm = set(p.fan_rpm);
             g.mem_mhz = set(p.mem_mhz);
         }
-        if let (Some(n), Some(i)) = (&self.nvml, a.nvml) {
+        if let Some((n, i)) = nvidia {
+            let (load, video) = own.unwrap_or_default();
+            if let Some((l, m)) = load {
+                g.load = SensorValue::of(l);
+                g.mem_load = SensorValue::of(m);
+            }
+            if let Some((e, d)) = video {
+                g.video_load = SensorValue::of(e.max(d));
+            }
             fill_nvidia(&mut g, n, i);
             let extra = match (&mut self.nvapi, a.nvapi) {
                 (Some(api), Some(i)) => {
@@ -486,13 +499,6 @@ impl GpuHub {
 fn fill_nvidia(g: &mut GpuLive, n: &Nvml, i: usize) {
     let v = |x: Option<f64>| SensorValue::from_opt(x, SensorValue::Unsupported);
     g.temp = v(n.temperature(i)).or(g.temp.clone());
-    if let Some((l, m)) = n.utilization(i) {
-        g.load = SensorValue::of(l);
-        g.mem_load = SensorValue::of(m);
-    }
-    if let Some((e, d)) = n.video_utilization(i) {
-        g.video_load = SensorValue::of(e.max(d));
-    }
     g.core_mhz = v(n.clock(i, clock::GRAPHICS));
     g.mem_mhz = v(n.clock(i, clock::MEMORY));
     g.power_w = v(n.power_w(i));

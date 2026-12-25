@@ -250,7 +250,7 @@ pub fn speed(gpu: Option<(f64, f64)>, ram: (f64, f64)) -> (f64, f64) {
 }
 
 /// One way of dividing the model: `on_gpu` layers on the card, the experts of `cpu_moe` of them in RAM.
-fn divide(m: &Model, bytes: f64, s: &Setup, on_gpu: u32, cpu_moe: u32, gpu: Option<Room>, ram: Room) -> Plan {
+pub fn divide(m: &Model, bytes: f64, s: &Setup, on_gpu: u32, cpu_moe: u32, gpu: Option<Room>, ram: Room) -> Plan {
     let w = m.weights(bytes);
     let count = m.layers.max(1) as f64;
     let (body, experts) = (w.total - w.lookup - w.experts, w.experts);

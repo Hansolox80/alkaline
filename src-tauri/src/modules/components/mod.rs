@@ -12,8 +12,9 @@ mod online;
 
 pub use elevated::{main as elevated_main, FLAG as ELEVATED};
 
+use crate::core::child::Child;
 use crate::core::runtime::{self, Backend, Build};
-use crate::core::win::{self, now_ms};
+use crate::core::win::now_ms;
 use crate::core::worker::{self, Worker};
 use crate::core::{signature, ApiError, Ctx, Res};
 use crate::i18n::{msg, Text};
@@ -260,11 +261,12 @@ impl Hands for Windows<'_> {
     }
 
     fn starts(&self, dir: &Path) -> Res<()> {
-        let exe = dir.join(runtime::SERVER);
-        // The first time, the antivirus reads every file.
-        match win::run_hidden(&exe.to_string_lossy(), &["--version"], Duration::from_secs(90)) {
-            Ok(_) => Ok(()),
-            Err(e) => Err(ApiError::new(msg::comp_engine_broken()).context(e.message)),
+        // Without Administrator rights, as whenever it opens. The first time, the antivirus reads every file.
+        let engine = Child::start(&dir.join(runtime::SERVER), &["--version".into()], &[], |_| {})?;
+        engine.wait(Duration::from_secs(90));
+        match engine.exit_code() {
+            Some(0) => Ok(()),
+            _ => Err(ApiError::new(msg::comp_engine_broken())),
         }
     }
 }

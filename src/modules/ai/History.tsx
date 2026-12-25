@@ -10,7 +10,7 @@ import { api } from '@/lib/ipc'
 import type { AiRun } from '@/types/ai'
 import { measureText, runOptions } from './BenchViews'
 import { kilo, tokens } from './format'
-import { changed, compare, main } from './runs'
+import { bound, changed, compare, main, type MeasureId } from './runs'
 
 /** Everything measured on this PC. Two results of the same test can be put side by side. */
 export function History({ runs, shown, onShow, refresh }: { runs: AiRun[]; shown: string | null; onShow: (r: AiRun) => void; refresh: () => Promise<void> }) {
@@ -92,6 +92,10 @@ function Pair({ a: one, b: two }: { a: AiRun; b: AiRun }) {
   // The oldest one comes first, so that the difference tells what changed since then.
   const [a, b] = one.ts <= two.ts ? [one, two] : [two, one]
   const what = changed(a, b)
+  const value = (r: AiRun, id: MeasureId, v: number) => {
+    const limit = r.energy && (id === 'perWatt' ? bound(r.energy.missing, '≤') : id === 'kwhMillion' && bound(r.energy.missing, '≥'))
+    return `${limit || ''}${measureText(t, id, v, price)}`
+  }
   const head = (r: AiRun) => (
     <>
       <div className="font-medium text-ink">{r.label}</div>
@@ -120,8 +124,8 @@ function Pair({ a: one, b: two }: { a: AiRun; b: AiRun }) {
             return (
               <Tr key={`${r.id}${r.context}`}>
                 <Td>{r.context === null ? name : t('ai.m.at', { name, n: kilo(r.context) })}</Td>
-                <Td right>{measureText(t, r.id, r.a, price)}</Td>
-                <Td right>{measureText(t, r.id, r.b, price)}</Td>
+                <Td right>{value(a, r.id, r.a)}</Td>
+                <Td right>{value(b, r.id, r.b)}</Td>
                 <Td right>
                   <DeltaText value={delta(r.b, r.a, r.lower)} />
                 </Td>

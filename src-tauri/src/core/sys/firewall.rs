@@ -92,22 +92,67 @@ unsafe fn each(p: &INetFwPolicy2, exe: &str, mut f: impl FnMut(&INetFwRule, Stri
     }
 }
 
+/// The switches of one type of network where this PC is.
+#[derive(Clone, Copy, Debug)]
+struct Profile {
+    kind: i32,
+    enabled: bool,
+    /// Blocks every connection, also the ones with a rule.
+    closed: bool,
+    /// Accepts what has no rule.
+    allows: bool,
+}
+
+/// This PC may be on several networks at once, of different types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// Does it work everywhere? The most restricted type counts: public, then private, then domain.
+    Strictest,
+    /// Does anybody get in? One open network is enough.
+    Widest,
+}
+
+/// `on` goes from the most restricted type to the least.
+fn judge(on: &[Profile], rules: &[Rule], exe: &str, port: u16, look: Look) -> Access {
+    let of = |p: &Profile| {
+        if !p.enabled {
+            return Access::Open;
+        }
+        if p.closed {
+            return Access::Blocked;
+        }
+        match decide(rules, exe, port, p.kind) {
+            Access::Ask if p.allows => Access::Open,
+            a => a,
+        }
+    };
+    let all = on.iter().map(of);
+    let open = |a: &Access| *a == Access::Open;
+    match look {
+        Look::Strictest => all.into_iter().next(),
+        Look::Widest => all.clone().find(open).or_else(|| all.into_iter().find(|a| *a == Access::Blocked)),
+    }
+    .unwrap_or(Access::Ask)
+}
+
 /// Can another device on the network reach `exe` on port `port`?
-pub fn access(exe: &str, port: u16) -> Res<Access> {
+pub fn access(exe: &str, port: u16, look: Look) -> Res<Access> {
     let exe = exe.to_string();
     super::with_com(move || unsafe {
         let p = policy()?;
-        // With more than one network connected, the most restricted type counts: public, then private, then domain.
-        let now = p.CurrentProfileTypes()?;
-        let kind = [NET_FW_PROFILE2_PUBLIC, NET_FW_PROFILE2_PRIVATE, NET_FW_PROFILE2_DOMAIN]
-            .into_iter()
-            .find(|k| now & k.0 != 0)
-            .unwrap_or(NET_FW_PROFILE2_PUBLIC);
-        if p.get_FirewallEnabled(kind)? == VARIANT_FALSE {
-            return Ok(Access::Open);
-        }
-        if p.get_BlockAllInboundTraffic(kind)? == VARIANT_TRUE {
-            return Ok(Access::Blocked);
+        let now = match p.CurrentProfileTypes()? {
+            0 => NET_FW_PROFILE2_PUBLIC.0,
+            n => n,
+        };
+        let mut on = vec![];
+        let types = [NET_FW_PROFILE2_PUBLIC, NET_FW_PROFILE2_PRIVATE, NET_FW_PROFILE2_DOMAIN];
+        for k in types.into_iter().filter(|k| now & k.0 != 0) {
+            on.push(Profile {
+                kind: k.0,
+                enabled: p.get_FirewallEnabled(k)? == VARIANT_TRUE,
+                closed: p.get_BlockAllInboundTraffic(k)? == VARIANT_TRUE,
+                allows: p.get_DefaultInboundAction(k)? == NET_FW_ACTION_ALLOW,
+            });
         }
         let mut rules = vec![];
         each(&p, &exe, |r, app| {
@@ -122,10 +167,7 @@ pub fn access(exe: &str, port: u16) -> Res<Access> {
             }
             Ok(())
         })?;
-        Ok(match decide(&rules, &exe, port, kind.0) {
-            Access::Ask if p.get_DefaultInboundAction(kind)? == NET_FW_ACTION_ALLOW => Access::Open,
-            a => a,
-        })
+        Ok(judge(&on, &rules, &exe, port, look))
     })
 }
 
@@ -164,7 +206,7 @@ pub fn allow(exe: &str) -> Res<()> {
         set_blocks(&p, &exe, false)?;
         let r: INetFwRule = CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER)?;
         r.SetName(&BSTR::from(NAME))?;
-        r.SetDescription(&BSTR::from("Lets your phone open alkaline's dashboard on the same network."))?;
+        r.SetDescription(&BSTR::from("Lets the phones and PCs of your local network open the dashboard and the AI chat of alkaline, while they are on."))?;
         r.SetApplicationName(&BSTR::from(exe))?;
         r.SetProtocol(TCP)?;
         r.SetDirection(NET_FW_RULE_DIR_IN)?;
@@ -213,6 +255,27 @@ mod tests {
 
     fn rule(app: &str, allow: bool, protocol: i32, ports: &str) -> Rule {
         Rule { app: app.into(), allow, profiles: NET_FW_PROFILE2_ALL.0, protocol, ports: ports.into() }
+    }
+
+    #[test]
+    fn one_open_network_is_enough_to_be_exposed() {
+        let (public, private) = (NET_FW_PROFILE2_PUBLIC.0, NET_FW_PROFILE2_PRIVATE.0);
+        let on = |kind: i32| Profile { kind, enabled: true, closed: false, allows: false };
+        // Allowed at home. A virtual network, as the one of VirtualBox, is public.
+        let home = [Rule { profiles: private, ..rule(EXE, true, TCP, "*") }];
+        let both = [on(public), on(private)];
+        assert_eq!(judge(&both, &home, EXE, 11434, Look::Strictest), Access::Ask, "a phone may be on either");
+        assert_eq!(judge(&both, &home, EXE, 11434, Look::Widest), Access::Open);
+        // Blocked on one and without a rule on the other: nobody gets in.
+        let blocked = [Rule { profiles: private, ..rule(EXE, false, TCP, "*") }];
+        assert_eq!(judge(&both, &blocked, EXE, 11434, Look::Widest), Access::Blocked);
+        // Each network has its own switches.
+        let off = [on(public), Profile { enabled: false, ..on(private) }];
+        assert_eq!(judge(&off, &[], EXE, 11434, Look::Widest), Access::Open);
+        assert_eq!(judge(&off, &[], EXE, 11434, Look::Strictest), Access::Ask);
+        let closed = Profile { closed: true, ..on(private) };
+        assert_eq!(judge(&[closed], &home, EXE, 11434, Look::Widest), Access::Blocked);
+        assert_eq!(judge(&[Profile { allows: true, ..on(public) }], &[], EXE, 11434, Look::Strictest), Access::Open);
     }
 
     #[test]

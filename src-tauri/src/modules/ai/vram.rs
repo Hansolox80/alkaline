@@ -21,6 +21,8 @@ pub struct User {
     pub shared: f64,
     /// It can be closed and opened again without harm.
     pub closable: bool,
+    /// Has a window, which can ask about something to save. Without one, it ends at once.
+    pub window: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -54,6 +56,7 @@ fn group(dedicated: &[(String, f64)], shared: &[(String, f64)], luid: &str, name
                 dedicated: 0.0,
                 shared: 0.0,
                 closable: false,
+                window: false,
             });
             u.processes += seen.insert(pid) as u32;
             if on_card {
@@ -93,13 +96,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     };
     // Below this it's noise: every program with a window has a little.
     users.retain(|u| u.dedicated >= 8.0 * 1048576.0);
-    let open = apps::running();
-    for u in &mut users {
-        if let Some(a) = open.iter().find(|a| a.exe.eq_ignore_ascii_case(&u.exe)) {
-            u.title = a.title.clone();
-            u.closable = !crate::core::sys::is_protected(&u.exe) && !is_engine(&u.exe);
-        }
-    }
+    recognize(&mut users, &apps::running());
     Ok(Status {
         gpu: Some(g.name.clone()),
         asleep: g.asleep,
@@ -107,6 +104,17 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
         used: g.vram_used.get(),
         users,
     })
+}
+
+/// What is known about the programs that the person can close.
+fn recognize(users: &mut [User], open: &[apps::App]) {
+    for u in users {
+        if let Some(a) = open.iter().find(|a| a.exe.eq_ignore_ascii_case(&u.exe)) {
+            u.title = a.title.clone();
+            u.window = a.window;
+            u.closable = !crate::core::sys::is_protected(&u.exe) && !is_engine(&u.exe);
+        }
+    }
 }
 
 /// The program that is going to use the memory: closing it to free space makes no sense.
@@ -192,6 +200,28 @@ mod tests {
         assert_eq!(u.len(), 2, "{u:?}");
         assert_eq!((u[0].exe.as_str(), u[0].dedicated), ("dwm.exe", 300.0));
         assert_eq!((u[1].dedicated, u[1].shared, u[1].processes), (150.0, 7.0, 2));
+    }
+
+    #[test]
+    fn tells_apart_the_programs_without_a_window() {
+        let app = |exe: &str, title: &str, window| apps::App {
+            exe: exe.into(),
+            title: title.into(),
+            path: format!(r"C:\{exe}"),
+            memory: 0,
+            processes: 1,
+            window,
+        };
+        let names =
+            HashMap::from([(1, "chrome.exe".to_string()), (2, "wallpaper64.exe".into()), (3, "dwm.exe".into())]);
+        let d: Vec<_> = (1..=3).map(|p| (format!("pid_{p}_luid_0x0_0x1_phys_0"), 1e8)).collect();
+        let mut users = group(&d, &[], "0x0_0x1", &names);
+        recognize(&mut users, &[app("chrome.exe", "Chrome", true), app("wallpaper64.exe", "Wallpaper", false)]);
+        let of = |exe: &str| users.iter().find(|u| u.exe == exe).unwrap();
+        // One can ask about something to save, and the other ends at once: the person has to know before.
+        assert_eq!((of("chrome.exe").closable, of("chrome.exe").window), (true, true));
+        assert_eq!((of("wallpaper64.exe").closable, of("wallpaper64.exe").window), (true, false));
+        assert!(!of("dwm.exe").closable);
     }
 
     #[test]

@@ -214,6 +214,7 @@ routes! {
     "ai.server" => ai::server::status,
     "ai.serverLog" => ai::server::log,
     "ai.serverStart" => ai::server::start,
+    "ai.serverKeep" => ai::server::keep,
     "ai.serverStop" => ai::server::stop,
     "ai.env" => ai::env::status,
     "ai.setEnv" => ai::env::set,

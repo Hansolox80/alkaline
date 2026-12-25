@@ -194,7 +194,7 @@ fn begin(ctx: &Arc<Ctx>, p: &Profile) {
         }
     }
     if let Some(curve) = p.fan_curve {
-        match fans::set_game(ctx, Some(curve)) {
+        match fans::follow(ctx, fans::By::Game, Some(curve)) {
             Ok(()) => {
                 a.fans = true;
                 done.push(msg::profile_fans());
@@ -269,7 +269,7 @@ fn finish(ctx: &Arc<Ctx>) {
         }
     }
     if a.fans {
-        let _ = fans::set_game(ctx, None);
+        let _ = fans::follow(ctx, fans::By::Game, None);
         done.push(msg::profile_fans_back());
     }
     match rgb::unhold(ctx) {

@@ -115,12 +115,15 @@ pub struct Item {
     pub missing: u32,
     /// Names in Ollama.
     pub tags: Vec<String>,
+    /// A piece of models of Ollama: the part that sees, an adapter or a draft. It goes away with them.
+    pub part: bool,
     /// Other names of the same content on the drive, which take no space.
     pub links: Vec<PathBuf>,
     /// Repository on Hugging Face, by the folder.
     pub repo: Option<String>,
-    /// Known without reading the whole file: Ollama and Hugging Face name the files after it.
-    /// Of a model in parts, the one of each part, joined by "+".
+    /// The hash that the file should have: Ollama and Hugging Face write it in the name.
+    pub official: Option<String>,
+    /// The hash that it has, once the whole content was read. Of a model in parts, the one of each part, joined by "+".
     pub sha256: Option<String>,
 }
 
@@ -233,6 +236,7 @@ struct Raw {
     disk: u64,
     modified: u64,
     tags: Vec<String>,
+    part: bool,
     repo: Option<String>,
     sha: Option<String>,
 }
@@ -366,8 +370,14 @@ struct Manifest {
     tag: String,
     /// Everything that the name needs, the manifest itself included.
     used: HashSet<String>,
-    /// The files of the model: the weights, the part that sees, adapters.
-    files: Vec<String>,
+    /// The files of the model, and which ones are its weights: the others see, adapt or draft.
+    files: Vec<(String, bool)>,
+}
+
+impl Manifest {
+    fn has(&self, hash: &str) -> bool {
+        self.files.iter().any(|f| f.0 == hash)
+    }
 }
 
 /// Every name that Ollama knows, and whether all of them could be read.
@@ -407,7 +417,8 @@ fn manifests(root: &Path) -> (Vec<Manifest>, bool) {
             children.iter().for_each(|c| digests(c, &mut used));
             let files = children.iter().filter_map(|c| c["layers"].as_array()).flatten().filter_map(|layer| {
                 let kind = layer["mediaType"].as_str()?.strip_prefix("application/vnd.ollama.image.")?;
-                ["model", "projector", "adapter", "draft"].contains(&kind).then(|| hex(layer["digest"].as_str()?))?
+                let wanted = ["model", "projector", "adapter", "draft"].contains(&kind);
+                Some((hex(layer["digest"].as_str().filter(|_| wanted)?)?, kind == "model"))
             });
             all.push(Manifest { tag, files: files.collect(), used });
         }
@@ -415,12 +426,31 @@ fn manifests(root: &Path) -> (Vec<Manifest>, bool) {
     (all, good)
 }
 
-/// The names that Ollama gives to one of its files, which only has its hash as a name.
-fn tags(path: &Path) -> Vec<String> {
-    let hash = path.file_name().and_then(|n| hex(&n.to_string_lossy()));
-    let root = path.parent().filter(|p| p.ends_with("blobs")).and_then(|p| p.parent());
-    let (Some(hash), Some(root)) = (hash, root) else { return vec![] };
-    manifests(root).0.into_iter().filter(|m| m.files.contains(&hash)).map(|m| m.tag).collect()
+/// The folder and the hash of a file of Ollama, which only has its hash as a name.
+fn stored(path: &Path) -> Option<(&Path, String)> {
+    let hash = path.file_name().and_then(|n| hex(&n.to_string_lossy()))?;
+    Some((path.parent().filter(|p| p.ends_with("blobs"))?.parent()?, hash))
+}
+
+/// The names that Ollama gives to one of its files.
+pub fn tags(path: &Path) -> Vec<String> {
+    let Some((root, hash)) = stored(path) else { return vec![] };
+    manifests(root).0.into_iter().filter(|m| m.has(&hash)).map(|m| m.tag).collect()
+}
+
+/// After Ollama deletes a name: the files that it shared with others lose the name, and its own leave the list.
+pub fn renamed(path: &Path) {
+    let Some((root, _)) = stored(path) else { return };
+    let all = manifests(root).0;
+    JOB.update(|s| {
+        s.items.retain_mut(|i| {
+            let Some((_, hash)) = stored(&i.path).filter(|(r, _)| *r == root) else { return true };
+            i.tags = all.iter().filter(|m| m.has(&hash)).map(|m| m.tag.clone()).collect();
+            i.name = title(&i.path, &i.tags);
+            !i.tags.is_empty()
+        });
+        s.close();
+    });
 }
 
 /// The name that the screens show for a file, also before the first search.
@@ -444,7 +474,7 @@ fn ollama(root: &Path, out: &mut Found) {
     });
     for m in all {
         used.extend(m.used);
-        for h in m.files {
+        for (h, weights) in m.files {
             let Ok(meta) = std::fs::metadata(blob(&h)) else { continue };
             let raw = models.entry(h.clone()).or_insert_with(|| Raw {
                 path: blob(&h),
@@ -453,9 +483,11 @@ fn ollama(root: &Path, out: &mut Found) {
                 disk: stored.get(&format!("sha256-{h}")).map_or(meta.len(), |e| e.disk),
                 modified: ms(&meta),
                 tags: vec![],
+                part: true,
                 repo: None,
                 sha: Some(h),
             });
+            raw.part &= !weights;
             if !raw.tags.contains(&m.tag) {
                 raw.tags.push(m.tag.clone());
             }
@@ -499,7 +531,8 @@ fn ms(m: &std::fs::Metadata) -> u64 {
 /// Is it a model that is still arriving, or that never arrived?
 fn unfinished(name: &str) -> bool {
     let n = name.to_lowercase();
-    let cut = [".part", ".partial", ".crdownload", ".incomplete", ".download", ".opdownload"];
+    // The last one is of alkaline, when the PC turns off in the middle of a move.
+    let cut = [".part", ".partial", ".crdownload", ".incomplete", ".download", ".opdownload", files::MOVING];
     let Some(start) = cut.iter().find_map(|c| n.strip_suffix(c)) else { return false };
     [".gguf", ".safetensors", ".onnx"].iter().any(|f| start.contains(f)) || n.starts_with("downloading_")
 }
@@ -570,6 +603,7 @@ fn tree(place: &Place, cancel: &AtomicBool, out: &mut Found) {
             disk,
             modified: ms(&meta),
             tags: vec![],
+            part: false,
             repo: repo(place.source, &place.root, &p),
             sha,
             path: p,
@@ -682,7 +716,7 @@ fn understand(found: Vec<Raw>, cancel: &AtomicBool) -> Vec<Item> {
                 Err(e) => problem = Some(crate::core::ApiError::from(e).message),
             }
         }
-        let known = || files.iter().map(|f| files::known_sha(f)).collect::<Option<Vec<_>>>().map(|v| v.join("+"));
+        let known = files.iter().map(|f| files::known_sha(f)).collect::<Option<Vec<_>>>().map(|v| v.join("+"));
         out.push(Item {
             name: title(&first.path, &first.tags),
             source: first.source,
@@ -696,8 +730,10 @@ fn understand(found: Vec<Raw>, cancel: &AtomicBool) -> Vec<Item> {
             missing,
             links,
             repo: first.repo,
-            sha256: first.sha.filter(|_| single).or_else(known),
+            official: first.sha.filter(|_| single),
+            sha256: known,
             tags: first.tags,
+            part: first.part,
             files,
             path: first.path,
         });
@@ -724,22 +760,29 @@ fn sample(files: &[PathBuf]) -> Option<String> {
     hash.finish().ok()
 }
 
+/// The hash in the name of a file is what it should be, and not what it is: only a full reading makes a copy sure.
 fn groups(items: &[Item]) -> Vec<Group> {
     let mut sizes: BTreeMap<(Format, u64, usize), Vec<&Item>> = BTreeMap::new();
     for i in items.iter().filter(|i| i.bytes >= MB && i.missing == 0 && !i.cloud) {
         sizes.entry((i.format, i.bytes, i.files.len())).or_default().push(i);
     }
-    let mut out = vec![];
-    for ((_, bytes, _), same) in sizes.into_iter().filter(|(_, l)| l.len() > 1) {
-        let sure = same.iter().all(|i| i.sha256.is_some());
-        let mut equal: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
-        for i in same {
-            let key = if sure { i.sha256.clone() } else { sample(&i.files) };
-            if let Some(k) = key {
-                equal.entry(k).or_default().push(i.path.clone());
+    fn alike(all: Vec<&Item>, key: impl Fn(&Item) -> Option<String>) -> Vec<Vec<&Item>> {
+        let mut equal: BTreeMap<String, Vec<&Item>> = BTreeMap::new();
+        for i in all {
+            if let Some(k) = key(i) {
+                equal.entry(k).or_default().push(i);
             }
         }
-        out.extend(equal.into_values().filter(|p| p.len() > 1).map(|paths| Group { paths, bytes, sure }));
+        equal.into_values().filter(|l| l.len() > 1).collect()
+    }
+    let mut out = vec![];
+    for ((_, bytes, _), same) in sizes.into_iter().filter(|(_, l)| l.len() > 1) {
+        for near in alike(same, |i| sample(&i.files)) {
+            let sure = near.iter().all(|i| i.sha256.is_some());
+            let equal = if sure { alike(near, |i| i.sha256.clone()) } else { vec![near] };
+            let paths = equal.into_iter().map(|l| l.into_iter().map(|i| i.path.clone()).collect());
+            out.extend(paths.map(|paths| Group { paths, bytes, sure }));
+        }
     }
     out.sort_by_key(|g| std::cmp::Reverse(g.bytes * (g.paths.len() as u64 - 1)));
     out
@@ -928,8 +971,9 @@ mod tests {
 
         let s = sample_store::scan(&[at(Source::Ollama, &root)]);
         assert_eq!(s.items.len(), 2, "{:?}", s.items);
-        let of = |h: &str| s.items.iter().find(|i| i.sha256.as_deref() == Some(h)).unwrap();
+        let of = |h: &str| s.items.iter().find(|i| i.official.as_deref() == Some(h)).unwrap();
         assert_eq!(of(&b).name, "newer:latest");
+        assert_eq!(of(&b).sha256, None, "nobody read the whole file yet");
         let mut tags = of(&a).tags.clone();
         tags.sort();
         assert_eq!(tags, ["hf.co/someone/Tiny-GGUF:Q8_0", "tiny:1b"]);
@@ -1026,12 +1070,40 @@ mod tests {
     }
 
     #[test]
+    fn a_name_is_no_proof_of_a_copy() {
+        // The folder of Ollama was changed, and the old one stayed there.
+        let root = temp_dir("ai-names");
+        let (old, new) = (root.join("old"), root.join("new"));
+        let data = model(1);
+        let h = sha(&data);
+        let layer = format!(r#"{{"mediaType":"application/vnd.ollama.image.model","digest":"sha256:{h}"}}"#);
+        for folder in [&old, &new] {
+            write(&folder.join("blobs").join(format!("sha256-{h}")), &data);
+            let name = folder.join(r"manifests\registry.ollama.ai\library\tiny\1b");
+            write(&name, format!(r#"{{"layers":[{layer}]}}"#).as_bytes());
+        }
+        let s = sample_store::scan(&[at(Source::Ollama, &old), at(Source::Ollama, &new)]);
+        assert_eq!((s.items.len(), s.groups.len()), (2, 1), "{:?}", s.items);
+        assert!(s.items.iter().all(|i| i.official.as_ref() == Some(&h)));
+        assert!(!s.groups[0].sure, "nobody read them");
+        // Each content read to the end counts, and only what is equal stays together.
+        let read = |a: &str, b: &str| {
+            let mut items = s.items.clone();
+            (items[0].sha256, items[1].sha256) = (Some(a.into()), Some(b.into()));
+            groups(&items).iter().map(|g| g.sure).collect::<Vec<_>>()
+        };
+        assert_eq!((read("a", "a"), read("a", "b")), (vec![true], vec![]));
+    }
+
+    #[test]
     fn recognizes_names() {
         assert_eq!(shard("a-b-00002-of-00010.gguf"), Some(("a-b", 2, 10)));
         assert_eq!((shard("a-00003-of-00002.gguf"), shard("a-1-of-2.gguf"), shard("a.gguf")), (None, None, None));
         assert!(
             unfinished("x.gguf.part") && unfinished("downloading_x.part") && unfinished("Y.SAFETENSORS.crdownload")
         );
+        // What a power cut leaves in the middle of a move of alkaline.
+        assert!(unfinished("x.gguf.moving") && !unfinished("photo.jpg.moving"));
         assert!(!unfinished("photo.jpg.part") && !unfinished("x.gguf"));
         let parts = |s: &str| s.split('/').map(str::to_string).collect::<Vec<_>>();
         assert_eq!(tag(&parts("localhost%3A5000/me/x/1b")).as_deref(), Some("localhost:5000/me/x:1b"));

@@ -6,7 +6,7 @@ import { useI18n } from '@/i18n'
 import { useApp } from '@/lib/app'
 import { copy } from '@/lib/copy'
 import { fail } from '@/lib/fail'
-import { ago, dateTime, duration, mem, money, num, stamp } from '@/lib/format'
+import { ago, dateTime, duration, list, mem, money, num, stamp } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import { drawPoster, posterPng } from '@/lib/poster'
@@ -19,6 +19,7 @@ import type { Commands } from '@/types/ipc'
 import { cost } from './BenchViews'
 import { kilo, tokens, wait } from './format'
 import { posterOf } from './poster'
+import { bound, unread } from './runs'
 import { AiTerm, Code, saveAi, setAi, useAiSettings } from './shared'
 import { SERVERS } from './targets'
 
@@ -178,10 +179,11 @@ function Live({ s }: { s: AiServer | undefined }) {
               [t('ai.live.speed'), s.live.speed === null ? null : tokens(s.live.speed)],
               [t('ai.live.read'), num(s.session.prompt)],
               [t('ai.live.written'), num(s.session.tokens)],
-              [t('ai.live.energy'), s.session.measured > 0 ? `${num(s.session.wh, s.session.wh < 10 ? 2 : 0)} Wh` : null],
+              [t('ai.live.energy'), s.session.measured > 0 ? `${bound(s.session.missing, '≥')}${num(s.session.wh, s.session.wh < 10 ? 2 : 0)} Wh` : null],
               [t('ai.live.uptime'), duration(Math.max(0, now - s.since))],
             ]}
           />
+          {unread(s.session.missing).length > 0 && <p className="mt-3 text-[12.5px] text-mute">{t('energy.missing', { list: list(unread(s.session.missing)) })}</p>}
         </>
       )}
     </Card>
@@ -362,7 +364,7 @@ function Savings() {
                       ))}
                       <Td right>{cost(c.cost)}</Td>
                       <Td right className={cn('font-medium', c.saved !== null && c.saved > 0 && 'text-ok')}>
-                        {c.saved === null ? '—' : c.saved < 0 ? `−${cost(-c.saved)}` : cost(c.saved)}
+                        {c.saved === null ? '—' : c.saved < 0 ? `−${cost(-c.saved, bound(s.totals.missing, '≥'))}` : cost(c.saved, bound(s.totals.missing, '≤'))}
                       </Td>
                     </Tr>
                   ))}
@@ -380,15 +382,19 @@ function Savings() {
 function Spent({ s }: { s: AiSavings }) {
   const { t } = useI18n()
   const n = s.totals
+  const without = unread(n.missing)
+  const least = bound(n.missing, '≥')
   if (!n.tokens && !n.prompt) return <p className="text-[13px] text-mute">{t('ai.save.none')}</p>
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap gap-x-8 gap-y-4">
-        {s.cost !== null && <Stat label={t('ai.save.spent')} value={cost(s.cost)} {...(s.kwh !== null && { hint: s.kwh < 1 ? `${num(s.kwh * 1000, s.kwh < 0.01 ? 1 : 0)} Wh` : `${num(s.kwh, 1)} kWh` })} />}
-        {s.perMillion !== null && <Stat label={t('ai.save.perMillion')} value={cost(s.perMillion)} hint={t('ai.save.rate', { price: money(s.kwhPrice) })} />}
+        {s.cost !== null && <Stat label={t('ai.save.spent')} value={cost(s.cost, least)} {...(s.kwh !== null && { hint: least + (s.kwh < 1 ? `${num(s.kwh * 1000, s.kwh < 0.01 ? 1 : 0)} Wh` : `${num(s.kwh, 1)} kWh`) })} />}
+        {s.perMillion !== null && <Stat label={t('ai.save.perMillion')} value={cost(s.perMillion, least)} hint={t('ai.save.rate', { price: money(s.kwhPrice) })} />}
       </div>
       <Stat size="md" label={t('ai.save.tokens', { when: dateTime(n.since) })} value={num(n.prompt + n.tokens)} hint={t('ai.save.split', { read: num(n.prompt), written: num(n.tokens) })} />
-      <p className="text-[13px] text-mute">{s.cost === null ? t('ai.save.unknown') : s.measured < 99.5 && t('ai.save.measured', { pct: num(s.measured) })}</p>
+      <p className="text-[13px] text-mute">
+        {s.cost === null ? t('ai.save.unknown') : [s.measured < 99.5 && t('ai.save.measured', { pct: num(s.measured) }), without.length > 0 && t('energy.missing', { list: list(without) })].filter(Boolean).join(' ')}
+      </p>
       {s.cost !== null && (
         <Button size="sm" variant="ghost" className="self-start" onClick={() => go('hw.energy')}>
           {t('ai.save.change')}
