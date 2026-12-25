@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { Info } from 'lucide-react'
+import { createContext, useContext, type ReactNode } from 'react'
 import { cn } from './cn'
 
 interface Props {
@@ -6,20 +7,54 @@ interface Props {
   /** Small line above the title. */
   eyebrow?: ReactNode
   subtitle?: ReactNode
+  /** Explanation that would only take room on the screen: it stays in the tooltip of an icon beside the title. */
+  info?: string | undefined
   action?: ReactNode
   className?: string
   bodyClass?: string
   children?: ReactNode
 }
 
-export function Card({ title, eyebrow, subtitle, action, className, bodyClass, children }: Props) {
+/** Set by `Fold`: its cards lose the surface and, when there is only one, the title that the fold already has. */
+export const Inside = createContext<'one' | 'many' | null>(null)
+
+export function Card({ title, eyebrow, subtitle, info, action, className, bodyClass, children }: Props) {
+  const inside = useContext(Inside)
+  if (inside) {
+    const about = subtitle ?? info
+    return (
+      <Inside value={null}>
+        <section className={cn('flex min-w-0 flex-col', className)}>
+          {((title && inside === 'many') || about || action) && (
+            <header className="mb-3 flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                {title && inside === 'many' && <h3 className="truncate font-medium">{title}</h3>}
+                {about && <p className="max-w-3xl text-[13px] text-mute">{about}</p>}
+              </div>
+              {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
+            </header>
+          )}
+          {children}
+        </section>
+      </Inside>
+    )
+  }
   return (
     <section className={cn('card-surface flex min-w-0 flex-col p-5', className)}>
       {(title || eyebrow || action) && (
         <header className="mb-4 flex items-start justify-between gap-4">
           <div className="min-w-0">
             {eyebrow && <div className="text-[13px] text-mute">{eyebrow}</div>}
-            {title && <h2 className="truncate text-[15px] leading-6 font-semibold">{title}</h2>}
+            {title && (
+              <div className="flex items-center gap-2">
+                <h2 className="truncate text-[15px] leading-6 font-semibold">{title}</h2>
+                {info && (
+                  <span tabIndex={0} role="note" aria-label={info} data-tip={info} className="shrink-0 text-faint hover:text-mute">
+                    <Info size={14} aria-hidden />
+                  </span>
+                )}
+              </div>
+            )}
             {subtitle && <p className="text-[13px] text-mute">{subtitle}</p>}
           </div>
           {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}

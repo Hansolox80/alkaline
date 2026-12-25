@@ -293,7 +293,7 @@ export const en = {
   'nav.ai.readiness.title': 'Readiness',
   'nav.ai.readiness.about': 'AI score of this PC, which models run on it and memory calculators',
   'nav.ai.readiness.words': 'ai llm score compatibility vram kv cache context quantization q4 q8 fp16 offload layers tensor split multi gpu upgrade cold load flash attention calculator which model fits',
-  'nav.ai.engines.title': 'Engines',
+  'nav.ai.engines.title': 'Programs',
   'nav.ai.engines.about': 'Local model server, llama.cpp builds, accelerators and who is using the VRAM',
   'nav.ai.engines.words': 'ai llama.cpp llama-server ollama lm studio jan gpt4all koboldcpp comfyui cuda vulkan rocm directml opencl npu avx2 avx-512 server start stop log environment variables ollama_models hf_home vram thieves free',
   'nav.ai.models.title': 'Models',

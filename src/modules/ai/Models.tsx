@@ -1,6 +1,6 @@
 import { FolderPlus, FolderSearch, PackageOpen, Plus, RefreshCw, Square, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Badge, Button, Card, cn, Empty, IconButton, Meter, Page, SearchInput, Select, SortTh, Table, Td, Th, Tr, type Sort } from '@/components/ui'
+import { Badge, Button, Card, cn, Empty, Fold, Folds, IconButton, Meter, Page, SearchInput, Select, SortTh, Table, Td, Th, Tr, type Sort } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { fail } from '@/lib/fail'
 import { ago, byName, fold, num, size } from '@/lib/format'
@@ -45,17 +45,26 @@ export default function ModelsPage() {
         )
       }
     >
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+      <div className={cn('grid items-start gap-5', path && 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]')}>
         <Library scan={scan} path={path} />
-        <Inspector path={path} file={s?.items.find((f) => f.path === path)} onPath={chosen.set} refresh={scan.refresh} />
+        {path && <Inspector path={path} file={s?.items.find((f) => f.path === path)} onPath={chosen.set} refresh={scan.refresh} />}
       </div>
-      {s && s.at > 0 && (
-        <div className="grid items-start gap-5 xl:grid-cols-2">
-          <Space s={s} />
-          <Copies s={s} refresh={scan.refresh} />
-        </div>
-      )}
       <Catalog />
+      <Folds>
+        {s && s.at > 0 && (
+          <>
+            <Fold id="space" title={t('ai.space.title')} hint={t('ai.space.hint', { size: size(s.sources.reduce((sum, x) => sum + x.bytes, 0)) })}>
+              <Space s={s} />
+            </Fold>
+            <Fold id="copies" title={t('ai.copies.title')} hint={s.groups.length + s.leftovers.length ? t('ai.copies.hint', { n: s.groups.length + s.leftovers.length }) : t('ai.copies.none')}>
+              <Copies s={s} refresh={scan.refresh} />
+            </Fold>
+          </>
+        )}
+        <Fold id="folders" title={t('ai.models.folders')} hint={t('ai.models.places')}>
+          <Folders scan={scan} />
+        </Fold>
+      </Folds>
     </Page>
   )
 }
@@ -117,6 +126,7 @@ function Library({ scan, path }: { scan: Job<AiScan>; path: string | null }) {
               <SortTh k="name" sort={sort} onSort={setSort}>
                 {t('ai.matrix.model')}
               </SortTh>
+              {!path && <Th>{t('ai.models.source')}</Th>}
               <Th>{t('ai.quants.format')}</Th>
               <SortTh k="params" sort={sort} onSort={setSort} right>
                 {t('ai.models.params')}
@@ -130,13 +140,11 @@ function Library({ scan, path }: { scan: Job<AiScan>; path: string | null }) {
             {list.map((f) => (
               <Tr key={f.path} selected={f.path === path} onClick={() => chosen.set(f.path)} className="cursor-pointer">
                 <Td className="max-w-0 w-full">
-                  <button type="button" className="block w-full truncate text-left font-medium" onClick={() => chosen.set(f.path)} data-tip={f.path}>
+                  <button type="button" className="block w-full truncate text-left" onClick={() => chosen.set(f.path)} data-tip={[f.repo, f.path].filter(Boolean).join(' · ')}>
                     {f.name}
                   </button>
-                  <span className="flex min-w-0 items-center gap-2 text-[12.5px] text-mute">
-                    <span className="truncate">{[sourceName(t, f.source), f.repo].filter(Boolean).join(' · ')}</span>
-                  </span>
                 </Td>
+                {!path && <Td className="whitespace-nowrap text-mute">{sourceName(t, f.source)}</Td>}
                 <Td className="whitespace-nowrap">
                   <Status f={f} />
                 </Td>
@@ -149,7 +157,6 @@ function Library({ scan, path }: { scan: Job<AiScan>; path: string | null }) {
           </tbody>
         </Table>
       )}
-      <Folders scan={scan} />
     </Card>
   )
 }
@@ -190,9 +197,9 @@ function Folders({ scan }: { scan: Job<AiScan> }) {
     }
   }
   return (
-    <div className="mt-4 border-t border-line-soft pt-3">
-      <p className="text-[12.5px] text-mute">{t('ai.models.places')}</p>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+    <div>
+      <p className="text-[13px] text-mute">{t('ai.models.places')}</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         {settings.folders.map((f) => (
           <span key={f} className="inline-flex h-7 max-w-full items-center gap-1 rounded-lg border border-line bg-pill-hover pr-0.5 pl-2.5 text-[12.5px]">
             <span className="truncate" data-tip={f}>
@@ -219,7 +226,7 @@ function Space({ s }: { s: AiScan }) {
     { id: 'free', color: 'track', label: t('ai.space.free') },
   ]
   return (
-    <Card title={t('ai.space.title')} subtitle={t('ai.space.about')}>
+    <Card title={t('ai.space.title')} info={t('ai.space.about')}>
       {total === 0 ? (
         <p className="text-[13px] text-mute">{t('ai.models.none')}</p>
       ) : (

@@ -1,6 +1,6 @@
 import { Copy, Gauge } from 'lucide-react'
 import { useState } from 'react'
-import { Button, Card, cn, Donut, IconButton, KV, Meter, Note, Page, Resolve, Segmented, Select, Slider, Stat, Table, Td, Th, Toggle, Tr, type Tone } from '@/components/ui'
+import { Button, Card, cn, Fold, Folds, IconButton, KV, Note, Page, Resolve, Segmented, Select, Slider, Stat, Table, Td, Th, Toggle, Tr } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { copy } from '@/lib/copy'
 import { fail } from '@/lib/fail'
@@ -9,7 +9,7 @@ import { api, useApi, type Query } from '@/lib/ipc'
 import { persisted, useStore } from '@/lib/store'
 import type { AiAnswer, AiAxis, AiCache, AiGpu, AiHardware, AiMedia, AiPick, AiRow, Speed } from '@/types/ai'
 import { gbps, kilo, speedText } from './format'
-import { AiTerm, Field, FitBadge, FitCell, FitLegend, ModelSelect } from './shared'
+import { AiTerm, Field, FitBadge, FitCell, ModelSelect } from './shared'
 
 export default function ReadinessPage() {
   const { t } = useI18n()
@@ -20,23 +20,27 @@ export default function ReadinessPage() {
       <Resolve q={hw} loading={t('ai.ready.reading')}>
         {(h) => (
           <>
-            <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
-              <div className="flex min-w-0 flex-col gap-5">
-                <Score h={h} />
-                <Cards h={h} />
-              </div>
+            <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+              <Score h={h} />
               <Matrix />
             </div>
-            <Calculator refresh={hw.refresh} />
-            <Upgrade h={h} />
+            <Folds>
+              <Fold id="calc" title={t('ai.calc.title')} hint={t('ai.calc.hint')} many>
+                <Calculator refresh={hw.refresh} />
+              </Fold>
+              <Fold id="cards" title={t('ai.multi.title')} hint={main(h)?.name ?? t('ai.ready.noCard')}>
+                <Cards h={h} />
+              </Fold>
+              <Fold id="upgrade" title={t('ai.upgrade.title')} hint={t('ai.upgrade.hint')}>
+                <Upgrade h={h} />
+              </Fold>
+            </Folds>
           </>
         )}
       </Resolve>
     </Page>
   )
 }
-
-const TIERS = { excellent: 'ok', good: 'ok', basic: 'warn', limited: 'neutral' } as const satisfies Record<AiHardware['score']['tier'], Tone>
 
 /** Instructions that llama.cpp uses, the most important first. */
 const USEFUL = ['AVX-512', 'VNNI', 'AVX2', 'FMA3', 'F16C']
@@ -58,31 +62,22 @@ function Score({ h }: { h: AiHardware }) {
     storage: h.drive?.speed ? { value: rate(h.drive.speed.value * 1e6), tip: source(h.drive.speed) } : { value: t('ai.ready.notMeasured') },
   }
   return (
-    <Card title={t('ai.ready.score')} subtitle={t('ai.ready.scoreAbout')}>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
-        <Donut size={112} value={h.score.total} tone={TIERS[h.score.tier]} label={t('ai.ready.score')}>
-          <span className="num text-[30px] leading-8 font-semibold">{num(h.score.total)}</span>
-          <span className="text-[12px] text-mute">{t('ai.ready.of100')}</span>
-        </Donut>
-        <div className="min-w-48 flex-1">
-          <div className="text-[17px] font-semibold">{t(`ai.tier.${h.score.tier}`)}</div>
-          <p className="mt-0.5 text-[13px] text-mute">{t(`ai.tier.${h.score.tier}About`)}</p>
-        </div>
+    <Card title={t('ai.ready.score')} info={t('ai.ready.scoreAbout')}>
+      <div className="flex items-baseline gap-2">
+        <span className="num text-[34px] leading-10 font-semibold tracking-[-0.02em]">{num(h.score.total)}</span>
+        <span className="text-[13px] text-mute">{t('ai.ready.of100')}</span>
       </div>
-      <ul className="mt-5 flex flex-col gap-3">
+      <p className="mb-3" data-tip={t(`ai.tier.${h.score.tier}About`)}>
+        {t(`ai.tier.${h.score.tier}`)}
+      </p>
+      <dl>
         {h.score.axes.map((a) => (
-          <li key={a.axis} data-tip={t(`ai.axis.${a.axis}About`)} tabIndex={0} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1.5fr)_34px] items-center gap-x-4">
-            <span className="truncate text-[13px]">{t(`ai.axis.${a.axis}`)}</span>
-            <span className="min-w-0">
-              <span className="num mb-1 block truncate text-[12.5px] text-mute" data-tip={values[a.axis].tip}>
-                {values[a.axis].value}
-              </span>
-              <Meter value={a.points} label={t(`ai.axis.${a.axis}`)} className="h-1.5" />
-            </span>
-            <span className="num text-right text-[13px]">{a.points === null ? '—' : num(a.points)}</span>
-          </li>
+          <div key={a.axis} data-tip={[t(`ai.axis.${a.axis}About`), values[a.axis].tip].filter(Boolean).join(' ')} tabIndex={0} className="flex h-10 items-center justify-between gap-6 border-b border-line-soft text-[13.5px] last:border-0">
+            <dt className="shrink-0 text-mute">{t(`ai.axis.${a.axis}`)}</dt>
+            <dd className="num min-w-0 truncate text-right">{values[a.axis].value}</dd>
+          </div>
         ))}
-      </ul>
+      </dl>
     </Card>
   )
 }
@@ -130,10 +125,11 @@ function Matrix() {
   const [kind, setKind] = useState<'text' | 'media'>('text')
   const q = useApi('ai.matrix')
   const media = useApi('ai.media', undefined, { enabled: kind === 'media' })
+  const [all, setAll] = useState(false)
   return (
     <Card
       title={t('ai.matrix.title')}
-      subtitle={kind === 'text' ? t('ai.matrix.about') : t('ai.matrix.aboutMedia')}
+      info={kind === 'text' ? t('ai.matrix.about') : t('ai.matrix.aboutMedia')}
       action={
         <Segmented
           label={t('ai.matrix.kind')}
@@ -146,16 +142,23 @@ function Matrix() {
         />
       }
     >
-      {kind === 'text' ? <Languages q={q} /> : <Resolve q={media}>{(m) => <Media m={m} />}</Resolve>}
-      <div className="mt-4 flex flex-col gap-2">
-        <FitLegend />
-        {kind === 'text' && <p className="text-[12.5px] text-mute">{t('ai.matrix.note')}</p>}
-      </div>
+      {kind === 'text' ? <Languages q={q} all={all} /> : <Resolve q={media}>{(m) => <Media m={m} />}</Resolve>}
+      {kind === 'text' && (q.data?.length ?? 0) > FEW && (
+        <div className="mt-3 flex items-baseline justify-between gap-4 text-[13px] text-mute">
+          <button type="button" className="hover:text-ink" aria-expanded={all} onClick={() => setAll(!all)}>
+            {all ? t('ai.common.less') : t('ai.common.all', { n: q.data!.length })}
+          </button>
+          <span className="truncate">{t('ai.matrix.note')}</span>
+        </div>
+      )}
     </Card>
   )
 }
 
-function Languages({ q }: { q: Query<AiRow[]> }) {
+/** Enough to know what this PC can do. */
+const FEW = 7
+
+function Languages({ q, all }: { q: Query<AiRow[]>; all: boolean }) {
   const { t } = useI18n()
   return (
     <Resolve q={q}>
@@ -170,7 +173,7 @@ function Languages({ q }: { q: Query<AiRow[]> }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
+            {(all ? rows : rows.slice(0, FEW)).map((r) => (
               <Tr key={r.id}>
                 <Td>{r.name}</Td>
                 <Td right className="text-mute">
@@ -271,9 +274,9 @@ function Calculator({ refresh }: { refresh: () => Promise<void> }) {
         </div>
       </Card>
       {a && (
-        <div className="grid items-start gap-5 xl:grid-cols-2">
+        <div className="grid items-start gap-x-10 gap-y-7 xl:grid-cols-2">
           <Formats a={a} />
-          <div className="flex min-w-0 flex-col gap-5">
+          <div className="flex min-w-0 flex-col gap-7">
             <Layers a={a} />
             <Load a={a} file={c.kind === 'file' ? c.file : null} after={async () => void (await Promise.all([q.refresh(), refresh()]))} />
           </div>

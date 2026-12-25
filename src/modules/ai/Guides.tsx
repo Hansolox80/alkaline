@@ -13,7 +13,7 @@ import type { AiMedia, AiMediaFormat, AiPicked, AiStep, AiTask } from '@/types/a
 import type { TabId } from '../registry'
 import { kilo, speedText } from './format'
 import { example, TYPICAL, WHERE, type Facts } from './glossary'
-import { Code, Field, FitBadge, FITS, TERMS, type TermId } from './shared'
+import { Code, Field, FitBadge, TERMS, type TermId } from './shared'
 
 export default function GuidesPage() {
   const { t } = useI18n()
@@ -304,7 +304,7 @@ function Tip({ text, children }: { text: string; children: ReactNode }) {
   )
 }
 
-/** Memory of one format, with the color of where it runs. The best one for this PC stands out. `inGb` = the table already
+/** Memory of one format, dimmer as it moves away from the card. The best one for this PC stands out. `inGb` = the table already
  * says the unit. */
 function Room({ f, best, inGb }: { f: AiMediaFormat | undefined; best: string | null; inGb?: boolean }) {
   const { t } = useI18n()
@@ -312,8 +312,7 @@ function Room({ f, best, inGb }: { f: AiMediaFormat | undefined; best: string | 
   const says = { gpu: t('ai.media.fits'), split: t('ai.media.part', { size: mem(f.outside) }), ram: t('ai.media.onCpu'), no: t('ai.media.above') }[f.fit]
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap" data-tip={`${f.id}: ${says} ${t('ai.media.parts', { file: mem(f.bytes) })}`} tabIndex={0}>
-      <span className={cn('size-2 shrink-0 rounded-full', FITS[f.fit].dot)} aria-hidden />
-      <span className={cn('num', f.id === best ? 'font-semibold' : 'text-mute')}>{inGb ? num(f.total / 1024 ** 3, 1) : mem(f.total)}</span>
+      <span className={cn('num', f.id === best ? 'font-semibold' : f.fit === 'gpu' ? '' : f.fit === 'no' ? 'text-faint line-through' : 'text-mute')}>{inGb ? num(f.total / 1024 ** 3, 1) : mem(f.total)}</span>
     </span>
   )
 }

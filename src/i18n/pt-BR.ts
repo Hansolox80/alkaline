@@ -295,7 +295,7 @@ export const ptBR: Dictionary = {
   'nav.ai.readiness.title': 'Prontidão',
   'nav.ai.readiness.about': 'Nota do PC para IA, quais modelos rodam nele e calculadoras de memória',
   'nav.ai.readiness.words': 'ia llm nota pontuacao compatibilidade vram kv cache contexto quantizacao q4 q8 fp16 offload camadas tensor split multi gpu upgrade carga flash attention calculadora qual modelo cabe',
-  'nav.ai.engines.title': 'Motores',
+  'nav.ai.engines.title': 'Programas',
   'nav.ai.engines.about': 'Servidor local de modelos, versões do llama.cpp, aceleradores e quem está usando a VRAM',
   'nav.ai.engines.words': 'ia llama.cpp llama-server ollama lm studio jan gpt4all koboldcpp comfyui cuda vulkan rocm directml opencl npu avx2 avx-512 servidor ligar desligar log variaveis de ambiente ollama_models hf_home ladroes de vram liberar',
   'nav.ai.models.title': 'Modelos',

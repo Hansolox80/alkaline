@@ -4,10 +4,10 @@
 use super::programs::{self, KNOWN};
 use super::settings;
 use crate::core::sys::firewall::{self, Access, Look};
-use crate::core::{ip, local, win, Ctx, Res};
+use crate::core::{ip, local, win, ApiError, Ctx, Res};
 use crate::i18n::{msg, Key, Text};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -25,6 +25,10 @@ pub enum Kind {
     Comfyui,
     Webui,
     Openwebui,
+    Textgen,
+    Lemonade,
+    Invokeai,
+    Sillytavern,
     /// Answers like the OpenAI API, but doesn't say which program it is.
     Openai,
     Other,
@@ -33,7 +37,16 @@ pub enum Kind {
 impl Kind {
     /// Understands `/v1/chat/completions`.
     pub fn chats(self) -> bool {
-        matches!(self, Self::Ollama | Self::Lmstudio | Self::Llama | Self::Koboldcpp | Self::Openai)
+        matches!(
+            self,
+            Self::Ollama
+                | Self::Lmstudio
+                | Self::Llama
+                | Self::Koboldcpp
+                | Self::Textgen
+                | Self::Lemonade
+                | Self::Openai
+        )
     }
 }
 
@@ -50,8 +63,9 @@ pub struct Loaded {
 pub struct Endpoint {
     pub port: u16,
     pub kind: Kind,
-    /// Program that owns the port.
+    /// Program that owns the port, and which one it is among the known ones.
     pub process: Option<String>,
+    pub program: Option<programs::Id>,
     pub version: Option<String>,
     /// Milliseconds of the first answer.
     pub latency: Option<f64>,
@@ -59,6 +73,10 @@ pub struct Endpoint {
     pub loaded: Vec<Loaded>,
     pub models: Vec<String>,
     pub chats: bool,
+    /// Work going on and waiting, in the programs that have a queue.
+    pub queue: Option<[usize; 2]>,
+    /// `ai.freeMemory` has something to ask of it.
+    pub frees: bool,
 }
 
 /// All the ports worth looking at.
@@ -129,6 +147,9 @@ fn identify(port: u16) -> Endpoint {
         loaded: vec![],
         models: vec![],
         chats: kind.chats(),
+        program: None,
+        queue: None,
+        frees: false,
     };
     if let Some(v) = ask(port, "/api/extra/version").filter(|v| v["result"] == "KoboldCpp") {
         let model = ask(port, "/api/v1/model").and_then(|m| text(&m["result"]));
@@ -137,6 +158,24 @@ fn identify(port: u16) -> Endpoint {
             loaded: model.iter().map(|m| Loaded { name: m.clone(), ..Default::default() }).collect(),
             models: model.into_iter().collect(),
             ..e(Kind::Koboldcpp)
+        };
+    }
+    // It also answers as Ollama.
+    if let Some(v) = ask(port, "/v1/health").filter(|v| v["all_models_loaded"].is_array()) {
+        let loaded = v["all_models_loaded"].as_array().map(Vec::as_slice).unwrap_or_default();
+        return Endpoint {
+            version: text(&v["version"]),
+            loaded: loaded
+                .iter()
+                .map(|m| Loaded {
+                    name: text(&m["model_name"]).unwrap_or_default(),
+                    size: m["memory_used_bytes"].as_f64(),
+                    vram: None,
+                    context: m["max_context_window"].as_u64(),
+                })
+                .collect(),
+            models: names(&ask(port, "/v1/models").unwrap_or_default(), "data", "id"),
+            ..e(Kind::Lemonade)
         };
     }
     if let Some(ps) = ask(port, "/api/ps").filter(|v| v["models"].is_array()) {
@@ -179,7 +218,25 @@ fn identify(port: u16) -> Endpoint {
         };
     }
     if let Some(v) = ask(port, "/system_stats").filter(|v| !v["system"].is_null()) {
-        return Endpoint { version: text(&v["system"]["comfyui_version"]), ..e(Kind::Comfyui) };
+        let queue = ask(port, "/queue")
+            .and_then(|q| Some([q["queue_running"].as_array()?.len(), q["queue_pending"].as_array()?.len()]));
+        return Endpoint { version: text(&v["system"]["comfyui_version"]), queue, ..e(Kind::Comfyui) };
+    }
+    if let Some(v) = ask(port, "/v1/internal/model/info").filter(|v| v["model_name"].is_string()) {
+        // Without a model, it says the word "None".
+        let name = text(&v["model_name"]).filter(|n| n != "None");
+        return Endpoint {
+            loaded: name.map(|name| Loaded { name, ..Default::default() }).into_iter().collect(),
+            models: names(&ask(port, "/v1/models").unwrap_or_default(), "data", "id"),
+            ..e(Kind::Textgen)
+        };
+    }
+    if let Some(v) = ask(port, "/api/v1/app/version").filter(|v| v["version"].is_string()) {
+        return Endpoint { version: text(&v["version"]), ..e(Kind::Invokeai) };
+    }
+    if let Some(v) = ask(port, "/version").filter(|v| v["agent"].as_str().is_some_and(|a| a.starts_with("SillyTavern")))
+    {
+        return Endpoint { version: text(&v["pkgVersion"]), ..e(Kind::Sillytavern) };
     }
     if let Some(v) = ask(port, "/api/v0/models").filter(|v| v["data"].is_array()) {
         let items = v["data"].as_array().cloned().unwrap_or_default();
@@ -217,6 +274,46 @@ pub fn loaded(port: u16, model: &str) -> Option<Loaded> {
     e.loaded.into_iter().nth(i)
 }
 
+/// What to ask so that a program takes its models out of the memory and stays open. Empty = it has no way, or nothing to free.
+fn letting_go(kind: Kind, loaded: &[Loaded]) -> Vec<(&'static str, String)> {
+    let each = |path: &'static str, body: &dyn Fn(&str) -> Value| -> Vec<(&'static str, String)> {
+        loaded.iter().map(|l| (path, body(&l.name).to_string())).collect()
+    };
+    let once = |path: &'static str, body: Value| match loaded {
+        [] => vec![],
+        _ => vec![(path, body.to_string())],
+    };
+    match kind {
+        Kind::Ollama => each("/api/generate", &|m| json!({ "model": m, "keep_alive": 0 })),
+        Kind::Lmstudio => each("/api/v1/models/unload", &|m| json!({ "instance_id": m })),
+        // It doesn't say what it has in the memory.
+        Kind::Comfyui => vec![("/free", json!({ "unload_models": true, "free_memory": true }).to_string())],
+        Kind::Textgen => once("/v1/internal/model/unload", json!({})),
+        Kind::Lemonade => once("/v1/unload", json!({})),
+        Kind::Webui => once("/sdapi/v1/unload-checkpoint", json!({})),
+        _ => vec![],
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Port {
+    port: u16,
+}
+
+/// Frees the memory that an AI program holds, without closing it. The next question opens the model again.
+pub fn free(_: &Arc<Ctx>, a: Port) -> Res<()> {
+    let e = identify(a.port);
+    for (path, body) in letting_go(e.kind, &e.loaded) {
+        let answer = local::Call::post(a.port, path, &body, Duration::from_secs(30)).send()?;
+        if answer.status != 200 {
+            return Err(ApiError::new(msg::local_refused(answer.status)));
+        }
+        // Closing the connection before the end could cancel it.
+        answer.text()?;
+    }
+    Ok(())
+}
+
 /// Time of a complete question and answer, in milliseconds.
 fn latency(port: u16, kind: Kind) -> Option<f64> {
     let path = match kind {
@@ -247,8 +344,12 @@ pub fn endpoints(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Endpoint>> {
             .map(|(port, pid)| {
                 s.spawn(move || {
                     let mut e = identify(port);
+                    e.frees = !letting_go(e.kind, &e.loaded).is_empty();
                     e.latency = latency(port, e.kind);
-                    e.process = win::process_path(pid).and_then(|p| Some(p.rsplit('\\').next()?.to_string()));
+                    let path = win::process_path(pid).unwrap_or_default();
+                    let name = path.rsplit('\\').next().unwrap_or_default();
+                    e.program = by_kind(e.kind).or_else(|| Some(programs::of_process(name, &path)?.id));
+                    e.process = (!name.is_empty()).then(|| name.to_string());
                     e
                 })
             })
@@ -256,6 +357,25 @@ pub fn endpoints(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Endpoint>> {
         asked.into_iter().filter_map(|t| t.join().ok()).collect()
     });
     Ok(found)
+}
+
+/// What the server says about itself is worth more than the name of its process, which may be only "node.exe".
+fn by_kind(kind: Kind) -> Option<programs::Id> {
+    use programs::Id;
+    Some(match kind {
+        Kind::Ollama => Id::Ollama,
+        Kind::Lmstudio => Id::Lmstudio,
+        Kind::Llama => Id::Llama,
+        Kind::Koboldcpp => Id::Koboldcpp,
+        Kind::Comfyui => Id::Comfyui,
+        Kind::Openwebui => Id::Openwebui,
+        Kind::Textgen => Id::Textgen,
+        Kind::Lemonade => Id::Lemonade,
+        Kind::Invokeai => Id::Invokeai,
+        Kind::Sillytavern => Id::Sillytavern,
+        // SD.Next answers in the same way.
+        Kind::Webui | Kind::Openai | Kind::Other => return None,
+    })
 }
 
 // ---------------------------------------------------------------- exposure
@@ -296,8 +416,9 @@ fn advice(id: programs::Id) -> Key {
         Ollama => Key::ai_close_ollama,
         Lmstudio => Key::ai_close_lmstudio,
         Llama => Key::ai_close_llama,
-        Comfyui | Webui => Key::ai_close_listen,
-        Jan | Gpt4all | Koboldcpp | Openwebui => Key::ai_close_host,
+        Comfyui | Webui | Textgen | Fooocus | Sdnext | Sillytavern => Key::ai_close_listen,
+        Jan | Gpt4all | Koboldcpp | Openwebui | Anythingllm | Lemonade | Invokeai | Swarmui | Stabilitymatrix
+        | Pinokio | Msty => Key::ai_close_host,
     }
 }
 
@@ -345,6 +466,10 @@ pub fn title(kind: Kind) -> Text {
         Kind::Comfyui => Text::plain("ComfyUI"),
         Kind::Webui => Text::plain("Stable Diffusion WebUI"),
         Kind::Openwebui => Text::plain("Open WebUI"),
+        Kind::Textgen => Text::plain("TextGen"),
+        Kind::Lemonade => Text::plain("Lemonade"),
+        Kind::Invokeai => Text::plain("InvokeAI"),
+        Kind::Sillytavern => Text::plain("SillyTavern"),
         Kind::Openai => msg::ai_kind_openai(),
         Kind::Other => msg::ai_kind_other(),
     }
@@ -448,6 +573,74 @@ mod tests {
         ]);
         let e = identify(kobold);
         assert_eq!((e.kind, e.version.as_deref()), (Kind::Koboldcpp, Some("1.98")));
+    }
+
+    #[test]
+    fn recognizes_the_programs_of_the_community() {
+        let textgen = server(&[
+            ("/v1/internal/model/info", r#"{"model_name":"Qwen3-8B-Q4_K_M.gguf","lora_names":[],"loader":"llama.cpp"}"#),
+            ("/v1/models", r#"{"data":[{"id":"Qwen3-8B-Q4_K_M.gguf"},{"id":"other"}]}"#),
+        ]);
+        let e = identify(textgen);
+        assert_eq!((e.kind, e.loaded.len(), e.models.len(), e.chats), (Kind::Textgen, 1, 2, true));
+        // Without a model, it says the word "None".
+        let empty = server(&[("/v1/internal/model/info", r#"{"model_name":"None","lora_names":[],"loader":null}"#)]);
+        assert_eq!((identify(empty).kind, identify(empty).loaded.len()), (Kind::Textgen, 0));
+        let lemonade = server(&[
+            ("/api/ps", r#"{"models":[]}"#),
+            (
+                "/v1/health",
+                r#"{"status":"ok","version":"2026.52.0","all_models_loaded":[{"model_name":"Qwen3-0.6B-GGUF","device":"gpu","memory_used_bytes":5521346560,"max_context_window":40960}]}"#,
+            ),
+            ("/v1/models", r#"{"data":[{"id":"Qwen3-0.6B-GGUF"}]}"#),
+        ]);
+        let e = identify(lemonade);
+        assert_eq!((e.kind, e.version.as_deref(), e.chats), (Kind::Lemonade, Some("2026.52.0"), true));
+        assert_eq!((e.loaded[0].size, e.loaded[0].context), (Some(5521346560.0), Some(40960)));
+        let e = identify(server(&[("/api/v1/app/version", r#"{"version":"6.4.0"}"#)]));
+        assert_eq!((e.kind, e.version.as_deref(), e.chats), (Kind::Invokeai, Some("6.4.0"), false));
+        let e = identify(server(&[("/version", r#"{"agent":"SillyTavern:1.14.0:Cohee#1207","pkgVersion":"1.14.0"}"#)]));
+        assert_eq!((e.kind, e.version.as_deref(), e.healthy), (Kind::Sillytavern, Some("1.14.0"), true));
+    }
+
+    #[test]
+    fn tells_what_comfyui_is_doing() {
+        let comfy = server(&[
+            ("/system_stats", r#"{"system":{"comfyui_version":"0.9.1"}}"#),
+            ("/queue", r#"{"queue_running":[[0,"a"]],"queue_pending":[[1,"b"],[2,"c"]]}"#),
+        ]);
+        assert_eq!(identify(comfy).queue, Some([1, 2]));
+        // An older version without that page: nothing is made up.
+        assert_eq!(identify(server(&[("/system_stats", r#"{"system":{}}"#)])).queue, None);
+    }
+
+    #[test]
+    fn asks_each_program_to_let_go_of_the_memory_in_its_own_way() {
+        let l = |name: &str| Loaded { name: name.into(), ..Default::default() };
+        let on = [l("qwen3:4b"), l("gemma2:9b")];
+        assert_eq!(
+            letting_go(Kind::Ollama, &on),
+            [
+                ("/api/generate", r#"{"keep_alive":0,"model":"qwen3:4b"}"#.to_string()),
+                ("/api/generate", r#"{"keep_alive":0,"model":"gemma2:9b"}"#.to_string()),
+            ]
+        );
+        assert_eq!(letting_go(Kind::Lmstudio, &on[..1]), [(
+            "/api/v1/models/unload",
+            r#"{"instance_id":"qwen3:4b"}"#.to_string()
+        )]);
+        assert_eq!(letting_go(Kind::Comfyui, &[])[0].0, "/free");
+        assert_eq!(letting_go(Kind::Textgen, &on[..1])[0].0, "/v1/internal/model/unload");
+        assert_eq!(letting_go(Kind::Lemonade, &on[..1])[0].0, "/v1/unload");
+        assert_eq!(letting_go(Kind::Webui, &on[..1])[0].0, "/sdapi/v1/unload-checkpoint");
+        // Nothing loaded, nothing to ask. And the others have no such page.
+        assert!(letting_go(Kind::Ollama, &[]).is_empty() && letting_go(Kind::Koboldcpp, &on).is_empty());
+        let ctx = Ctx::new(crate::core::paths::Paths::at(crate::core::paths::temp_dir("ai-free")));
+        let comfy = server(&[("/system_stats", r#"{"system":{"comfyui_version":"1"}}"#), ("/free", "")]);
+        free(&ctx, Port { port: comfy }).unwrap();
+        // It refuses: the person has to know.
+        let old = server(&[("/system_stats", r#"{"system":{"comfyui_version":"1"}}"#)]);
+        assert!(free(&ctx, Port { port: old }).is_err());
     }
 
     #[test]

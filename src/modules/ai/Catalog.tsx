@@ -1,13 +1,12 @@
-import { ChevronDown, ExternalLink } from 'lucide-react'
 import { useState } from 'react'
-import { Badge, Button, Card, cn, Resolve, Segmented, Table, Td, Th, Tr, type BadgeTone } from '@/components/ui'
+import { Card, Resolve, Segmented, Table, Td, Th, Tr, type BadgeTone } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { openExternal } from '@/lib/app'
 import { useApi } from '@/lib/ipc'
 import type { AiFit, AiTask } from '@/types/ai'
 import { linesFor } from './describe'
-import { kilo, speedText } from './format'
-import { AiTerm } from './shared'
+import { kilo } from './format'
+import { AiTerm, FitCell } from './shared'
 
 /** The fit in the words of someone choosing what to download. */
 export const IDEAL: Record<AiFit, { label: PlainKey; tone: BadgeTone }> = {
@@ -16,7 +15,7 @@ export const IDEAL: Record<AiFit, { label: PlainKey; tone: BadgeTone }> = {
   ram: { label: 'ai.cat.cpu', tone: 'neutral' },
   no: { label: 'ai.cat.above', tone: 'crit' },
 }
-const FIRST = 8
+const FIRST = 5
 
 export function Catalog() {
   const { t } = useI18n()
@@ -25,7 +24,7 @@ export function Catalog() {
   const q = useApi('ai.catalog')
   const media = useApi('ai.media', undefined, { enabled: task === 'image' || task === 'audio' })
   return (
-    <Card title={t('ai.cat.title')} subtitle={t('ai.cat.about')}>
+    <Card title={t('ai.cat.title')} info={`${t('ai.cat.about')} ${t('ai.cat.note')}`}>
       <div className="mb-4">
         <Segmented
           className="flex-wrap"
@@ -54,20 +53,17 @@ export function Catalog() {
                       {t('ai.term.context.name')}
                     </Th>
                     <Th className="hidden xl:table-cell">{t('ai.cat.file')}</Th>
-                    <Th right>{t('ai.cat.speed')}</Th>
-                    <Th>{t('ai.quants.runs')}</Th>
+                    <Th>{t('ai.cat.speed')}</Th>
+                    <Th right>{t('ai.cat.pages')}</Th>
                   </tr>
                 </thead>
                 <tbody>
                   {(all ? list : list.slice(0, FIRST)).map((l) => (
                     <Tr key={l.id}>
                       <Td className="w-full max-w-0">
-                        <span className="flex flex-wrap items-baseline gap-x-2">
-                          <span className="font-medium">{l.name}</span>
-                          <span className="text-[12.5px] text-mute">{l.hint}</span>
+                        <span className="block truncate" data-tip={l.about ?? undefined}>
+                          {l.name} <span className="ml-1 text-[13px] text-mute">{l.about ?? l.hint}</span>
                         </span>
-                        {l.about && <span className="block text-[12.5px] leading-[17px] text-mute">{l.about}</span>}
-                        <span className="num mt-0.5 block text-[12.5px] text-mute xl:hidden">{[l.size, l.context && t('ai.pick.context', { n: kilo(l.context) }), l.file].filter(Boolean).join(' · ')}</span>
                       </Td>
                       <Td right className="hidden text-mute xl:table-cell">
                         {l.moe ? <AiTerm k="moe">{l.size}</AiTerm> : l.size}
@@ -76,42 +72,41 @@ export function Catalog() {
                         {l.context ? kilo(l.context) : '—'}
                       </Td>
                       <Td className="num hidden whitespace-nowrap text-mute xl:table-cell">{l.file}</Td>
-                      <Td right>{l.speed ? speedText(l.speed) : '—'}</Td>
-                      <Td className="whitespace-nowrap">
-                        <span className="flex flex-col items-start gap-1.5">
-                          <Badge tone={IDEAL[l.fit].tone}>{t(IDEAL[l.fit].label)}</Badge>
-                          <Pages page={l.page} name={l.name} ollama={task !== 'image' && l.about !== null} />
-                        </span>
+                      <Td>
+                        <FitCell plan={{ fit: l.fit, tokens: l.speed }} />
+                      </Td>
+                      <Td right>
+                        <Pages page={l.page} name={l.name} ollama={task !== 'image' && l.about !== null} />
                       </Td>
                     </Tr>
                   ))}
                 </tbody>
               </Table>
               {list.length > FIRST && (
-                <Button size="sm" variant="ghost" icon={ChevronDown} className={cn('mt-2 self-start', all && '[&>svg]:rotate-180')} aria-expanded={all} onClick={() => setAll(!all)}>
-                  {all ? t('ai.cat.fewer') : t('ai.cat.all', { n: list.length })}
-                </Button>
+                <button type="button" className="mt-3 self-start text-[13px] text-mute hover:text-ink" aria-expanded={all} onClick={() => setAll(!all)}>
+                  {all ? t('ai.common.less') : t('ai.common.all', { n: list.length })}
+                </button>
               )}
             </>
           )
         }}
       </Resolve>
-      <p className="mt-3 text-[12.5px] text-mute">{t('ai.cat.note')}</p>
     </Card>
   )
 }
 
 /** The official pages. Nothing is downloaded from here. */
 export function Pages({ page, name, ollama }: { page: string; name: string; ollama: boolean }) {
+  const link = 'text-[13px] text-mute underline decoration-faint underline-offset-[3px] hover:text-ink'
   return (
-    <span className="inline-flex gap-1.5">
-      <Button size="sm" icon={ExternalLink} onClick={() => void openExternal(`https://huggingface.co/${page}`)}>
+    <span className="inline-flex gap-3 whitespace-nowrap">
+      <button type="button" className={link} onClick={() => void openExternal(`https://huggingface.co/${page}`)}>
         Hugging Face
-      </Button>
+      </button>
       {ollama && (
-        <Button size="sm" variant="ghost" onClick={() => void openExternal(`https://ollama.com/search?q=${encodeURIComponent(name)}`)}>
+        <button type="button" className={link} onClick={() => void openExternal(`https://ollama.com/search?q=${encodeURIComponent(name)}`)}>
           Ollama
-        </Button>
+        </button>
       )}
     </span>
   )

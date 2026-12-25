@@ -15,7 +15,7 @@ export function Copies({ s, refresh }: { s: AiScan; refresh: () => Promise<void>
   const { t } = useI18n()
   const nothing = !s.groups.length && !s.leftovers.length
   return (
-    <Card title={t('ai.copies.title')} subtitle={t('ai.copies.about')}>
+    <Card title={t('ai.copies.title')} info={t('ai.copies.about')}>
       {nothing ? (
         <p className="text-[13px] text-mute">{t('ai.copies.none')}</p>
       ) : (

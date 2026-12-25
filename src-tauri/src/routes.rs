@@ -250,6 +250,7 @@ routes! {
     "ai.setMode" => ai::mode::set,
     "ai.ports" => ai::ports::audit,
     "ai.endpoints" => ai::ports::endpoints,
+    "ai.freeMemory" => ai::ports::free,
     "ai.share" => ai::share::status,
     "ai.setShare" => ai::share::set,
     "ai.allowShare" => ai::share::allow,

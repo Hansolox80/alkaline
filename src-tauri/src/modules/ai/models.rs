@@ -39,6 +39,12 @@ pub enum Source {
     Llama,
     Comfyui,
     Webui,
+    Textgen,
+    Invokeai,
+    Swarmui,
+    Fooocus,
+    Sdnext,
+    Stabilitymatrix,
     Downloads,
     Custom,
 }
@@ -291,14 +297,24 @@ fn places(ctx: &Ctx) -> Vec<Place> {
     add(Source::Comfyui, under(folders::documents(), r"ComfyUI\models"), DEPTH);
     add(Source::Comfyui, under(folders::local(), r"Comfy-Desktop\ComfyUI-Shared\models"), DEPTH);
     add(Source::Comfyui, under(home, r"ComfyUI-Shared\models"), DEPTH);
+    add(Source::Stabilitymatrix, under(folders::roaming(), r"StabilityMatrix\Models"), DEPTH);
     for p in programs::list(ctx) {
         let source = match p.id {
             Id::Comfyui => Source::Comfyui,
             Id::Webui => Source::Webui,
+            Id::Textgen => Source::Textgen,
+            Id::Invokeai => Source::Invokeai,
+            Id::Swarmui => Source::Swarmui,
+            Id::Fooocus => Source::Fooocus,
+            Id::Sdnext => Source::Sdnext,
+            Id::Stabilitymatrix => Source::Stabilitymatrix,
             _ => continue,
         };
-        for sub in ["models", r"ComfyUI\models", r"webui\models"] {
-            add(source, p.path.as_ref().map(|p| Path::new(p).join(sub)), DEPTH);
+        // The path may be the one of the program, inside the folder.
+        let folder = p.path.map(PathBuf::from).and_then(|p| if p.is_file() { Some(p.parent()?.into()) } else { Some(p) });
+        let subs = ["models", r"ComfyUI\models", r"webui\models", r"user_data\models", r"Fooocus\models", r"Data\Models"];
+        for sub in subs {
+            add(source, folder.as_ref().map(|p: &PathBuf| p.join(sub)), DEPTH);
         }
     }
     add(Source::Downloads, folders::downloads(), 3);

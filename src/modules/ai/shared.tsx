@@ -26,12 +26,12 @@ export function AiTerm({ k, children }: { k: TermId; children?: ReactNode }) {
   )
 }
 
-/** Where a model runs, in the words and colors used by every table. */
-export const FITS: Record<AiFit, { label: PlainKey; tip: PlainKey; tone: BadgeTone; dot: string }> = {
-  gpu: { label: 'ai.fit.gpu', tip: 'ai.fit.gpuTip', tone: 'ok', dot: 'bg-ok-2' },
-  split: { label: 'ai.fit.split', tip: 'ai.fit.splitTip', tone: 'warn', dot: 'bg-warn' },
-  ram: { label: 'ai.fit.ram', tip: 'ai.fit.ramTip', tone: 'neutral', dot: 'bg-fill' },
-  no: { label: 'ai.fit.no', tip: 'ai.fit.noTip', tone: 'crit', dot: 'bg-crit' },
+/** Where a model runs, in the words used by every table. */
+export const FITS: Record<AiFit, { label: PlainKey; short: PlainKey; tip: PlainKey; tone: BadgeTone }> = {
+  gpu: { label: 'ai.fit.gpu', tip: 'ai.fit.gpuTip', short: 'ai.fit.gpuShort', tone: 'neutral' },
+  split: { label: 'ai.fit.split', tip: 'ai.fit.splitTip', short: 'ai.fit.splitShort', tone: 'neutral' },
+  ram: { label: 'ai.fit.ram', tip: 'ai.fit.ramTip', short: 'ai.fit.ramShort', tone: 'neutral' },
+  no: { label: 'ai.fit.no', tip: 'ai.fit.noTip', short: 'ai.fit.no', tone: 'warn' },
 }
 
 export function FitBadge({ fit }: { fit: AiFit }) {
@@ -44,29 +44,16 @@ export function FitBadge({ fit }: { fit: AiFit }) {
   )
 }
 
-/** The same in a table: a dot and the speed. */
+/** The same in a table: the speed and, in a few letters, where. */
 export function FitCell({ plan, tip }: { plan: Pick<AiPlan, 'fit' | 'tokens'>; tip?: string }) {
   const { t } = useI18n()
   const f = FITS[plan.fit]
+  const runs = plan.fit !== 'no'
   return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap" data-tip={[t(f.tip), tip].filter(Boolean).join(' ')} tabIndex={0}>
-      <span className={cn('size-2 shrink-0 rounded-full', f.dot)} aria-hidden />
-      <span className={cn('num', plan.fit === 'no' && 'text-mute')}>{plan.tokens ? speedText(plan.tokens) : t(f.label)}</span>
+    <span className="num whitespace-nowrap" data-tip={[t(f.tip), tip].filter(Boolean).join(' ')} tabIndex={0}>
+      {runs && plan.tokens && `${speedText(plan.tokens)} `}
+      <span className={runs ? 'text-mute' : 'text-faint'}>{t(f.short)}</span>
     </span>
-  )
-}
-
-export function FitLegend() {
-  const { t } = useI18n()
-  return (
-    <div className="flex flex-wrap gap-x-5 gap-y-1 text-[12.5px] text-mute">
-      {(Object.keys(FITS) as AiFit[]).map((f) => (
-        <span key={f} className="inline-flex items-center gap-2" data-tip={t(FITS[f].tip)}>
-          <span className={cn('size-2 rounded-full', FITS[f].dot)} aria-hidden />
-          {t(FITS[f].label)}
-        </span>
-      ))}
-    </div>
   )
 }
 
@@ -138,6 +125,12 @@ const SOURCES: Record<Exclude<AiSource, 'downloads' | 'custom'>, string> = {
   llama: 'llama.cpp',
   comfyui: 'ComfyUI',
   webui: 'Stable Diffusion WebUI',
+  textgen: 'TextGen',
+  invokeai: 'InvokeAI',
+  swarmui: 'SwarmUI',
+  fooocus: 'Fooocus',
+  sdnext: 'SD.Next',
+  stabilitymatrix: 'Stability Matrix',
 }
 
 /** The program that a model belongs to. */

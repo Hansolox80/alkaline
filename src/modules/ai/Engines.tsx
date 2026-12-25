@@ -1,6 +1,6 @@
-import { Check, Copy, Download, ExternalLink, FolderOpen, MessagesSquare, Minus, Play, RefreshCw, RotateCw, Square, Trash2, Trophy, Undo2 } from 'lucide-react'
+import { Check, Copy, Download, ExternalLink, FolderOpen, MessagesSquare, Minus, Play, RefreshCw, RotateCw, Square, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { ask, Badge, Button, Card, cn, IconButton, KV, Meter, Note, NumberInput, Page, Resolve, Segmented, Select, SettingRow, Toggle } from '@/components/ui'
+import { ask, Badge, Button, Card, cn, Fold, Folds, IconButton, KV, Meter, Note, NumberInput, Page, Resolve, Segmented, Select, SettingRow, Toggle } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { openExternal } from '@/lib/app'
 import { copy } from '@/lib/copy'
@@ -9,11 +9,12 @@ import { list, mem, num, size } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { useJob } from '@/lib/job'
 import { go } from '@/lib/nav'
+import { persisted, useStore } from '@/lib/store'
 import { useReading } from '@/lib/telemetry'
 import { toast } from '@/lib/toast'
 import { useVisible } from '@/lib/window'
 import { Progress } from '@/modules/components/ComponentsList'
-import type { AcceleratorId, AiEnv, AiLaunch, AiOptions, AiProgram, AiServer, AiVram } from '@/types/ai'
+import type { AcceleratorId, AiEndpoint, AiEnv, AiLaunch, AiOptions, AiProgram, AiServer, AiVram } from '@/types/ai'
 import type { AiBackend } from '@/types/ipc'
 import { ServerAlerts } from './Alerts'
 import { closing } from './describe'
@@ -25,16 +26,22 @@ export default function EnginesPage() {
   const { t } = useI18n()
   return (
     <Page title={t('ai.eng.title')} subtitle={t('ai.eng.subtitle')}>
+      <Programs />
       <Server />
-      <div className="grid items-start gap-5 xl:grid-cols-2">
-        <Builds />
-        <Accelerators />
-      </div>
-      <Hogs />
-      <div className="grid items-start gap-5 xl:grid-cols-2">
-        <Programs />
-        <Variables />
-      </div>
+      <Folds>
+        <Fold id="builds" title={t('ai.builds.title')} hint={t('ai.builds.hint')}>
+          <Builds />
+        </Fold>
+        <Fold id="hogs" title={t('ai.hogs.title')} hint={t('ai.hogs.hint')}>
+          <Hogs />
+        </Fold>
+        <Fold id="accelerators" title={t('ai.accel.title')} hint={t('ai.accel.hint')}>
+          <Accelerators />
+        </Fold>
+        <Fold id="variables" title={t('ai.env.title')} hint={t('ai.env.hint')}>
+          <Variables />
+        </Fold>
+      </Folds>
     </Page>
   )
 }
@@ -53,12 +60,16 @@ export function PhaseBadge({ phase }: { phase: AiServer['phase'] }) {
 
 const CONTEXTS = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
 
+/** The person who opened the other settings of the server probably wants them there next time. */
+const prefs = persisted('ai-server', { more: false })
+
 function Server() {
   const { t } = useI18n()
   const settings = useAiSettings()
   const q = useApi('ai.server', undefined, { every: 1000 })
   const [busy, setBusy] = useState(false)
   const [log, setLog] = useState(false)
+  const { more } = useStore(prefs)
   const s = q.data
   if (!settings || !s) return <Card title={t('ai.server.title')}>{q.error ? <Note tone="crit">{q.error.message}</Note> : null}</Card>
   const o = settings.server
@@ -74,10 +85,10 @@ function Server() {
   return (
     <Card
       title={t('ai.server.title')}
-      subtitle={t('ai.server.about')}
+      info={t('ai.server.about')}
       action={
         <>
-          <PhaseBadge phase={s.phase} />
+          {s.phase !== 'off' && <PhaseBadge phase={s.phase} />}
           {on ? (
             <>
               {s.stale && (
@@ -97,10 +108,9 @@ function Server() {
         </>
       }
     >
-      <div className="grid gap-x-8 gap-y-4 md:grid-cols-2 xl:grid-cols-4">
-        <Field label={t('ai.calc.model')} className="md:col-span-2">
-          <ModelSelect label={t('ai.calc.model')} value={o.model} onChange={(model) => set({ model, gpuLayers: null, cpuMoe: null })} />
-        </Field>
+      <ModelSelect label={t('ai.calc.model')} value={o.model} onChange={(model) => set({ model, gpuLayers: null, cpuMoe: null })} />
+      {more && (
+      <div className="mt-5 grid gap-x-8 gap-y-4 md:grid-cols-2 xl:grid-cols-3">
         <Field label={<AiTerm k="context" />}>
           <Select label={t('ai.term.context.name')} className="w-full" value={o.context} onChange={(context) => set({ context })} options={[...new Set([...CONTEXTS, o.context])].sort((a, b) => a - b).map((v) => ({ value: v, label: kilo(v) }))} />
         </Field>
@@ -130,20 +140,24 @@ function Server() {
             options={(['f16', 'q8', 'q4'] as const).map((v) => ({ value: v, label: cacheName(v), disabled: v !== 'f16' && !o.flash }))}
           />
         </Field>
-      </div>
-      <div className="mt-4 flex flex-wrap items-center gap-x-8 gap-y-3 border-t border-line-soft pt-4 text-[13px]">
-        <label className="flex items-center gap-3">
-          <AiTerm k="flash" />
+        <Field label={<AiTerm k="flash" />}>
           <Toggle label={t('ai.term.flash.name')} checked={o.flash} onChange={(flash) => set({ flash, ...(!flash && { cache: 'f16' }) })} />
-        </label>
-        <span className="flex items-center gap-3">
-          <span className="text-mute">{t('common.port')}</span>
+        </Field>
+        <Field label={t('common.port')}>
           <NumberInput label={t('ai.server.port')} width="w-24" min={1024} max={65535} value={o.port} onCommit={(port) => set({ port })} />
-        </span>
-        <span className="flex min-w-0 items-center gap-1 text-mute">
-          <span className="num selectable truncate">{url}</span>
-          <IconButton icon={Copy} label={t('ai.server.copyUrl')} onClick={() => void copy(url, t('ai.common.copied'))} />
-        </span>
+        </Field>
+      </div>
+      )}
+      <div className="mt-3 flex min-h-8 flex-wrap items-center gap-x-6 gap-y-2 text-[13px] text-mute">
+        <button type="button" className="hover:text-ink" aria-expanded={more} onClick={() => prefs.set({ more: !more })}>
+          {more ? t('ai.common.lessOptions') : t('ai.common.options')}
+        </button>
+        {on && (
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="num selectable truncate">{url}</span>
+            <IconButton icon={Copy} label={t('ai.server.copyUrl')} onClick={() => void copy(url, t('ai.common.copied'))} />
+          </span>
+        )}
         <span className="ml-auto flex gap-2">
           {s.phase === 'ready' && (
             <Button size="sm" icon={MessagesSquare} onClick={() => go('ai.playground')}>
@@ -301,7 +315,7 @@ function Builds() {
     await job.refresh()
   }
   return (
-    <Card title={t('ai.builds.title')} subtitle={t('ai.builds.about')}>
+    <Card title={t('ai.builds.title')} info={t('ai.builds.about')}>
       <ul className="flex flex-col divide-y divide-line-soft">
         {shown.map((b) => {
           const build = builds.find((x) => x.backend === b)
@@ -315,11 +329,7 @@ function Builds() {
                     <span className="font-medium">{BACKENDS[b]}</span>
                     {build && <span className="num text-[13px] text-mute">{build.tag}</span>}
                     {b === best && <Badge>{t('ai.builds.best')}</Badge>}
-                    {b === fastest && (
-                      <Badge tone="ok" icon={Trophy}>
-                        {t('ai.builds.fastest')}
-                      </Badge>
-                    )}
+                    {b === fastest && <Badge>{t('ai.builds.fastest')}</Badge>}
                   </div>
                   <p className="mt-0.5 text-[13px] text-mute">{t(`ai.builds.${b}`)}</p>
                 </div>
@@ -377,7 +387,7 @@ function Accelerators() {
   const { t } = useI18n()
   const q = useApi('ai.accelerators')
   return (
-    <Card title={t('ai.accel.title')} subtitle={t('ai.accel.about')} action={<IconButton icon={RefreshCw} label={t('ai.common.again')} onClick={() => void q.refresh()} />}>
+    <Card title={t('ai.accel.title')} info={t('ai.accel.about')} action={<IconButton icon={RefreshCw} label={t('ai.common.again')} onClick={() => void q.refresh()} />}>
       <Resolve q={q}>
         {(a) => (
           <>
@@ -396,9 +406,7 @@ function Accelerators() {
             <div className="mt-3 text-[13px] text-mute">{t('ai.accel.cpu')}</div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {a.cpu.map((f) => (
-                <Badge key={f} tone="ok">
-                  {f}
-                </Badge>
+                <Badge key={f}>{f}</Badge>
               ))}
               {a.missing.map((f) => (
                 <Badge key={f} tip={t('ai.accel.missing')}>
@@ -418,7 +426,7 @@ function Hogs() {
   const { t } = useI18n()
   const q = useApi('ai.vram', undefined, { every: 3000 })
   return (
-    <Card title={t('ai.hogs.title')} subtitle={t('ai.hogs.about')}>
+    <Card title={t('ai.hogs.title')} info={t('ai.hogs.about')}>
       <Resolve q={q}>{(v) => <HogList v={v} refresh={q.refresh} />}</Resolve>
     </Card>
   )
@@ -470,41 +478,98 @@ function HogList({ v, refresh }: { v: AiVram; refresh: () => Promise<void> }) {
 
 function Programs() {
   const { t } = useI18n()
-  const q = useApi('ai.programs')
-  const state = (p: AiProgram) => (p.running ? t('ai.apps.running') : p.installed ? t('ai.apps.installed') : t('ai.apps.absent'))
+  const q = useApi('ai.programs', undefined, { every: 15_000 })
+  const servers = useApi('ai.endpoints', undefined, { every: 4000 })
+  const [others, setOthers] = useState(false)
+  const of = (p: AiProgram) => (servers.data ?? []).filter((e) => (e.program ? e.program === p.id : p.ports.some((x) => x.port === e.port)))
   return (
-    <Card title={t('ai.apps.title')} subtitle={t('ai.apps.about')} action={<IconButton icon={RefreshCw} label={t('ai.common.again')} onClick={() => void q.refresh()} />}>
-      <Resolve q={q}>
-        {(all) => (
-          <ul className="flex flex-col">
-            {[...all]
-              .sort((a, b) => Number(b.installed) + Number(b.running) - Number(a.installed) - Number(a.running))
-              .map((p) => (
-                <li key={p.id} className="flex items-center gap-3 border-b border-line-soft py-2 last:border-0">
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-baseline gap-2">
-                      <span className={cn('truncate font-medium', !p.installed && !p.running && 'text-mute')}>{p.name}</span>
-                      {p.version && <span className="num truncate text-[12.5px] text-mute">{p.version}</span>}
-                    </span>
-                    <span className="block truncate text-[12.5px] text-mute">{t(`ai.apps.${p.id}`)}</span>
-                  </span>
-                  {p.ports.map((x) => (
-                    <Badge key={x.port} tone={x.open ? 'warn' : 'neutral'} tip={x.open ? t('ai.apps.open') : t('ai.apps.local')}>
-                      {`:${x.port}`}
-                    </Badge>
+    <Card title={t('ai.apps.title')}>
+      <Resolve q={q} loading={t('ai.apps.looking')}>
+        {(all) => {
+          const rows = all.map((p) => ({ p, on: of(p) }))
+          const here = rows.filter(({ p, on }) => p.installed || p.running || on.length > 0).sort((a, b) => Number(b.p.running) - Number(a.p.running))
+          const rest = rows.filter((r) => !here.includes(r))
+          return (
+            <>
+              {here.length === 0 && <p className="text-[13.5px] text-mute">{t('ai.apps.none')}</p>}
+              <ul>
+                {here.map(({ p, on }) => (
+                  <ProgramRow key={p.id} p={p} on={on} refresh={servers.refresh} />
+                ))}
+              </ul>
+              {rest.length > 0 && (
+                <button type="button" className="mt-3 self-start text-[13px] text-mute hover:text-ink" aria-expanded={others} onClick={() => setOthers(!others)}>
+                  {others ? t('ai.apps.fewer') : t('ai.apps.more', { n: rest.length })}
+                </button>
+              )}
+              {others && (
+                <ul className="mt-2 grid gap-x-10 lg:grid-cols-2">
+                  {rest.map(({ p }) => (
+                    <li key={p.id} className="flex h-11 items-center gap-3 border-b border-line-soft text-[13px]">
+                      <span className="shrink-0">{p.name}</span>
+                      <span className="min-w-0 flex-1 truncate text-mute">{t(`ai.apps.${p.id}`)}</span>
+                      <IconButton icon={ExternalLink} label={t('ai.apps.page')} onClick={() => void openExternal(p.page)} />
+                    </li>
                   ))}
-                  <Badge tone={p.running ? 'ok' : 'neutral'}>{state(p)}</Badge>
-                  {p.path ? (
-                    <IconButton icon={FolderOpen} label={t('ai.common.reveal')} onClick={() => void api('app.reveal', { target: p.path! }).catch(fail)} />
-                  ) : (
-                    <IconButton icon={ExternalLink} label={t('ai.apps.page')} onClick={() => void openExternal(p.page)} />
-                  )}
-                </li>
-              ))}
-          </ul>
-        )}
+                </ul>
+              )}
+            </>
+          )
+        }}
       </Resolve>
     </Card>
+  )
+}
+
+/** One program: what it's doing now, or what it's for. */
+function ProgramRow({ p, on, refresh }: { p: AiProgram; on: AiEndpoint[]; refresh: () => Promise<void> }) {
+  const { t } = useI18n()
+  const [busy, setBusy] = useState(false)
+  const open = p.running || on.length > 0
+  const loaded = on.flatMap((e) => e.loaded)
+  const queue = on.find((e) => e.queue)?.queue
+  const doing = loaded.length ? list(loaded.map((l) => [l.name, l.size && mem(l.size)].filter(Boolean).join(' · '))) : queue && queue[0] + queue[1] > 0 ? t('ai.apps.queue', { now: queue[0], next: queue[1] }) : t('ai.apps.idle')
+  const ports = [...new Set([...p.ports.map((x) => x.port), ...on.map((e) => e.port)])]
+  const exposed = p.ports.some((x) => x.open)
+  const free = async () => {
+    setBusy(true)
+    try {
+      for (const e of on.filter((x) => x.frees)) await api('ai.freeMemory', { port: e.port })
+      toast.ok(t('ai.apps.freed', { name: p.name }))
+    } catch (e) {
+      fail(e)
+    }
+    await refresh()
+    setBusy(false)
+  }
+  return (
+    <li className="flex h-14 items-center gap-4 border-b border-line-soft last:border-0">
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <span className="truncate font-medium">{p.name}</span>
+          <span className="num shrink-0 text-[12.5px] text-faint">{p.version ?? on.find((e) => e.version)?.version}</span>
+        </div>
+        <div className="num truncate text-[13px] text-mute">{open ? doing : t(`ai.apps.${p.id}`)}</div>
+      </div>
+      {on.some((e) => e.frees) && (
+        <Button size="sm" busy={busy} onClick={() => void free()} tip={t('ai.apps.freeTip')}>
+          {t('ai.apps.free')}
+        </Button>
+      )}
+      <span className="num w-40 shrink-0 truncate text-right text-[13px]">
+        {open ? t('ai.apps.running') : <span className="text-mute">{t('ai.apps.closed')}</span>}
+        {ports.length > 0 && (
+          <span className={exposed ? 'text-warn' : 'text-mute'} data-tip={exposed ? t('ai.apps.open') : t('ai.apps.local')} tabIndex={0}>
+            {` · ${ports.map((x) => `:${x}`).join(' ')}`}
+          </span>
+        )}
+      </span>
+      {p.path ? (
+        <IconButton icon={FolderOpen} label={t('ai.common.reveal')} onClick={() => void api('app.reveal', { target: p.path! }).catch(fail)} />
+      ) : (
+        <IconButton icon={ExternalLink} label={t('ai.apps.page')} onClick={() => void openExternal(p.page)} />
+      )}
+    </li>
   )
 }
 
@@ -512,7 +577,7 @@ function Variables() {
   const { t } = useI18n()
   const q = useApi('ai.env')
   return (
-    <Card title={t('ai.env.title')} subtitle={t('ai.env.about')}>
+    <Card title={t('ai.env.title')} info={t('ai.env.about')}>
       <Resolve q={q}>
         {(e) => (
           <>

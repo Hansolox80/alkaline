@@ -16,6 +16,10 @@ export const SERVERS: Record<ServerKind, string> = {
   comfyui: 'ComfyUI',
   webui: 'Stable Diffusion WebUI',
   openwebui: 'Open WebUI',
+  textgen: 'TextGen',
+  lemonade: 'Lemonade',
+  invokeai: 'InvokeAI',
+  sillytavern: 'SillyTavern',
   openai: 'OpenAI API',
   other: '?',
 }

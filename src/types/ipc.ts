@@ -2079,6 +2079,7 @@ export interface Commands {
   }
   'ai.ports': { args: void; res: Ai.AiPorts }
   'ai.endpoints': { args: void; res: Ai.AiEndpoint[] }
+  'ai.freeMemory': { args: { port: number }; res: void }
   'ai.share': { args: void; res: Ai.AiShare }
   'ai.setShare': { args: { on?: boolean; port?: number; renew?: boolean }; res: Ai.AiShare }
   'ai.allowShare': { args: void; res: Ai.AiShare }

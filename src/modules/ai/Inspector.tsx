@@ -19,7 +19,7 @@ import { AiTerm, canChat, fileName, hashed, saveAi, sourceName, useAiSettings } 
 type Published = Commands['ai.official']['res']
 
 /** Programs that only show what is in a folder of their own. */
-const OWN_FOLDER: AiSource[] = ['lmstudio', 'jan', 'gpt4all', 'comfyui', 'webui']
+const OWN_FOLDER: AiSource[] = ['lmstudio', 'jan', 'gpt4all', 'comfyui', 'webui', 'textgen', 'invokeai', 'swarmui', 'fooocus', 'sdnext', 'stabilitymatrix']
 
 /** Everything the header of a model says, and what can be done with the file. */
 export function Inspector({ path, file, onPath, refresh }: { path: string | null; file: AiFile | undefined; onPath: (p: string | null) => void; refresh: () => Promise<void> }) {

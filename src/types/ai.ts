@@ -162,7 +162,27 @@ export interface AiAccelerators {
   drivers: { gpu: string; version: string | null; needs: { name: string; min: string; ok: boolean }[]; newer: string | null }[]
 }
 
-export type ProgramId = 'ollama' | 'lmstudio' | 'llama' | 'jan' | 'gpt4all' | 'koboldcpp' | 'comfyui' | 'webui' | 'openwebui'
+export type ProgramId =
+  | 'ollama'
+  | 'lmstudio'
+  | 'llama'
+  | 'jan'
+  | 'gpt4all'
+  | 'koboldcpp'
+  | 'comfyui'
+  | 'webui'
+  | 'openwebui'
+  | 'textgen'
+  | 'anythingllm'
+  | 'lemonade'
+  | 'invokeai'
+  | 'swarmui'
+  | 'fooocus'
+  | 'sdnext'
+  | 'stabilitymatrix'
+  | 'pinokio'
+  | 'sillytavern'
+  | 'msty'
 
 export interface AiProgram {
   id: ProgramId
@@ -269,6 +289,12 @@ export type AiSource =
   | 'llama'
   | 'comfyui'
   | 'webui'
+  | 'textgen'
+  | 'invokeai'
+  | 'swarmui'
+  | 'fooocus'
+  | 'sdnext'
+  | 'stabilitymatrix'
   | 'downloads'
   | 'custom'
 
@@ -495,7 +521,7 @@ export interface AiMessage {
   content: string
 }
 
-export type ServerKind = 'ollama' | 'lmstudio' | 'llama' | 'koboldcpp' | 'comfyui' | 'webui' | 'openwebui' | 'openai' | 'other'
+export type ServerKind = 'ollama' | 'lmstudio' | 'llama' | 'koboldcpp' | 'comfyui' | 'webui' | 'openwebui' | 'textgen' | 'lemonade' | 'invokeai' | 'sillytavern' | 'openai' | 'other'
 
 export interface AiTarget {
   port: number
@@ -633,6 +659,7 @@ export interface AiEndpoint {
   port: number
   kind: ServerKind
   process: string | null
+  program: ProgramId | null
   version: string | null
   /** Milliseconds. */
   latency: number | null
@@ -641,6 +668,10 @@ export interface AiEndpoint {
   models: string[]
   /** It answers conversations. */
   chats: boolean
+  /** Work going on and waiting, in the programs that have a queue. */
+  queue: [number, number] | null
+  /** `ai.freeMemory` can take its models out of the memory. */
+  frees: boolean
 }
 
 export interface AiShare {

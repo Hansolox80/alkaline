@@ -18,6 +18,17 @@ pub enum Id {
     Comfyui,
     Webui,
     Openwebui,
+    Textgen,
+    Anythingllm,
+    Lemonade,
+    Invokeai,
+    Swarmui,
+    Fooocus,
+    Sdnext,
+    Stabilitymatrix,
+    Pinokio,
+    Sillytavern,
+    Msty,
 }
 
 #[derive(Clone, Copy)]
@@ -44,7 +55,7 @@ pub struct Known {
     pub page: &'static str,
 }
 
-pub static KNOWN: [Known; 9] = [
+pub static KNOWN: [Known; 20] = [
     Known {
         id: Id::Ollama,
         name: "Ollama",
@@ -139,6 +150,119 @@ pub static KNOWN: [Known; 9] = [
         ports: &[8080, 3000],
         page: "https://docs.openwebui.com",
     },
+    Known {
+        id: Id::Textgen,
+        name: "TextGen (oobabooga)",
+        exes: &["textgen.exe"],
+        title: "TextGen",
+        places: &[],
+        folder: Some((&["text-generation-webui", "textgen"], "")),
+        ports: &[7860, 5000],
+        page: "https://github.com/oobabooga/textgen/releases",
+    },
+    Known {
+        id: Id::Anythingllm,
+        name: "AnythingLLM",
+        exes: &["anythingllm.exe"],
+        title: "AnythingLLM",
+        places: &[(Base::Local, r"Programs\AnythingLLM\AnythingLLM.exe")],
+        folder: None,
+        ports: &[3001],
+        page: "https://anythingllm.com/desktop",
+    },
+    Known {
+        id: Id::Lemonade,
+        name: "Lemonade",
+        exes: &["lemonadeserver.exe", "lemonade-server.exe", "lemond.exe"],
+        title: "Lemonade",
+        places: &[
+            (Base::Local, r"lemonade_server\bin\LemonadeServer.exe"),
+            (Base::Local, r"lemonade_server"),
+        ],
+        folder: None,
+        ports: &[13305, 8000],
+        page: "https://lemonade-server.ai",
+    },
+    Known {
+        id: Id::Invokeai,
+        name: "InvokeAI",
+        exes: &["invoke community edition.exe", "invokeai-web.exe"],
+        title: "Invoke Community Edition",
+        places: &[],
+        folder: Some((&["invokeai"], "")),
+        ports: &[9090],
+        page: "https://github.com/invoke-ai/launcher/releases",
+    },
+    Known {
+        id: Id::Swarmui,
+        name: "SwarmUI",
+        exes: &["swarmui.exe"],
+        title: "SwarmUI",
+        places: &[],
+        folder: Some((&["swarmui", "stableswarmui"], "")),
+        ports: &[7801],
+        page: "https://github.com/mcmonkeyprojects/SwarmUI",
+    },
+    Known {
+        id: Id::Fooocus,
+        name: "Fooocus",
+        exes: &[],
+        title: "Fooocus",
+        places: &[],
+        folder: Some((&["fooocus"], "")),
+        ports: &[7865],
+        page: "https://github.com/lllyasviel/Fooocus/releases",
+    },
+    Known {
+        id: Id::Sdnext,
+        name: "SD.Next",
+        exes: &[],
+        title: "SD.Next",
+        places: &[],
+        folder: Some((&["sdnext", "sd.next"], "")),
+        ports: &[7860],
+        page: "https://github.com/vladmandic/sdnext",
+    },
+    Known {
+        id: Id::Stabilitymatrix,
+        name: "Stability Matrix",
+        exes: &["stabilitymatrix.exe"],
+        title: "Stability Matrix",
+        places: &[],
+        folder: Some((&["stabilitymatrix"], "StabilityMatrix.exe")),
+        ports: &[],
+        page: "https://github.com/LykosAI/StabilityMatrix/releases",
+    },
+    Known {
+        id: Id::Pinokio,
+        name: "Pinokio",
+        exes: &["pinokio.exe"],
+        title: "Pinokio",
+        places: &[(Base::Local, r"Programs\Pinokio\Pinokio.exe")],
+        folder: None,
+        ports: &[],
+        page: "https://pinokio.co",
+    },
+    Known {
+        id: Id::Sillytavern,
+        name: "SillyTavern",
+        exes: &[],
+        title: "SillyTavern",
+        places: &[],
+        folder: Some((&["sillytavern"], "")),
+        ports: &[8000],
+        page: "https://github.com/SillyTavern/SillyTavern",
+    },
+    Known {
+        id: Id::Msty,
+        name: "Msty",
+        exes: &["msty.exe", "mstystudio.exe", "msty studio.exe"],
+        title: "Msty",
+        places: &[],
+        folder: None,
+        ports: &[],
+        page: "https://msty.ai",
+    },
 ];
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -217,10 +341,23 @@ fn loose_folders() -> Vec<PathBuf> {
     out
 }
 
+/// Stability Matrix and Pinokio install the others, each one in its own folder inside theirs.
+fn with_launchers(folders: Vec<PathBuf>) -> Vec<PathBuf> {
+    let inside = [r"StabilityMatrix\Data\Packages", r"StabilityMatrix\Packages", r"pinokio\api"];
+    let theirs: Vec<PathBuf> = folders.iter().flat_map(|f| inside.iter().map(|i| f.join(i))).collect();
+    folders.into_iter().chain(theirs).collect()
+}
+
+fn entries(folders: Vec<PathBuf>) -> Vec<PathBuf> {
+    let read = |d: PathBuf| std::fs::read_dir(d).ok().into_iter().flatten().flatten().map(|e| e.path());
+    folders.into_iter().flat_map(read).collect()
+}
+
 /// Entries of the loose folders, read once for all the programs.
 fn loose() -> Vec<PathBuf> {
-    let read = |d: PathBuf| std::fs::read_dir(d).ok().into_iter().flatten().flatten().map(|e| e.path());
-    loose_folders().into_iter().flat_map(read).collect()
+    let mut all = with_launchers(loose_folders());
+    all.extend(base(Base::Roaming).map(|r| r.join(r"StabilityMatrix\Packages")));
+    entries(all)
 }
 
 fn unpacked(k: &Known, all: &[PathBuf]) -> Option<PathBuf> {
@@ -251,22 +388,30 @@ fn llama_elsewhere() -> Option<PathBuf> {
     found.find(|p| p.is_file()).or_else(|| on_path.find(|p| p.is_file()))
 }
 
-/// Does the process belong to the program?
-fn owns(k: &Known, name: &str, path: &str) -> bool {
-    let (n, p) = (name.to_lowercase(), path.to_lowercase());
-    let by_name = k.exes.iter().any(|e| if e.ends_with(".exe") { n == *e } else { n.starts_with(e) });
-    // Python and "chat.exe" say nothing; the folder does.
-    let generic = n.starts_with("python") || n == "chat.exe";
-    let by_folder = match k.id {
-        Id::Gpt4all => p.contains("gpt4all"),
-        _ => k.folder.is_some_and(|(starts, _)| starts.iter().any(|s| p.contains(&format!(r"\{s}")))),
-    };
-    by_name || (generic && by_folder)
+fn owns_name(k: &Known, name: &str) -> bool {
+    let n = name.to_lowercase();
+    k.exes.iter().any(|e| if e.ends_with(".exe") { n == *e } else { n.starts_with(e) })
+}
+
+/// Python and "chat.exe" say nothing; the folder does.
+fn generic(name: &str) -> bool {
+    let n = name.to_lowercase();
+    n.starts_with("python") || n == "chat.exe"
+}
+
+/// Where in the path the folder of the program is. The closest to the process has the largest number.
+fn inside(k: &Known, path: &str) -> Option<usize> {
+    let p = path.to_lowercase();
+    match k.id {
+        Id::Gpt4all => p.find("gpt4all"),
+        _ => k.folder?.0.iter().filter_map(|s| p.rfind(&format!(r"\{s}"))).max(),
+    }
 }
 
 /// The program that a process belongs to.
 pub fn of_process(name: &str, path: &str) -> Option<&'static Known> {
-    KNOWN.iter().find(|k| owns(k, name, path))
+    let by_folder = || KNOWN.iter().filter_map(|k| Some((inside(k, path)?, k))).max_by_key(|x| x.0).map(|x| x.1);
+    KNOWN.iter().find(|k| owns_name(k, name)).or_else(|| generic(name).then(by_folder)?)
 }
 
 pub fn list(ctx: &Ctx) -> Vec<Program> {
@@ -274,19 +419,18 @@ pub fn list(ctx: &Ctx) -> Vec<Program> {
     let loose = loose();
     let listening = ip::listeners();
     // The path is only read for the names that need it.
-    let processes: Vec<(u32, String, String)> = win::processes()
+    let processes: Vec<(u32, String, Id)> = win::processes()
         .into_iter()
-        .map(|p| {
-            let n = p.name.to_lowercase();
-            let known = KNOWN.iter().any(|k| owns(k, &p.name, ""));
-            let path =
-                if known || n.starts_with("python") || n == "chat.exe" { win::process_path(p.pid) } else { None };
-            (p.pid, p.name, path.unwrap_or_default())
+        .filter(|p| generic(&p.name) || KNOWN.iter().any(|k| owns_name(k, &p.name)))
+        .filter_map(|p| {
+            let path = win::process_path(p.pid).unwrap_or_default();
+            let id = of_process(&p.name, &path)?.id;
+            Some((p.pid, path, id))
         })
         .collect();
     let ours = runtime::builds(&ctx.paths);
     let of = |k: &Known| {
-        let mine: Vec<&(u32, String, String)> = processes.iter().filter(|(_, n, p)| owns(k, n, p)).collect();
+        let mine: Vec<&(u32, String, Id)> = processes.iter().filter(|p| p.2 == k.id).collect();
         let row = table.iter().find(|i| i.title.to_lowercase().starts_with(&k.title.to_lowercase()));
         let place = k.places.iter().find_map(|(b, p)| base(*b).map(|x| x.join(p)).filter(|p| p.exists()));
         let folder = || row.and_then(|r| r.folder.clone()).map(PathBuf::from).filter(|p| p.is_dir());
@@ -297,7 +441,7 @@ pub fn list(ctx: &Ctx) -> Vec<Program> {
             .or_else(built)
             .or_else(elsewhere)
             .or_else(|| unpacked(k, &loose))
-            .or_else(|| mine.iter().find(|p| !p.2.is_empty()).map(|p| PathBuf::from(&p.2)));
+            .or_else(|| mine.iter().find(|p| !p.1.is_empty()).map(|p| PathBuf::from(&p.1)));
         let version = row.and_then(|r| r.version.clone()).or_else(|| {
             if let (Some(b), Some(p)) = (ours.first(), &path) {
                 if p.starts_with(&b.dir) {
@@ -352,6 +496,20 @@ mod tests {
         assert_eq!(of("chat.exe", r"C:\Program Files\Other\chat.exe"), None);
         assert_eq!(of("python.exe", r"C:\Python314\python.exe"), None);
         assert_eq!(of("january.exe", ""), None);
+        // The programs of the community, most of them a folder with its own Python.
+        assert_eq!(of("python.exe", r"C:\AI\text-generation-webui\installer_files\env\python.exe"), Some(Id::Textgen));
+        assert_eq!(of("python.exe", r"D:\Fooocus_win64_2-5-0\python_embeded\python.exe"), Some(Id::Fooocus));
+        assert_eq!(of("python.exe", r"D:\SM\Data\Packages\SD.Next\venv\Scripts\python.exe"), Some(Id::Sdnext));
+        assert_eq!(of("invokeai-web.exe", r"C:\Users\x\invokeai\.venv\Scripts\invokeai-web.exe"), Some(Id::Invokeai));
+        assert_eq!(of("SwarmUI.exe", ""), Some(Id::Swarmui));
+        assert_eq!(of("AnythingLLM.exe", ""), Some(Id::Anythingllm));
+        assert_eq!(of("LemonadeServer.exe", ""), Some(Id::Lemonade));
+        assert_eq!(of("StabilityMatrix.exe", ""), Some(Id::Stabilitymatrix));
+        // The closest folder is the one that counts, and not the launcher around it.
+        assert_eq!(
+            of("python.exe", r"D:\StabilityMatrix\Data\Packages\ComfyUI\venv\Scripts\python.exe"),
+            Some(Id::Comfyui)
+        );
     }
 
     #[test]
@@ -370,6 +528,17 @@ mod tests {
         std::fs::write(dir.join("llama.cpp").join("llama-server.exe"), b"").unwrap();
         assert_eq!(unpacked(known(Id::Llama), &all), Some(dir.join("llama.cpp").join("llama-server.exe")));
         assert_eq!(unpacked(known(Id::Ollama), &all), None);
+    }
+
+    #[test]
+    fn finds_what_stability_matrix_and_pinokio_installed() {
+        let dir = temp_dir("ai-programs-launchers");
+        for d in [r"StabilityMatrix\Data\Packages\ComfyUI", r"pinokio\api\fooocus.git"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        let all = entries(with_launchers(vec![dir.clone()]));
+        assert_eq!(unpacked(known(Id::Comfyui), &all), Some(dir.join(r"StabilityMatrix\Data\Packages\ComfyUI")));
+        assert_eq!(unpacked(known(Id::Fooocus), &all), Some(dir.join(r"pinokio\api\fooocus.git")));
     }
 
     #[test]
