@@ -85,6 +85,8 @@ The seventh area is for language models that run on your own PC, with nothing se
   settings and opens a server that any program can use.
 - **Measuring**: tokens per second, time to the first word, tokens per watt, long conversations and sustained load.
 
+<img src="docs/local-ai.png" width="100%" alt="The Readiness screen of Local AI: a score for the PC and the estimated speed of popular models">
+
 ### Optional components
 
 Some features need a driver or a program from somebody else. **Settings > Components & Drivers** installs them one by one or all at

@@ -76,10 +76,33 @@ Known limits of the environment: no AMD hardware, no PawnIO driver and no RGB co
   follows the tests of the PC. Reading the file at once opens a model in 40 to 55% less time.
 - A minimized window kept receiving the readings, because WebView2 says that its page is still visible until the app says otherwise.
 - With the PC dedicated to AI, the Fans screen said that the profile of a game had chosen the curve.
+- Counting the Recycle Bin could close the whole app (0xc0000005): the shell was called on a thread without COM of its own, and lost what it
+  was using when another thread closed COM. The new test crashed 10 of 10 times without the correction and passed 10 of 10 with it.
+- A long AI test that the heat had ended was called good. Now it says that it stopped at the temperature limit.
+- One benchmark could make a right estimate of the opening time worse, because its first opening waits for the drive.
 
 **Speed and memory**
 
-SPEED_TABLE
+All of it on the Alienware, without Administrator. "Before" is 1.0.0 where the journal of that version has the number. The other
+numbers come from 1.0.1, which reads and draws like 1.0.0, measured on the same day and in the same way as 1.1.
+
+| | Before | 1.1.0-beta.1 | Goal |
+|---|---|---|---|
+| Open window at rest, alkaline and WebView2 | 77 MB, 0.2% of the CPU (1.0.0); 77.9 MB, 0.213% (1.0.1) | 76.0 and 77.1 MB, 0.138 and 0.143% | 80 to 95 MB, 0.2% |
+| Minimized window | 32.0 and 53.7 MB, 0.247 and 0.257% (1.0.1) | 6.6 and 6.7 MB, 0.036% | none |
+| Tray | 6 MB, 0.05% (1.0.0); 4.1 and 4.3 MB, 0.058 and 0.053% (1.0.1) | 2.6 MB, 0.023% | 6 MB, 0.05% |
+| Tray after a tour of every screen | not measured apart | 5.4 MB | 6 MB |
+| After three laps around the screens | 110 MB, 48 screens (1.0.0) | 117.4 MB, 56 screens | none |
+| One whole reading of the sensors | 9.5 and 9.9 ms, 57 requests to Windows and drivers (1.0.1) | 2.7 to 6.2 ms, 16 to 18 requests | none |
+| Speed read from the video memory | 70 to 140 GB/s, copying | 326.65 GB/s, reading with a shader | none |
+| Opening a 2.5 GB model whole on the card, with the way of reading of llama.cpp and with the one of alkaline | 4.91 s | 2.24 s | none |
+
+- The PC was in use during the last round, with 14 to 24% of the CPU taken by other programs. Each number is one run of 60 s. A run of 1.0.1
+  with the window behind another one was left out of the first row.
+- The memory of the open window is the same as before: the gain is in the CPU and in the minimized window.
+- The window is drawn without the GPU (`--disable-gpu`), as in 1.0. Its use at rest was not measured apart.
+- JavaScript memory: 7.2, 7.8 and 8.6 MB in three laps on the PC, too few to tell. In 20 laps in Chrome it stays between 9.86 and 9.90 MB
+  (1.0.1: 7.97 to 8.04 MB, with eight screens fewer). Handles after each lap: 643, 646 and 640. Graphics objects: 19 all the time.
 
 **Where it comes from**
 - The backend sends the window only what changed, never faster than the chosen pace, instead of answering a request every second. Only the
@@ -90,7 +113,15 @@ SPEED_TABLE
 - Charts stop while the window is hidden, and are drawn every 5 s while it is behind another one. They don't stop there on purpose: a second
   monitor during a game is one of the uses of alkaline.
 
-VALIDATED
+**Validated on the Alienware, without Administrator**
+- 687 backend tests and 170 interface tests, with the settings of Windows compared before and after: the only difference was a service that the
+  owner turned on. The rounds were made on the way (last one: ed1ecd8). The commits after it change the verdict of the long AI test, the
+  estimate of the opening time and one badge, and were only tested in the build container.
+- Real models, qwen3:4b and gemma2:9b: video memory predicted 3.30 and 5.51 GB, measured 3.08 and 5.44; speed predicted 67 to 108 and 13 to 21
+  tokens per second, measured 91.0 and 19.6. Opening predicted 2.24 s and measured 2.19 s for the first one. For the second one, which
+  doesn't fit on the card, 5.80 s predicted and 8.3 s real until a benchmark is made.
+- Update from the published 1.0.0 to 1.1, back to 1.0.0, to 1.1 again and removal, in Wine: settings, history, snapshots, profiles and the
+  startup entry stay; the removal takes the program, the AI engine and the shortcuts, and leaves the data.
 
 ## 1.0.1 — Lithium
 
@@ -327,5 +358,7 @@ Not checked yet on the PC with the Gigabyte motherboard.
 ## Not validated on hardware yet
 
 - The PawnIO driver (temperature of each core and RAM timings).
+- Of 1.1: the installer and everything that needs Administrator (component installation, "Always start as Administrator", fans and limits with
+  the AI modes), and the dashboard and the AI chat on a real phone.
 - AMD cards, iCUE and Chroma with hardware, an external display on a serial port and the installation of WebView2 on a Windows 10 without it.
 - Without a digital signature, SmartScreen warns on the first run.
