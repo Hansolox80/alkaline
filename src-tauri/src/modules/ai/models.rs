@@ -311,8 +311,10 @@ fn places(ctx: &Ctx) -> Vec<Place> {
             _ => continue,
         };
         // The path may be the one of the program, inside the folder.
-        let folder = p.path.map(PathBuf::from).and_then(|p| if p.is_file() { Some(p.parent()?.into()) } else { Some(p) });
-        let subs = ["models", r"ComfyUI\models", r"webui\models", r"user_data\models", r"Fooocus\models", r"Data\Models"];
+        let folder =
+            p.path.map(PathBuf::from).and_then(|p| if p.is_file() { Some(p.parent()?.into()) } else { Some(p) });
+        let subs =
+            ["models", r"ComfyUI\models", r"webui\models", r"user_data\models", r"Fooocus\models", r"Data\Models"];
         for sub in subs {
             add(source, folder.as_ref().map(|p: &PathBuf| p.join(sub)), DEPTH);
         }

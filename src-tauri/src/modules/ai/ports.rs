@@ -578,7 +578,10 @@ mod tests {
     #[test]
     fn recognizes_the_programs_of_the_community() {
         let textgen = server(&[
-            ("/v1/internal/model/info", r#"{"model_name":"Qwen3-8B-Q4_K_M.gguf","lora_names":[],"loader":"llama.cpp"}"#),
+            (
+                "/v1/internal/model/info",
+                r#"{"model_name":"Qwen3-8B-Q4_K_M.gguf","lora_names":[],"loader":"llama.cpp"}"#,
+            ),
             ("/v1/models", r#"{"data":[{"id":"Qwen3-8B-Q4_K_M.gguf"},{"id":"other"}]}"#),
         ]);
         let e = identify(textgen);
@@ -625,10 +628,10 @@ mod tests {
                 ("/api/generate", r#"{"keep_alive":0,"model":"gemma2:9b"}"#.to_string()),
             ]
         );
-        assert_eq!(letting_go(Kind::Lmstudio, &on[..1]), [(
-            "/api/v1/models/unload",
-            r#"{"instance_id":"qwen3:4b"}"#.to_string()
-        )]);
+        assert_eq!(
+            letting_go(Kind::Lmstudio, &on[..1]),
+            [("/api/v1/models/unload", r#"{"instance_id":"qwen3:4b"}"#.to_string())]
+        );
         assert_eq!(letting_go(Kind::Comfyui, &[])[0].0, "/free");
         assert_eq!(letting_go(Kind::Textgen, &on[..1])[0].0, "/v1/internal/model/unload");
         assert_eq!(letting_go(Kind::Lemonade, &on[..1])[0].0, "/v1/unload");

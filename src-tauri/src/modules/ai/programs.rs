@@ -175,10 +175,7 @@ pub static KNOWN: [Known; 20] = [
         name: "Lemonade",
         exes: &["lemonadeserver.exe", "lemonade-server.exe", "lemond.exe"],
         title: "Lemonade",
-        places: &[
-            (Base::Local, r"lemonade_server\bin\LemonadeServer.exe"),
-            (Base::Local, r"lemonade_server"),
-        ],
+        places: &[(Base::Local, r"lemonade_server\bin\LemonadeServer.exe"), (Base::Local, r"lemonade_server")],
         folder: None,
         ports: &[13305, 8000],
         page: "https://lemonade-server.ai",
