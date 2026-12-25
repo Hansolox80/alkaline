@@ -49,6 +49,7 @@ Known limits of the environment: no AMD hardware, no PawnIO driver and no RGB co
 - With readings every 10 s, the sensors were empty part of the time.
 - The memory benchmark copied within the graphics card, which gives less than half of the real speed of its memory. Now a shader reads it.
 - OpenRGB answers with impossible sizes could take gigabytes of memory. Event tracing could be left open when its thread didn't start.
+- The mini-widget dropped across the edge of two monitors came back on the other one after a restart.
 - Two cuts in the smallest window, a click on the tray without an answer after a failure, and test folders left in `%TEMP%`.
 
 **Found while building it, before anybody used it**

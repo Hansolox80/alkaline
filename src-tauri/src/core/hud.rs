@@ -596,8 +596,10 @@ unsafe extern "system" fn free_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         }
         WM_CAPTURECHANGED => {
             if GRAB.take().is_some() {
+                // On the edge of two monitors, the place where it stays isn't the one where it was dropped.
                 let r = bounds(h);
-                act(Act::Moved(r.left, r.top));
+                let (x, y) = fit((r.left, r.top), (r.right - r.left, r.bottom - r.top), &Screen::of(h));
+                act(Act::Moved(x, y));
             }
         }
         WM_LBUTTONDBLCLK => act(Act::Open),
@@ -1012,14 +1014,26 @@ mod tests {
         send(WM_LBUTTONUP, 730, 535);
         assert!(until(20, || MOVED.lock().is_some()));
         assert_eq!(*MOVED.lock(), Some(Act::Moved(720, 520)));
+        let drawn = || {
+            let (seen, wait) = std::sync::mpsc::channel();
+            host::post(move || {
+                let _ = seen.send(());
+            });
+            wait.recv_timeout(Duration::from_secs(20)).expect("the last reading has already been drawn");
+            (bounds(h).left, bounds(h).top)
+        };
         // The old position may still arrive before the new one is saved.
         show("test", spec("3"));
-        let (seen, wait) = std::sync::mpsc::channel();
-        host::post(move || {
-            let _ = seen.send(());
-        });
-        wait.recv_timeout(Duration::from_secs(20)).expect("the reading above has already been drawn");
-        assert_eq!((bounds(h).left, bounds(h).top), (720, 520));
+        assert_eq!(drawn(), (720, 520));
+        // Dropped with a part outside the monitor, it's pulled back inside: that is the place to remember.
+        *MOVED.lock() = None;
+        send(WM_LBUTTONDOWN, 730, 530);
+        send(WM_MOUSEMOVE, -30, 530);
+        send(WM_LBUTTONUP, -30, 530);
+        assert!(until(20, || MOVED.lock().is_some()));
+        let Some(Act::Moved(x, y)) = MOVED.lock().take() else { panic!("it only moved") };
+        show("test", Spec { place: Place::Free { at: Some((x, y)), on_top: true }, ..spec("4") });
+        assert_eq!(drawn(), (x, y));
         hide("test");
         assert!(until(20, || find().is_none()));
     }
