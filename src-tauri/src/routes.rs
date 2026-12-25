@@ -199,6 +199,61 @@ routes! {
     "diskmap.stop" => diskmap::stop,
     "diskmap.view" => diskmap::view,
 
+    "ai.settings" => ai::settings::status,
+    "ai.save" => ai::settings::save,
+    "ai.resetTotals" => ai::settings::reset_totals,
+    "ai.hardware" => ai::hardware::status,
+    "ai.matrix" => ai::calc::sizes,
+    "ai.calc" => ai::calc::status,
+    "ai.upgrade" => ai::calc::upgrade,
+    "ai.measureDrive" => ai::drive::measure,
+    "ai.accelerators" => ai::accel::status,
+    "ai.programs" => ai::programs::status,
+    "ai.server" => ai::server::status,
+    "ai.serverLog" => ai::server::log,
+    "ai.serverStart" => ai::server::start,
+    "ai.serverStop" => ai::server::stop,
+    "ai.env" => ai::env::status,
+    "ai.setEnv" => ai::env::set,
+    "ai.vram" => ai::vram::status,
+    "ai.closeVram" => ai::vram::close,
+    "ai.scan" => ai::models::status,
+    "ai.scanStart" => ai::models::start,
+    "ai.scanStop" => ai::models::stop,
+    "ai.inspect" => ai::files::inspect,
+    "ai.chooseFile" => ai::files::choose,
+    "ai.file" => ai::files::status,
+    "ai.fileStart" => ai::files::start,
+    "ai.fileStop" => ai::files::stop,
+    "ai.deleteFiles" => ai::files::delete,
+    "ai.official" => ai::files::official,
+    "ai.catalog" => ai::catalog::list,
+    "ai.bench" => ai::bench::status,
+    "ai.benchStart" => ai::bench::start,
+    "ai.benchStop" => ai::bench::stop,
+    "ai.runs" => ai::runs::list,
+    "ai.deleteRun" => ai::runs::delete,
+    "ai.ask" => ai::chat::ask,
+    "ai.answer" => ai::chat::answer,
+    "ai.stopAnswer" => ai::chat::stop,
+    "ai.arena" => ai::chat::arena_status,
+    "ai.arenaStart" => ai::chat::arena_start,
+    "ai.arenaStop" => ai::chat::arena_stop,
+    "ai.diagnosis" => ai::diagnose::status,
+    "ai.commands" => ai::commands::status,
+    "ai.tokens" => ai::text::count,
+    "ai.mode" => ai::mode::status,
+    "ai.setMode" => ai::mode::set,
+    "ai.ports" => ai::ports::audit,
+    "ai.endpoints" => ai::ports::endpoints,
+    "ai.share" => ai::share::status,
+    "ai.setShare" => ai::share::set,
+    "ai.allowShare" => ai::share::allow,
+    "ai.savings" => ai::savings::status,
+    "ai.pick" => ai::guides::pick,
+    "ai.trouble" => ai::guides::trouble,
+    "ai.media" => ai::media::status,
+
     "export.report" => export::report,
     "export.save" => export::save,
 }
@@ -268,9 +323,35 @@ mod tests {
     /// Every read command has to answer without a panic on a PC without any sensor (Wine).
     #[test]
     fn reads_answer_without_hardware() {
+        const READS: [&str; 21] = [
+            "ai.settings",
+            "ai.hardware",
+            "ai.matrix",
+            "ai.accelerators",
+            "ai.programs",
+            "ai.server",
+            "ai.env",
+            "ai.vram",
+            "ai.scan",
+            "ai.file",
+            "ai.catalog",
+            "ai.bench",
+            "ai.runs",
+            "ai.arena",
+            "ai.diagnosis",
+            "ai.mode",
+            "ai.ports",
+            "ai.endpoints",
+            "ai.share",
+            "ai.savings",
+            "ai.media",
+        ];
         let ctx = Ctx::new(Paths::at(temp_dir("routes")));
         for cmd in COMMANDS.iter().filter(|c| {
-            [".info", ".list", ".status", ".audit", ".buses", ".providers", ".changes"].iter().any(|s| c.ends_with(s))
+            READS.contains(c)
+                || [".info", ".list", ".status", ".audit", ".buses", ".providers", ".changes"]
+                    .iter()
+                    .any(|s| c.ends_with(s))
         }) {
             let r = dispatch(&ctx, cmd, Value::Null);
             if let Err(e) = r {

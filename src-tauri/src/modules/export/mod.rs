@@ -47,7 +47,7 @@ fn part<T: Serialize>(r: Res<T>) -> Value {
 
 #[derive(Deserialize)]
 pub struct SaveArgs {
-    /// "html", "json", "png", "csv" or "txt"
+    /// "html", "json", "png", "csv", "txt" or "md"
     ext: String,
     name: String,
     /// Text, or base64 when `ext` is "png".
@@ -61,7 +61,7 @@ pub struct Saved {
 }
 
 pub fn save(_: &Arc<Ctx>, a: SaveArgs) -> Res<Saved> {
-    if !["html", "json", "png", "csv", "txt"].contains(&a.ext.as_str()) {
+    if !["html", "json", "png", "csv", "txt", "md"].contains(&a.ext.as_str()) {
         return Err(ApiError::invalid(msg::export_bad_format()));
     }
     let bytes = if a.ext == "png" {

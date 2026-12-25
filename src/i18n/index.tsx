@@ -2,7 +2,7 @@ import { createContext, Fragment, useContext, useMemo, type ReactNode } from 're
 import { createStore, useStore } from '@/lib/store'
 import { unitsStore } from '@/lib/units'
 import { fill, pieces } from './fill'
-import type { Args, Dictionary, Key, Lang, PlainKey } from './types'
+import type { AiDictionary, Args, Dictionary, Key, Lang, PlainKey } from './types'
 
 export type { Key, Lang, PlainKey } from './types'
 
@@ -18,7 +18,28 @@ const FILES: Record<Lang, () => Promise<Dictionary>> = {
   'pt-BR': () => import('./pt-BR').then((m) => m.ptBR),
 }
 
-let dictionary = {} as Dictionary
+/** Texts of a pillar that not everyone opens. They only take up memory after its first screen. */
+const PARTS = {
+  ai: {
+    en: () => import('./ai/en').then((m) => m.aiEn),
+    'pt-BR': () => import('./ai/pt-BR').then((m) => m.aiPtBR),
+  } satisfies Record<Lang, () => Promise<AiDictionary>>,
+}
+type Part = keyof typeof PARTS
+
+type Texts = Partial<Record<Key, string>>
+/** The dictionary of the current language, followed by the parts already opened. */
+let texts: Texts[] = []
+const opened = new Map<Part, Promise<void>>()
+
+/** A missing text shows its key: it's a mistake, but one that doesn't bring the screen down. */
+function message(key: Key): string {
+  for (const d of texts) {
+    const text = d[key]
+    if (text !== undefined) return text
+  }
+  return key
+}
 
 export const langStore = createStore<Lang>('en')
 
@@ -29,22 +50,39 @@ export const isLang = (v: unknown): v is Lang => v === 'en' || v === 'pt-BR'
 
 /** Loads a language and shows it. Only the interface changes here; `setLang` in `lib/app` also tells the backend. */
 export async function loadLang(lang: Lang): Promise<void> {
-  dictionary = await FILES[lang]()
+  const next: Texts[] = [await FILES[lang]()]
+  // A part opened during this loop also enters it.
+  for (const part of opened.keys()) next.push(await PARTS[part][lang]())
+  texts = next
   if (typeof document !== 'undefined') document.documentElement.lang = lang
   langStore.set(lang)
+}
+
+/** Loads the texts of a part before its first screen. */
+export function loadPart(part: Part): Promise<void> {
+  const already = opened.get(part)
+  if (already) return already
+  const lang = langStore.get()
+  const loading = PARTS[part][lang]().then((more) => {
+    // If the language changed in the meantime, `loadLang` brought the part along.
+    if (lang === langStore.get()) texts = [...texts, more]
+  })
+  opened.set(part, loading)
+  loading.catch(() => opened.delete(part))
+  return loading
 }
 
 const count = (n: number) => n.toLocaleString(langStore.get())
 
 /** Text of a message in the current language. Outside components; inside them use `useI18n`, which follows the language. */
 export function t<K extends Key>(key: K, ...[vars]: Args<K, string | number>): string {
-  const text = dictionary[key]
+  const text = message(key)
   return vars ? fill(text, vars, count) : text
 }
 
 /** The same, for messages whose values are elements: `rich('about.license', { license: <a>MIT</a> })`. */
 export function rich<K extends Key>(key: K, ...[vars]: Args<K, ReactNode>): ReactNode {
-  return pieces<ReactNode>(dictionary[key], vars ?? {}, count).map((p, i) => <Fragment key={i}>{typeof p === 'string' ? p : p.value}</Fragment>)
+  return pieces<ReactNode>(message(key), vars ?? {}, count).map((p, i) => <Fragment key={i}>{typeof p === 'string' ? p : p.value}</Fragment>)
 }
 
 /** The options of a fixed list with their labels in the current language. */

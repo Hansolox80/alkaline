@@ -32,6 +32,25 @@ pub mod vram;
 
 use crate::core::providers::gpu::GpuLive;
 use crate::core::telemetry::Snapshot;
+use crate::core::Ctx;
+use std::sync::Arc;
+
+pub fn start(ctx: &Arc<Ctx>) {
+    mode::start(ctx);
+}
+
+/// What ends with the main window. The server stays, because other programs may be using it.
+pub fn stop_tests() {
+    bench::shutdown();
+    chat::shutdown();
+}
+
+pub fn shutdown() {
+    share::stop();
+    server::close();
+    models::shutdown();
+    files::shutdown();
+}
 
 /// The dedicated card that runs the models.
 pub fn card(s: &Snapshot) -> Option<&GpuLive> {

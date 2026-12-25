@@ -44,7 +44,6 @@ fn remember(path: &Path, sha: &str) {
     if let Some((size, time)) = stamp(path) {
         KNOWN.lock().insert(path.into(), (size, time, sha.into()));
     }
-    models::learned(path, sha);
 }
 
 // ---------------------------------------------------------------- inspector
@@ -132,6 +131,9 @@ pub struct Task {
 pub struct Start {
     pub action: Action,
     pub path: PathBuf,
+    /// Other models for the same check, such as the copies of this one.
+    #[serde(default)]
+    pub also: Vec<PathBuf>,
     pub to: Option<PathBuf>,
 }
 
@@ -166,17 +168,22 @@ pub fn start(ctx: &Arc<Ctx>, a: Start) -> Res<Status<Task>> {
         (None, Action::Check) => loose(&a.path)?,
         (None, Action::Move) => return Err(ApiError::invalid(msg::ai_not_in_list())),
     };
-    let target = match a.action {
-        Action::Check => None,
-        Action::Move => Some(plan(&item, a.to.as_deref())?),
+    let (target, also) = match a.action {
+        Action::Check => (None, a.also.iter().map(|p| models::find(p).map_or_else(|| loose(p), Ok)).collect()),
+        Action::Move => (Some(plan(&item, a.to.as_deref())?), Ok(vec![])),
     };
-    let total = item.bytes * if a.action == Action::Move { 2 } else { 1 };
+    let also: Vec<Item> = also?;
+    let total = match target {
+        // Every byte is read once for the copy and once more for the comparison.
+        Some(_) => item.bytes * 2,
+        None => item.bytes + also.iter().map(|i| i.bytes).sum::<u64>(),
+    };
     let first = Task { action: Some(a.action), path: a.path, name: item.name.clone(), total, ..Default::default() };
     let ctx = ctx.clone();
     JOB.start("ai-files", first, move |w| {
         let began = Instant::now();
         let r = match target {
-            None => check(&item, w, began),
+            None => check(std::iter::once(&item).chain(&also), w, began),
             Some(to) => relocate(&ctx, &item, &to, w, began),
         };
         w.update(|t| {
@@ -197,31 +204,42 @@ pub fn stop(_: &Arc<Ctx>, _: ()) -> Res<Status<Task>> {
     Ok(JOB.status())
 }
 
+pub fn shutdown() {
+    JOB.stop_and_wait(Duration::from_secs(10));
+}
+
 fn tick(w: &Worker<Task>, began: Instant, phase: Phase, done: u64) {
     w.update(|t| (t.phase, t.done, t.seconds) = (phase, done, began.elapsed().as_secs_f64()));
 }
 
-fn check(item: &Item, w: &'static Worker<Task>, began: Instant) -> Res<()> {
+fn check<'a>(items: impl Iterator<Item = &'a Item>, w: &'static Worker<Task>, began: Instant) -> Res<()> {
     let mut before = 0;
-    for f in &item.files {
-        // Straight from the drive: the copy in the RAM wouldn't tell if the file there is good.
-        let Some(sha256) = hash_direct(f, |n| {
-            tick(w, began, Phase::Read, before + n);
-            !w.cancelled()
-        })?
-        else {
-            return Ok(());
-        };
-        let bytes = std::fs::metadata(f)?.len();
-        before += bytes;
-        let integrity = match gguf::Gguf::open(f) {
-            Ok(g) => Some(gguf::check(&g)),
-            Err(gguf::Bad::NotGguf) if item.format != Format::Gguf => None,
-            Err(e) => return Err(e.into()),
-        };
-        remember(f, &sha256);
-        let expected = item.sha256.clone().filter(|_| matches!(item.source, Source::Ollama | Source::Huggingface));
-        w.update(|t| t.checked.push(Checked { path: f.clone(), bytes, sha256, integrity, expected }));
+    for item in items {
+        // The name that Ollama and Hugging Face give to a file is its hash. It says nothing about a model in parts.
+        let named = item.files.len() == 1 && matches!(item.source, Source::Ollama | Source::Huggingface);
+        let mut parts = vec![];
+        for f in &item.files {
+            // Straight from the drive: the copy in the RAM wouldn't tell if the file there is good.
+            let Some(sha256) = hash_direct(f, |n| {
+                tick(w, began, Phase::Read, before + n);
+                !w.cancelled()
+            })?
+            else {
+                return Ok(());
+            };
+            let bytes = std::fs::metadata(f)?.len();
+            before += bytes;
+            let integrity = match gguf::Gguf::open(f) {
+                Ok(g) => Some(gguf::check(&g)),
+                Err(gguf::Bad::NotGguf) if item.format != Format::Gguf => None,
+                Err(e) => return Err(e.into()),
+            };
+            remember(f, &sha256);
+            parts.push(sha256.clone());
+            let expected = item.sha256.clone().filter(|_| named);
+            w.update(|t| t.checked.push(Checked { path: f.clone(), bytes, sha256, integrity, expected }));
+        }
+        models::learned(&item.path, &parts.join("+"));
     }
     Ok(())
 }
@@ -590,7 +608,7 @@ mod tests {
         std::fs::write(&good, sample::small()).unwrap();
         let data = sample::small();
         std::fs::write(&cut, &data[..data.len() - 100]).unwrap();
-        start(&ctx, Start { action: Action::Check, path: good.clone(), to: None }).unwrap();
+        start(&ctx, Start { action: Action::Check, path: good.clone(), also: vec![], to: None }).unwrap();
         let t = wait();
         assert!(t.over && t.error.is_none(), "{t:?}");
         let sha = crate::core::signature::sha256(&sample::small()[..], |_| true).unwrap();
@@ -598,11 +616,41 @@ mod tests {
         assert_eq!(known_sha(&good), sha);
         std::fs::write(&good, b"GGUF other").unwrap();
         assert_eq!(known_sha(&good), None);
-        start(&ctx, Start { action: Action::Check, path: cut.clone(), to: None }).unwrap();
+        start(&ctx, Start { action: Action::Check, path: cut.clone(), also: vec![], to: None }).unwrap();
         assert!(matches!(wait().checked[0].integrity, Some(Integrity::Truncated { missing: 1.. })));
         let i = inspect(&ctx, OnePath { path: cut }).unwrap();
         assert!(matches!(i.parts[0].integrity, Integrity::Truncated { .. }) && i.info.arch == "llama");
-        assert!(start(&ctx, Start { action: Action::Check, path: dir.join("missing.gguf"), to: None }).is_err());
+        assert!(start(&ctx, Start { action: Action::Check, path: dir.join("missing.gguf"), also: vec![], to: None })
+            .is_err());
+    }
+
+    #[test]
+    fn reads_every_copy_before_calling_them_equal() {
+        let _one = ALONE.lock();
+        let dir = temp_dir("ai-compare");
+        let ctx = Ctx::new(Paths::at(temp_dir("ai-compare-data")));
+        // Two models of two parts each, with the same content.
+        for folder in ["one", "two"] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            for part in 1..=2u8 {
+                let name = format!("Big-{part:05}-of-00002.safetensors");
+                std::fs::write(dir.join(folder).join(name), vec![part; 700_000]).unwrap();
+            }
+        }
+        found(&dir, Source::Custom);
+        let group = models::status(&ctx, ()).unwrap().data.groups.remove(0);
+        assert!(!group.sure && group.paths.len() == 2, "{group:?}");
+        let [first, second] = [group.paths[0].clone(), group.paths[1].clone()];
+        start(&ctx, Start { action: Action::Check, path: first, also: vec![second], to: None }).unwrap();
+        let t = wait();
+        assert!(t.over && t.error.is_none() && t.done == t.total, "{t:?}");
+        assert_eq!(t.checked.len(), 4);
+        assert!(models::status(&ctx, ()).unwrap().data.groups[0].sure);
+        // A new search still knows it, while the files are the same.
+        found(&dir, Source::Custom);
+        assert!(models::status(&ctx, ()).unwrap().data.groups[0].sure);
+        // The hash of the parts together isn't the official hash of any of them.
+        assert!(t.checked.iter().all(|c| c.expected.is_none()));
     }
 
     #[test]
@@ -614,7 +662,7 @@ mod tests {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, sample::small()).unwrap();
         let go = |path: &Path, to: &Path| {
-            start(&ctx, Start { action: Action::Move, path: path.into(), to: Some(to.into()) })
+            start(&ctx, Start { action: Action::Move, path: path.into(), also: vec![], to: Some(to.into()) })
         };
         sample_store::set(vec![], vec![]);
         assert!(go(&file, &to).is_err(), "not in the list");

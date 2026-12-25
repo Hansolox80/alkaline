@@ -1,5 +1,5 @@
 //! Features. One module doesn't import another, except the aggregators (`overview`, `export`, `snapshots`, `profiles`,
-//! `assistant`).
+//! `assistant`, `ai`).
 
 pub mod activity;
 pub mod ai;
@@ -57,6 +57,7 @@ pub fn start_background(ctx: &Arc<Ctx>) {
     profiles::start(ctx);
     widget::start(ctx);
     remote::start(ctx);
+    ai::start(ctx);
 }
 
 /// Stops heavy loads when the main window closes.
@@ -65,6 +66,7 @@ pub fn stop_tests() {
     stress::shutdown();
     ramtest::shutdown();
     bench::shutdown();
+    ai::stop_tests();
 }
 
 /// The 3D window was closed by the person.
@@ -80,6 +82,7 @@ pub fn shutdown(ctx: &Arc<Ctx>) {
     fans::stop();
     rgb::stop();
     remote::stop();
+    ai::shutdown();
     widget::stop();
     blackbox::stop();
     latency::stop();

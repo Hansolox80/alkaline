@@ -5,6 +5,7 @@
 
 import type { Lang } from '@/i18n'
 import type { Currency, TempUnit } from '@/lib/units'
+import type * as Ai from './ai'
 
 export type SensorValue =
   | { state: 'available'; value: number }
@@ -159,6 +160,8 @@ export interface GpuLive {
   fanRpm: SensorValue
   vramUsed: SensorValue
   vramTotal: SensorValue
+  /** RAM that the card is using as if it were its own. */
+  vramShared: SensorValue
   limits: Limit[]
   limitsKnown: boolean
   idle: boolean
@@ -182,6 +185,18 @@ export interface Fps {
   low01: number | null
 }
 
+/** The local AI server, while it's on. */
+export interface AiLive {
+  model: string
+  active: boolean
+  speed: number | null
+  vram: number | null
+  used: number
+  context: number
+  hot: boolean
+  spilled: boolean
+}
+
 export interface Snapshot {
   ts: number
   cpu: CpuLive
@@ -196,6 +211,7 @@ export interface Snapshot {
   batteryPercent: number | null
   onAc: boolean | null
   fps: Fps | null
+  ai: AiLive | null
 }
 
 export interface Point {
@@ -1936,8 +1952,95 @@ export interface Commands {
   'diskmap.start': { args: { root: string }; res: DiskMapStatus }
   'diskmap.stop': { args: void; res: null }
   'diskmap.view': { args: { dir: number } | void; res: DiskView }
+  'ai.settings': { args: void; res: Ai.AiSettings }
+  'ai.save': {
+    args: Partial<Pick<Ai.AiSettings, 'folders' | 'server' | 'guard' | 'sampling' | 'ports'>> & { prices?: Ai.AiPrices }
+    res: Ai.AiSettings
+  }
+  'ai.resetTotals': { args: void; res: Ai.AiSettings }
+  'ai.hardware': { args: void; res: Ai.AiHardware }
+  'ai.matrix': { args: void; res: Ai.AiRow[] }
+  'ai.calc': {
+    args: { pick: Ai.AiPick; quant: string; context: number; batch: number; cache: Ai.AiCache; flash: boolean }
+    res: Ai.AiAnswer
+  }
+  'ai.upgrade': { args: { gpu?: [string, number] | null; ram?: number | null }; res: Ai.AiUpgrade }
+  'ai.measureDrive': { args: { path?: string | null } | void; res: Ai.AiDrive }
+  'ai.accelerators': { args: void; res: Ai.AiAccelerators }
+  'ai.programs': { args: void; res: Ai.AiProgram[] }
+  'ai.server': { args: void; res: Ai.AiServer }
+  'ai.serverLog': { args: { after: number }; res: { next: number; lines: string[] } }
+  'ai.serverStart': { args: void; res: Ai.AiServer }
+  'ai.serverStop': { args: void; res: Ai.AiServer }
+  'ai.env': { args: void; res: Ai.AiEnv }
+  'ai.setEnv': { args: { name: string; value: string | null }; res: Ai.AiEnv }
+  'ai.vram': { args: void; res: Ai.AiVram }
+  'ai.closeVram': { args: { names: string[] }; res: { closed: string[]; kept: string[] } }
+  'ai.scan': { args: void; res: Ai.AiScan }
+  'ai.scanStart': { args: void; res: Ai.AiScan }
+  'ai.scanStop': { args: void; res: Ai.AiScan }
+  'ai.inspect': { args: { path: string }; res: Ai.AiInspection }
+  'ai.chooseFile': { args: void; res: string | null }
+  'ai.file': { args: void; res: Ai.AiFileTask }
+  /** `also` = other models for the same check. */
+  'ai.fileStart': { args: { action: 'check'; path: string; also?: string[] } | { action: 'move'; path: string; to: string }; res: Ai.AiFileTask }
+  'ai.fileStop': { args: void; res: Ai.AiFileTask }
+  'ai.deleteFiles': { args: { paths: string[]; forever: boolean }; res: Ai.AiDeleted }
+  'ai.official': { args: { path: string; repo: string }; res: { file: string; sha256: string; bytes: number }[] }
+  'ai.catalog': { args: void; res: Ai.AiCard[] }
+  'ai.bench': { args: void; res: Ai.AiBench }
+  'ai.benchStart': {
+    args: {
+      kind: Ai.AiRun['kind']
+      options?: Ai.AiOptions
+      full?: boolean
+      backends?: AiBackend[]
+      largest?: number
+      minutes?: number
+    }
+    res: Ai.AiBench
+  }
+  'ai.benchStop': { args: void; res: Ai.AiBench }
+  'ai.runs': { args: void; res: Ai.AiRun[] }
+  'ai.deleteRun': { args: { id: string }; res: Ai.AiRun[] }
+  'ai.ask': { args: { server: Ai.AiTarget; messages: Ai.AiMessage[]; sampling?: Ai.AiSampling }; res: Ai.AiReply }
+  'ai.answer': { args: { text: number; thinking: number }; res: Ai.AiReply }
+  'ai.stopAnswer': { args: { text: number; thinking: number }; res: Ai.AiReply }
+  'ai.arena': { args: void; res: Ai.AiArena }
+  'ai.arenaStart': {
+    args: { prompt: string; sampling?: Ai.AiSampling; sides: ({ file: string } | { server: Ai.AiTarget })[] }
+    res: Ai.AiArena
+  }
+  'ai.arenaStop': { args: void; res: Ai.AiArena }
+  'ai.diagnosis': {
+    args: { health: boolean; crashes: boolean; temps: boolean; bottleneck: boolean } | void
+    res: { system: string; text: string }
+  }
+  'ai.commands': {
+    args: { options?: Ai.AiOptions } | void
+    res: { launch: Ai.AiLaunch; server: string; cli: string; modelfile: string; ollama: string }
+  }
+  'ai.tokens': {
+    args: { text: string }
+    /** `model` = who counted. `null` = estimated here. */
+    res: { tokens: number; model: string | null; letters: number; words: number; context: number | null }
+  }
+  'ai.mode': { args: void; res: Ai.AiMode }
+  'ai.setMode': {
+    args: { mode: Ai.AiMode['mode']; close?: string[]; reopen?: boolean; power?: boolean; curve?: number | null; level?: EcoLevel }
+    res: Ai.AiMode
+  }
+  'ai.ports': { args: void; res: Ai.AiPorts }
+  'ai.endpoints': { args: void; res: Ai.AiEndpoint[] }
+  'ai.share': { args: void; res: Ai.AiShare }
+  'ai.setShare': { args: { on?: boolean; port?: number; renew?: boolean }; res: Ai.AiShare }
+  'ai.allowShare': { args: void; res: Ai.AiShare }
+  'ai.savings': { args: void; res: Ai.AiSavings }
+  'ai.pick': { args: { task: Ai.AiTask; priority: 'speed' | 'balance' | 'quality' }; res: Ai.AiPicked }
+  'ai.trouble': { args: { problem: 'memory' | 'slow' | 'garbled' | 'stuck' }; res: Ai.AiStep[] }
+  'ai.media': { args: { width: number; height: number; control: boolean; loras: number } | void; res: Ai.AiMedia }
   'export.report': { args: { anonymize: boolean }; res: Report }
-  'export.save': { args: { ext: 'html' | 'json' | 'png' | 'csv' | 'txt'; name: string; data: string }; res: { path: string | null } }
+  'export.save': { args: { ext: 'html' | 'json' | 'png' | 'csv' | 'txt' | 'md'; name: string; data: string }; res: { path: string | null } }
 }
 
 export type Command = keyof Commands

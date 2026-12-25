@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const GB: f64 = 1e9;
+#[cfg(test)]
 const MIB: f64 = 1048576.0;
 /// Part of the bandwidth that programs like llama.cpp use in practice.
 const EFFICIENCY: (f64, f64) = (0.55, 0.85);

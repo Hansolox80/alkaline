@@ -18,6 +18,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
 /// Folders below each place. Hugging Face uses the most: repository, snapshots, revision and the folders of the files.
 const DEPTH: usize = 8;
@@ -116,6 +117,7 @@ pub struct Item {
     /// Repository on Hugging Face, by the folder.
     pub repo: Option<String>,
     /// Known without reading the whole file: Ollama and Hugging Face name the files after it.
+    /// Of a model in parts, the one of each part, joined by "+".
     pub sha256: Option<String>,
 }
 
@@ -636,7 +638,7 @@ fn understand(found: Vec<Raw>, cancel: &AtomicBool) -> Vec<Item> {
                 Err(e) => problem = Some(crate::core::ApiError::from(e).message),
             }
         }
-        let known = || files::known_sha(&first.path);
+        let known = || files.iter().map(|f| files::known_sha(f)).collect::<Option<Vec<_>>>().map(|v| v.join("+"));
         out.push(Item {
             name: title(&first.path, &first.tags),
             source: first.source,
@@ -648,7 +650,7 @@ fn understand(found: Vec<Raw>, cancel: &AtomicBool) -> Vec<Item> {
             missing,
             links,
             repo: first.repo,
-            sha256: first.sha.or_else(known).filter(|_| single),
+            sha256: first.sha.filter(|_| single).or_else(known),
             tags: first.tags,
             files,
             path: first.path,
@@ -751,6 +753,10 @@ pub fn stop(_: &Arc<Ctx>, _: ()) -> Res<Status<Scan>> {
     Ok(JOB.status())
 }
 
+pub fn shutdown() {
+    JOB.stop_and_wait(Duration::from_secs(5));
+}
+
 /// A model of the last scan. Only these can be moved or deleted.
 pub fn find(path: &Path) -> Option<Item> {
     JOB.update(|s| s.items.iter().find(|i| i.path == path).cloned())
@@ -774,10 +780,10 @@ pub fn forget(paths: &[PathBuf]) {
     });
 }
 
-/// Puts a hash just calculated in the list, where it may confirm a repeated copy.
+/// Puts a hash just calculated in the list, where it may confirm a repeated copy. A model in parts has theirs in a row.
 pub fn learned(path: &Path, sha: &str) {
     JOB.update(|s| {
-        if let Some(i) = s.items.iter_mut().find(|i| i.path == path && i.files.len() == 1) {
+        if let Some(i) = s.items.iter_mut().find(|i| i.path == path) {
             i.sha256 = Some(sha.into());
             s.groups = groups(&s.items);
         }

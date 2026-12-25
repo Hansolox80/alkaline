@@ -1,38 +1,45 @@
 import { describe, expect, it } from 'vitest'
-import { loadLang, t } from '.'
+import { loadLang, loadPart, t } from '.'
+import { aiEn } from './ai/en'
+import { aiPtBR } from './ai/pt-BR'
 import { en } from './en'
 import { fill, pieces, slots } from './fill'
 import { ptBR } from './pt-BR'
-import type { Dictionary, Key } from './types'
 
-const english: Dictionary = en
-const portuguese: Dictionary = ptBR
-const keys = Object.keys(english) as Key[]
+type Texts = Readonly<Record<string, string>>
 const plain = (n: number) => String(n)
 
-describe('dictionaries', () => {
+/** The texts of the app, and the ones that only load with the pillar that uses them. */
+const DICTIONARIES: { name: string; english: Texts; portuguese: Texts; least: number }[] = [
+  { name: 'the app', english: en, portuguese: ptBR, least: 2000 },
+  { name: 'Local AI', english: aiEn, portuguese: aiPtBR, least: 200 },
+]
+
+describe.each(DICTIONARIES)('dictionaries of $name', ({ english, portuguese, least }) => {
+  const keys = Object.keys(english)
+  const [inEnglish, inPortuguese] = [(k: string) => english[k] ?? '', (k: string) => portuguese[k] ?? '']
+
   it('have exactly the same keys', () => {
-    expect(keys.length).toBeGreaterThan(2000)
+    expect(keys.length).toBeGreaterThan(least)
     expect(Object.keys(portuguese).sort()).toEqual([...keys].sort())
   })
 
   it('use the same placeholders in both languages', () => {
-    const wrong = keys.filter((k) => slots(english[k]).sort().join() !== slots(portuguese[k]).sort().join())
+    const wrong = keys.filter((k) => slots(inEnglish(k)).sort().join() !== slots(inPortuguese(k)).sort().join())
     expect(wrong).toEqual([])
   })
 
   it('write the unit next to a value in both languages or in neither', () => {
     // Values that already carry their unit would show "95 °C °C".
     const units = (s: string) => (s.match(/\} ?(°[CF]|%|[MG]Hz|[KMG]B|W\b|ms\b|FPS\b)/g) ?? []).map((u) => u.replace(/[} ]/g, '')).sort().join()
-    expect(keys.filter((k) => units(english[k]) !== units(portuguese[k]))).toEqual([])
+    expect(keys.filter((k) => units(inEnglish(k)) !== units(inPortuguese(k)))).toEqual([])
   })
 
   it('have no empty text, double space or broken placeholder', () => {
-    for (const [name, dictionary] of Object.entries({ en: english, 'pt-BR': portuguese })) {
+    for (const [name, text] of Object.entries({ en: inEnglish, 'pt-BR': inPortuguese })) {
       const wrong = keys.filter((k) => {
-        const text = dictionary[k]
-        const left = fill(text, Object.fromEntries(slots(text).map((s) => [s, 1])), plain)
-        return text.trim() === '' || / {2}/.test(text) || /[{}]/.test(left)
+        const left = fill(text(k), Object.fromEntries(slots(text(k)).map((s) => [s, 1])), plain)
+        return text(k).trim() === '' || / {2}/.test(text(k)) || /[{}]/.test(left)
       })
       expect(wrong, name).toEqual([])
     }
@@ -41,16 +48,41 @@ describe('dictionaries', () => {
   it('join other texts the same way in both languages', () => {
     // A message that continues another one, such as " · {size} free", starts with a space.
     const ends = (s: string) => `${s.startsWith(' ')}/${s.endsWith(' ')}`
-    expect(keys.filter((k) => ends(english[k]) !== ends(portuguese[k]))).toEqual([])
+    expect(keys.filter((k) => ends(inEnglish(k)) !== ends(inPortuguese(k)))).toEqual([])
   })
 
   it('write the name of the app in lowercase', () => {
-    for (const dictionary of [english, portuguese]) expect(keys.filter((k) => /Alkaline|ALKALINE/.test(dictionary[k]))).toEqual([])
+    for (const text of [inEnglish, inPortuguese]) expect(keys.filter((k) => /Alkaline|ALKALINE/.test(text(k)))).toEqual([])
   })
 
   it('keep Portuguese out of the English texts', () => {
     // The names of the languages stay in their own language, on purpose.
-    expect(keys.filter((k) => /[ãõáàâéêíóôúç]/i.test(english[k]) && !/Português/.test(english[k]))).toEqual([])
+    expect(keys.filter((k) => /[ãõáàâéêíóôúç]/i.test(inEnglish(k)) && !/Português/.test(inEnglish(k)))).toEqual([])
+  })
+})
+
+describe('texts that load later', () => {
+  const sources = import.meta.glob<string>('../**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true })
+
+  it('are only used by the screens that load them', () => {
+    const keys = new Set(Object.keys(aiEn))
+    const outside = Object.entries(sources).filter(([path]) => !path.startsWith('../modules/ai/') && !path.startsWith('./'))
+    expect(outside.length).toBeGreaterThan(100)
+    const wrong = outside.flatMap(([path, code]) => [...code.matchAll(/['`"](ai\.[A-Za-z0-9.]+)['`"]/g)].filter((m) => keys.has(m[1]!)).map((m) => `${path}: ${m[1]}`))
+    expect(wrong).toEqual([])
+  })
+
+  it('never repeat a key of the app', () => {
+    expect(Object.keys(aiEn).filter((k) => k in en)).toEqual([])
+  })
+
+  it('arrive in the current language and follow it', async () => {
+    await loadLang('pt-BR')
+    await loadPart('ai')
+    expect(t('ai.common.copy')).toBe('Copiar')
+    await loadLang('en')
+    expect(t('ai.common.copy')).toBe('Copy')
+    expect(t('time.yesterday')).toBe('yesterday')
   })
 })
 

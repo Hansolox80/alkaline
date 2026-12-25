@@ -246,7 +246,7 @@ function Action({ state, failed, running, locked, asks, onInstall }: ActionProps
   )
 }
 
-function Progress({ task }: { task: ComponentTask }) {
+export function Progress({ task }: { task: ComponentTask }) {
   const { t } = useI18n()
   const pace = useRef<ReturnType<typeof speed> | null>(null)
   if (task.step === 'downloading') pace.current = pace.current?.done === task.done ? pace.current : speed(pace.current, task.done, performance.now())

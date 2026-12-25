@@ -4,6 +4,7 @@ import {
   AudioLines,
   BatteryCharging,
   BookOpen,
+  BrainCircuit,
   BrushCleaning,
   Bug,
   Cable,
@@ -53,10 +54,15 @@ import {
   Zap,
 } from 'lucide-react'
 import { lazy, type ComponentType } from 'react'
-import type { I18n } from '@/i18n'
+import { loadPart, type I18n } from '@/i18n'
+
+type View = Promise<{ default: ComponentType }>
 
 /** Names, descriptions and search words live in the dictionaries, under `nav.<id>`. */
-const tab = <I extends string>(id: I, icon: LucideIcon, load: () => Promise<{ default: ComponentType }>) => ({ id, icon, view: lazy(load) })
+const tab = <I extends string>(id: I, icon: LucideIcon, load: () => View) => ({ id, icon, view: lazy(load) })
+
+/** The texts of the Local AI pillar arrive with its first screen. */
+const ai = (load: () => View) => () => Promise.all([load(), loadPart('ai')]).then(([view]) => view)
 
 export const PILLARS = [
   {
@@ -141,6 +147,15 @@ export const PILLARS = [
       tab('tools.remote', Smartphone, () => import('./remote/Remote')),
       tab('tools.changes', History, () => import('./app/Changes')),
       tab('tools.settings', Settings, () => import('./app/Settings')),
+    ],
+  },
+  {
+    id: 'ai',
+    icon: BrainCircuit,
+    tabs: [
+      tab('ai.readiness', Gauge, ai(() => import('./ai/Readiness'))),
+      tab('ai.engines', Cpu, ai(() => import('./ai/Engines'))),
+      tab('ai.models', Library, ai(() => import('./ai/Models'))),
     ],
   },
 ] as const

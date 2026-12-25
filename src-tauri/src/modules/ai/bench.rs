@@ -316,7 +316,7 @@ fn energy(rest: &Draw, busy: &Draw, speed: f64) -> Option<Energy> {
 
 /// Opens the model. `None` = canceled.
 fn open(ctx: &Arc<Ctx>, w: Job, o: &Options) -> Res<Option<(Engine, Arc<gguf::Info>, f64)>> {
-    w.update(|s| s.step = Some(msg::ai_step_loading()));
+    w.update(|s| (s.step, s.live) = (Some(msg::ai_step_loading()), None));
     let o = Options { port: engine::free_port()?, ..o.clone() };
     let launch = engine::resolve(ctx, &o)?;
     let info = calc::file_info(&launch.model)?;

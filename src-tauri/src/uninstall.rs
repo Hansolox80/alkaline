@@ -1,7 +1,7 @@
 //! Preparation for removing the app, called by the uninstaller (`installer/alkaline.nsi`).
 //!
-//! What depends on alkaline is always undone: starting with Windows, the firewall rule, game profiles, Eco Mode and the
-//! GPU limit. The settings that the person changed in Windows go back to the original only if they ask for it.
+//! What depends on alkaline is always undone: starting with Windows, the firewall rules, game profiles, Eco Mode, the
+//! mode for AI and the GPU limit. The settings that the person changed in Windows go back to the original only if they ask for it.
 
 use crate::core::config::Config;
 use crate::core::elevation::{is_elevated, run_as_admin};
@@ -23,7 +23,7 @@ const KEEP_DATA: i32 = 1;
 /// The person chose not to remove it.
 const CANCEL: i32 = 2;
 
-const OURS: [&str; 5] = ["autostart", "remote", "profiles", "eco", "tuning"];
+const OURS: [&str; 7] = ["autostart", "remote", "profiles", "eco", "tuning", "ai_mode", "ai_share"];
 
 /// Bringing back phantom devices and stuck COM numbers (`usbcom`) wouldn't help anyone.
 fn undoes(module: &str, restore: bool) -> bool {
