@@ -20,7 +20,7 @@ click something that needs it.
 TO REMOVE IT
 1. In Tools & Optimization > Restore, use "Restore Original State" if you want to undo the changes made to Windows.
 2. If you turned it on, turn off "Open with Windows" in Settings.
-3. Exit from the icon next to the clock and delete the folder. To delete your data as well, delete %APPDATA%\alkaline and
-   %LOCALAPPDATA%\app.alkaline.desktop.
+3. Exit from the icon next to the clock and delete the folder. If you installed the AI engine (llama.cpp), delete
+   %LOCALAPPDATA%\alkaline too. To delete your data as well, delete %APPDATA%\alkaline and %LOCALAPPDATA%\app.alkaline.desktop.
 
 The licenses of the components are in LICENSES.txt.

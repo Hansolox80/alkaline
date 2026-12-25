@@ -324,6 +324,28 @@ mod tests {
         assert!(prove(&f, Proof::sha256(ABC), &mut |_, _| false).is_err());
     }
 
+    /// Downloads each installer from each address and checks its proof. None of them runs.
+    #[test]
+    #[ignore = "uses the internet and needs a real Windows"]
+    fn every_installer_is_the_official_one() {
+        let dir = temp_dir("components-official");
+        let mut wrong = vec![];
+        for (item, setup) in catalog::ITEMS.iter().filter_map(|i| Some((i, i.setup.as_ref()?))) {
+            for (n, source) in setup.sources.iter().enumerate() {
+                let to = dir.join(format!("{n}-{}", setup.file));
+                let r = crate::core::download::file(source.url, &to, 1 << 30, &mut |_, _| true)
+                    .and_then(|_| prove(&to, source.proof.clone(), &mut |_, _| true));
+                let bytes = to.metadata().map_or(0, |m| m.len());
+                println!("{:?} {} | {bytes} bytes | {:?} | {r:?}", item.id, source.url, signature::signer(&to));
+                if r.is_err() {
+                    wrong.push(source.url);
+                }
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     #[test]
     fn removes_only_builds_of_its_own() {
         let ctx = ctx("components-remove");
