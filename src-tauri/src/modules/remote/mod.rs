@@ -4,18 +4,14 @@ mod data;
 mod display;
 mod panel;
 
-use crate::core::ip::{self, Adapter};
+use crate::core::lan::{self, Address};
 use crate::core::rollback::Change;
 use crate::core::serial::{self, Port};
-use crate::core::sys::firewall::{self, Access};
+use crate::core::sys::firewall::Access;
 use crate::core::{ApiError, Ctx, Res};
 use crate::i18n::msg;
-use parking_lot::Mutex;
-use qrcode::{Color, EcLevel, QrCode};
 use serde::{Deserialize, Serialize};
-use std::fmt::Write;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 const MODULE: &str = "remote";
 /// Speeds accepted by common microcontrollers.
@@ -34,47 +30,6 @@ pub fn start(ctx: &Arc<Ctx>) {
 pub fn stop() {
     panel::stop();
     display::stop();
-}
-
-/// Drawing of the QR code: an SVG path with one square per module.
-#[derive(Serialize)]
-struct Qr {
-    size: usize,
-    path: String,
-}
-
-fn qr(text: &str) -> Option<Qr> {
-    let c = QrCode::with_error_correction_level(text, EcLevel::M).ok()?;
-    let size = c.width();
-    let mut path = String::new();
-    for (y, row) in c.to_colors().chunks(size).enumerate() {
-        let mut x = 0;
-        while x < size {
-            let run = row[x..].iter().take_while(|c| **c == Color::Dark).count();
-            if run > 0 {
-                let _ = write!(path, "M{x} {y}h{run}v1h-{run}z");
-            }
-            x += run.max(1);
-        }
-    }
-    Some(Qr { size, path })
-}
-
-#[derive(Serialize)]
-struct Address {
-    /// Name of the connection in Windows, such as "Wi-Fi".
-    name: String,
-    kind: &'static str,
-    url: String,
-    qr: Option<Qr>,
-}
-
-/// The connection used for the internet comes first, then the ones that have a router.
-fn ranked(mut l: Vec<Adapter>, main: Option<u32>) -> Vec<Adapter> {
-    // 169.254.x.x is the address that Windows makes up when the network didn't respond.
-    l.retain(|a| !a.ip.is_link_local());
-    l.sort_by_key(|a| (main != Some(a.index), a.gateway.is_none()));
-    l
 }
 
 #[derive(Serialize)]
@@ -107,35 +62,10 @@ pub struct Status {
     display: Display,
 }
 
-/// Reading the firewall rules takes a few tenths of a second; the result is valid for 5 s.
-fn firewall_now(port: u16, fresh: bool) -> Option<Access> {
-    static LAST: Mutex<Option<(Instant, u16, Option<Access>)>> = Mutex::new(None);
-    let mut g = LAST.lock();
-    if let Some((t, p, a)) = *g {
-        if !fresh && p == port && t.elapsed() < Duration::from_secs(5) {
-            return a;
-        }
-    }
-    let a = std::env::current_exe().ok().and_then(|e| firewall::access(&e.to_string_lossy(), port).ok());
-    *g = Some((Instant::now(), port, a));
-    a
-}
-
 pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     let c = ctx.config();
     let on = panel::port().is_some();
-    let addresses = if on {
-        ranked(ip::adapters(), ip::default_adapter().map(|a| a.index))
-            .into_iter()
-            .map(|a| {
-                // The code goes after the #: the browser doesn't send it in the request or write it to server logs.
-                let url = format!("http://{}:{}/#{}", a.ip, c.remote.port, c.remote.code);
-                Address { name: a.name, kind: a.kind, qr: qr(&url), url }
-            })
-            .collect()
-    } else {
-        vec![]
-    };
+    let addresses = if on { lan::addresses(c.remote.port, &c.remote.code) } else { vec![] };
     Ok(Status {
         phone: Phone {
             on,
@@ -143,7 +73,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
             restore_on_start: c.remote.restore_on_start,
             addresses,
             clients: panel::clients(),
-            firewall: on.then(|| firewall_now(c.remote.port, false)).flatten(),
+            firewall: on.then(|| lan::firewall_now(c.remote.port, false)).flatten(),
         },
         display: Display {
             port: c.serial.port,
@@ -161,18 +91,11 @@ pub struct OnArgs {
     on: bool,
 }
 
-/// 128 bits from Windows' generator. Valid until the person asks for another one.
-fn new_code() -> Res<String> {
-    let mut b = [0u8; 16];
-    crate::core::win::random(&mut b)?;
-    Ok(b.iter().map(|b| format!("{b:02x}")).collect())
-}
-
 pub fn enable(ctx: &Arc<Ctx>, a: OnArgs) -> Res<Status> {
     if a.on {
         let mut c = ctx.config();
         if c.remote.code.is_empty() {
-            let code = new_code()?;
+            let code = lan::new_code()?;
             c = ctx.update_config(|c| c.remote.code = code)?;
         }
         panel::start(ctx, c.remote.port)?;
@@ -213,7 +136,7 @@ pub fn config(ctx: &Arc<Ctx>, a: ConfigArgs) -> Res<Status> {
 
 /// Changes the code: whoever had the old one is disconnected and has to scan the new QR code.
 pub fn renew(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
-    let code = new_code()?;
+    let code = lan::new_code()?;
     ctx.update_config(|c| c.remote.code = code)?;
     status(ctx, ())
 }
@@ -223,7 +146,7 @@ pub fn allow(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     ctx.require_admin(msg::remote_firewall_admin())?;
     let exe = std::env::current_exe()?.to_string_lossy().into_owned();
     ctx.rollback.apply(MODULE, msg::remote_firewall(), Change::firewall(&exe)?)?;
-    firewall_now(ctx.config().remote.port, true);
+    lan::firewall_now(ctx.config().remote.port, true);
     status(ctx, ())
 }
 

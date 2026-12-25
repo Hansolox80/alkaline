@@ -106,6 +106,8 @@ table! {
     bus_width: "nvmlDeviceGetMemoryBusWidth" => fn(Dev, *mut c_uint),
     cores: "nvmlDeviceGetNumGpuCores" => fn(Dev, *mut c_uint),
     vbios: "nvmlDeviceGetVbiosVersion" => fn(Dev, *mut c_char, c_uint),
+    cuda_version: "nvmlSystemGetCudaDriverVersion_v2" => fn(*mut c_int),
+    cuda_compute: "nvmlDeviceGetCudaComputeCapability" => fn(Dev, *mut c_int, *mut c_int),
 }
 
 pub struct Nvml {
@@ -399,6 +401,28 @@ impl Nvml {
     }
     pub fn cores(&self, i: usize) -> Option<u32> {
         self.uint(i, &self.f.cores).filter(|v| *v > 0)
+    }
+
+    /// Newest CUDA that this driver runs, as (13, 1).
+    pub fn cuda_version(&self) -> Option<(u32, u32)> {
+        let mut v = 0;
+        let f = self.f.cuda_version.as_ref()?;
+        // 13010 = 13.1
+        (unsafe { f(&mut v) } == OK && v > 0).then_some((v as u32 / 1000, v as u32 % 1000 / 10))
+    }
+
+    /// Generation of the CUDA cores, as (8, 6). Programs say which ones they were built for.
+    pub fn cuda_compute(&self, i: usize) -> Option<(u32, u32)> {
+        let (mut major, mut minor) = (0, 0);
+        let f = self.f.cuda_compute.as_ref()?;
+        let r = unsafe { f(self.devices.get(i)?.0, &mut major, &mut minor) };
+        (r == OK && major > 0).then_some((major as u32, minor as u32))
+    }
+
+    /// Highest bandwidth of the video memory, in GB/s: the memory clock counts twice per cycle.
+    pub fn bandwidth(&self, i: usize) -> Option<f64> {
+        let (mhz, bits) = (self.max_clock(i, clock::MEMORY)?, self.bus_width(i)?);
+        Some(mhz * 2.0 * bits as f64 / 8.0 / 1000.0).filter(|v| *v > 0.0)
     }
 }
 

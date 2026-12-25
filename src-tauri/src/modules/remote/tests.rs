@@ -1,8 +1,10 @@
 use super::*;
 use crate::core::paths::{temp_dir, Paths};
 use crate::core::telemetry::Snapshot;
+use parking_lot::Mutex;
 use std::io::{Read, Write as _};
 use std::net::{TcpListener, TcpStream};
+use std::time::Duration;
 use tungstenite::{Message, WebSocket};
 
 /// The tests turn on the same server, which is unique in the process.
@@ -72,7 +74,7 @@ fn phone_from_start_to_finish() {
     ws.read().unwrap();
     assert!(!enable(&ctx, OnArgs { on: false }).unwrap().phone.on);
     assert_eq!(closing(&mut ws), 4002);
-    TcpListener::bind(("0.0.0.0", port)).expect("the port is free after turning off");
+    TcpListener::bind(("127.0.0.1", port)).expect("the port is free after turning off");
     for _ in 0..40 {
         if panel::clients().is_empty() {
             return;
@@ -89,7 +91,7 @@ fn a_busy_port_does_not_bring_the_dashboard_down() {
     let port = free_port();
     config(&ctx, ConfigArgs { port: Some(port), restore_on_start: Some(true) }).unwrap();
     enable(&ctx, OnArgs { on: true }).unwrap();
-    let taken = TcpListener::bind("0.0.0.0:0").unwrap();
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
     let other = taken.local_addr().unwrap().port();
     let e = config(&ctx, ConfigArgs { port: Some(other), restore_on_start: None }).err().unwrap();
     assert!(e.message.has(&other.to_string()), "{}", e.message);
@@ -97,35 +99,6 @@ fn a_busy_port_does_not_bring_the_dashboard_down() {
     assert!(get(port, "/").starts_with("HTTP/1.1 200"));
     assert!(config(&ctx, ConfigArgs { port: Some(80), restore_on_start: None }).is_err());
     panel::stop();
-}
-
-#[test]
-fn the_qr_code_has_one_square_per_module() {
-    let q = qr("http://192.168.0.10:7070/#0123456789abcdef0123456789abcdef").unwrap();
-    assert!(q.size >= 25 && q.path.starts_with("M0 0h7v1h-7z"), "top left corner: {}", &q.path[..20]);
-}
-
-#[test]
-fn the_network_with_internet_comes_first() {
-    let a = |index: u32, ip: &str, router: bool| Adapter {
-        name: format!("network {index}"),
-        description: String::new(),
-        kind: "ethernet",
-        index,
-        ip: ip.parse().unwrap(),
-        prefix: 24,
-        gateway: router.then(|| "192.168.0.1".parse().unwrap()),
-        mac: None,
-        link_bps: 0,
-    };
-    let l = vec![
-        a(1, "192.168.56.1", false),
-        a(2, "10.0.0.5", true),
-        a(3, "192.168.0.7", true),
-        a(4, "169.254.1.1", false),
-    ];
-    let order: Vec<u32> = ranked(l, Some(3)).iter().map(|a| a.index).collect();
-    assert_eq!(order, [3, 2, 1], "an automatic address without a network stays out");
 }
 
 #[test]

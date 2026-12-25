@@ -34,6 +34,7 @@ dependencies = [
  "tungstenite",
  "webview2-com",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

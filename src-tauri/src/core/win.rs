@@ -309,10 +309,19 @@ pub fn commit() -> Option<(u64, u64)> {
 
 /// Bytes free for this account on the drive of a file, which may not exist yet.
 pub fn free_space(path: &std::path::Path) -> Option<u64> {
+    Some(space(path)?.0)
+}
+
+/// Total size of the drive of this path.
+pub fn drive_size(path: &std::path::Path) -> Option<u64> {
+    Some(space(path)?.1)
+}
+
+fn space(path: &std::path::Path) -> Option<(u64, u64)> {
     let folder = path.ancestors().find(|p| p.is_dir())?;
-    let (folder, mut free) = (wide(&folder.to_string_lossy()), 0);
-    unsafe { GetDiskFreeSpaceExW(PCWSTR(folder.as_ptr()), Some(&mut free), None, None) }.ok()?;
-    Some(free)
+    let (folder, mut free, mut total) = (wide(&folder.to_string_lossy()), 0, 0);
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(folder.as_ptr()), Some(&mut free), Some(&mut total), None) }.ok()?;
+    Some((free, total))
 }
 
 /// Active logical processors as `(group, position)`. PCs with more than 64 threads have several groups.
@@ -349,6 +358,17 @@ pub fn process_path(pid: u32) -> Option<String> {
         let mut len = buf.len() as u32;
         QueryFullProcessImageNameW(h.raw(), PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).ok()?;
         Some(String::from_utf16_lossy(&buf[..len as usize]))
+    }
+}
+
+/// RAM that a process is occupying, in bytes, including the files that it reads as memory.
+pub fn working_set(pid: u32) -> Option<u64> {
+    use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    let mut m = PROCESS_MEMORY_COUNTERS { cb: size, ..Default::default() };
+    unsafe {
+        let h = Handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?);
+        K32GetProcessMemoryInfo(h.raw(), &mut m, size).as_bool().then_some(m.WorkingSetSize as u64)
     }
 }
 

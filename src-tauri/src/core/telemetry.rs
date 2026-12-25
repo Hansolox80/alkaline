@@ -95,6 +95,26 @@ pub struct Fps {
     pub low01: Option<f64>,
 }
 
+/// The managed AI server, while it's on.
+#[derive(Clone, Debug, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AiLive {
+    pub model: String,
+    /// It's answering someone.
+    pub active: bool,
+    /// Tokens per second of the current answer or of the last one.
+    pub speed: Option<f64>,
+    /// Bytes on the card.
+    pub vram: Option<f64>,
+    /// Tokens of the conversation, and how many fit.
+    pub used: u32,
+    pub context: u32,
+    /// A temperature is above the limit of the person.
+    pub hot: bool,
+    /// Part of the model doesn't fit on the card.
+    pub spilled: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -110,6 +130,7 @@ pub struct Snapshot {
     pub battery_percent: Option<u8>,
     pub on_ac: Option<bool>,
     pub fps: Option<Fps>,
+    pub ai: Option<AiLive>,
 }
 
 impl Snapshot {
@@ -237,6 +258,8 @@ pub struct Hub {
     batteries: RwLock<Vec<Battery>>,
     /// Filled in by the frame tracker while it is active.
     pub fps: RwLock<Option<Fps>>,
+    /// Filled in by the AI server while it is on.
+    pub ai: RwLock<Option<AiLive>>,
     subscribers: RwLock<Vec<Subscriber>>,
     interval_ms: AtomicU64,
     /// How many tests are asking for readings at the fastest pace right now.
@@ -260,6 +283,7 @@ impl Hub {
             vendor: Mutex::new(Vendor::start(wmi, elevated)),
             batteries: RwLock::default(),
             fps: RwLock::default(),
+            ai: RwLock::default(),
             subscribers: RwLock::default(),
             interval_ms: AtomicU64::new(cfg.interval_ms),
             fast: AtomicUsize::new(0),
@@ -453,6 +477,7 @@ impl Sampler {
             cpu: self.cpu.sample(),
             ram: ram(),
             fps: hub.fps.read().clone(),
+            ai: hub.ai.read().clone(),
             ..Default::default()
         };
         let mut extra: Vec<Reading> = vec![];

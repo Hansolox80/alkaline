@@ -1,0 +1,611 @@
+//! What matters in this PC for running AI: how much memory, how fast it is and what does the math. Everything comes from
+//! Windows, from the drivers or from alkaline's own benchmarks, and each number says where it came from.
+
+use super::gpus;
+use crate::core::llm::{self, Room, DRIVER, GB, SYSTEM};
+use crate::core::providers::gpu::{GpuHub, Vendor};
+use crate::core::sys::storage::{self, PhysicalDisk};
+use crate::core::{runtime, win, Ctx, Res};
+use crate::i18n::{msg, Key, Text};
+use crate::modules::{bench, system};
+use parking_lot::Mutex;
+use serde::Serialize;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// What Windows keeps of the card even with everything closed, as a part of the total.
+const RESERVED: f64 = 0.04;
+/// RAM left alone when the question is "what fits now?".
+const MARGIN: f64 = GB;
+/// Memory taken by an integrated GPU in the BIOS from which it's worth treating it as a card of its own.
+const LARGE_SHARE: f64 = 8.0 * GB;
+/// Part of the theoretical speed of the RAM that a program reaches when it reads everything in order.
+const RAM_REAL: f64 = 0.8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    /// By alkaline's benchmarks, on this PC.
+    Measured,
+    /// From the clock and the bus width that the driver or the BIOS report.
+    Calculated,
+    /// From the specifications of the model.
+    Table,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Speed {
+    /// GB/s for memories, MB/s for drives.
+    pub value: f64,
+    pub source: Source,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Gpu {
+    pub id: String,
+    pub name: String,
+    pub vendor: Vendor,
+    pub integrated: bool,
+    pub asleep: bool,
+    /// Its own memory, in bytes. On integrated graphics, what the BIOS set aside for them.
+    pub total: f64,
+    pub free: Option<f64>,
+    pub speed: Option<Speed>,
+    /// CUDA compute capability.
+    pub compute: Option<(u32, u32)>,
+    /// PCI Express: generation and lanes, in use and at most.
+    pub link: Option<(u32, u32, u32, u32)>,
+}
+
+impl Gpu {
+    /// Models live in its memory: a card, or an integrated GPU with a large part of the RAM reserved for it.
+    pub fn holds_models(&self) -> bool {
+        self.total >= if self.integrated { LARGE_SHARE } else { GB } && self.speed.is_some()
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ram {
+    pub total: f64,
+    pub free: f64,
+    pub speed: Option<Speed>,
+    pub channels: Option<u32>,
+    pub mts: Option<u32>,
+    pub kind: Option<&'static str>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Cpu {
+    pub name: String,
+    pub cores: u32,
+    pub threads: u32,
+    pub p_cores: u32,
+    pub e_cores: u32,
+    pub features: Vec<&'static str>,
+    /// Best number of threads to write the answer and to read the prompt.
+    pub best: u32,
+    pub batch: u32,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Drive {
+    pub letter: String,
+    pub model: String,
+    pub bus: String,
+    /// `ssd`, `hdd` or `unknown`.
+    pub media: &'static str,
+    /// Sequential read, in MB/s.
+    pub speed: Option<Speed>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Axis {
+    Vram,
+    Bandwidth,
+    Ram,
+    Acceleration,
+    Instructions,
+    Storage,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Points {
+    pub axis: Axis,
+    /// From 0 to 100. `null` = there's no reading, and it doesn't count.
+    pub points: Option<f64>,
+    pub weight: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tier {
+    Excellent,
+    Good,
+    Basic,
+    Limited,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Score {
+    pub total: f64,
+    pub tier: Tier,
+    pub axes: Vec<Points>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hardware {
+    pub gpus: Vec<Gpu>,
+    pub ram: Ram,
+    pub cpu: Cpu,
+    pub drive: Option<Drive>,
+    pub portable: bool,
+    pub vulkan: Option<String>,
+    pub score: Score,
+    /// Part of the model for each card that holds models, in the order of `gpus`. Only with more than one.
+    pub split: Option<Vec<f64>>,
+    pub notes: Vec<Text>,
+    #[serde(skip)]
+    pub room: Option<Room>,
+    #[serde(skip)]
+    pub room_now: Option<Room>,
+}
+
+fn scale(v: f64, low: f64, high: f64) -> f64 {
+    ((v / low).ln() / (high / low).ln() * 100.0).clamp(0.0, 100.0)
+}
+
+/// Threads for a program like llama.cpp. The two threads of a core share the same math unit, and a slow core makes the
+/// fast ones wait at every step: one thread for each performance core is the best number to write the answer.
+pub fn threads(cores: u32, p_cores: u32) -> (u32, u32) {
+    let all = cores.max(1);
+    (if p_cores > 0 { p_cores } else { all }, all)
+}
+
+/// Memory of the cards that hold models, joined. The speed is the average weighted by the memory of each one.
+fn join(rooms: &[Room]) -> Option<Room> {
+    let bytes: f64 = rooms.iter().map(|r| r.bytes).sum();
+    let time: f64 = rooms.iter().map(|r| r.bytes / r.gbps).sum();
+    // Each extra card has its own copy of the driver.
+    let extra = DRIVER * rooms.len().saturating_sub(1) as f64;
+    (time > 0.0).then(|| Room { bytes: (bytes - extra).max(0.0), gbps: bytes / time })
+}
+
+pub fn score(gpus: &[Gpu], room: Option<Room>, ram: &Ram, cpu: &Cpu, drive: Option<&Drive>, vulkan: bool) -> Score {
+    let card = gpus.iter().filter(|g| g.holds_models()).max_by(|a, b| a.total.total_cmp(&b.total));
+    let has = |f: &str| cpu.features.contains(&f);
+    let vram = card
+        .map_or(0.0, |_| scale(gpus.iter().filter(|g| g.holds_models()).map(|g| g.total).sum::<f64>() / GB, 2.0, 32.0));
+    let gbps = room.map(|r| r.gbps).or(ram.speed.map(|s| s.value));
+    let acceleration = match card {
+        Some(g) if g.vendor == Vendor::Nvidia => match g.compute {
+            Some(c) if c < (5, 0) => 40.0,
+            Some(c) if c < (7, 5) => 70.0,
+            _ => 100.0,
+        },
+        // ROCm and Vulkan on AMD, Vulkan and SYCL on Intel.
+        Some(g) if g.vendor == Vendor::Amd && !g.integrated => 80.0,
+        Some(_) => 65.0,
+        None if vulkan && gpus.iter().any(|g| g.integrated) => 35.0,
+        None => 0.0,
+    };
+    let instructions: f64 = [("AVX2", 60.0), ("FMA3", 10.0), ("F16C", 10.0), ("AVX-512", 10.0), ("VNNI", 10.0)]
+        .iter()
+        .filter(|(f, _)| has(f))
+        .map(|x| x.1)
+        .sum();
+    let storage = drive.and_then(|d| match (d.speed, d.media, d.bus.as_str()) {
+        (Some(s), ..) => Some(scale(s.value, 100.0, 7000.0)),
+        (None, "ssd", "NVMe") => Some(80.0),
+        (None, "ssd", _) => Some(40.0),
+        (None, "hdd", _) => Some(5.0),
+        _ => None,
+    });
+    let axes = vec![
+        Points { axis: Axis::Vram, points: Some(vram), weight: 30.0 },
+        Points { axis: Axis::Bandwidth, points: gbps.map(|v| scale(v, 20.0, 1000.0)), weight: 20.0 },
+        Points { axis: Axis::Ram, points: Some(scale(ram.total / GB, 4.0, 64.0)), weight: 15.0 },
+        Points { axis: Axis::Acceleration, points: Some(acceleration), weight: 15.0 },
+        Points { axis: Axis::Instructions, points: Some(instructions), weight: 10.0 },
+        Points { axis: Axis::Storage, points: storage, weight: 10.0 },
+    ];
+    let (sum, weight) = axes
+        .iter()
+        .filter_map(|a| a.points.map(|p| (p * a.weight, a.weight)))
+        .fold((0.0, 0.0), |(s, w), (p, x)| (s + p, w + x));
+    let total = (sum / f64::max(weight, 1.0)).round();
+    let tier = match total {
+        t if t >= 80.0 => Tier::Excellent,
+        t if t >= 60.0 => Tier::Good,
+        t if t >= 40.0 => Tier::Basic,
+        _ => Tier::Limited,
+    };
+    Score { total, tier, axes }
+}
+
+/// What changes only with new hardware or with a new benchmark. Kept for a few seconds, because the calculators ask for
+/// it at every movement of a slider.
+#[derive(Clone)]
+struct Fixed {
+    gpus: Vec<(String, Option<Speed>, Option<(u32, u32)>)>,
+    ram: Option<Speed>,
+    drive: Option<Drive>,
+    vulkan: Option<String>,
+}
+
+static FIXED: Mutex<Option<(Instant, Fixed)>> = Mutex::new(None);
+/// CUDA compute capability and bandwidth of each card, read while it was awake.
+static KNOWN: Mutex<Vec<(String, (u32, u32), f64)>> = Mutex::new(vec![]);
+const FRESH: Duration = Duration::from_secs(20);
+
+/// A new benchmark or a new folder of models: the next reading starts over.
+pub fn forget() {
+    *FIXED.lock() = None;
+}
+
+/// Theoretical speed of the RAM, in GB/s: each channel carries 8 bytes at a time.
+fn ram_limit() -> Option<f64> {
+    let (sm, _) = system::static_info();
+    let (mts, _) = sm.ram_speed()?;
+    let channels = sm.ram_channels()?;
+    Some(mts as f64 * 8.0 * channels as f64 / 1000.0)
+}
+
+fn metric(results: &[bench::Entry], id: bench::Bench, name: &str, same: impl Fn(&bench::Entry) -> bool) -> Option<f64> {
+    let e =
+        results.iter().rev().filter(|e| e.id == id && same(e)).find_map(|e| e.metrics.iter().find(|m| m.id == name));
+    e.map(|m| m.value).filter(|v| *v > 0.0)
+}
+
+fn fixed(ctx: &Arc<Ctx>) -> Fixed {
+    if let Some((t, f)) = FIXED.lock().as_ref() {
+        if t.elapsed() < FRESH {
+            return f.clone();
+        }
+    }
+    use bench::Bench;
+    let results = bench::results(ctx, ()).unwrap_or_default();
+    let snap = ctx.hub.latest();
+    let portable = system::static_info().0.is_portable;
+    let limit = ram_limit();
+    let measured = metric(&results, Bench::Ai, "ram", |e| e.cpu == snap.cpu.name)
+        .or(metric(&results, Bench::Memory, "read", |e| e.cpu == snap.cpu.name))
+        // The modules were changed since then.
+        .filter(|v| limit.is_none_or(|l| *v < l * 1.05 && *v > l * 0.35));
+    let ram = measured
+        .map(|value| Speed { value, source: Source::Measured })
+        .or(limit.map(|l| Speed { value: l * RAM_REAL, source: Source::Calculated }));
+    let hub = ctx.hub.gpus.lock();
+    let gpus = hub.adapters.iter().map(|a| {
+        // The driver only answers with the card awake, and asking would wake it up.
+        if let (Some(n), Some(i), false) = (&hub.nvml, a.nvml, GpuHub::is_asleep(a)) {
+            if let (Some(c), Some(b)) = (n.cuda_compute(i), n.bandwidth(i)) {
+                let mut known = KNOWN.lock();
+                known.retain(|k| k.0 != a.id);
+                known.push((a.id.clone(), c, b));
+            }
+        }
+        let known = KNOWN.lock().iter().find(|k| k.0 == a.id).cloned();
+        let vram = a.dedicated_bytes as f64 / (1u64 << 30) as f64;
+        let speed = if a.integrated {
+            ram
+        } else {
+            metric(&results, Bench::Ai, "vram", |e| e.gpu.as_deref() == Some(a.name.as_str()))
+                .map(|value| Speed { value, source: Source::Measured })
+                .or(known.as_ref().map(|k| Speed { value: k.2, source: Source::Calculated }))
+                .or(gpus::find(&a.name, vram, portable).map(|c| Speed { value: c.gbps, source: Source::Table }))
+        };
+        (a.id.clone(), speed, known.map(|k| k.1))
+    });
+    let gpus = gpus.collect();
+    drop(hub);
+    let folder = super::settings::models_folder(ctx);
+    let f = Fixed { gpus, ram, drive: drive_with(&results, &folder), vulkan: runtime::vulkan_version() };
+    *FIXED.lock() = Some((Instant::now(), f.clone()));
+    f
+}
+
+/// The drive where a path is, with the best speed known for it.
+pub fn drive_of(ctx: &Arc<Ctx>, path: &std::path::Path) -> Option<Drive> {
+    drive_with(&bench::results(ctx, ()).unwrap_or_default(), path)
+}
+
+fn drive_with(results: &[bench::Entry], path: &std::path::Path) -> Option<Drive> {
+    let text = path.to_string_lossy();
+    let letter = text.get(..2).filter(|l| l.ends_with(':'))?.to_uppercase();
+    let d: PhysicalDisk = storage::physical_disks().into_iter().find(|d| d.letters.contains(&letter))?;
+    let prefix = format!("disk|{}|", d.model);
+    let speed = metric(results, bench::Bench::Disk, "seq8.read", |e| e.key.starts_with(&prefix))
+        .map(|value| Speed { value, source: Source::Measured });
+    Some(Drive { letter, model: d.model, bus: d.bus, media: d.media, speed })
+}
+
+pub fn read(ctx: &Arc<Ctx>) -> Hardware {
+    let f = fixed(ctx);
+    let snap = ctx.hub.latest();
+    let (sm, info) = system::static_info();
+    let (total, free) = win::memory();
+    let t = &info.topology;
+    let (best, batch) = threads(t.cores, t.p_cores);
+    let cpu = Cpu {
+        name: info.name.clone(),
+        cores: t.cores,
+        threads: t.threads,
+        p_cores: t.p_cores,
+        e_cores: t.e_cores,
+        features: info.features.clone(),
+        best,
+        batch,
+    };
+    let ram = Ram {
+        total: total as f64,
+        free: free as f64,
+        speed: f.ram,
+        channels: sm.ram_channels(),
+        mts: sm.ram_speed().map(|s| s.0),
+        kind: sm.memory.iter().find_map(|m| m.kind),
+    };
+    let hub = ctx.hub.gpus.lock();
+    let gpus: Vec<Gpu> = hub
+        .adapters
+        .iter()
+        .map(|a| {
+            let live = snap.gpus.iter().find(|g| g.id == a.id);
+            let asleep = GpuHub::is_asleep(a);
+            let total = a.dedicated_bytes as f64;
+            let used = if asleep { Some(0.0) } else { live.and_then(|g| g.vram_used.get()) };
+            let of = f.gpus.iter().find(|g| g.0 == a.id);
+            Gpu {
+                id: a.id.clone(),
+                name: a.name.clone(),
+                vendor: a.vendor,
+                integrated: a.integrated,
+                asleep,
+                total,
+                // An integrated GPU reports what it borrowed from the RAM, not its own part.
+                free: used.filter(|_| !a.integrated).map(|u| (total - u).clamp(0.0, total)),
+                speed: of.and_then(|g| g.1),
+                compute: of.and_then(|g| g.2),
+                link: hub.nvml.as_ref().zip(a.nvml).filter(|_| !asleep).and_then(|(n, i)| n.pcie(i)),
+            }
+        })
+        .collect();
+    drop(hub);
+    let holders: Vec<&Gpu> = gpus.iter().filter(|g| g.holds_models()).collect();
+    let room_of = |bytes: &dyn Fn(&Gpu) -> f64| {
+        let rooms: Vec<Room> =
+            holders.iter().filter_map(|g| g.speed.map(|s| Room { bytes: bytes(g), gbps: s.value })).collect();
+        join(&rooms)
+    };
+    let clean = |g: &Gpu| g.total * (1.0 - RESERVED);
+    let room = room_of(&clean);
+    let room_now = room_of(&|g| g.free.unwrap_or(g.total).min(clean(g)));
+    let free: Vec<f64> = holders.iter().map(|g| g.free.unwrap_or(g.total)).collect();
+    let split = (holders.len() > 1).then(|| llm::split(&free));
+    Hardware {
+        score: score(&gpus, room, &ram, &cpu, f.drive.as_ref(), f.vulkan.is_some()),
+        notes: notes(&gpus),
+        split,
+        room,
+        room_now,
+        ram,
+        cpu,
+        drive: f.drive,
+        portable: sm.is_portable,
+        vulkan: f.vulkan,
+        gpus,
+    }
+}
+
+impl Hardware {
+    /// RAM for the models, with the other programs closed.
+    pub fn ram_room(&self) -> Room {
+        Room { bytes: (self.ram.total - SYSTEM).max(0.0), gbps: self.ram_gbps() }
+    }
+
+    pub fn ram_room_now(&self) -> Room {
+        Room { bytes: (self.ram.free - MARGIN).max(0.0), gbps: self.ram_gbps() }
+    }
+
+    fn ram_gbps(&self) -> f64 {
+        // A DDR4 PC with two channels, when the BIOS doesn't say what it has.
+        self.ram.speed.map_or(35.0, |s| s.value)
+    }
+}
+
+/// What to know about dividing a model between the graphics cards of this PC.
+fn notes(gpus: &[Gpu]) -> Vec<Text> {
+    let holders: Vec<&Gpu> = gpus.iter().filter(|g| g.holds_models()).collect();
+    let mut out = vec![];
+    match holders.len() {
+        0 => out.push(msg::ai_split_none()),
+        1 => out.push(msg::ai_split_one()),
+        _ => {
+            let speeds: Vec<f64> = holders.iter().filter_map(|g| g.speed.map(|s| s.value)).collect();
+            let (low, high) = speeds.iter().fold((f64::MAX, 0.0f64), |(l, h), v| (l.min(*v), h.max(*v)));
+            if high > low * 2.0 {
+                out.push(msg::ai_split_uneven());
+            }
+            if holders.iter().any(|g| g.vendor != holders[0].vendor) {
+                out.push(msg::ai_split_mixed());
+            }
+        }
+    }
+    if gpus.iter().any(|g| g.integrated && !g.holds_models()) && !holders.is_empty() {
+        out.push(msg::ai_split_integrated());
+    }
+    for g in holders {
+        // Below 8 GB/s (PCIe 3.0 x8, PCIe 4.0 x4), moving layers between the RAM and the card is slow.
+        if let Some((_, _, gen, lanes)) = g.link.filter(|l| l.3 > 0 && lanes_gbps(l.2, l.3) < 7.5) {
+            out.push(msg::ai_split_narrow(&g.name, gen, lanes));
+        }
+    }
+    out
+}
+
+/// Real speed of a PCI Express link, in GB/s.
+pub fn lanes_gbps(gen: u32, lanes: u32) -> f64 {
+    let lane = [0.0, 0.25, 0.5, 0.985, 1.969, 3.938, 7.563].get(gen as usize).copied().unwrap_or(0.0);
+    lane * lanes as f64
+}
+
+pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Hardware> {
+    Ok(read(ctx))
+}
+
+/// Names of the axes, for the report.
+pub fn axis_name(a: Axis) -> Key {
+    match a {
+        Axis::Vram => Key::ai_axis_vram,
+        Axis::Bandwidth => Key::ai_axis_bandwidth,
+        Axis::Ram => Key::ai_axis_ram,
+        Axis::Acceleration => Key::ai_axis_acceleration,
+        Axis::Instructions => Key::ai_axis_instructions,
+        Axis::Storage => Key::ai_axis_storage,
+    }
+}
+
+#[cfg(test)]
+pub mod sample {
+    use super::*;
+
+    pub fn gpu(name: &str, vendor: Vendor, gb: f64, gbps: f64) -> Gpu {
+        Gpu {
+            id: name.into(),
+            name: name.into(),
+            vendor,
+            integrated: false,
+            asleep: false,
+            total: gb * GB,
+            free: Some(gb * GB * 0.9),
+            speed: Some(Speed { value: gbps, source: Source::Calculated }),
+            compute: (vendor == Vendor::Nvidia).then_some((8, 6)),
+            link: Some((4, 16, 4, 16)),
+        }
+    }
+
+    /// The validation PC: RTX 3060 Laptop, i7-11800H, 16 GB in two channels and an NVMe SSD.
+    pub fn laptop() -> Hardware {
+        let gpus = vec![gpu("NVIDIA GeForce RTX 3060 Laptop GPU", Vendor::Nvidia, 6.44, 336.0)];
+        let ram = Ram {
+            total: 16.9 * GB,
+            free: 8.0 * GB,
+            speed: Some(Speed { value: 41.0, source: Source::Calculated }),
+            channels: Some(2),
+            mts: Some(3200),
+            kind: Some("DDR4"),
+        };
+        let cpu = Cpu {
+            name: "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz".into(),
+            cores: 8,
+            threads: 16,
+            p_cores: 0,
+            e_cores: 0,
+            features: vec!["AVX", "AVX2", "FMA3", "F16C", "AVX-512", "VNNI"],
+            best: 8,
+            batch: 8,
+        };
+        let drive = Drive { letter: "C:".into(), model: "SSD".into(), bus: "NVMe".into(), media: "ssd", speed: None };
+        let room = join(&[Room { bytes: 6.44 * GB * (1.0 - RESERVED), gbps: 336.0 }]);
+        Hardware {
+            score: score(&gpus, room, &ram, &cpu, Some(&drive), true),
+            split: None,
+            notes: notes(&gpus),
+            room,
+            room_now: room.map(|r| Room { bytes: r.bytes - 1.0 * GB, ..r }),
+            gpus,
+            ram,
+            cpu,
+            drive: Some(drive),
+            portable: true,
+            vulkan: Some("1.4.341.0".into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sample::*;
+    use super::*;
+
+    #[test]
+    fn the_score_follows_the_hardware() {
+        let pc = laptop();
+        assert_eq!(pc.score.tier, Tier::Good, "{:?}", pc.score);
+        let of = |gpus: &[Gpu], ram_gb: f64| {
+            let room =
+                join(&gpus.iter().map(|g| Room { bytes: g.total, gbps: g.speed.unwrap().value }).collect::<Vec<_>>());
+            score(gpus, room, &Ram { total: ram_gb * GB, ..pc.ram.clone() }, &pc.cpu, pc.drive.as_ref(), true)
+        };
+        let big = of(&[gpu("NVIDIA GeForce RTX 5090", Vendor::Nvidia, 32.0, 1792.0)], 64.0);
+        assert_eq!(big.tier, Tier::Excellent);
+        assert!(big.total > 95.0, "{big:?}");
+        // Without a card, the RAM is what counts, and the score is low but never absurd.
+        let none = of(&[], 16.0);
+        assert!((10.0..45.0).contains(&none.total), "{none:?}");
+        assert_eq!(none.axes[0].points, Some(0.0));
+        // The same PC with more RAM never gets a lower score.
+        assert!(of(&[], 32.0).total > none.total);
+    }
+
+    #[test]
+    fn what_has_no_reading_does_not_count() {
+        let pc = laptop();
+        let with = |d: Option<&Drive>| score(&pc.gpus, pc.room, &pc.ram, &pc.cpu, d, true);
+        let s = with(None);
+        assert_eq!(s.axes.last().unwrap().points, None);
+        // The other axes are worth the same as before.
+        let expected: f64 = s.axes.iter().filter_map(|a| a.points.map(|p| p * a.weight)).sum::<f64>() / 90.0;
+        assert_eq!(s.total, expected.round());
+        let slow = Drive { media: "hdd", bus: "SATA".into(), ..pc.drive.clone().unwrap() };
+        assert!(with(Some(&slow)).total < with(pc.drive.as_ref()).total);
+    }
+
+    #[test]
+    fn two_cards_work_as_one() {
+        let one = Room { bytes: 24.0 * GB, gbps: 936.0 };
+        let two = join(&[one, one]).unwrap();
+        assert!((two.gbps - 936.0).abs() < 1e-6 && (two.bytes - (48.0 * GB - DRIVER)).abs() < 1.0);
+        // The slow one holds the fast one back, in proportion to what it holds.
+        let mixed = join(&[one, Room { bytes: 8.0 * GB, gbps: 224.0 }]).unwrap();
+        assert!((400.0..600.0).contains(&mixed.gbps), "{mixed:?}");
+        assert_eq!(join(&[]), None);
+    }
+
+    #[test]
+    fn notes_say_when_dividing_does_not_help() {
+        let card = gpu("NVIDIA GeForce RTX 3090", Vendor::Nvidia, 24.0, 936.0);
+        let text = |g: &[Gpu]| notes(g).iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        assert_eq!(text(std::slice::from_ref(&card)), [msg::ai_split_one().to_string()]);
+        let igpu = Gpu { integrated: true, total: 0.1 * GB, ..gpu("Intel(R) UHD Graphics", Vendor::Intel, 0.1, 41.0) };
+        assert!(text(&[card.clone(), igpu.clone()]).contains(&msg::ai_split_integrated().to_string()));
+        assert_eq!(text(std::slice::from_ref(&igpu)), [msg::ai_split_none().to_string()]);
+        let narrow = Gpu { link: Some((1, 4, 3, 4)), ..gpu("NVIDIA GeForce RTX 3060", Vendor::Nvidia, 12.0, 360.0) };
+        let both = text(&[card, narrow]);
+        assert!(
+            both.iter().any(|t| t.contains("3.0 x4")) && both.contains(&msg::ai_split_uneven().to_string()),
+            "{both:?}"
+        );
+    }
+
+    #[test]
+    fn threads_leave_the_slow_cores_out() {
+        assert_eq!(threads(8, 0), (8, 8));
+        assert_eq!(threads(24, 8), (8, 24));
+        assert_eq!(threads(0, 0), (1, 1));
+    }
+
+    #[test]
+    fn reads_this_pc() {
+        let ctx = Ctx::new(crate::core::paths::Paths::at(crate::core::paths::temp_dir("ai-hardware")));
+        let h = read(&ctx);
+        assert!(h.ram.total > 0.0 && h.cpu.cores > 0 && h.cpu.best <= h.cpu.batch);
+        assert!((0.0..=100.0).contains(&h.score.total) && h.score.axes.len() == 6);
+        assert!(h.room.is_none_or(|r| r.gbps > 0.0));
+    }
+}

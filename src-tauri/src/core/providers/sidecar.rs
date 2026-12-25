@@ -5,6 +5,7 @@
 //! a reference to the job, so that a crash of the app doesn't kill it before it restores the fans.
 
 use super::{HardwareSensorProvider, Kind, Limit, ProviderState, ProviderStatus, Reading};
+use crate::core::child::kill_on_close_job;
 use crate::core::error::{ApiError, Res};
 use crate::core::paths::beside_exe;
 use crate::core::reg::{self, Hive};
@@ -20,7 +21,7 @@ use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Arc;
 use windows::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS, HANDLE};
-use windows::Win32::System::JobObjects::*;
+use windows::Win32::System::JobObjects::{AssignProcessToJobObject, TerminateJobObject};
 use windows::Win32::System::Threading::GetCurrentProcess;
 
 const SRC: &str = "LibreHardwareMonitor";
@@ -128,21 +129,6 @@ pub fn pawnio_version() -> Option<String> {
 /// Folder of the installed PawnIO.
 pub fn pawnio_folder() -> Option<PathBuf> {
     pawnio("InstallLocation").map(|p| PathBuf::from(p.trim_matches('"'))).filter(|p| p.is_absolute())
-}
-
-fn kill_on_close_job() -> Res<Handle> {
-    unsafe {
-        let job = Handle(CreateJobObjectW(None, None)?);
-        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        SetInformationJobObject(
-            job.raw(),
-            JobObjectExtendedLimitInformation,
-            &info as *const _ as *const _,
-            std::mem::size_of_val(&info) as u32,
-        )?;
-        Ok(job)
-    }
 }
 
 impl Sidecar {

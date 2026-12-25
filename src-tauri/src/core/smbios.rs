@@ -378,6 +378,13 @@ impl Smbios {
         Some(if current > speed || raised { RamMode::Profile } else { RamMode::Rated })
     }
 
+    /// Only reported when every module has its channel identified by the name of the slot.
+    pub fn ram_channels(&self) -> Option<u32> {
+        let sticks = || self.memory.iter().filter(|m| m.size.is_some());
+        let known: std::collections::BTreeSet<char> = sticks().filter_map(|m| m.channel).collect();
+        (!known.is_empty() && sticks().all(|m| m.channel.is_some())).then_some(known.len() as u32)
+    }
+
     /// `(in use, nominal)` in MT/s. The nominal one is the higher of what the BIOS reports and what the kit's part
     /// number advertises.
     pub fn ram_speed(&self) -> Option<(u32, u32)> {

@@ -354,10 +354,18 @@ pub fn dns_reverse(ip: Ipv4Addr) -> Option<String> {
     (r == 0 && !s.is_empty()).then_some(s)
 }
 
-/// Walks through the TCP table (IPv4 and IPv6): local port, state and process of each row.
-fn tcp_rows(class: TCP_TABLE_CLASS, mut each: impl FnMut(u16, u32, u32)) {
-    // (family, row size, position of the state, of the local port and of the PID)
-    for (af, row, state, port, pid) in [(2u32, 24usize, 0usize, 8usize, 20usize), (23, 56, 48, 20, 52)] {
+/// One row of the TCP table: local address and port, state and process.
+struct TcpRow {
+    ip: IpAddr,
+    port: u16,
+    state: u32,
+    pid: u32,
+}
+
+/// Walks through the TCP table (IPv4 and IPv6).
+fn tcp_rows(class: TCP_TABLE_CLASS, mut each: impl FnMut(TcpRow)) {
+    // (family, row size, position of the state, of the local address, of the local port and of the PID)
+    for (af, row, state, ip, port, pid) in [(2u32, 24usize, 0usize, 4usize, 8usize, 20usize), (23, 56, 48, 0, 20, 52)] {
         let mut size = 64u32 << 10;
         let mut buf = vec![];
         for _ in 0..4 {
@@ -373,10 +381,19 @@ fn tcp_rows(class: TCP_TABLE_CLASS, mut each: impl FnMut(u16, u32, u32)) {
             break;
         }
         let u = |o: usize| super::win::read_pod::<u32>(&buf, o);
+        let address = |o: usize| -> Option<IpAddr> {
+            if af == 2 {
+                super::win::read_pod::<[u8; 4]>(&buf, o).map(|b| IpAddr::from(b))
+            } else {
+                super::win::read_pod::<[u8; 16]>(&buf, o).map(|b| IpAddr::from(b))
+            }
+        };
         for i in 0..u(0).unwrap_or(0) as usize {
             let o = 4 + i * row;
-            if let (Some(st), Some(port), Some(p)) = (u(o + state), u(o + port), u(o + pid)) {
-                each((port as u16).swap_bytes(), st, p);
+            if let (Some(st), Some(port), Some(pid), Some(ip)) =
+                (u(o + state), u(o + port), u(o + pid), address(o + ip))
+            {
+                each(TcpRow { ip, port: (port as u16).swap_bytes(), state: st, pid });
             }
         }
     }
@@ -385,10 +402,32 @@ fn tcp_rows(class: TCP_TABLE_CLASS, mut each: impl FnMut(u16, u32, u32)) {
 /// Established TCP connections by process.
 pub fn tcp_owners() -> std::collections::HashMap<u32, u32> {
     let mut out = std::collections::HashMap::new();
-    tcp_rows(TCP_TABLE_OWNER_PID_CONNECTIONS, |_, state, pid| {
+    tcp_rows(TCP_TABLE_OWNER_PID_CONNECTIONS, |r| {
         // 5 = MIB_TCP_STATE_ESTAB
-        if state == 5 {
-            *out.entry(pid).or_insert(0) += 1;
+        if r.state == 5 {
+            *out.entry(r.pid).or_insert(0) += 1;
+        }
+    });
+    out
+}
+
+/// A program on this PC that waits for connections.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Listener {
+    pub port: u16,
+    pub pid: u32,
+    /// Accepts connections from other devices, and not only from this PC.
+    pub open: bool,
+}
+
+/// Everyone that waits for connections. A program that listens on IPv4 and on IPv6 counts once.
+pub fn listeners() -> Vec<Listener> {
+    let mut out: Vec<Listener> = vec![];
+    tcp_rows(TCP_TABLE_OWNER_PID_LISTENER, |r| {
+        let open = !r.ip.is_loopback();
+        match out.iter_mut().find(|l| l.port == r.port && l.pid == r.pid) {
+            Some(l) => l.open |= open,
+            None => out.push(Listener { port: r.port, pid: r.pid, open }),
         }
     });
     out
@@ -397,9 +436,9 @@ pub fn tcp_owners() -> std::collections::HashMap<u32, u32> {
 /// The process on this PC that waits for connections on this port.
 pub fn listener(port: u16) -> Option<u32> {
     let mut found = None;
-    tcp_rows(TCP_TABLE_OWNER_PID_LISTENER, |p, _, pid| {
-        if p == port {
-            found = Some(pid);
+    tcp_rows(TCP_TABLE_OWNER_PID_LISTENER, |r| {
+        if r.port == port {
+            found = Some(r.pid);
         }
     });
     found
@@ -419,6 +458,10 @@ mod tests {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         assert!(is_listening(port));
+        let all = listeners();
+        let mine = all.iter().find(|l| l.port == port).expect("it's in the list");
+        // Wine doesn't tell the owner.
+        assert!(!mine.open && (mine.pid == std::process::id() || mine.pid == 0), "{mine:?}");
         drop(l);
         assert!(!is_listening(port));
     }

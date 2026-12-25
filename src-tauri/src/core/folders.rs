@@ -17,6 +17,9 @@ fn known(id: &GUID) -> Option<PathBuf> {
 pub fn documents() -> Option<PathBuf> {
     known(&FOLDERID_Documents)
 }
+pub fn downloads() -> Option<PathBuf> {
+    known(&FOLDERID_Downloads)
+}
 pub fn saved_games() -> Option<PathBuf> {
     known(&FOLDERID_SavedGames)
 }

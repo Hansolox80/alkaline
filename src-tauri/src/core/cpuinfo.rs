@@ -161,7 +161,11 @@ pub fn read() -> CpuInfo {
     macro_rules! feat {
         ($($n:tt => $label:literal),* $(,)?) => { $( if std::is_x86_feature_detected!($n) { features.push($label); } )* };
     }
-    feat!("sse4.2" => "SSE4.2", "aes" => "AES-NI", "avx" => "AVX", "avx2" => "AVX2", "fma" => "FMA3", "avx512f" => "AVX-512", "sha" => "SHA");
+    feat!("sse4.2" => "SSE4.2", "aes" => "AES-NI", "avx" => "AVX", "avx2" => "AVX2", "fma" => "FMA3", "f16c" => "F16C", "avx512f" => "AVX-512", "sha" => "SHA");
+    // Same operation with two encodings: the one of AVX-512 and the shorter one, for CPUs without it.
+    if std::is_x86_feature_detected!("avx512vnni") || std::is_x86_feature_detected!("avxvnni") {
+        features.push("VNNI");
+    }
     let microcode = match reg::read(Hive::Hklm, CPU_KEY, "Update Revision") {
         // The 4 high bytes hold the revision.
         Ok(Some(RegValue::Binary(b))) => read_pod::<u32>(&b, if b.len() >= 8 { 4 } else { 0 })

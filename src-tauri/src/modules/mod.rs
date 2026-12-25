@@ -2,6 +2,7 @@
 //! `assistant`).
 
 pub mod activity;
+pub mod ai;
 pub mod app;
 pub mod assistant;
 pub mod bench;

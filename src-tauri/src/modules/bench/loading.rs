@@ -1,9 +1,10 @@
 //! Loading a game: reads a compressed package and hundreds of small files, without Windows' cache, and decompresses in
 //! parallel, as today's engines do.
 
-use super::disk::{open_raw, read_at, Scratch, GB};
-use super::memory::{splitmix, Buf};
+use super::disk::{Scratch, GB};
+use super::memory::splitmix;
 use super::pool::Pool;
+use crate::core::direct::{open_raw, read_at, Buf, PAGE};
 use crate::core::win::Handle;
 use crate::core::{ApiError, Res};
 use crate::i18n::{msg, Key};
@@ -14,7 +15,6 @@ use std::time::{Duration, Instant};
 use windows::Win32::Storage::FileSystem::WriteFile;
 use windows::Win32::System::IO::OVERLAPPED;
 
-const PAGE: usize = 4096;
 const BLOCK: usize = 1 << 20;
 /// Different blocks; the package repeats them in another order.
 const UNIQUE: usize = 48;

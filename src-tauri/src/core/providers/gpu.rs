@@ -84,6 +84,8 @@ pub struct GpuLive {
     pub fan_rpm: SensorValue,
     pub vram_used: SensorValue,
     pub vram_total: SensorValue,
+    /// RAM in use by a dedicated card. It grows when the video memory runs out.
+    pub vram_shared: SensorValue,
     pub limits: Vec<Limit>,
     pub limits_known: bool,
     /// The GPU is idle: a low clock here isn't throttling.
@@ -136,6 +138,7 @@ impl GpuLive {
             fan_pct: fill.clone(),
             fan_rpm: fill.clone(),
             vram_used: fill.clone(),
+            vram_shared: fill.clone(),
             vram_total: fill,
             limits: vec![],
             limits_known: false,
@@ -357,6 +360,9 @@ impl GpuHub {
             g.load = SensorValue::of(u.load);
             g.video_load = SensorValue::of(u.video);
             g.vram_used = SensorValue::of(if a.integrated { u.dedicated + u.shared } else { u.dedicated });
+            if !a.integrated {
+                g.vram_shared = SensorValue::of(u.shared);
+            }
         }
         if let Some(p) = d3dkmt::perf(a.luid) {
             let set = |v: Option<f64>| SensorValue::from_opt(v, SensorValue::Unsupported);

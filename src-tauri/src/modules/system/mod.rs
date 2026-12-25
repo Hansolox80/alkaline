@@ -125,16 +125,12 @@ pub fn gpu_brief(a: &Adapter) -> GpuBrief {
 
 fn memory(sm: &Smbios, total: u64, timings: Vec<DimmTimings>) -> Memory {
     let sticks: Vec<_> = sm.memory.iter().filter(|m| m.size.is_some()).collect();
-    let mut ch: Vec<char> = sticks.iter().filter_map(|m| m.channel).collect();
-    ch.sort_unstable();
-    ch.dedup();
     Memory {
         total,
         installed: sticks.iter().filter_map(|m| m.size).sum(),
         kind: sticks.iter().find_map(|m| m.kind),
         configured: sticks.iter().filter_map(|m| m.configured.or(m.speed)).min(),
-        // Only reported when every module has its channel identified by the name of the slot.
-        channels: (!sticks.is_empty() && sticks.iter().all(|m| m.channel.is_some())).then_some(ch.len() as u32),
+        channels: sm.ram_channels(),
         mode: sm.ram_mode(),
         timings,
     }

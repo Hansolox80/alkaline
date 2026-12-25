@@ -35,6 +35,9 @@ tungstenite = { version = "0.29", default-features = false, features = ["handsha
 flate2 = "1"
 lz4_flex = { version = "0.14", default-features = false, features = ["safe-decode", "safe-encode", "std"] }
 
+# Only for the macro that implements the interfaces of Windows. It already comes with `windows`.
+windows-core = "0.62"
+
 [dependencies.windows]
 version = "0.62"
 features = [

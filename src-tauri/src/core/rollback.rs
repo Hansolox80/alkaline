@@ -253,9 +253,28 @@ impl Change {
 
 fn set_reg(hive: Hive, path: &str, name: &str, v: &Option<RegValue>) -> Res<()> {
     match v {
-        Some(v) => reg::write(hive, path, name, v),
-        None => reg::delete_value(hive, path, name),
+        Some(v) => reg::write(hive, path, name, v)?,
+        None => reg::delete_value(hive, path, name)?,
     }
+    if hive == Hive::Hkcu && path.eq_ignore_ascii_case("Environment") {
+        tell_environment();
+    }
+    Ok(())
+}
+
+/// Programs opened from now on get the new variables, because Explorer reads them again.
+fn tell_environment() {
+    if cfg!(test) {
+        return;
+    }
+    // A window that doesn't answer would hold everyone back.
+    let _ = std::thread::Builder::new().name("environment".into()).spawn(|| unsafe {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        let what = super::win::wide("Environment");
+        let text = LPARAM(what.as_ptr() as isize);
+        let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), text, SMTO_ABORTIFHUNG, 1000, None);
+    });
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]

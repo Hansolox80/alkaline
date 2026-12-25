@@ -554,14 +554,30 @@ fn run_ai(s: Stage, ctx: &Arc<Ctx>) -> Res<Option<Outcome>> {
     let mut room = None;
     if let Some(a) = &gpu {
         s.phase(Key::bench_vram_speed);
-        let r = ai::vram(a, &mut |now, p| {
-            s.live(vec![metrics[0].clone(), Metric::new("vram", Key::bench_vram, now, "GB/s")]);
+        let mut now: Vec<Metric> = metrics.clone();
+        let r = ai::card(a, &mut |path, v, p| {
+            let m = match path {
+                ai::Path::Vram => Metric::new("vram", Key::bench_vram, v, "GB/s"),
+                ai::Path::Up => Metric::new("up", Key::bench_bus_up, v, "GB/s"),
+                ai::Path::Down => Metric::new("down", Key::bench_bus_down, v, "GB/s"),
+            };
+            if path != ai::Path::Vram {
+                s.phase(Key::bench_bus_speed);
+            }
+            now.retain(|x| x.id != m.id);
+            now.push(m);
+            s.live(now.clone());
             s.progress(0.2 + 0.8 * p)
         })?;
         let Some(v) = r else { return Ok(None) };
-        metrics.push(Metric::new("vram", Key::bench_vram, v.gbps, "GB/s"));
+        metrics.push(Metric::new("vram", Key::bench_vram, v.vram, "GB/s"));
+        for (id, label, value) in [("up", Key::bench_bus_up, v.up), ("down", Key::bench_bus_down, v.down)] {
+            if value > 0.0 {
+                metrics.push(Metric::new(id, label, value, "GB/s"));
+            }
+        }
         metrics.push(Metric::new("budget", Key::bench_budget, v.budget as f64 / 1e9, "GB"));
-        room = Some(ai::Room { bytes: v.budget as f64, gbps: v.gbps });
+        room = Some(ai::Room { bytes: v.budget as f64, gbps: v.vram });
     }
     let name = gpu.map(|g| g.name);
     Ok(Some(Outcome {

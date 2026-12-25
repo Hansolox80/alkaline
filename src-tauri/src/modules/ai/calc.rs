@@ -1,0 +1,444 @@
+//! The calculators: how much memory a model needs, how to divide it between the card and the RAM, what each format costs
+//! and what an upgrade would change. The math is in `core::llm`; here it meets this PC.
+
+use super::catalog::{self, Entry};
+use super::gguf;
+use super::gpus;
+use super::hardware::{self, Drive, Hardware};
+use crate::core::llm::{self, Cache, Fit, Model, Need, Plan, Room, Setup, GB, SYSTEM};
+use crate::core::{ApiError, Ctx, Res};
+use crate::i18n::msg;
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::SystemTime;
+
+/// Which model the question is about.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Pick {
+    /// Only the size, in billions of parameters.
+    Size { billions: f64 },
+    /// One of the catalog.
+    Known { id: String },
+    /// A file on this PC.
+    File { path: PathBuf },
+}
+
+/// A model with everything the calculators need.
+#[derive(Clone, Debug)]
+pub struct Target {
+    pub name: String,
+    pub model: Model,
+    /// Format and size of the files that really exist.
+    pub files: Vec<(String, f64)>,
+}
+
+impl Target {
+    /// Size in a format, and whether it comes from a real file.
+    pub fn bytes(&self, quant: &str) -> Option<(f64, bool)> {
+        if let Some((_, b)) = self.files.iter().find(|(q, _)| q.eq_ignore_ascii_case(quant)) {
+            return Some((*b, true));
+        }
+        llm::quant(quant).map(|q| (self.model.bytes(q), false))
+    }
+}
+
+impl From<&Entry> for Target {
+    fn from(e: &Entry) -> Self {
+        Self {
+            name: e.name.into(),
+            model: e.model.clone(),
+            files: e.files.iter().map(|(q, b)| (q.to_string(), *b as f64)).collect(),
+        }
+    }
+}
+
+/// The last file opened: the calculators ask about the same one at every movement of a slider.
+static LAST: Mutex<Option<(PathBuf, Option<SystemTime>, Arc<gguf::Info>)>> = Mutex::new(None);
+
+pub fn file_info(path: &Path) -> Res<Arc<gguf::Info>> {
+    let changed = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    if let Some((p, t, i)) = LAST.lock().as_ref() {
+        if p == path && *t == changed && t.is_some() {
+            return Ok(i.clone());
+        }
+    }
+    let all = gguf::open_all(path)?;
+    let info = Arc::new(gguf::info(&all).ok_or_else(|| ApiError::invalid(msg::gguf_not()))?);
+    *LAST.lock() = Some((path.to_path_buf(), changed, info.clone()));
+    Ok(info)
+}
+
+pub fn target(pick: &Pick) -> Res<Target> {
+    Ok(match pick {
+        Pick::Size { billions } => {
+            let b = billions.clamp(0.1, 2000.0);
+            Target {
+                name: msg::ai_model_of(crate::core::fmt::num(b, 1)).to_string(),
+                model: llm::typical(b),
+                files: vec![],
+            }
+        }
+        Pick::Known { id } => catalog::find(id).ok_or_else(|| ApiError::invalid(msg::ai_unknown_model(id)))?.into(),
+        Pick::File { path } => {
+            let i = file_info(path)?;
+            let name = i.name.clone().unwrap_or_else(|| path.file_stem().unwrap_or_default().to_string_lossy().into());
+            let quant = i.quant.clone().unwrap_or_else(|| "GGUF".into());
+            Target { name, model: i.model.clone(), files: vec![(quant, i.bytes as f64)] }
+        }
+    })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Args {
+    pub pick: Pick,
+    pub quant: String,
+    pub context: u32,
+    pub batch: u32,
+    pub cache: Cache,
+    pub flash: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuantRow {
+    pub id: String,
+    pub bits: f64,
+    /// Rise of the perplexity in the table of llama.cpp. `null` = without an official number.
+    pub loss: Option<f64>,
+    pub bytes: f64,
+    pub exact: bool,
+    /// With the conversation and the working memory.
+    pub total: u64,
+    pub plan: Plan,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Step {
+    pub layers: u32,
+    pub vram: u64,
+    pub tokens: (f64, f64),
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Load {
+    pub drive: Drive,
+    /// The first time, from the drive.
+    pub seconds: Option<f64>,
+    /// From the second time on, Windows keeps the file in the free RAM.
+    pub cached: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Answer {
+    pub name: String,
+    pub model: Model,
+    pub quant: String,
+    pub bytes: f64,
+    /// The size comes from a real file.
+    pub exact: bool,
+    pub need: Need,
+    /// The longest conversation that still fits entirely on the card, with everything closed.
+    pub longest: Option<u32>,
+    /// With the memory that is free at this moment, and with the other programs closed.
+    pub now: Plan,
+    pub clean: Plan,
+    pub quants: Vec<QuantRow>,
+    pub curve: Vec<Step>,
+    pub load: Option<Load>,
+    pub vram_total: f64,
+    pub vram_free: f64,
+    pub ram_total: f64,
+    pub ram_free: f64,
+}
+
+/// The longest conversation with which the model still fits entirely on the card, in steps of 1024 tokens.
+fn longest(m: &Model, bytes: f64, s: &Setup, room: Room) -> Option<u32> {
+    let fits = |k: u32| m.need(bytes, &Setup { context: k * 1024, ..*s }).total as f64 <= room.bytes;
+    let (mut low, mut high) = (0, (if m.context > 0 { m.context } else { 131_072 }) / 1024);
+    while low < high {
+        let mid = (low + high).div_ceil(2);
+        if fits(mid) {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    (low > 0).then_some(low * 1024)
+}
+
+pub fn answer(h: &Hardware, t: &Target, quant: &str, s: &Setup) -> Res<Answer> {
+    let m = &t.model;
+    let (bytes, exact) = t.bytes(quant).ok_or_else(|| ApiError::invalid(msg::ai_unknown_quant(quant)))?;
+    let row = |id: &str, bits: f64, loss: Option<f64>, bytes: f64, exact: bool| QuantRow {
+        id: id.into(),
+        bits,
+        loss,
+        bytes,
+        exact,
+        total: m.need(bytes, s).total,
+        plan: llm::plan(m, bytes, s, h.room, h.ram_room()),
+    };
+    let mut quants: Vec<QuantRow> = llm::QUANTS
+        .iter()
+        .map(|q| {
+            let (b, exact) = t.bytes(q.id).unwrap_or((m.bytes(q), false));
+            row(q.id, q.bits, q.loss, b, exact)
+        })
+        .collect();
+    // Formats of the file that aren't in the usual list, such as MXFP4.
+    for (q, b) in t.files.iter().filter(|(q, _)| llm::quant(q).is_none()) {
+        quants.push(row(q, if m.params > 0.0 { b * 8.0 / m.params } else { 0.0 }, None, *b, true));
+    }
+    quants.sort_by(|a, b| b.bytes.total_cmp(&a.bytes));
+    let curve = h.room.map_or(vec![], |room| {
+        llm::curve(m, bytes, s, room, h.ram_room())
+            .into_iter()
+            .filter_map(|p| Some(Step { layers: p.on_gpu, vram: p.vram, tokens: p.tokens? }))
+            .collect()
+    });
+    let load = h.drive.clone().map(|drive| Load {
+        seconds: drive.speed.filter(|v| v.value > 0.0).map(|v| bytes / (v.value * 1e6)),
+        cached: bytes < h.ram_room_now().bytes,
+        drive,
+    });
+    Ok(Answer {
+        name: t.name.clone(),
+        model: m.clone(),
+        quant: quant.into(),
+        bytes,
+        exact,
+        need: m.need(bytes, s),
+        longest: h.room.and_then(|r| longest(m, bytes, s, r)),
+        now: llm::plan(m, bytes, s, h.room_now, h.ram_room_now()),
+        clean: llm::plan(m, bytes, s, h.room, h.ram_room()),
+        quants,
+        curve,
+        load,
+        vram_total: h.room.map_or(0.0, |r| r.bytes),
+        vram_free: h.room_now.map_or(0.0, |r| r.bytes),
+        ram_total: h.ram.total,
+        ram_free: h.ram.free,
+    })
+}
+
+pub fn status(ctx: &Arc<Ctx>, a: Args) -> Res<Answer> {
+    let t = target(&a.pick)?;
+    let context = a.context.clamp(256, 1 << 21);
+    let s = Setup { context, batch: a.batch.clamp(32, 4096), cache: a.cache, flash: a.flash };
+    // Without Flash Attention, llama.cpp doesn't accept the values of the conversation in a smaller format.
+    let s = Setup { cache: if s.flash { s.cache } else { Cache::F16 }, ..s };
+    answer(&hardware::read(ctx), &t, &a.quant, &s)
+}
+
+// ---------------------------------------------------------------- which models run
+
+/// One model of each size, from the catalog, to answer "what does this PC run?".
+const SIZES: [&str; 16] = [
+    "llama-3.2-1b",
+    "llama-3.2-3b",
+    "qwen3.5-4b",
+    "llama-3.1-8b",
+    "qwen3.5-9b",
+    "ministral-3-14b",
+    "devstral-small-2",
+    "qwen3.8-27b",
+    "gemma-4-31b",
+    "llama-3.3-70b",
+    "gpt-oss-20b",
+    "mixtral-8x7b",
+    "qwen4-35b-a3b",
+    "qwen3-coder-next",
+    "gpt-oss-120b",
+    "deepseek-v4.1-flash",
+];
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Cell {
+    pub quant: String,
+    pub bytes: f64,
+    pub plan: Plan,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Row {
+    pub id: &'static str,
+    pub name: &'static str,
+    /// Billions of parameters.
+    pub billions: f64,
+    pub moe: bool,
+    pub cells: Vec<Cell>,
+}
+
+/// Every size against a card and a RAM.
+pub fn matrix(gpu: Option<Room>, ram: Room) -> Vec<Row> {
+    let s = Setup::default();
+    let of = |e: &'static Entry| Row {
+        id: e.id,
+        name: e.name,
+        billions: e.model.params / GB,
+        moe: e.model.is_moe(),
+        cells: e
+            .files
+            .iter()
+            .map(|(q, b)| Cell {
+                quant: q.to_string(),
+                bytes: *b as f64,
+                plan: llm::plan(&e.model, *b as f64, &s, gpu, ram),
+            })
+            .collect(),
+    };
+    SIZES.iter().filter_map(|id| catalog::find(id)).map(of).collect()
+}
+
+pub fn sizes(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Row>> {
+    let h = hardware::read(ctx);
+    Ok(matrix(h.room, h.ram_room()))
+}
+
+// ---------------------------------------------------------------- upgrade
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Option_ {
+    pub name: &'static str,
+    pub vram: f64,
+    pub gbps: f64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpgradeArgs {
+    /// Name and memory (GB) of the new card. `null` = keep what the PC has.
+    #[serde(default)]
+    pub gpu: Option<(String, f64)>,
+    /// New total of RAM, in GB.
+    #[serde(default)]
+    pub ram: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Upgrade {
+    pub options: Vec<Option_>,
+    pub before: Vec<Row>,
+    pub after: Vec<Row>,
+    /// Models that start to run, and models that start to fit entirely on the card.
+    pub unlocked: usize,
+    pub whole: usize,
+}
+
+pub fn upgrade(ctx: &Arc<Ctx>, a: UpgradeArgs) -> Res<Upgrade> {
+    let h = hardware::read(ctx);
+    let gpu = match &a.gpu {
+        Some((name, vram)) => {
+            let c = gpus::upgrades().find(|c| c.name == name && c.vram == *vram);
+            let c = c.ok_or_else(|| ApiError::invalid(msg::ai_unknown_card(name)))?;
+            // Windows keeps a part of the card, as on this PC.
+            Some(Room { bytes: c.vram * (1u64 << 30) as f64 * 0.96, gbps: c.gbps })
+        }
+        None => h.room,
+    };
+    let now = h.ram_room();
+    let ram = match a.ram {
+        Some(gb) => Room { bytes: (gb.clamp(4.0, 1024.0) * (1u64 << 30) as f64 - SYSTEM).max(0.0), ..now },
+        None => now,
+    };
+    let (before, after) = (matrix(h.room, now), matrix(gpu, ram));
+    let count = |f: &dyn Fn(Fit, Fit) -> bool| {
+        before.iter().zip(&after).filter(|(b, a)| f(b.cells[0].plan.fit, a.cells[0].plan.fit)).count()
+    };
+    let unlocked = count(&|b, a| b == Fit::No && a != Fit::No);
+    let whole = count(&|b, a| b != Fit::Gpu && a == Fit::Gpu);
+    let options = gpus::upgrades().map(|c| Option_ { name: c.name, vram: c.vram, gbps: c.gbps }).collect();
+    Ok(Upgrade { options, before, after, unlocked, whole })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::ai::hardware::sample::laptop;
+
+    fn ask(id: &str, quant: &str, s: Setup) -> Answer {
+        answer(&laptop(), &target(&Pick::Known { id: id.into() }).unwrap(), quant, &s).unwrap()
+    }
+
+    #[test]
+    fn an_8b_model_on_a_card_with_6_gb() {
+        let a = ask("llama-3.1-8b", "Q4_K_M", Setup { context: 4096, ..Default::default() });
+        assert!(a.exact && a.need.total > a.need.weights);
+        assert_eq!(a.clean.fit, Fit::Gpu, "{:?}", a.clean);
+        // With a browser open there's less room, and part of it goes to the RAM.
+        assert_eq!(a.now.fit, Fit::Split);
+        assert!(a.now.on_gpu < a.now.layers && a.now.tokens.unwrap().1 < a.clean.tokens.unwrap().1);
+        // The largest formats come first, and the size never grows along the list.
+        assert_eq!(a.quants.len(), 8);
+        assert!(a.quants.windows(2).all(|w| w[0].bytes >= w[1].bytes));
+        assert_eq!(a.quants[0].id, "FP16");
+        // Each layer on the card makes it faster.
+        assert_eq!(a.curve.len(), 34);
+        assert!(a.curve.windows(2).all(|w| w[1].tokens.1 > w[0].tokens.1 && w[1].vram >= w[0].vram));
+        assert!(a.longest.is_some_and(|c| (4096..32_768).contains(&c)), "{:?}", a.longest);
+    }
+
+    #[test]
+    fn formats_outside_the_list_and_unknown_ones() {
+        let a = ask("gpt-oss-20b", "MXFP4", Setup::default());
+        assert!(a.exact && a.quants.iter().any(|q| q.id == "MXFP4" && q.exact && q.loss.is_none()));
+        assert_eq!(a.clean.fit, Fit::Split);
+        assert!(a.clean.cpu_moe > 0, "the experts go to the RAM: {:?}", a.clean);
+        let t = target(&Pick::Size { billions: 7.0 }).unwrap();
+        assert!(answer(&laptop(), &t, "Q9", &Setup::default()).is_err());
+        assert!(target(&Pick::Known { id: "x".into() }).is_err());
+    }
+
+    #[test]
+    fn a_file_uses_its_own_size() {
+        let dir = crate::core::paths::temp_dir("ai-calc");
+        let f = dir.join("small.gguf");
+        std::fs::write(&f, gguf::sample::small()).unwrap();
+        let t = target(&Pick::File { path: f.clone() }).unwrap();
+        let size = std::fs::metadata(&f).unwrap().len() as f64;
+        assert_eq!(t.files.len(), 1);
+        let (q, b) = t.files[0].clone();
+        assert_eq!((b, t.bytes(&q)), (size, Some((size, true))));
+        // The second question doesn't open the file again.
+        assert!(Arc::ptr_eq(&file_info(&f).unwrap(), &file_info(&f).unwrap()));
+        std::fs::write(&f, b"not a model").unwrap();
+        assert!(target(&Pick::File { path: f }).is_err());
+    }
+
+    #[test]
+    fn the_matrix_grows_with_the_hardware() {
+        let h = laptop();
+        let rows = matrix(h.room, h.ram_room());
+        assert_eq!(rows.len(), SIZES.len(), "an id of the list isn't in the catalog");
+        let fit = |rows: &[Row], id: &str| rows.iter().find(|r| r.id == id).unwrap().cells[0].plan.fit;
+        assert_eq!(fit(&rows, "llama-3.2-1b"), Fit::Gpu);
+        assert_eq!(fit(&rows, "llama-3.3-70b"), Fit::No);
+        assert_eq!(fit(&rows, "deepseek-v4.1-flash"), Fit::No);
+        let big = matrix(Some(Room { bytes: 24.0 * GB, gbps: 1008.0 }), Room { bytes: 60.0 * GB, gbps: 60.0 });
+        assert_eq!(fit(&big, "qwen3.8-27b"), Fit::Gpu);
+        assert_eq!(fit(&big, "llama-3.3-70b"), Fit::Split);
+        let none = matrix(None, h.ram_room());
+        assert_eq!(fit(&none, "llama-3.1-8b"), Fit::Ram);
+    }
+
+    #[test]
+    fn an_upgrade_shows_what_it_unlocks() {
+        let ctx = Ctx::new(crate::core::paths::Paths::at(crate::core::paths::temp_dir("ai-upgrade")));
+        let same = upgrade(&ctx, UpgradeArgs { gpu: None, ram: None }).unwrap();
+        assert_eq!((same.unlocked, same.whole), (0, 0));
+        let better =
+            upgrade(&ctx, UpgradeArgs { gpu: Some(("GeForce RTX 5090".into(), 32.0)), ram: Some(128.0) }).unwrap();
+        assert!(better.whole > 5, "{} {}", better.unlocked, better.whole);
+        assert!(upgrade(&ctx, UpgradeArgs { gpu: Some(("Voodoo 2".into(), 0.0)), ram: None }).is_err());
+    }
+}

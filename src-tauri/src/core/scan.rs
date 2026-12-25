@@ -276,6 +276,26 @@ pub fn scan(root: &Path, threads: usize, progress: &Progress, cancel: &AtomicBoo
     Ok(Some(Tree { root: root.into(), dirs, big, denied }))
 }
 
+/// What makes a file unique: the drive and its number there. Two names of the same content (hard links) have the same one.
+pub fn identity(path: &Path) -> Option<(u32, u64)> {
+    let w = wide(&long(path));
+    let mut i = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe {
+        let share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+        let h = CreateFileW(
+            PCWSTR(w.as_ptr()),
+            FILE_READ_ATTRIBUTES.0,
+            share,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            None,
+        );
+        GetFileInformationByHandle(Handle(h.ok()?).raw(), &mut i).ok()?;
+    }
+    Some((i.dwVolumeSerialNumber, (i.nFileIndexHigh as u64) << 32 | i.nFileIndexLow as u64))
+}
+
 /// Goes through files up to `depth` levels below `root`. Folders without access are skipped.
 pub fn walk(root: &Path, depth: usize, each: &mut impl FnMut(&Path, &Entry)) {
     fn go(dir: &Path, depth: usize, buf: &mut Vec<u64>, each: &mut impl FnMut(&Path, &Entry)) {
@@ -299,6 +319,19 @@ pub fn walk(root: &Path, depth: usize, each: &mut impl FnMut(&Path, &Entry)) {
 mod tests {
     use super::*;
     use crate::core::paths::temp_dir;
+
+    #[test]
+    fn two_names_of_the_same_file() {
+        let d = temp_dir("identity");
+        let (a, b, c) = (d.join("a.bin"), d.join("ação.bin"), d.join("c.bin"));
+        std::fs::write(&a, b"x").unwrap();
+        std::fs::copy(&a, &c).unwrap();
+        std::fs::hard_link(&a, &b).unwrap();
+        assert!(identity(&a).is_some());
+        assert_eq!(identity(&a), identity(&b));
+        assert_ne!(identity(&a), identity(&c));
+        assert_eq!(identity(&d.join("missing")), None);
+    }
 
     fn sample(name: &str) -> PathBuf {
         let r = temp_dir(name);

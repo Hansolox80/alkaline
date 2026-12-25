@@ -54,6 +54,11 @@ pub struct Estimate {
     lock: Option<u16>,
 }
 
+/// The name of a card in the table of this module, from the name that Windows shows.
+pub fn card_name(name: &str, portable: bool) -> Option<&'static str> {
+    hardware::gpu(name, portable, "").map(|g| g.name)
+}
+
 struct Machine {
     gpu: Gpu,
     cpu: f64,

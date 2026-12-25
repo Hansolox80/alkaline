@@ -1,56 +1,17 @@
 //! Memory: latency through chained pointers and read, write and copy speed.
 
 use super::pool::Pool;
+use crate::core::direct::{Buf, PAGE};
 use crate::core::load::has_avx2;
 use parking_lot::Mutex;
-use std::alloc::{alloc_zeroed, dealloc, handle_alloc_error, Layout};
 use std::arch::x86_64::*;
 use std::time::{Duration, Instant};
 
-const PAGE: usize = 4096;
 /// Distance between two links. Two cache lines, so that the prefetch of the neighboring line doesn't help.
 const STRIDE: usize = 128;
 /// The links are drawn at random inside 1 MB windows: the processor doesn't guess the next address and the cost of
 /// translating virtual addresses hardly counts.
 const WINDOW: usize = 1 << 20;
-
-/// Memory aligned to a page.
-pub struct Buf {
-    p: *mut u8,
-    len: usize,
-}
-
-unsafe impl Send for Buf {}
-unsafe impl Sync for Buf {}
-
-impl Buf {
-    pub fn new(len: usize) -> Self {
-        let l = Self::layout(len);
-        let p = unsafe { alloc_zeroed(l) };
-        if p.is_null() {
-            handle_alloc_error(l);
-        }
-        Self { p, len }
-    }
-    fn layout(len: usize) -> Layout {
-        Layout::from_size_align(len.max(PAGE), PAGE).expect("valid size")
-    }
-    pub fn len(&self) -> usize {
-        self.len
-    }
-    pub fn bytes(&self) -> &[u8] {
-        unsafe { std::slice::from_raw_parts(self.p, self.len) }
-    }
-    pub fn bytes_mut(&mut self) -> &mut [u8] {
-        unsafe { std::slice::from_raw_parts_mut(self.p, self.len) }
-    }
-}
-
-impl Drop for Buf {
-    fn drop(&mut self) {
-        unsafe { dealloc(self.p, Self::layout(self.len)) };
-    }
-}
 
 pub fn splitmix(x: &mut u64) -> u64 {
     *x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -69,7 +30,7 @@ fn link(buf: &Buf, bytes: usize, seed: &mut u64) {
             w.swap(i, (splitmix(seed) % (i as u64 + 1)) as usize);
         }
     }
-    let at = |i: u32| unsafe { buf.p.add(i as usize * STRIDE) as *mut usize };
+    let at = |i: u32| unsafe { buf.ptr().add(i as usize * STRIDE) as *mut usize };
     for (i, &a) in order.iter().enumerate() {
         // SAFETY: every index is smaller than `bytes / STRIDE`.
         unsafe { *at(a) = at(order[(i + 1) % n]) as usize };
@@ -109,7 +70,7 @@ pub fn latency(max: usize, mut on: impl FnMut(usize, f64, f64) -> bool) {
         let mut best = f64::MAX;
         // SAFETY: the links form a cycle inside `buf`.
         unsafe {
-            let mut p = buf.p as *const usize;
+            let mut p = buf.ptr() as *const usize;
             if size <= 64 << 20 {
                 p = chase(p, nodes.max(4096));
             }
@@ -221,12 +182,12 @@ pub fn bandwidth(pool: &Pool, total: usize, op: Op, cancelled: &dyn Fn() -> bool
             // SAFETY: sizes are multiples of 4 KB and aligned; AVX2 support was checked.
             unsafe {
                 match (op, avx) {
-                    (Op::Read, true) => _ = std::hint::black_box(read_avx(b.p, per)),
-                    (Op::Read, false) => _ = std::hint::black_box(read_sse(b.p, per)),
-                    (Op::Write, true) => write_avx(b.p, per),
-                    (Op::Write, false) => write_sse(b.p, per),
-                    (Op::Copy, true) => copy_avx(b.p, b.p.add(per / 2), per / 2),
-                    (Op::Copy, false) => copy_sse(b.p, b.p.add(per / 2), per / 2),
+                    (Op::Read, true) => _ = std::hint::black_box(read_avx(b.ptr(), per)),
+                    (Op::Read, false) => _ = std::hint::black_box(read_sse(b.ptr(), per)),
+                    (Op::Write, true) => write_avx(b.ptr(), per),
+                    (Op::Write, false) => write_sse(b.ptr(), per),
+                    (Op::Copy, true) => copy_avx(b.ptr(), b.ptr().add(per / 2), per / 2),
+                    (Op::Copy, false) => copy_sse(b.ptr(), b.ptr().add(per / 2), per / 2),
                 }
             }
         });
@@ -245,7 +206,7 @@ mod tests {
         let b = Buf::new(bytes);
         link(&b, bytes, &mut 5);
         let n = bytes / STRIDE;
-        let start = b.p as *const usize;
+        let start = b.ptr() as *const usize;
         let mut p = start;
         for i in 1..=n {
             p = unsafe { *p as *const usize };
@@ -266,15 +227,15 @@ mod tests {
         let mut a = Buf::new(PAGE);
         a.bytes_mut().iter_mut().enumerate().for_each(|(i, v)| *v = (i * 7) as u8);
         let b = Buf::new(PAGE);
-        unsafe { copy_sse(a.p, b.p, PAGE) };
+        unsafe { copy_sse(a.ptr(), b.ptr(), PAGE) };
         assert_eq!(a.bytes(), b.bytes());
-        assert_ne!(unsafe { read_sse(a.p, PAGE) }, 0);
+        assert_ne!(unsafe { read_sse(a.ptr(), PAGE) }, 0);
         if has_avx2() {
             let c = Buf::new(PAGE);
-            unsafe { copy_avx(a.p, c.p, PAGE) };
+            unsafe { copy_avx(a.ptr(), c.ptr(), PAGE) };
             assert_eq!(a.bytes(), c.bytes());
-            unsafe { write_avx(c.p, PAGE) };
-            assert_eq!(unsafe { read_avx(c.p, PAGE) }, 0);
+            unsafe { write_avx(c.ptr(), PAGE) };
+            assert_eq!(unsafe { read_avx(c.ptr(), PAGE) }, 0);
         }
     }
 

@@ -1,15 +1,15 @@
 //! Drive: sequential and random reads and writes, without going through Windows' cache.
 
-use super::memory::{splitmix, Buf};
+use super::memory::splitmix;
+use crate::core::direct::{at, open_raw, Buf};
 use crate::core::fmt::num;
 use crate::core::sys::storage;
-use crate::core::win::{qpc, qpc_freq, wide, Handle};
+use crate::core::win::{qpc, qpc_freq, Handle};
 use crate::core::{ApiError, Res};
 use crate::i18n::{msg, Key};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use windows::core::PCWSTR;
-use windows::Win32::Foundation::{ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE};
+use windows::Win32::Foundation::{ERROR_IO_PENDING, INVALID_HANDLE_VALUE};
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::IO::{
     CancelIoEx, CreateIoCompletionPort, GetQueuedCompletionStatusEx, OVERLAPPED, OVERLAPPED_ENTRY,
@@ -54,40 +54,6 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
-}
-
-/// Opens a file straight on the drive. Addresses, positions and sizes must be multiples of 4 KB.
-pub fn open_raw(path: &Path, write: bool, overlapped: bool) -> Res<Handle> {
-    let name = wide(&path.to_string_lossy());
-    let (access, create) =
-        if write { (GENERIC_READ.0 | GENERIC_WRITE.0, CREATE_ALWAYS) } else { (GENERIC_READ.0, OPEN_EXISTING) };
-    let mut flags = FILE_FLAG_NO_BUFFERING;
-    if write {
-        flags |= FILE_FLAG_WRITE_THROUGH;
-    }
-    if overlapped {
-        // If the app is forced to close, Windows deletes the file.
-        flags |= FILE_FLAG_OVERLAPPED | FILE_FLAG_DELETE_ON_CLOSE;
-    }
-    let h = unsafe {
-        CreateFileW(PCWSTR(name.as_ptr()), access, FILE_SHARE_READ | FILE_SHARE_DELETE, None, create, flags, None)
-    };
-    Ok(Handle(h.map_err(|e| ApiError::from(e).context(msg::disk_not_opened()))?))
-}
-
-fn at(offset: u64) -> OVERLAPPED {
-    let mut ov = OVERLAPPED::default();
-    ov.Anonymous.Anonymous.Offset = offset as u32;
-    ov.Anonymous.Anonymous.OffsetHigh = (offset >> 32) as u32;
-    ov
-}
-
-/// Synchronous read at a position, for files opened without `overlapped`.
-pub fn read_at(h: &Handle, offset: u64, out: &mut [u8]) -> Res<usize> {
-    let (mut n, mut ov) = (0, at(offset));
-    unsafe { ReadFile(h.0, Some(out), Some(&mut n), Some(&mut ov)) }
-        .map_err(|e| ApiError::from(e).context(msg::disk_not_read()))?;
-    Ok(n as usize)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

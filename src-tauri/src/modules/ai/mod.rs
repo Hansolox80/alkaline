@@ -1,0 +1,26 @@
+//! Local AI: what this PC can run, the programs that run it, the models on the drives, benchmarks, a chat and the care that
+//! the hardware needs. Nothing here works in the background, except the server that the person turned on.
+
+pub mod accel;
+pub mod calc;
+pub mod catalog;
+pub mod engine;
+pub mod env;
+pub mod files;
+pub mod gguf;
+pub mod gpus;
+pub mod hardware;
+pub mod models;
+pub mod ports;
+pub mod programs;
+pub mod server;
+pub mod settings;
+pub mod vram;
+
+use crate::core::providers::gpu::GpuLive;
+use crate::core::telemetry::Snapshot;
+
+/// The dedicated card that runs the models.
+pub fn card(s: &Snapshot) -> Option<&GpuLive> {
+    s.gpu().filter(|g| !g.integrated)
+}

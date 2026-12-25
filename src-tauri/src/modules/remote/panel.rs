@@ -5,16 +5,15 @@
 
 use super::data::{self, Live};
 use crate::core::httpd::{self, Reply, Request, Response};
-use crate::core::ip::{self, Adapter};
 use crate::core::win::now_ms;
-use crate::core::{cpuinfo, fps, ApiError, Ctx, Res};
+use crate::core::{cpuinfo, lan, Ctx, Res};
 use crate::i18n::{self, msg, Key, TempUnit, Text};
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
-use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream};
+use std::net::{IpAddr, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -65,7 +64,7 @@ pub fn start(ctx: &Arc<Ctx>, port: u16) -> Res<()> {
         return Ok(());
     }
     halt(run.take());
-    let l = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).map_err(|e| busy(port, e))?;
+    let l = lan::listen(port)?;
     let stop = Arc::new(AtomicBool::new(false));
     let (ctx, s) = (ctx.clone(), stop.clone());
     let thread = std::thread::Builder::new().name("remote-dashboard".into()).spawn(move || {
@@ -89,32 +88,6 @@ fn halt(s: Option<Server>) {
     }
 }
 
-fn busy(port: u16, e: std::io::Error) -> ApiError {
-    let owner = ip::listener(port).and_then(fps::process_name);
-    match (e.kind(), owner) {
-        (_, Some(p)) => ApiError::new(msg::remote_port_used_by(port, p)),
-        (ErrorKind::AddrInUse, None) => ApiError::new(msg::remote_port_used(port)),
-        // Hyper-V and WSL reserve whole ranges of ports.
-        (ErrorKind::PermissionDenied, None) => ApiError::new(msg::remote_port_reserved(port)),
-        _ => ApiError::from(e).context(msg::remote_port_failed(port)),
-    }
-}
-
-/// Does the address belong to this PC or to one of the networks it's on?
-fn is_neighbor(peer: IpAddr, adapters: &[Adapter]) -> bool {
-    let IpAddr::V4(p) = peer else { return false };
-    p.is_loopback()
-        || adapters.iter().any(|a| {
-            let mask = u32::MAX.checked_shl(32 - a.prefix.min(32) as u32).unwrap_or(0);
-            a.prefix > 0 && u32::from(p) & mask == u32::from(a.ip) & mask
-        })
-}
-
-/// Compares without stopping at the first different character.
-fn same_code(a: &str, b: &str) -> bool {
-    !a.is_empty() && a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |x, (a, b)| x | (a ^ b)) == 0
-}
-
 fn answer(ctx: &Arc<Ctx>, r: &Request, s: &TcpStream, stop: &AtomicBool) -> Reply {
     let http = |mut x: Response| {
         x.headers.push(("Content-Security-Policy", POLICY.into()));
@@ -124,7 +97,7 @@ fn answer(ctx: &Arc<Ctx>, r: &Request, s: &TcpStream, stop: &AtomicBool) -> Repl
     let Ok(peer) = s.peer_addr() else {
         return http(Response::text(400, "Invalid request"));
     };
-    if !is_neighbor(peer.ip(), &ip::adapters()) {
+    if !lan::is_neighbor(peer.ip()) {
         return http(Response::text(403, "The dashboard only serves the local network"));
     }
     match (r.method.as_str(), r.path.as_str()) {
@@ -206,7 +179,7 @@ fn follow(
     ip: IpAddr,
     device: Text,
 ) -> Result<(), Error> {
-    let valid = || same_code(code, &ctx.config().remote.code);
+    let valid = || lan::same_code(code, &ctx.config().remote.code);
     if !valid() {
         return close(&mut ws, EXPIRED);
     }
@@ -264,36 +237,6 @@ fn hello(ctx: &Ctx) -> String {
 mod tests {
     use super::*;
     use crate::i18n::Lang;
-
-    fn adapter(ip: &str, prefix: u8) -> Adapter {
-        Adapter {
-            name: "Wi-Fi".into(),
-            description: String::new(),
-            kind: "wifi",
-            index: 1,
-            ip: ip.parse().unwrap(),
-            prefix,
-            gateway: None,
-            mac: None,
-            link_bps: 0,
-        }
-    }
-
-    #[test]
-    fn only_the_local_network_gets_in() {
-        let l = [adapter("192.168.0.10", 24), adapter("10.5.0.2", 32)];
-        let ok = |ip: &str| is_neighbor(ip.parse().unwrap(), &l);
-        assert!(ok("192.168.0.77") && ok("127.0.0.1"));
-        assert!(!ok("192.168.1.77") && !ok("8.8.8.8") && !ok("::1") && !ok("10.5.0.3"));
-        // A zero mask doesn't open it to the whole internet.
-        assert!(!is_neighbor("8.8.8.8".parse().unwrap(), &[adapter("192.168.0.10", 0)]));
-    }
-
-    #[test]
-    fn an_empty_code_is_never_valid() {
-        assert!(same_code("abc", "abc"));
-        assert!(!same_code("abc", "abd") && !same_code("abc", "abcd") && !same_code("", ""));
-    }
 
     #[test]
     fn the_page_speaks_the_language_of_the_app() {
