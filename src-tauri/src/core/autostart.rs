@@ -16,7 +16,8 @@ const MODULE: &str = "autostart";
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 const NAME: &str = "alkaline";
-const TASK: &str = r"\alkaline";
+/// The tests look for another one: on a PC that opens alkaline with Windows, this one is real.
+const TASK: &str = if cfg!(test) { r"\alkaline-test" } else { r"\alkaline" };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
