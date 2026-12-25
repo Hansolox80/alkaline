@@ -4,8 +4,8 @@ import { useI18n } from '@/i18n'
 import { fail } from '@/lib/fail'
 import { size } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
-import type { AiEndpoint, AiTarget, ServerKind } from '@/types/ai'
-import { canChat, fileName, useAiSettings, useModels } from './shared'
+import type { AiEndpoint, AiServer, AiTarget, ServerKind } from '@/types/ai'
+import { canChat, fileName, hashed, useAiSettings, useModels } from './shared'
 import type { Target } from './talk'
 
 export const SERVERS: Record<ServerKind, string> = {
@@ -30,6 +30,8 @@ function models(e: AiEndpoint): AiTarget[] {
 }
 
 export interface Targets {
+  /** Programs that are on, with the models in their memory. */
+  servers: AiEndpoint[]
   options: { value: string; label: string; group: string; target: Target; name: string }[]
   /** Still looking for models and servers. */
   busy: boolean
@@ -45,6 +47,7 @@ export function useTargets(): Targets {
   const files = (scan.data?.items ?? []).filter(canChat)
   return {
     busy: scan.running || (servers.loading && !servers.data),
+    servers: servers.data ?? [],
     options: [
       ...files.map((f) => ({ value: id({ file: f.path }), label: [f.name, f.head?.quant && !f.name.includes(f.head.quant) ? f.head.quant : null, size(f.bytes)].filter(Boolean).join(' · '), group: t('ai.to.files'), target: { file: f.path }, name: f.name })),
       ...(servers.data ?? [])
@@ -93,7 +96,7 @@ export function TargetSelect({ all, value, onChange, disabled, label, className 
       onChange={(v) => void pick(v)}
       options={[
         ...(now ? [] : [{ value: '', label: all.busy ? t('ai.common.searching') : t('ai.to.none') }]),
-        ...(now && !listed ? [{ value: now, label: nameOf(all, value) }] : []),
+        ...(now && !listed ? [{ value: now, label: all.busy && 'file' in value && hashed(value.file) ? t('ai.common.searching') : nameOf(all, value) }] : []),
         ...all.options.map(({ value, label, group }) => ({ value, label, group })),
         { value: OTHER, label: t('ai.common.otherFile') },
       ]}
@@ -105,4 +108,11 @@ export function TargetSelect({ all, value, onChange, disabled, label, className 
 export function nameOf(all: Targets, x: Target | null): string {
   if (!x) return ''
   return all.options.find((o) => o.value === id(x))?.name ?? ('file' in x ? fileName(x.file).replace(/\.gguf$/i, '') : (x.server.model ?? SERVERS[x.server.kind]))
+}
+
+/** Is the model already in the memory? Then the first message doesn't have to open it. */
+export function isOpen(all: Targets, x: Target | null, own: AiServer | undefined): boolean {
+  if (!x) return false
+  if ('file' in x) return own?.phase === 'ready' && own.launch?.model === x.file
+  return all.servers.some((e) => e.port === x.server.port && (x.server.model === null || e.loaded.some((l) => l.name === x.server.model)))
 }

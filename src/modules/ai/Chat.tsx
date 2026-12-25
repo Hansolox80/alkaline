@@ -13,10 +13,10 @@ import { ServerAlerts } from './Alerts'
 import { tokens, wait } from './format'
 import { Markdown } from './Markdown'
 import { SamplingPanel } from './Sampling'
-import { Needs, useAiSettings, useEngine } from './shared'
+import { Ending, Needs, useAiSettings, useEngine } from './shared'
 import { again, fresh, send, stop, talk, type Target } from './talk'
-import { nameOf, TargetSelect, useFirst, useTargets } from './targets'
-import { toJson, toMarkdown, type Turn } from './transcript'
+import { isOpen, nameOf, TargetSelect, useFirst, useTargets } from './targets'
+import { taken, toJson, toMarkdown, type Turn } from './transcript'
 
 /** Who answers, shared by the views of the Playground. */
 export const target = createStore<Target | null>(null)
@@ -56,8 +56,7 @@ export function ChatView() {
     void saveFile('md', f.name, md)
   }
   const saveJson = () => void saveFile('json', file().name, toJson('chat', { system: s.system ?? settings?.sampling.system ?? '', turns: s.turns }))
-  const last = s.turns.at(-1)
-  const used = last?.stats && last.context ? ((last.stats.prompt ?? 0) + (last.stats.tokens ?? 0)) / last.context : 0
+  const used = taken(s.turns.at(-1))
   return (
     <div className={cn('grid items-start gap-5', panel && 'xl:grid-cols-[minmax(0,1fr)_320px]')}>
       <Card
@@ -82,7 +81,7 @@ export function ChatView() {
         </div>
         <ServerAlerts s={server.data} />
         <Needs engine={engine} />
-        <Turns turns={s.turns} phase={s.phase} reading={s.reading} onAgain={() => to && void again(to, name)} onIdea={ask} ready={Boolean(to)} />
+        <Turns turns={s.turns} phase={s.phase} reading={s.reading} onAgain={() => to && void again(to, name)} onIdea={ask} ready={Boolean(to)} open={isOpen(all, to, server.data)} />
         {s.system && <p className="mt-2 text-[12.5px] text-mute">{t('ai.chat.special')}</p>}
         {!busy && used > 0.85 && (
           <div className="mt-2">
@@ -129,7 +128,7 @@ export function Export({ disabled, onMd, onJson }: { disabled: boolean; onMd: ()
 
 const IDEAS = ['idea1', 'idea2', 'idea3'] as const
 
-function Turns({ turns, phase, reading, ready, onAgain, onIdea }: { turns: Turn[]; phase: string; reading: [number, number] | null; ready: boolean; onAgain: () => void; onIdea: (text: string) => void }) {
+function Turns({ turns, phase, reading, ready, open, onAgain, onIdea }: { turns: Turn[]; phase: string; reading: [number, number] | null; ready: boolean; open: boolean; onAgain: () => void; onIdea: (text: string) => void }) {
   const { t } = useI18n()
   const box = useRef<HTMLDivElement>(null)
   /** Follows the answer until the person scrolls up to read. */
@@ -147,7 +146,7 @@ function Turns({ turns, phase, reading, ready, onAgain, onIdea }: { turns: Turn[
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-y-auto text-center">
         <div>
           <div className="font-medium">{t('ai.chat.empty')}</div>
-          <div className="mt-1 text-[13px] text-mute">{t('ai.chat.emptyHint')}</div>
+          <div className="mt-1 text-[13px] text-mute">{t(open ? 'ai.chat.emptyReady' : 'ai.chat.emptyHint')}</div>
         </div>
         <div className="flex max-w-xl flex-wrap justify-center gap-2">
           {IDEAS.map((i) => (
@@ -207,8 +206,8 @@ function Answer({ x, live, phase, reading, onAgain }: { x: Turn; live: boolean; 
         )
       )}
       {x.error && <Note tone="crit">{x.error}</Note>}
-      {!live && !x.error && !x.content && s?.end !== 'stopped' && <p className="text-[13px] text-mute">{t('ai.chat.nothing')}</p>}
-      {!live && s?.end === 'length' && <p className="text-[13px] text-warn">{t('ai.chat.cut', { n: num(s.tokens ?? 0) })}</p>}
+      {!live && <Ending x={x} />}
+      {!live && x.think === false && x.thinking?.trim() && <p className="text-[13px] text-mute">{t('ai.chat.alwaysThinks')}</p>}
       <div className="flex min-h-8 items-center gap-1 text-[12.5px] text-mute">
         <span className="num mr-1" data-tip={s?.approx ? t('ai.chat.approx') : undefined}>
           {[...numbers(t, s, x.context, x.vram), !live && s?.end === 'stopped' && t('ai.chat.stopped')].filter(Boolean).join(' · ')}

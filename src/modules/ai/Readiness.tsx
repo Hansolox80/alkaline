@@ -394,6 +394,7 @@ function Needs({ a }: { a: AiAnswer }) {
       </dl>
       <p className="mt-4 text-[13px] text-mute">
         {card && (a.longest ? t('ai.calc.longest', { n: kilo(a.longest) }) : t('ai.calc.tooBig'))} {a.model.context > 0 && t('ai.calc.trained', { n: kilo(a.model.context) })}
+        {card && a.open > 0 && ` ${t('ai.calc.open', { size: mem(a.open) })}`}
       </p>
     </div>
   )

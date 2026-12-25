@@ -229,9 +229,7 @@ pub fn shutdown() {
 
 fn name(c: &Contestant) -> String {
     match c {
-        Contestant::File { file } => super::models::find(file)
-            .map(|i| i.name)
-            .unwrap_or_else(|| file.file_stem().unwrap_or_default().to_string_lossy().into_owned()),
+        Contestant::File { file } => super::models::name_of(file),
         Contestant::Server { server: s } => {
             s.model.clone().filter(|m| !m.is_empty()).unwrap_or_else(|| ports::title(s.kind).to_string())
         }
@@ -251,7 +249,7 @@ fn fight(ctx: &Arc<Ctx>, w: &'static Worker<Arena>, i: usize, c: &Contestant, m:
         Contestant::Server { server } => Server { once: true, ..server.clone() },
         Contestant::File { file } => {
             let o = Options { port: engine::free_port()?, ..settings::read(ctx).server.with_model(file.clone()) };
-            let launch = engine::resolve(ctx, &o)?;
+            let launch = engine::prepare(ctx, &o)?;
             let began = Instant::now();
             let engine = Engine::start(launch)?;
             if !engine.wait_ready(&|| w.cancelled())? {

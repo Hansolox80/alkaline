@@ -159,6 +159,9 @@ pub struct Hardware {
     pub room: Option<Room>,
     #[serde(skip)]
     pub room_now: Option<Room>,
+    /// Bytes on the card of the model that alkaline has open. `room_now` counts them, because it leaves first.
+    #[serde(skip)]
+    pub open: f64,
 }
 
 fn scale(v: f64, low: f64, high: f64) -> f64 {
@@ -231,6 +234,17 @@ pub fn score(gpus: &[Gpu], room: Option<Room>, ram: &Ram, cpu: &Cpu, drive: Opti
         _ => Tier::Limited,
     };
     Score { total, tier, axes }
+}
+
+fn room_of(holders: &[&Gpu], bytes: impl Fn(&Gpu) -> f64) -> Option<Room> {
+    let rooms = holders.iter().filter_map(|g| g.speed.map(|s| Room { bytes: bytes(g), gbps: s.value }));
+    join(&rooms.collect::<Vec<_>>())
+}
+
+/// What fits right now. `open`: bytes of the model that alkaline has open, which leaves before another one enters.
+fn room_now(holders: &[&Gpu], open: f64) -> Option<Room> {
+    let all: f64 = holders.iter().map(|g| g.total).sum();
+    room_of(holders, |g| (g.free.unwrap_or(g.total) + open * g.total / all).min(g.usable()))
 }
 
 /// What changes only with new hardware or with a new benchmark. Kept for a few seconds, because the calculators ask for
@@ -414,13 +428,9 @@ pub fn read(ctx: &Arc<Ctx>) -> Hardware {
         .collect();
     drop(hub);
     let holders: Vec<&Gpu> = gpus.iter().filter(|g| g.holds_models()).collect();
-    let room_of = |bytes: &dyn Fn(&Gpu) -> f64| {
-        let rooms: Vec<Room> =
-            holders.iter().filter_map(|g| g.speed.map(|s| Room { bytes: bytes(g), gbps: s.value })).collect();
-        join(&rooms)
-    };
-    let room = room_of(&Gpu::usable);
-    let room_now = room_of(&|g| g.free.unwrap_or(g.total).min(g.usable()));
+    let room = room_of(&holders, Gpu::usable);
+    let open = snap.ai.as_ref().and_then(|a| a.vram).unwrap_or(0.0);
+    let room_now = room_now(&holders, open);
     let free: Vec<f64> = holders.iter().map(|g| g.free.unwrap_or(g.total)).collect();
     let split = (holders.len() > 1).then(|| llm::split(&free));
     Hardware {
@@ -429,6 +439,7 @@ pub fn read(ctx: &Arc<Ctx>) -> Hardware {
         split,
         room,
         room_now,
+        open,
         ram,
         cpu,
         drive: f.drive,
@@ -554,6 +565,7 @@ pub mod sample {
             notes: notes(&gpus),
             room,
             room_now: room.map(|r| Room { bytes: r.bytes - 1.0 * GB, ..r }),
+            open: 0.0,
             gpus,
             ram,
             cpu,
@@ -621,6 +633,20 @@ mod tests {
         let results = [saved(bench::AI_READ, "RTX", 310.0), copy];
         assert_eq!(card_speed(&results, "RTX", Some(336.0), Some(320.0)), speed(310.0, Source::Measured));
         assert_eq!(card_speed(&[], "RTX", None, None), None);
+    }
+
+    #[test]
+    fn the_model_that_is_open_leaves_before_another_one_enters() {
+        let card = Gpu { free: Some(2.6 * GB), ..gpu("RTX 3060", Vendor::Nvidia, 6.4, 336.0) };
+        let bytes = |own: f64| room_now(&[&card], own * GB).unwrap().bytes / GB;
+        assert_eq!(bytes(0.0), 2.6);
+        assert!((bytes(3.3) - 5.9).abs() < 1e-9);
+        assert_eq!(bytes(5.0) * GB, card.usable(), "Windows keeps its part");
+        // With two cards, each one gets back the part that it holds.
+        let other = Gpu { free: Some(6.4 * GB), ..gpu("RTX 3060", Vendor::Nvidia, 12.8, 336.0) };
+        let both = |own: f64| room_now(&[&card, &other], own * GB).unwrap().bytes / GB;
+        assert!((both(3.0) - both(0.0) - 3.0).abs() < 1e-9);
+        assert_eq!(room_now(&[], GB), None);
     }
 
     #[test]

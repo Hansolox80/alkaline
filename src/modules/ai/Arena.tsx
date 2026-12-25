@@ -10,7 +10,7 @@ import type { AiArena } from '@/types/ai'
 import { Export, target } from './Chat'
 import { tokens, wait } from './format'
 import { Markdown } from './Markdown'
-import { Field, Needs, useEngine } from './shared'
+import { Ending, Field, Needs, useEngine } from './shared'
 import type { Target } from './talk'
 import { TargetSelect, useFirst, useTargets } from './targets'
 import { toJson } from './transcript'
@@ -91,6 +91,8 @@ export function ArenaView() {
   )
 }
 
+const said = (s: Side) => ({ content: s.text, thinking: s.thinking, stats: s.stats, ...(s.error && { error: s.error }) })
+
 function Answer({ s, name, faster }: { s: Side; name: string; faster: boolean }) {
   const { t } = useI18n()
   const facts: [string, string][] = [
@@ -124,6 +126,7 @@ function Answer({ s, name, faster }: { s: Side; name: string; faster: boolean })
         {s.error && <Note tone="crit">{s.error}</Note>}
         {!s.text && s.thinking && <p className="text-[13px] leading-5 whitespace-pre-wrap text-mute">{s.thinking.trim()}</p>}
         {s.text && <Markdown text={s.text} />}
+        {s.phase === 'done' && <Ending x={said(s)} />}
       </div>
     </section>
   )

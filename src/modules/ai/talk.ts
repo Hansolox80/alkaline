@@ -54,6 +54,8 @@ export async function send(text: string, to: Target, name: string): Promise<void
     const server = 'file' in to ? await open(to.file) : to.server
     if (!server || stopping) return
     const system: AiMessage[] = before.system ? [{ role: 'system', content: before.system }] : []
+    const { sampling } = await api('ai.settings')
+    answer((a) => ({ ...a, think: sampling.think }))
     let r = await api('ai.ask', { server, messages: [...system, ...history(before.turns), { role: 'user', content: text }] })
     for (;;) {
       const now = r

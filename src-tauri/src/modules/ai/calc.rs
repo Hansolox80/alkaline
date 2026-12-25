@@ -90,7 +90,7 @@ pub fn target(pick: &Pick) -> Res<Target> {
         Pick::Known { id } => catalog::find(id).ok_or_else(|| ApiError::invalid(msg::ai_unknown_model(id)))?.into(),
         Pick::File { path } => {
             let i = file_info(path)?;
-            let name = i.name.clone().unwrap_or_else(|| path.file_stem().unwrap_or_default().to_string_lossy().into());
+            let name = i.name.clone().unwrap_or_else(|| super::models::name_of(path));
             let quant = i.quant.clone().unwrap_or_else(|| "GGUF".into());
             Target { name, model: i.model.clone(), files: vec![(quant, i.bytes as f64)] }
         }
@@ -159,7 +159,9 @@ pub struct Answer {
     pub curve: Vec<Step>,
     pub load: Option<Load>,
     pub vram_total: f64,
+    /// The model that alkaline has open counts as free, because it leaves first. `open` tells how much it takes.
     pub vram_free: f64,
+    pub open: f64,
     pub ram_total: f64,
     pub ram_free: f64,
 }
@@ -229,6 +231,7 @@ pub fn answer(h: &Hardware, t: &Target, quant: &str, s: &Setup) -> Res<Answer> {
         load,
         vram_total: h.room.map_or(0.0, |r| r.bytes),
         vram_free: h.room_now.map_or(0.0, |r| r.bytes),
+        open: h.open,
         ram_total: h.ram.total,
         ram_free: h.ram.free,
     })

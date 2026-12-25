@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { loadLang } from '@/i18n'
 import { ago, apart, bits, clock, driverDate, duration, fold, isoDate, list, mem, money, num, size, stamp, temp, tempShort, timer } from './format'
-import { metricText, signed } from './measure'
+import { gap, metricText } from './measure'
 import { applyUnits, celsius } from './units'
 
 // Intl puts a no-break space between "R$" and the number.
@@ -79,8 +79,19 @@ describe('temperature units', () => {
     expect(tempShort(0)).toBe('32°F')
     expect(apart(10, 20)).toBe('18 to 36 °F')
     expect(metricText({ value: 50, unit: '°C' })).toBe('122.0 °F')
-    expect(signed(-10, '°C')).toBe('−18.0 °F')
+    expect(gap(80, 90, '°C')).toBe('−18.0 °F')
     expect(celsius(212)).toBeCloseTo(100, 9)
+  })
+})
+
+describe('difference between two numbers', () => {
+  it('is the one that the person sees', () => {
+    expect(gap(11.351, 11.349, 'GB')).toBe('+0.1 GB')
+    expect(gap(11.34, 11.26, 'GB')).toBe('0.0 GB')
+    expect(gap(78, 90, '°C')).toBe('−12.0 °C')
+    expect(gap(41.4, 39.6, '%')).toBe('+1%')
+    expect(gap(99.52, 101.3, '/s')).toBe('−1.5 /s')
+    expect(gap(2, 2, '×')).toBe('0.0×')
   })
 })
 

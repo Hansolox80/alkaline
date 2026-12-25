@@ -61,13 +61,17 @@ fn missing(message: Text) -> ApiError {
     ApiError { code: "needs_runtime", message }
 }
 
+/// The same as [`resolve`], to open the model right away. The card is read again: another model may have just left it.
+pub fn prepare(ctx: &Arc<Ctx>, o: &Options) -> Res<Launch> {
+    ctx.hub.fresh();
+    resolve(ctx, o)
+}
+
 /// Fills in what the person left to alkaline, with the memory that is free at this moment.
 pub fn resolve(ctx: &Arc<Ctx>, o: &Options) -> Res<Launch> {
     let path = o.model.clone().ok_or_else(|| ApiError::invalid(msg::ai_no_model()))?;
     let info = calc::file_info(&path)?;
-    let name = super::models::find(&path)
-        .map(|i| i.name)
-        .unwrap_or_else(|| path.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+    let name = super::models::name_of(&path);
     if info.role != Role::Text {
         return Err(ApiError::invalid(msg::ai_cannot_talk(name)));
     }

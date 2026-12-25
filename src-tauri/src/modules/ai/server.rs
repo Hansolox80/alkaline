@@ -157,7 +157,7 @@ pub fn start(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     }
     // The memory of the old one has to be free before the plan.
     close();
-    let launch = engine::resolve(ctx, &settings::read(ctx).server)?;
+    let launch = engine::prepare(ctx, &settings::read(ctx).server)?;
     open(ctx, launch)?;
     status(ctx, ())
 }

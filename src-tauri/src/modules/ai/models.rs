@@ -357,13 +357,19 @@ fn tag(parts: &[String]) -> Option<String> {
     })
 }
 
-fn ollama(root: &Path, out: &mut Found) {
+/// What one name of Ollama points to, as hashes.
+struct Manifest {
+    tag: String,
+    /// Everything that the name needs, the manifest itself included.
+    used: HashSet<String>,
+    /// The files of the model: the weights, the part that sees, adapters.
+    files: Vec<String>,
+}
+
+/// Every name that Ollama knows, and whether all of them could be read.
+fn manifests(root: &Path) -> (Vec<Manifest>, bool) {
     let blobs = root.join("blobs");
-    let blob = |h: &str| blobs.join(format!("sha256-{h}"));
-    let mut used: HashSet<String> = HashSet::new();
-    let mut models: HashMap<String, Raw> = HashMap::new();
-    // Without a manifest that can be read, it isn't known what is in use, and nothing is called a leftover.
-    let (mut read, mut bad) = (0, false);
+    let (mut all, mut good) = (vec![], true);
     // Since the end of 2026 there are two trees. The second one points to manifests among the files themselves.
     for tree in ["manifests-v2", "manifests"] {
         let base = root.join(tree);
@@ -377,46 +383,70 @@ fn ollama(root: &Path, out: &mut Found) {
             let Ok(rel) = p.strip_prefix(&base) else { continue };
             let parts: Vec<String> = rel.iter().map(|c| c.to_string_lossy().into_owned()).collect();
             let (Some(tag), Some((data, m))) = (tag(&parts), small_json(&p)) else {
-                bad |= parts.len() == 4;
+                good &= parts.len() != 4;
                 continue;
             };
-            read += 1;
-            used.extend(crate::core::signature::sha256(&data[..], |_| true).ok().flatten());
-            let mut mine = HashSet::new();
-            digests(&m, &mut mine);
+            let mut used: HashSet<String> =
+                crate::core::signature::sha256(&data[..], |_| true).ok().flatten().into_iter().collect();
+            digests(&m, &mut used);
             // A list has one manifest for each kind of PC, kept among the files.
             let children: Vec<Value> = match m["manifests"].as_array() {
                 Some(l) => l
                     .iter()
-                    .map(|c| match c["digest"].as_str().and_then(hex).and_then(|h| small_json(&blob(&h))) {
-                        Some((_, v)) => v,
-                        None => c.clone(),
+                    .map(|c| {
+                        let kept = c["digest"].as_str().and_then(hex);
+                        kept.and_then(|h| small_json(&blobs.join(format!("sha256-{h}")))).map_or(c.clone(), |x| x.1)
                     })
                     .collect(),
                 None => vec![m],
             };
-            children.iter().for_each(|c| digests(c, &mut mine));
-            used.extend(mine);
-            for layer in children.iter().filter_map(|c| c["layers"].as_array()).flatten() {
-                let kind = layer["mediaType"].as_str().unwrap_or_default();
-                let wanted = ["model", "projector", "adapter", "draft"];
-                if !wanted.iter().any(|w| kind == format!("application/vnd.ollama.image.{w}")) {
-                    continue;
-                }
-                let Some(h) = layer["digest"].as_str().and_then(hex) else { continue };
-                let Ok(meta) = std::fs::metadata(blob(&h)) else { continue };
-                let raw = models.entry(h.clone()).or_insert_with(|| Raw {
-                    path: blob(&h),
-                    source: Source::Ollama,
-                    bytes: meta.len(),
-                    modified: ms(&meta),
-                    tags: vec![],
-                    repo: None,
-                    sha: Some(h),
-                });
-                if !raw.tags.contains(&tag) {
-                    raw.tags.push(tag.clone());
-                }
+            children.iter().for_each(|c| digests(c, &mut used));
+            let files = children.iter().filter_map(|c| c["layers"].as_array()).flatten().filter_map(|layer| {
+                let kind = layer["mediaType"].as_str()?.strip_prefix("application/vnd.ollama.image.")?;
+                ["model", "projector", "adapter", "draft"].contains(&kind).then(|| hex(layer["digest"].as_str()?))?
+            });
+            all.push(Manifest { tag, files: files.collect(), used });
+        }
+    }
+    (all, good)
+}
+
+/// The names that Ollama gives to one of its files, which only has its hash as a name.
+fn tags(path: &Path) -> Vec<String> {
+    let hash = path.file_name().and_then(|n| hex(&n.to_string_lossy()));
+    let root = path.parent().filter(|p| p.ends_with("blobs")).and_then(|p| p.parent());
+    let (Some(hash), Some(root)) = (hash, root) else { return vec![] };
+    manifests(root).0.into_iter().filter(|m| m.files.contains(&hash)).map(|m| m.tag).collect()
+}
+
+/// The name that the screens show for a file, also before the first search.
+pub fn name_of(path: &Path) -> String {
+    find(path).map_or_else(|| title(path, &tags(path)), |i| i.name)
+}
+
+fn ollama(root: &Path, out: &mut Found) {
+    let blobs = root.join("blobs");
+    let blob = |h: &str| blobs.join(format!("sha256-{h}"));
+    let mut used: HashSet<String> = HashSet::new();
+    let mut models: HashMap<String, Raw> = HashMap::new();
+    let (all, good) = manifests(root);
+    // Without a manifest that can be read, it isn't known what is in use, and nothing is called a leftover.
+    let sure = good && !all.is_empty();
+    for m in all {
+        used.extend(m.used);
+        for h in m.files {
+            let Ok(meta) = std::fs::metadata(blob(&h)) else { continue };
+            let raw = models.entry(h.clone()).or_insert_with(|| Raw {
+                path: blob(&h),
+                source: Source::Ollama,
+                bytes: meta.len(),
+                modified: ms(&meta),
+                tags: vec![],
+                repo: None,
+                sha: Some(h),
+            });
+            if !raw.tags.contains(&m.tag) {
+                raw.tags.push(m.tag.clone());
             }
         }
     }
@@ -445,7 +475,7 @@ fn ollama(root: &Path, out: &mut Found) {
         Some(Leftover { path: files.first()?.clone(), files, source: Source::Ollama, why, bytes, modified, recent })
     };
     out.left.extend(partial.into_values().filter_map(|all| left(Why::Partial, all)));
-    if read > 0 && !bad {
+    if sure {
         out.left.extend(orphans.into_iter().filter_map(|o| left(Why::Orphan, vec![o])));
     }
 }
@@ -893,6 +923,13 @@ mod tests {
         assert_eq!((&o.path, o.recent), (&orphan, false));
         let p = s.leftovers.iter().find(|l| l.why == Why::Partial).unwrap();
         assert!(p.files.contains(&cut) && p.files.len() == 2 && p.recent);
+
+        // The names are known without any search, because the files only have their hash.
+        let file = |h: &str| root.join("blobs").join(format!("sha256-{h}"));
+        assert_eq!(name_of(&file(&b)), "newer:latest");
+        assert!(tags.contains(&name_of(&file(&a))));
+        assert_eq!(name_of(&orphan), orphan.file_name().unwrap().to_string_lossy());
+        assert_eq!(name_of(&root.join(r"Tiny-GGUF\model.gguf")), "Tiny-GGUF (model)");
     }
 
     #[test]

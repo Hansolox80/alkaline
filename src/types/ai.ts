@@ -134,7 +134,9 @@ export interface AiAnswer {
   curve: { layers: number; vram: number; tokens: Range }[]
   load: { drive: AiDrive; seconds: number | null; cached: boolean } | null
   vramTotal: number
+  /** Counts as free what the model that alkaline has open takes (`open`), because it leaves first. */
   vramFree: number
+  open: number
   ramTotal: number
   ramFree: number
 }

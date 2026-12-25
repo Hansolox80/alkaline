@@ -6,7 +6,7 @@ use super::gguf::{Info, Integrity};
 use super::hardware::{self, Drive, Hardware};
 use super::server::{self, Phase};
 use super::settings::{self, Options, Sampling};
-use super::{accel, calc, files};
+use super::{accel, calc, files, models};
 use crate::core::llm::{self, Cache, Fit, Plan, Room, Setup};
 use crate::core::providers::Limit;
 use crate::core::runtime::{self, Backend};
@@ -209,7 +209,7 @@ fn facts(ctx: &Arc<Ctx>) -> Facts {
     let path = launch.as_ref().map(|l| l.model.clone()).or(s.server.model.clone());
     let model = path.and_then(|p| {
         let info = calc::file_info(&p).ok()?;
-        let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let name = models::name_of(&p);
         let parts = files::inspect(ctx, files::OnePath { path: p.clone() }).map(|i| i.parts).unwrap_or_default();
         let bad = parts.iter().map(|x| x.integrity).find(|i| !matches!(i, Integrity::Ok | Integrity::Unknown));
         Some(Loaded { name, info, integrity: bad.unwrap_or(Integrity::Ok), drive: hardware::drive_of(ctx, &p) })

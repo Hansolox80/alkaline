@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from 'react'
 import { Badge, Button, cn, Note, Select, type BadgeTone } from '@/components/ui'
 import { useI18n, type I18n, type PlainKey } from '@/i18n'
 import { fail } from '@/lib/fail'
-import { size } from '@/lib/format'
+import { num, size } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { useJob, type Job } from '@/lib/job'
 import { go } from '@/lib/nav'
@@ -10,6 +10,7 @@ import { createStore, useStore } from '@/lib/store'
 import type { AiFile, AiFit, AiPlan, AiScan, AiSettings, AiSource } from '@/types/ai'
 import type { AiBackend, Commands } from '@/types/ipc'
 import { speedText } from './format'
+import { ending } from './transcript'
 
 /** Terms of this pillar, explained in the tooltips and in the glossary of the Guides tab. */
 export const TERMS = ['token', 'gguf', 'quant', 'kv', 'context', 'flash', 'batch', 'offload', 'moe', 'spill', 'cores', 'ttft', 'tpot', 'mmap', 'template'] as const
@@ -67,6 +68,16 @@ export function FitLegend() {
       ))}
     </div>
   )
+}
+
+/** What is missing in an answer, and why. */
+export function Ending({ x }: { x: Parameters<typeof ending>[0] }) {
+  const { t } = useI18n()
+  const end = ending(x)
+  if (!end) return null
+  if (end === 'nothing') return <p className="text-[13px] text-mute">{t('ai.chat.nothing')}</p>
+  const n = num(x.stats?.tokens ?? 0)
+  return <p className="text-[13px] text-warn">{end === 'cut' ? t('ai.chat.cut', { n }) : t('ai.chat.cutThinking', { n })}</p>
 }
 
 /** Label above a control. */
@@ -133,6 +144,8 @@ const SOURCES: Record<Exclude<AiSource, 'downloads' | 'custom'>, string> = {
 export const sourceName = (t: I18n['t'], s: AiSource) => (s === 'downloads' ? t('ai.from.downloads') : s === 'custom' ? t('ai.from.custom') : SOURCES[s])
 
 export const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path
+/** Ollama names its files by their hash. Their real names only come with the search. */
+export const hashed = (path: string) => /^sha256-[0-9a-f]{64}$/.test(fileName(path))
 
 const OTHER = '\u0000other'
 
@@ -160,7 +173,7 @@ export function ModelSelect({ value, onChange, label, disabled, className }: { v
       onChange={(v) => void pick(v)}
       options={[
         ...(value ? [] : [{ value: '', label: scan.running ? t('ai.common.searching') : t('ai.common.chooseModel') }]),
-        ...(known ? [] : [{ value: value!, label: fileName(value!) }]),
+        ...(known ? [] : [{ value: value!, label: scan.running && hashed(value!) ? t('ai.common.searching') : fileName(value!) }]),
         ...list.map((f) => ({ value: f.path, label: [f.name, f.head?.quant, size(f.bytes)].filter(Boolean).join(' · ') })),
         { value: OTHER, label: t('ai.common.otherFile') },
       ]}

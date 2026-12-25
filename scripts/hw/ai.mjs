@@ -86,22 +86,25 @@ export default async function run({ api, go, shot, sleep, log, save, fail }) {
 
   log('CHAT')
   const chat = async (server, content) => {
-    await read('ai.ask', { server, messages: [{ role: 'user', content }], sampling: { ...settings.sampling, maxTokens: 80, seed: 7, think: false } })
+    await read('ai.ask', { server, messages: [{ role: 'user', content }], sampling: { ...settings.sampling, maxTokens: 600, seed: 7, think: false } })
     let have = [0, 0]
-    let text = ''
+    let [text, thinking] = ['', '']
     for (const end = performance.now() + 120000; performance.now() < end; await sleep(100)) {
       const r = await read('ai.answer', { text: have[0], thinking: have[1] })
       if (!r) return null
       text += r.text
+      thinking += r.thinking
       have = r.have
-      if (!r.running) return { ...r, text }
+      if (!r.running) return { ...r, text, thinking }
     }
     return fail('the answer did not end') ?? null
   }
   const own = { port: on.launch.port, kind: 'llama', model: null }
   const said = await chat(own, 'Say in one short sentence what a graphics card does.')
   log('  ', said?.text, said?.stats, 'context', said?.context, 'vram', gb(said?.vram), said?.error ?? '')
-  if (!said?.text) fail('the chat came back empty')
+  // Some models reason even when asked not to.
+  if (said?.thinking) log('   reasoned:', said.thinking.length, 'characters')
+  if (!said?.text && !said?.thinking) fail('the chat came back empty')
   // Cutting an answer in the middle.
   await read('ai.ask', { server: own, messages: [{ role: 'user', content: 'Count from one to five hundred, in words.' }], sampling: { ...settings.sampling, maxTokens: 400, think: false } })
   await sleep(1500)

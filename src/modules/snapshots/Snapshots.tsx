@@ -5,7 +5,7 @@ import { t, useI18n, type PlainKey } from '@/i18n'
 import { dateTime } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { useJob } from '@/lib/job'
-import { metricText, signed } from '@/lib/measure'
+import { gap, metricText } from '@/lib/measure'
 import { toast } from '@/lib/toast'
 import type { Fact, Snap, SnapStatus } from '@/types/ipc'
 import { compareSnaps, find, GROUPS, highlights, type Block, type Row } from './compare'
@@ -231,7 +231,7 @@ function Diff({ row }: { row: Row }) {
   const neutral = b.better ? d : { ...d, verdict: 'same' as const }
   return (
     <>
-      <span className={cn(!row.changed && 'text-mute')}>{signed(d.abs, b.unit ?? '')}</span>
+      <span className={cn(!row.changed && 'text-mute')}>{gap(b.value!, a!.value!, b.unit ?? '')}</span>
       {/* A percentage of a percentage is confusing: for usage, the difference is enough. */}
       {b.unit !== '%' && <DeltaText className="ml-3 inline-block w-14" value={neutral} />}
     </>
@@ -266,7 +266,7 @@ function Compare({ a, b }: { a: Snap | null; b: Snap }) {
                 {row.label}, {block.group === 'scores' ? block.section.split(' · ')[0] : t(GROUPS[block.group]).toLowerCase()}
               </div>
               <div className="num mt-1 flex items-baseline gap-2.5">
-                <span className="text-[22px] leading-7 font-semibold tracking-[-0.01em]">{signed(row.delta!.abs, row.b!.unit ?? '')}</span>
+                <span className="text-[22px] leading-7 font-semibold tracking-[-0.01em]">{gap(row.b!.value!, row.a!.value!, row.b!.unit ?? '')}</span>
                 <DeltaText value={row.delta!} />
               </div>
             </div>

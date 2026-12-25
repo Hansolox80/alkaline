@@ -14,7 +14,7 @@ use super::value::{SensorValue, WARMING_UP};
 use super::win::{self, now_ms};
 use super::wmi::Wmi;
 use crate::i18n::{msg, Key, Text};
-use parking_lot::{Mutex, MutexGuard, RwLock};
+use parking_lot::{Condvar, Mutex, MutexGuard, RwLock};
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
@@ -315,6 +315,11 @@ pub struct Hub {
     fast: AtomicUsize,
     /// How many controls need one reading per second, even if the person chose a slow pace.
     steady: AtomicUsize,
+    /// Someone needs a reading before its time.
+    asked: Mutex<bool>,
+    bell: Condvar,
+    /// Readings that began and that ended, since the start.
+    turns: (AtomicU64, AtomicU64),
     stop: AtomicBool,
     running: AtomicBool,
 }
@@ -337,6 +342,9 @@ impl Hub {
             interval_ms: AtomicU64::new(cfg.interval_ms),
             fast: AtomicUsize::new(0),
             steady: AtomicUsize::new(0),
+            asked: Mutex::default(),
+            bell: Condvar::new(),
+            turns: Default::default(),
             stop: AtomicBool::new(false),
             running: AtomicBool::new(false),
         }
@@ -355,6 +363,20 @@ impl Hub {
 
     pub fn history(&self) -> Vec<Point> {
         self.history_since(0)
+    }
+
+    /// A reading that begins after this call, for who has just closed a program or changed something that the last one
+    /// doesn't know. It takes a fraction of a second.
+    pub fn fresh(&self) -> Arc<Snapshot> {
+        if self.running.load(Ordering::SeqCst) {
+            let from = self.turns.0.load(Ordering::SeqCst);
+            self.ring(true);
+            let limit = Instant::now() + Duration::from_secs(4);
+            while self.turns.1.load(Ordering::SeqCst) <= from && Instant::now() < limit {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        self.latest()
     }
 
     /// The points after a moment, from oldest to newest.
@@ -394,6 +416,13 @@ impl Hub {
         let ms = self.interval();
         self.sidecar.lock().set_interval(ms);
         self.vendor.lock().set_interval(ms * 2);
+        self.ring(false);
+    }
+
+    /// Wakes the thread, that decides again how long to wait.
+    fn ring(&self, now: bool) {
+        *self.asked.lock() |= now;
+        self.bell.notify_one();
     }
 
     /// Starts the deep sensors again, after what they need was installed. Only in Full Mode, and never over a working one.
@@ -444,8 +473,9 @@ impl Hub {
             .name("telemetry".into())
             .spawn(move || {
                 let mut s = Sampler::new();
-                let mut next = Instant::now();
+                let mut due = Instant::now();
                 while !hub.stop.load(Ordering::Relaxed) {
+                    let turn = hub.turns.0.fetch_add(1, Ordering::SeqCst) + 1;
                     // A failure in one source can't silence all the others or blind the thermal cutoffs.
                     let done = catch_unwind(AssertUnwindSafe(|| {
                         let snap = Arc::new(s.tick(&hub, &config()));
@@ -464,24 +494,33 @@ impl Hub {
                     if done.is_err() {
                         s = Sampler::new();
                     }
-                    next += Duration::from_millis(hub.interval());
-                    let now = Instant::now();
-                    if next <= now {
-                        // The PC slept or a source fell behind: goes back to the pace without firing a burst of
-                        // readings.
-                        next = now + Duration::from_millis(100);
-                    }
-                    while Instant::now() < next && !hub.stop.load(Ordering::Relaxed) {
-                        let left = next.saturating_duration_since(Instant::now());
-                        std::thread::sleep(left.min(Duration::from_millis(200)));
-                    }
+                    hub.turns.1.store(turn, Ordering::SeqCst);
+                    due = hub.rest(due);
                 }
             })
             .expect("telemetry thread");
     }
 
+    /// Waits for the time of the next reading, which it returns. Meanwhile the pace may change, someone may need a reading
+    /// right away and the app may close.
+    fn rest(&self, last: Instant) -> Instant {
+        // The PC slept or a source fell behind: goes back to the pace without firing a burst of readings.
+        let soonest = Instant::now() + Duration::from_millis(100);
+        let mut asked = self.asked.lock();
+        loop {
+            let pace = last + Duration::from_millis(self.interval());
+            let next = if *asked { soonest } else { pace.max(soonest) };
+            if Instant::now() >= next || self.stop.load(Ordering::Relaxed) {
+                *asked = false;
+                return next;
+            }
+            self.bell.wait_until(&mut asked, next);
+        }
+    }
+
     pub fn shutdown(&self) {
         self.stop.store(true, Ordering::Relaxed);
+        self.ring(true);
     }
 }
 
@@ -740,6 +779,7 @@ fn rail_name(n: &str) -> Text {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::until;
 
     fn snap(cpu: Option<f64>) -> Snapshot {
         let mut s = Snapshot::default();
@@ -873,6 +913,26 @@ mod tests {
         let rows = hub.table.lock().rows.len();
         assert!(rows > 10, "{rows} rows");
         assert!(last < 40, "{last} requests for {rows} rows");
+    }
+
+    #[test]
+    fn a_reading_can_be_asked_for_before_its_time() {
+        let hub = Arc::new(Hub::new(Arc::default(), &Config::default(), false));
+        let stopped = Instant::now();
+        assert_eq!(hub.fresh().ts, 0, "without the thread there is no reading to wait for");
+        assert!(stopped.elapsed() < Duration::from_millis(500));
+        hub.set_interval(10_000);
+        hub.start(Arc::default);
+        assert!(until(20, || hub.latest().ts > 0));
+        let (first, asked) = (hub.latest().ts, Instant::now());
+        assert!(hub.fresh().ts > first);
+        assert!(asked.elapsed() < Duration::from_secs(5), "{:?}", asked.elapsed());
+        // A test that needs readings right away doesn't wait for the end of the slow pace.
+        let (last, asked) = (hub.latest().ts, Instant::now());
+        let _fast = hub.fast();
+        assert!(until(20, || hub.latest().ts > last));
+        assert!(asked.elapsed() < Duration::from_secs(5), "{:?}", asked.elapsed());
+        hub.shutdown();
     }
 
     #[test]

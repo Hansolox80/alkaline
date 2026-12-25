@@ -260,13 +260,15 @@ impl Eyes {
     }
 }
 
-/// Average of the measured draw, from one source only.
+/// Readings of each half of the window that tells if the draw is still falling. Two arrive per second.
+const HALF: usize = 4;
+
+/// The measured draw, from one source only.
 #[derive(Default)]
 struct Draw {
     ts: u64,
     source: Option<&'static str>,
-    sum: f64,
-    count: u32,
+    values: Vec<f64>,
 }
 
 impl Draw {
@@ -275,24 +277,39 @@ impl Draw {
         self.ts = s.ts;
         if self.source.replace(s.power.source) != Some(s.power.source) {
             // It was unplugged or plugged in: the two measurements can't be mixed.
-            (self.sum, self.count) = (0.0, 0);
+            self.values.clear();
         }
-        self.sum += w;
-        self.count += 1;
+        self.values.push(w);
     }
 
     fn average(&self) -> Option<f64> {
-        (self.count > 2).then(|| self.sum / f64::from(self.count))
+        (self.values.len() > 2).then(|| self.values.iter().sum::<f64>() / self.values.len() as f64)
+    }
+
+    fn newest(&mut self) {
+        let old = self.values.len().saturating_sub(HALF);
+        self.values.drain(..old);
+    }
+
+    /// Did the draw stop falling?
+    fn is_calm(&self) -> bool {
+        let Some(old) = self.values.len().checked_sub(2 * HALF) else { return false };
+        let sum = |v: &[f64]| v.iter().sum::<f64>();
+        sum(&self.values[old + HALF..]) >= sum(&self.values[old..old + HALF]) * 0.97
     }
 }
 
-/// Draw of the PC before opening the model.
+/// Draw of the PC before opening the model. After some work, a card takes several seconds to slow down.
 fn at_rest(ctx: &Arc<Ctx>, w: Job) -> Draw {
-    let mut d = Draw::default();
-    let until = Instant::now() + Duration::from_secs(4);
-    while Instant::now() < until && w.sleep(Duration::from_millis(250)) {
+    let (mut d, began) = (Draw::default(), Instant::now());
+    while !d.is_calm() && w.sleep(Duration::from_millis(250)) {
         d.add(&ctx.hub.latest());
+        // Not every PC has something to read.
+        if began.elapsed() > Duration::from_secs(if d.values.is_empty() { 4 } else { 20 }) {
+            break;
+        }
     }
+    d.newest();
     d
 }
 
@@ -318,7 +335,7 @@ fn energy(rest: &Draw, busy: &Draw, speed: f64) -> Option<Energy> {
 fn open(ctx: &Arc<Ctx>, w: Job, o: &Options) -> Res<Option<(Engine, Arc<gguf::Info>, f64)>> {
     w.update(|s| (s.step, s.live) = (Some(msg::ai_step_loading()), None));
     let o = Options { port: engine::free_port()?, ..o.clone() };
-    let launch = engine::resolve(ctx, &o)?;
+    let launch = engine::prepare(ctx, &o)?;
     let info = calc::file_info(&launch.model)?;
     let began = Instant::now();
     let e = Engine::start(launch)?;
@@ -717,6 +734,25 @@ mod tests {
     use crate::core::SensorValue;
 
     #[test]
+    fn the_rest_waits_for_the_card_to_slow_down() {
+        // RTX 3060 of a laptop, right after another test: half a minute later it draws a fifth of this.
+        let mut readings = [46.5, 44.0, 42.4, 37.0, 31.2, 28.0, 25.7, 19.0, 13.6, 12.0, 11.2].into_iter();
+        let (mut d, mut waited) = (Draw { values: vec![51.1], ..Default::default() }, 0);
+        while !d.is_calm() {
+            d.values.push(readings.next().unwrap_or(11.1));
+            waited += 1;
+        }
+        d.newest();
+        let rest = d.average().unwrap();
+        assert!((11.0..12.0).contains(&rest), "{rest} after {waited}");
+        // A PC that was already at rest doesn't wait: two seconds against the two before them.
+        let mut calm = Draw { values: vec![20.1, 19.8, 20.3, 19.9, 20.0, 20.2, 19.9], ..Default::default() };
+        assert!(!calm.is_calm());
+        calm.values.push(20.0);
+        assert!(calm.is_calm());
+    }
+
+    #[test]
     fn the_same_words_every_time_and_inside_the_vocabulary() {
         let a = tokens(512, 151_936);
         assert_eq!(a, tokens(512, 151_936));
@@ -762,7 +798,7 @@ mod tests {
 
     #[test]
     fn the_energy_is_what_goes_above_the_rest() {
-        let draw = |w: f64, source: &'static str| Draw { ts: 1, source: Some(source), sum: w * 4.0, count: 4 };
+        let draw = |w: f64, source: &'static str| Draw { ts: 1, source: Some(source), values: vec![w; 4] };
         let e = energy(&draw(40.0, "components"), &draw(130.0, "components"), 50.0).unwrap();
         assert!((e.per_watt - 50.0 / 130.0).abs() < 1e-9);
         // 90 W for 20,000 seconds are 0.5 kWh.
