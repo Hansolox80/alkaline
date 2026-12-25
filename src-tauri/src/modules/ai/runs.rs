@@ -195,6 +195,13 @@ pub fn add(ctx: &Ctx, mut run: Run) -> Res<Run> {
     Ok(run)
 }
 
+/// For the report of the PC: without the readings of each second, which would be most of the file.
+pub fn brief(ctx: &Ctx) -> Vec<Run> {
+    let mut all = read(ctx);
+    all.iter_mut().filter_map(|r| r.heat.as_mut()).for_each(|h| h.samples.clear());
+    all
+}
+
 pub fn list(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Run>> {
     Ok(read(ctx))
 }
@@ -234,5 +241,17 @@ mod tests {
         assert_eq!(read(&ctx).iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["ok"]);
         std::fs::write(ctx.paths.file(FILE), "{broken").unwrap();
         assert!(read(&ctx).is_empty());
+    }
+
+    #[test]
+    fn the_report_leaves_out_the_readings_of_each_second() {
+        let ctx = Ctx::new(Paths::at(temp_dir("ai-runs-brief")));
+        let heat = Heat { last: 21.0, samples: vec![Sample::default(); 600], ..Default::default() };
+        add(&ctx, Run { kind: Kind::Sustained, heat: Some(heat), ..Default::default() }).unwrap();
+        add(&ctx, Run { model: "Model".into(), ..Default::default() }).unwrap();
+        let all = brief(&ctx);
+        assert_eq!((all.len(), all[0].model.as_str()), (2, "Model"));
+        let heat = all[1].heat.as_ref().unwrap();
+        assert_eq!((heat.last, heat.samples.len()), (21.0, 0));
     }
 }

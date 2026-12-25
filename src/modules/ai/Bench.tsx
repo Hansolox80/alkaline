@@ -12,8 +12,9 @@ import { persisted, useStore } from '@/lib/store'
 import type { AiBench, AiCache, AiRun } from '@/types/ai'
 import type { AiBackend, BenchEntry } from '@/types/ipc'
 import { ContextView, cost, HeatView, RunLine, SpeedView } from './BenchViews'
+import { kilo, tokens } from './format'
 import { History } from './History'
-import { AiTerm, BACKENDS, cacheName, Field, kilo, ModelSelect, Needs, tokens, useAiSettings, useEngine } from './shared'
+import { AiTerm, BACKENDS, cacheName, Field, ModelSelect, Needs, useAiSettings, useEngine } from './shared'
 
 const KINDS = ['speed', 'context', 'sustained'] as const
 type Kind = AiRun['kind']

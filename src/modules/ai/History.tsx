@@ -9,8 +9,8 @@ import { ago, dateTime, list } from '@/lib/format'
 import { api } from '@/lib/ipc'
 import type { AiRun } from '@/types/ai'
 import { measureText, runOptions } from './BenchViews'
+import { kilo, tokens } from './format'
 import { changed, compare, main } from './runs'
-import { kilo, tokens } from './shared'
 
 /** Everything measured on this PC. Two results of the same test can be put side by side. */
 export function History({ runs, shown, onShow, refresh }: { runs: AiRun[]; shown: string | null; onShow: (r: AiRun) => void; refresh: () => Promise<void> }) {

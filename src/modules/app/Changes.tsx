@@ -23,6 +23,9 @@ const MODULES: Record<string, PlainKey> = {
   profiles: 'restore.profiles',
   drivers: 'nav.tools.drivers.title',
   remote: 'nav.tools.remote.title',
+  ai_env: 'nav.ai.engines.title',
+  ai_mode: 'nav.ai.optimize.title',
+  ai_share: 'nav.ai.api.title',
   autostart: 'restore.autostart',
 }
 

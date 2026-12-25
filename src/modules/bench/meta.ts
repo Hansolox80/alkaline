@@ -45,7 +45,7 @@ export const BENCHES: Record<BenchId, Meta> = {
     title: 'bench.ai.title',
     about: 'bench.ai.about',
     icon: Bot,
-    columns: ['vram', 'ram'],
+    columns: ['vram', 'ram', 'up', 'down'],
   },
 }
 
@@ -63,6 +63,8 @@ const SHORT: Record<string, PlainKey> = {
   'seq8.write': 'bench.short.seqWrite',
   'rnd1.read': 'bench.short.rndRead',
   'rnd1.write': 'bench.short.rndWrite',
+  up: 'bench.short.toCard',
+  down: 'bench.short.fromCard',
 }
 export const shortName = (id: string) => SAME[id] ?? (SHORT[id] ? t(SHORT[id]) : id)
 

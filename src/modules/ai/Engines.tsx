@@ -1,6 +1,6 @@
 import { Check, Copy, Download, ExternalLink, FolderOpen, MessagesSquare, Minus, Play, RefreshCw, RotateCw, Square, Trash2, Trophy, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { ask, Badge, Button, Card, Checkbox, cn, IconButton, KV, Meter, Note, NumberInput, Page, Resolve, Segmented, Select, SettingRow, Toggle } from '@/components/ui'
+import { ask, Badge, Button, Card, cn, IconButton, KV, Meter, Note, NumberInput, Page, Resolve, Segmented, Select, SettingRow, Toggle } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { openExternal } from '@/lib/app'
 import { copy } from '@/lib/copy'
@@ -14,7 +14,10 @@ import { toast } from '@/lib/toast'
 import { Progress } from '@/modules/components/ComponentsList'
 import type { AcceleratorId, AiEnv, AiLaunch, AiOptions, AiProgram, AiServer, AiVram } from '@/types/ai'
 import type { AiBackend } from '@/types/ipc'
-import { AiTerm, BACKENDS, cacheName, Field, kilo, ModelSelect, saveAi, tokens, useAiSettings } from './shared'
+import { ServerAlerts } from './Alerts'
+import { kilo, tokens } from './format'
+import { AiTerm, BACKENDS, cacheName, Field, ModelSelect, saveAi, useAiSettings } from './shared'
+import { VramUsers } from './VramUsers'
 
 export default function EnginesPage() {
   const { t } = useI18n()
@@ -171,6 +174,11 @@ function Server() {
       {s.phase === 'failed' && s.error && (
         <div className="mt-4">
           <Note tone="crit">{s.error}</Note>
+        </div>
+      )}
+      {(s.hot || s.spill) && (
+        <div className="mt-4">
+          <ServerAlerts s={s} />
         </div>
       )}
       {!o.model && s.phase === 'off' && <p className="mt-3 text-[13px] text-mute">{t('ai.server.noModel')}</p>}
@@ -450,18 +458,7 @@ function HogList({ v, refresh }: { v: AiVram; refresh: () => Promise<void> }) {
       {v.users.length === 0 ? (
         <p className="mt-4 text-[13px] text-mute">{t('ai.hogs.none')}</p>
       ) : (
-        <ul className="mt-3 grid gap-x-10 lg:grid-cols-2">
-          {v.users.map((u) => (
-            <li key={u.exe} className="flex items-center gap-3 border-b border-line-soft py-2 text-[13px]">
-              <Checkbox label={u.title} checked={marked.includes(u.exe)} disabled={!u.closable || busy} onChange={(on) => setMarked((m) => (on ? [...m, u.exe] : m.filter((x) => x !== u.exe)))} />
-              <span className="min-w-0 flex-1 truncate" data-tip={u.closable ? undefined : t('ai.hogs.locked')}>
-                {u.title}
-                {u.title !== u.exe && <span className="ml-2 text-mute">{u.exe}</span>}
-              </span>
-              <span className="num shrink-0">{mem(u.dedicated)}</span>
-            </li>
-          ))}
-        </ul>
+        <VramUsers users={v.users} marked={marked} disabled={busy} onChange={setMarked} className="mt-3 grid gap-x-10 lg:grid-cols-2" />
       )}
       <div className="mt-4 flex justify-end">
         <Button disabled={!chosen.length} busy={busy} onClick={() => void close()}>

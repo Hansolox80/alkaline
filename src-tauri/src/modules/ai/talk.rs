@@ -4,7 +4,7 @@
 use super::ports::{self, Kind};
 use super::settings::Sampling;
 use crate::core::local::Call;
-use crate::core::{ApiError, Res};
+use crate::core::{fmt, ApiError, Res};
 use crate::i18n::msg;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -195,7 +195,8 @@ fn refusal(v: &Value) -> Option<ApiError> {
     if let (Some("exceed_context_size_error"), Some(tokens), Some(context)) =
         (e["type"].as_str(), n("n_prompt_tokens"), n("n_ctx"))
     {
-        return Some(ApiError::new(msg::ai_too_long(tokens, context)));
+        let text = |n: u64| fmt::num(n as f64, 0);
+        return Some(ApiError::new(msg::ai_too_long(text(tokens), text(context))));
     }
     let said = e.as_str().or(e["message"].as_str()).unwrap_or("?");
     // An answer of another program: it can be anything.
@@ -364,7 +365,7 @@ mod tests {
         let long = "HTTP/1.1 400 Bad Request\r\n\r\n{\"error\":{\"code\":400,\"message\":\"request (60010 tokens) exceeds\",\"type\":\"exceed_context_size_error\",\"n_prompt_tokens\":60010,\"n_ctx\":4096}}";
         let (port, _t) = server(vec![long], 0);
         let e = all(&Server { port, kind: Kind::Llama, model: None, once: false }).0.unwrap_err();
-        assert!(e.message.has("60010") && e.message.has("4096"), "{e}");
+        assert!(e.message.has("60,010") && e.message.has("4,096"), "{e}");
         let (port, _t) =
             server(vec!["HTTP/1.1 200 OK\r\n\r\n", "data: {\"error\":{\"message\":\"broken\\nthing\"}}\n\n"], 0);
         assert!(all(&Server { port, kind: Kind::Llama, model: None, once: false })

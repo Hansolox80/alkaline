@@ -9,10 +9,10 @@ import { go } from '@/lib/nav'
 import { createStore, useStore } from '@/lib/store'
 import type { Commands } from '@/types/ipc'
 import { ArenaView } from './Arena'
-import { wait } from './BenchViews'
 import { ChatView } from './Chat'
 import { DiagnosisView } from './Diagnosis'
-import { cacheName, Code, Field, kilo, ModelSelect, Needs, useAiSettings, useEngine } from './shared'
+import { kilo, wait } from './format'
+import { cacheName, Code, Field, ModelSelect, Needs, useAiSettings, useEngine } from './shared'
 
 const VIEWS = ['chat', 'arena', 'diagnosis', 'commands', 'tokens'] as const
 const view = createStore<(typeof VIEWS)[number]>('chat')

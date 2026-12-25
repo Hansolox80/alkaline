@@ -1,13 +1,12 @@
-import { Copy, KeyRound, LocateFixed, PictureInPicture2, ShieldAlert, Smartphone } from 'lucide-react'
+import { Copy, KeyRound, LocateFixed, PictureInPicture2, Smartphone } from 'lucide-react'
 import { useState } from 'react'
+import { FirewallNote, QrCode } from '@/components/Lan'
 import { Badge, Button, Card, IconButton, Note, NumberInput, Page, Resolve, Segmented, Select, SettingRow, Slider, Toggle } from '@/components/ui'
 import { labeled, useI18n, type PlainKey } from '@/i18n'
 import { copy } from '@/lib/copy'
-import { useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
 import { pct, time } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
-import { elevate } from '@/lib/nav'
 import { toast } from '@/lib/toast'
 import type { RemoteStatus, WidgetStatus } from '@/types/ipc'
 
@@ -58,15 +57,9 @@ function Phone({ s, run }: { s: RemoteStatus['phone']; run: Run }) {
       {s.on && !a && <Note tone="warn">{t('remote.noLan')}</Note>}
       {s.on && a && (
         <>
-          <Firewall state={s.firewall} run={run} />
+          <FirewallNote state={s.firewall} onAllow={() => void run(() => api('remote.allow'), t('remote.allowed'))} />
           <div className="mt-4 flex flex-wrap items-start gap-6">
-            {a.qr && (
-              // White background in both themes: many cameras can't read an inverted code.
-              <svg viewBox={`-4 -4 ${a.qr.size + 8} ${a.qr.size + 8}`} className="size-52 shrink-0 rounded-xl border border-line" role="img" aria-label={t('remote.qr')} shapeRendering="crispEdges">
-                <rect x={-4} y={-4} width={a.qr.size + 8} height={a.qr.size + 8} fill="#fff" />
-                <path d={a.qr.path} fill="#000" />
-              </svg>
-            )}
+            {a.qr && <QrCode qr={a.qr} label={t('remote.qr')} />}
             <div className="min-w-56 flex-1">
               <ol className="flex list-decimal flex-col gap-1.5 pl-4 marker:text-mute">
                 <li>{t('remote.step1')}</li>
@@ -118,31 +111,6 @@ function Phone({ s, run }: { s: RemoteStatus['phone']; run: Run }) {
         )}
       </div>
     </Card>
-  )
-}
-
-function Firewall({ state, run }: { state: RemoteStatus['phone']['firewall']; run: Run }) {
-  const { t } = useI18n()
-  const elevated = useApp()?.elevated ?? false
-  if (state !== 'blocked' && state !== 'ask') return null
-  return (
-    <Note
-      icon={ShieldAlert}
-      tone={state === 'blocked' ? 'warn' : 'neutral'}
-      action={
-        elevated ? (
-          <Button size="sm" onClick={() => void run(() => api('remote.allow'), t('remote.allowed'))}>
-            {t('remote.allow')}
-          </Button>
-        ) : (
-          <Button size="sm" onClick={() => void elevate()}>
-            {t('common.restartAsAdmin')}
-          </Button>
-        )
-      }
-    >
-      {state === 'blocked' ? t('remote.blocked') : t('remote.noRule')}
-    </Note>
   )
 }
 

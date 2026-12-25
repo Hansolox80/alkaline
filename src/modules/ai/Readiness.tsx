@@ -8,7 +8,8 @@ import { mem, num, pct, rate } from '@/lib/format'
 import { api, useApi, type Query } from '@/lib/ipc'
 import { persisted, useStore } from '@/lib/store'
 import type { AiAnswer, AiAxis, AiCache, AiGpu, AiHardware, AiMedia, AiPick, AiRow, Speed } from '@/types/ai'
-import { AiTerm, Field, FitBadge, FitCell, FitLegend, gbps, kilo, ModelSelect, speedText } from './shared'
+import { gbps, kilo, speedText } from './format'
+import { AiTerm, Field, FitBadge, FitCell, FitLegend, ModelSelect } from './shared'
 
 export default function ReadinessPage() {
   const { t } = useI18n()

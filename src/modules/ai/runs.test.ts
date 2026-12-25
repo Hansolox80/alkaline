@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AiRun } from '@/types/ai'
-import { changed, compare, main, most, partner } from './runs'
+import { best, changed, compare, main, most, partner } from './runs'
 
 const run = (r: Partial<AiRun>): AiRun => ({
   id: 'a',
@@ -90,5 +90,24 @@ describe('numbers of one benchmark', () => {
   it('finds the highest reading and accepts its absence', () => {
     expect(most([sample(1, 70), sample(2, null), sample(3, 81)], 'gpu')).toBe(81)
     expect(most([sample(1, null)], 'gpu')).toBeNull()
+  })
+})
+
+describe('best speeds of this PC', () => {
+  const speed = (tg128: number | null) => ({ ...run({}).speed, tg128 })
+
+  it('keep the fastest result of each model, the larger models first', () => {
+    const l = [
+      run({ id: 'small', model: 'Small', params: 1e9, speed: speed(140) }),
+      run({ id: 'slow', model: 'Large', params: 8e9, speed: speed(30) }),
+      run({ id: 'fast', model: 'Large', params: 8e9, backend: 'vulkan', speed: speed(41) }),
+      run({ id: 'middle', model: 'Middle', params: 4e9, speed: speed(60) }),
+    ]
+    expect(best(l, 2).map((r) => r.id)).toEqual(['fast', 'middle'])
+    expect(best(l, 9).map((r) => r.id)).toEqual(['fast', 'middle', 'small'])
+  })
+
+  it('leave out the other tests and the ones without a writing speed', () => {
+    expect(best([run({ kind: 'sustained', heat: heat({}) }), run({ id: 'b', speed: speed(null) })], 3)).toEqual([])
   })
 })

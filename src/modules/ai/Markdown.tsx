@@ -3,7 +3,7 @@ import { memo, useMemo } from 'react'
 import { cn, IconButton } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { copy } from '@/lib/copy'
-import { inline, parse, type Block } from './markdown'
+import { inline, parse, type Block } from './blocks'
 
 /** An answer of a model. It becomes elements, never HTML: the text of a model can hold anything. */
 export const Markdown = memo(function Markdown({ text }: { text: string }) {

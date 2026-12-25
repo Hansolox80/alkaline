@@ -12,7 +12,8 @@ import { go } from '@/lib/nav'
 import { toast } from '@/lib/toast'
 import type { AiFile, AiFileTask, AiInspection, AiIntegrity } from '@/types/ai'
 import type { Commands } from '@/types/ipc'
-import { AiTerm, canChat, fileName, kilo, million, saveAi, sourceName, useAiSettings } from './shared'
+import { kilo, million } from './format'
+import { AiTerm, canChat, fileName, saveAi, sourceName, useAiSettings } from './shared'
 
 type Published = Commands['ai.official']['res']
 

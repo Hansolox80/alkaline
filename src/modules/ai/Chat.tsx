@@ -9,10 +9,11 @@ import { api, useApi } from '@/lib/ipc'
 import { saveFile } from '@/lib/save'
 import { createStore, persisted, useStore } from '@/lib/store'
 import type { AiStats } from '@/types/ai'
-import { wait } from './BenchViews'
+import { ServerAlerts } from './Alerts'
+import { tokens, wait } from './format'
 import { Markdown } from './Markdown'
 import { SamplingPanel } from './Sampling'
-import { Needs, tokens, useAiSettings, useEngine } from './shared'
+import { Needs, useAiSettings, useEngine } from './shared'
 import { again, fresh, send, stop, talk, type Target } from './talk'
 import { nameOf, TargetSelect, useFirst, useTargets } from './targets'
 import { toJson, toMarkdown, type Turn } from './transcript'
@@ -43,6 +44,7 @@ export function ChatView() {
   const all = useTargets()
   const engine = useEngine()
   const settings = useAiSettings()
+  const server = useApi('ai.server', undefined, { every: 3000 })
   useFirst(all, to, target.set)
   const name = nameOf(all, to)
   const busy = s.phase !== 'idle'
@@ -76,8 +78,9 @@ export function ChatView() {
       >
         <div className="mb-3 flex items-center gap-2">
           <TargetSelect all={all} label={t('ai.to.label')} value={to} onChange={target.set} disabled={busy} className="flex-1" />
-          <Loaded busy={busy} />
+          {server.data?.phase === 'ready' && <Close busy={busy} refresh={server.refresh} />}
         </div>
+        <ServerAlerts s={server.data} />
         <Needs engine={engine} />
         <Turns turns={s.turns} phase={s.phase} reading={s.reading} onAgain={() => to && void again(to, name)} onIdea={ask} ready={Boolean(to)} />
         {s.system && <p className="mt-2 text-[12.5px] text-mute">{t('ai.chat.special')}</p>}
@@ -94,15 +97,13 @@ export function ChatView() {
 }
 
 /** The model stays in the memory after the conversation. This button gives the memory back. */
-function Loaded({ busy }: { busy: boolean }) {
+function Close({ busy, refresh }: { busy: boolean; refresh: () => Promise<void> }) {
   const { t } = useI18n()
-  const q = useApi('ai.server', undefined, { every: 3000 })
   const [closing, setClosing] = useState(false)
-  if (q.data?.phase !== 'ready') return null
   const close = async () => {
     setClosing(true)
     await api('ai.serverStop').catch(fail)
-    await q.refresh()
+    await refresh()
     setClosing(false)
   }
   return (

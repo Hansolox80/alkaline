@@ -9,6 +9,7 @@ import { CommandPalette } from '@/layout/CommandPalette'
 import { Sidebar } from '@/layout/Sidebar'
 import { TabBar } from '@/layout/TabBar'
 import { TitleBar } from '@/layout/TitleBar'
+import { useAiWarnings } from '@/lib/aiwatch'
 import { loadApp, useApp } from '@/lib/app'
 import { collectSoon } from '@/lib/memory'
 import { useTab } from '@/lib/nav'
@@ -68,6 +69,7 @@ export function App() {
 /** Everything below the title bar. It isn't there during the setup: no reading and no check runs behind it. */
 function Screens() {
   useTelemetryLoop()
+  useAiWarnings()
   const app = useApp()
   const tab = useTab()
   const view = findTab(tab) ?? TABS[0]!

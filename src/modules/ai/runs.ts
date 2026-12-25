@@ -22,6 +22,19 @@ export function main(r: AiRun): number | null {
   return r.heat?.last ?? null
 }
 
+/** The fastest result of each model, the larger models first. */
+export function best(runs: readonly AiRun[], most: number): AiRun[] {
+  const speed = (r: AiRun) => r.speed.tg128 ?? 0
+  const top = new Map<string, AiRun>()
+  for (const r of runs) {
+    if (r.kind !== 'speed' || !speed(r)) continue
+    const id = `${r.model}|${r.quant ?? ''}`
+    const before = top.get(id)
+    if (!before || speed(r) > speed(before)) top.set(id, r)
+  }
+  return [...top.values()].sort((a, b) => b.params - a.params || speed(b) - speed(a)).slice(0, most)
+}
+
 /** What each measurement is, for its name, its unit and its better side. */
 export const MEASURES = {
   tg128: { unit: 'speed', lower: false },

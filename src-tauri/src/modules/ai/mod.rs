@@ -32,7 +32,8 @@ pub mod vram;
 
 use crate::core::providers::gpu::GpuLive;
 use crate::core::telemetry::Snapshot;
-use crate::core::Ctx;
+use crate::core::{Ctx, Res};
+use serde::Serialize;
 use std::sync::Arc;
 
 pub fn start(ctx: &Arc<Ctx>) {
@@ -55,4 +56,15 @@ pub fn shutdown() {
 /// The dedicated card that runs the models.
 pub fn card(s: &Snapshot) -> Option<&GpuLive> {
     s.gpu().filter(|g| !g.integrated)
+}
+
+/// The part of the report of the PC about AI.
+#[derive(Serialize)]
+pub struct Report {
+    hardware: hardware::Hardware,
+    runs: Vec<runs::Run>,
+}
+
+pub fn report(ctx: &Arc<Ctx>) -> Res<Report> {
+    Ok(Report { hardware: hardware::status(ctx, ())?, runs: runs::brief(ctx) })
 }

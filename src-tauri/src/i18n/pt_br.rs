@@ -36,7 +36,7 @@ super::translation! {
     ai_axis_ram = "RAM";
     ai_axis_acceleration = "Aceleração";
     ai_axis_instructions = "Instruções da CPU";
-    ai_axis_storage = "Unidade";
+    ai_axis_storage = "Disco";
     ai_model_of = "Modelo de {size}B";
     ai_unknown_model = "O alkaline não conhece o modelo {id}.";
     ai_unknown_quant = "O alkaline não conhece o formato {name}.";
@@ -210,9 +210,11 @@ super::translation! {
     ai_fix_drive_ok = "A primeira carga a partir de {letter} leva cerca de {seconds} {seconds|segundo|segundos}. As próximas são mais rápidas.";
     ai_fix_drive_bad = "A primeira carga a partir de {letter} leva cerca de {seconds} segundos: parece travado, mas está lendo. Mova o modelo para um disco mais rápido.";
     ai_fix_drive_hdd = "O modelo está em {letter}, um HD: a primeira carga pode levar vários minutos. Mova para um SSD.";
+    ai_fix_drive_where = "O disco do modelo não foi reconhecido, então não há estimativa para a primeira carga.";
     ai_fix_drive_unknown = "A velocidade de leitura de {letter} ainda não foi medida. Meça para saber quanto tempo a carga leva.";
     ai_fix_ram_title = "RAM livre";
     ai_fix_ram_ok = "O modelo precisa de {need} de RAM e há {free} livres.";
+    ai_fix_ram_none = "O modelo fica inteiro na placa. Há {free} de RAM livres.";
     ai_fix_ram_bad = "O modelo precisa de {need} de RAM e só há {free} livres: o Windows passaria a usar o disco como memória. Feche programas ou escolha um modelo menor.";
     ai_fix_port_title = "Porta do servidor";
     ai_fix_port_ok = "A porta {port} está livre para o servidor.";

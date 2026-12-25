@@ -1074,6 +1074,8 @@ export interface Report {
   energy: Section<Energy>
   sensors: Section<SensorRow[]>
   audit: Section<Audit>
+  /** The benchmarks come without the readings of each second. */
+  ai: Section<{ hardware: Ai.AiHardware; runs: Ai.AiRun[] }>
 }
 
 /* ───────────── Games ───────────── */

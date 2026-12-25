@@ -210,9 +210,11 @@ super::messages! {
     ai_fix_drive_ok(letter, seconds) = "The first load from {letter} takes about {seconds} {seconds|second|seconds}. The next ones are faster.";
     ai_fix_drive_bad(letter, seconds) = "The first load from {letter} takes about {seconds} seconds: it seems stuck, but it's reading. Move the model to a faster drive.";
     ai_fix_drive_hdd(letter) = "The model is on {letter}, a hard drive: the first load can take several minutes. Move it to an SSD.";
+    ai_fix_drive_where() = "The drive of the model wasn't recognized, so there is no estimate for the first load.";
     ai_fix_drive_unknown(letter) = "The reading speed of {letter} hasn't been measured yet. Measure it to know how long the load takes.";
     ai_fix_ram_title() = "Free RAM";
     ai_fix_ram_ok(need, free) = "The model needs {need} of RAM and there are {free} free.";
+    ai_fix_ram_none(free) = "The model stays whole on the card. There are {free} of RAM free.";
     ai_fix_ram_bad(need, free) = "The model needs {need} of RAM and only {free} are free: Windows would start to use the drive as memory. Close programs or choose a smaller model.";
     ai_fix_port_title() = "Port of the server";
     ai_fix_port_ok(port) = "Port {port} is free for the server.";

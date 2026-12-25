@@ -6,7 +6,7 @@ use crate::core::dialogs::{pick, Pick};
 use crate::core::win::now_ms;
 use crate::core::{b64, ApiError, Ctx, Res};
 use crate::i18n::msg;
-use crate::modules::{disks, energy, gpu, overview, sensors, system};
+use crate::modules::{ai, disks, energy, gpu, overview, sensors, system};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -30,6 +30,7 @@ pub fn report(ctx: &Arc<Ctx>, a: ReportArgs) -> Res<Value> {
         "energy": part(energy::status(ctx, ())),
         "sensors": part(sensors::list(ctx, ())),
         "audit": part(overview::audit(ctx, Default::default())),
+        "ai": part(ai::report(ctx)),
     });
     if a.anonymize {
         anonymize::apply(&mut v, &Identity::current());

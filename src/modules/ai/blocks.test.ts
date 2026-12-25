@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { inline, parse } from './markdown'
+import { inline, parse } from './blocks'
 
 describe('answers of the models', () => {
   it('separates paragraphs, titles and lists', () => {

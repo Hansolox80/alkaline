@@ -2,13 +2,14 @@ import { useEffect, type ReactNode } from 'react'
 import { Badge, Button, cn, Note, Select, type BadgeTone } from '@/components/ui'
 import { useI18n, type I18n, type PlainKey } from '@/i18n'
 import { fail } from '@/lib/fail'
-import { num, size } from '@/lib/format'
+import { size } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { useJob, type Job } from '@/lib/job'
 import { go } from '@/lib/nav'
 import { createStore, useStore } from '@/lib/store'
-import type { AiFile, AiFit, AiPlan, AiScan, AiSettings, AiSource, Range } from '@/types/ai'
+import type { AiFile, AiFit, AiPlan, AiScan, AiSettings, AiSource } from '@/types/ai'
 import type { AiBackend, Commands } from '@/types/ipc'
+import { speedText } from './format'
 
 /** Terms of this pillar, explained in the tooltips and in the glossary of the Guides tab. */
 export const TERMS = ['token', 'gguf', 'quant', 'kv', 'context', 'flash', 'batch', 'offload', 'moe', 'spill', 'cores', 'ttft', 'tpot', 'mmap', 'template'] as const
@@ -67,16 +68,6 @@ export function FitLegend() {
     </div>
   )
 }
-
-const digits = (v: number) => (v < 10 ? 1 : 0)
-/** "23 to 36" becomes "23–36 tok/s". An estimate is always a range. */
-export const speedText = (r: Range) => `${num(r[0], digits(r[0]))}–${num(r[1], digits(r[1]))} tok/s`
-/** A measured speed. */
-export const tokens = (v: number) => `${num(v, digits(v))} tok/s`
-/** 8192 → "8K" */
-export const kilo = (n: number) => (n >= 1024 && n % 1024 === 0 ? `${num(n / 1024)}K` : num(n))
-export const million = (v: number) => (v >= 1e9 ? `${num(v / 1e9, 1, 0)} B` : `${num(v / 1e6, 0)} M`)
-export const gbps = (v: number) => `${num(v, v < 10 ? 1 : 0)} GB/s`
 
 /** Label above a control. */
 export function Field({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
@@ -219,7 +210,7 @@ export const or = (v: string | null | undefined | false) => v || '—'
 
 /** A line of code ready to be copied. */
 export function Code({ children, className }: { children: string; className?: string }) {
-  return <pre className={cn('selectable overflow-x-auto rounded-lg border border-line bg-track px-3 py-2.5 font-mono text-[12px] leading-5 whitespace-pre-wrap break-all', className)}>{children}</pre>
+  return <pre className={cn('selectable overflow-x-auto rounded-lg border border-line bg-track px-3 py-2.5 font-mono text-[12px] leading-5 wrap-anywhere whitespace-pre-wrap', className)}>{children}</pre>
 }
 
 export const cacheName = (c: 'f16' | 'q8' | 'q4') => ({ f16: 'FP16', q8: 'Q8_0', q4: 'Q4_0' })[c]

@@ -11,7 +11,8 @@ const TABS = `overview.panel overview.newpc overview.blackbox hw.system hw.buses
 hw.usage hw.crashes hw.latency hw.export games.fps games.bottleneck games.overlay games.profiles games.library bench.stress bench.ram
 bench.benchmarks bench.snapshots bench.tuning bench.fans bench.eco bench.stability bench.bios net.lag net.bufferbloat net.usage net.ping
 net.lan net.monitor net.mouse net.keyboard net.gamepad net.audio tools.optimizer tools.cleaner tools.diskmap tools.startup tools.drivers
-tools.usbcom tools.rgb tools.remote tools.changes tools.settings`.split(/\s+/)
+tools.usbcom tools.rgb tools.remote tools.changes tools.settings ai.readiness ai.engines ai.models ai.bench ai.playground ai.optimize
+ai.api ai.guides`.split(/\s+/)
 
 const NATIVE = `Add-Type -AssemblyName System.Drawing
 Add-Type -Namespace W -Name U -MemberDefinition @'

@@ -12,7 +12,7 @@ const plain = (n: number) => String(n)
 /** The texts of the app, and the ones that only load with the pillar that uses them. */
 const DICTIONARIES: { name: string; english: Texts; portuguese: Texts; least: number }[] = [
   { name: 'the app', english: en, portuguese: ptBR, least: 2000 },
-  { name: 'Local AI', english: aiEn, portuguese: aiPtBR, least: 200 },
+  { name: 'Local AI', english: aiEn, portuguese: aiPtBR, least: 800 },
 ]
 
 describe.each(DICTIONARIES)('dictionaries of $name', ({ english, portuguese, least }) => {

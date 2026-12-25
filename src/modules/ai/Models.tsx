@@ -11,8 +11,9 @@ import { createStore, useStore } from '@/lib/store'
 import type { AiFile, AiScan, AiSource } from '@/types/ai'
 import { Catalog } from './Catalog'
 import { Copies } from './Copies'
+import { million } from './format'
 import { Inspector } from './Inspector'
-import { fileName, million, saveAi, sourceName, useAiSettings, useModels } from './shared'
+import { fileName, saveAi, sourceName, useAiSettings, useModels } from './shared'
 
 /** The model in the inspector stays there when the person comes back to this tab. */
 const chosen = createStore<string | null>(null)

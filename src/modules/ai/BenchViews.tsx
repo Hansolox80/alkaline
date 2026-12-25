@@ -4,11 +4,9 @@ import { useI18n, type I18n } from '@/i18n'
 import { delta } from '@/lib/compare'
 import { ago, mem, money, num, pct, temp, watts } from '@/lib/format'
 import type { AiRun } from '@/types/ai'
+import { kilo, tokens, wait } from './format'
 import { MEASURES, type MeasureId, type MeasureUnit } from './runs'
-import { AiTerm, cacheName, kilo, tokens } from './shared'
-
-/** Milliseconds as a person reads them. */
-export const wait = (t: I18n['t'], ms: number) => (ms < 1000 ? t('ai.ms', { n: num(ms, ms < 10 ? 1 : 0) }) : t('ai.seconds', { n: num(ms / 1000, ms < 10_000 ? 2 : 1) }))
+import { AiTerm, cacheName } from './shared'
 
 /** An amount of money that may be smaller than a cent. */
 export const cost = (v: number) => (v > 0 && v < 0.005 ? `< ${money(0.01)}` : money(v))

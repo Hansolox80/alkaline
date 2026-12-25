@@ -4,9 +4,10 @@ import { Button, Card, ErrorNote, Loading, Note, Page, SettingRow, Toggle } from
 import { useI18n } from '@/i18n'
 import { stamp } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
+import { drawPoster, posterPng } from '@/lib/poster'
 import { saveFile } from '@/lib/save'
 import { toast } from '@/lib/toast'
-import { drawCard } from './card'
+import { cardOf } from './card'
 import { toHtml } from './html'
 
 type Ext = 'html' | 'json' | 'png'
@@ -20,7 +21,7 @@ export default function Export() {
   const report = q.data?.anonymized === anonymize ? q.data : undefined
 
   useEffect(() => {
-    if (report && canvas.current) void drawCard(canvas.current, report)
+    if (report && canvas.current) void drawPoster(canvas.current, cardOf(report))
   }, [report, t])
 
   const save = async (ext: Ext) => {
@@ -31,11 +32,7 @@ export default function Export() {
       let data: string
       if (ext === 'html') data = toHtml(r)
       else if (ext === 'json') data = JSON.stringify(r, null, 2)
-      else {
-        const c = document.createElement('canvas')
-        await drawCard(c, r)
-        data = c.toDataURL('image/png').split(',')[1]!
-      }
+      else data = await posterPng(cardOf(r))
       await saveFile(ext, `alkaline_${stamp(r.generatedMs)}${anonymize ? '_anonymous' : ''}`, data)
     } catch (e) {
       toast.error(errorText(e))

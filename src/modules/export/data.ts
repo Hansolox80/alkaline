@@ -4,6 +4,7 @@ import { degrees, tempUnit } from '@/lib/units'
 import { HEALTH } from '@/modules/disks/Disks'
 import { busLabel, fullName } from '@/modules/system/System'
 import type { Report, Section, SensorValue } from '@/types/ipc'
+import { aiBlocks } from './ai'
 
 export const ok = <T extends object>(s: Section<T>): T | null => ('error' in s ? null : s)
 
@@ -131,6 +132,7 @@ export function blocks(r: Report): Block[] {
       table: { head: [t('common.device'), t('common.current'), t('common.maximum')], body: b.pcie.map((p) => [p.name, `${p.link.gen}.0 x${p.link.width}`, `${p.link.maxGen}.0 x${p.link.maxWidth}`]) },
     })
   }
+  out.push(...aiBlocks(t, r.ai))
   const sensors = ok(r.sensors)
   if (sensors?.length) {
     const f = (x: { kind: string; unit: string }, v: number | null) =>

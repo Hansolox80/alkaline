@@ -323,14 +323,15 @@ fn memory(f: &Facts) -> Vec<Step> {
         });
     }
     let cache = model.cache(&s);
+    let tokens = fmt::num(s.context as f64, 0);
     let title = Key::ai_fix_context_title;
     let eighth = model.cache(&Setup { cache: Cache::Q8, ..s });
     steps.push(if cache < 1.5e9 {
-        ok(title, msg::ai_fix_context_ok(s.context, size(cache)))
+        ok(title, msg::ai_fix_context_ok(tokens, size(cache)))
     } else if s.cache == Cache::F16 {
-        bad(title, msg::ai_fix_context_bad(s.context, size(cache), size(eighth)), "ai.engines")
+        bad(title, msg::ai_fix_context_bad(tokens, size(cache), size(eighth)), "ai.engines")
     } else {
-        bad(title, msg::ai_fix_context_long(s.context, size(cache)), "ai.engines")
+        bad(title, msg::ai_fix_context_long(tokens, size(cache)), "ai.engines")
     });
     let title = Key::ai_fix_flash_title;
     steps.push(if f.options.flash {
@@ -471,6 +472,19 @@ fn whole(m: &Loaded) -> Step {
     }
 }
 
+/// Time that the file takes to come from the drive.
+fn first_load(m: &Loaded) -> Step {
+    let title = Key::ai_fix_drive_title;
+    let Some(d) = &m.drive else { return unknown(title, msg::ai_fix_drive_where(), None) };
+    let speed = d.speed.map(|s| s.value).filter(|v| *v > 0.0);
+    match speed.map(|v| (m.info.bytes as f64 / (v * 1e6)).ceil() as u64) {
+        Some(seconds) if seconds > 60 => bad(title, msg::ai_fix_drive_bad(&d.letter, seconds), "ai.models"),
+        Some(seconds) => ok(title, msg::ai_fix_drive_ok(&d.letter, seconds)),
+        None if d.media == "hdd" => bad(title, msg::ai_fix_drive_hdd(&d.letter), "ai.models"),
+        None => unknown(title, msg::ai_fix_drive_unknown(&d.letter), Some("ai.readiness")),
+    }
+}
+
 fn stuck(f: &Facts) -> Vec<Step> {
     let mut steps = vec![];
     if let Some(e) = &f.error {
@@ -484,29 +498,15 @@ fn stuck(f: &Facts) -> Vec<Step> {
     match &f.model {
         Some(m) => {
             steps.push(whole(m));
-            let title = Key::ai_fix_drive_title;
-            let speed = m.drive.as_ref().and_then(|d| d.speed).map(|s| s.value).filter(|v| *v > 0.0);
-            let letter = m.drive.as_ref().map_or("?", |d| d.letter.as_str());
-            let is_slow = m.drive.as_ref().is_some_and(|d| d.media == "hdd");
-            steps.push(match speed {
-                Some(v) => {
-                    let seconds = m.info.bytes as f64 / (v * 1e6);
-                    let text = |f: fn(&str, u64) -> Text| f(letter, seconds.ceil() as u64);
-                    if seconds > 60.0 {
-                        bad(title, text(|l, s| msg::ai_fix_drive_bad(l, s)), "ai.models")
-                    } else {
-                        ok(title, text(|l, s| msg::ai_fix_drive_ok(l, s)))
-                    }
-                }
-                None if is_slow => bad(title, msg::ai_fix_drive_hdd(letter), "ai.models"),
-                None => unknown(title, msg::ai_fix_drive_unknown(letter), Some("ai.readiness")),
-            });
+            steps.push(first_load(m));
             if !f.is_on() {
                 let title = Key::ai_fix_ram_title;
                 let plan = llm::plan(&m.info.model, m.info.bytes as f64, &f.setup(), f.h.room_now, f.h.ram_room_now());
                 let (need, free) = (size(plan.ram as f64), size(f.h.ram.free));
                 steps.push(if plan.fit == Fit::No {
                     bad(title, msg::ai_fix_ram_bad(need, free), "ai.readiness")
+                } else if plan.ram == 0 {
+                    ok(title, msg::ai_fix_ram_none(free))
                 } else {
                     ok(title, msg::ai_fix_ram_ok(need, free))
                 });
@@ -529,6 +529,7 @@ mod tests {
     use super::*;
     use crate::core::llm::GB;
     use crate::core::paths::temp_dir;
+    use crate::i18n::{with, Lang, TempUnit};
     use crate::modules::ai::engine::sample;
     use crate::modules::ai::gguf;
     use std::sync::LazyLock;
@@ -631,6 +632,23 @@ mod tests {
         }
         f.model = None;
         assert_eq!(state(&memory(&f), Key::ai_fix_size_title), State::Unknown);
+    }
+
+    /// What each step says, in the two languages.
+    fn read(steps: &[Step], title: Key) -> [String; 2] {
+        let text = &steps.iter().find(|s| s.title == title).unwrap().text;
+        [Lang::En, Lang::PtBr].map(|l| with(l, TempUnit::C, || text.to_string()))
+    }
+
+    #[test]
+    fn the_numbers_read_well() {
+        let f = calm();
+        let [en, pt] = read(&memory(&f), Key::ai_fix_context_title);
+        assert!(en.contains("8,192 tokens") && pt.contains("8.192 tokens"), "{en} {pt}");
+        // The model stays whole on the card and its drive wasn't recognized.
+        let s = stuck(&f);
+        assert!(read(&s, Key::ai_fix_ram_title).iter().all(|t| !t.contains("0 B")), "{s:?}");
+        assert!(read(&s, Key::ai_fix_drive_title).iter().all(|t| !t.contains('?')), "{s:?}");
     }
 
     #[test]

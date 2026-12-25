@@ -6,7 +6,8 @@ import { openExternal } from '@/lib/app'
 import { mem, num } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import type { AiCard, AiFit, AiMedia, AiMediaFormat, AiTask, Range } from '@/types/ai'
-import { AiTerm, kilo, speedText } from './shared'
+import { kilo, speedText } from './format'
+import { AiTerm } from './shared'
 
 /** The fit in the words of someone choosing what to download. */
 export const IDEAL: Record<AiFit, { label: PlainKey; tone: BadgeTone }> = {
