@@ -161,8 +161,8 @@ impl Default for Pace {
 }
 
 impl Pace {
-    /// What the best of the tests made on this PC says. A test doesn't tell whether the file came from the drive or was
-    /// still in the RAM, so each one gives a range, and the usual pace only changes when it's outside.
+    /// What the best of the tests made on this PC says. The first test doesn't tell whether the file came from the drive
+    /// or was still in the RAM, so it gives a range, and the usual pace only changes when it's outside.
     pub fn of(runs: &[Run], drive: Option<&Drive>) -> Self {
         let within = |whole: bool, usual: f64| {
             let same = |r: &&Run| (r.gpu_layers >= r.layers && r.cpu_moe == 0) == whole;
@@ -171,6 +171,9 @@ impl Pace {
             let read = |r: &Run| drive.and_then(|d| d.seconds(r.bytes)).unwrap_or(0.0);
             let pace = |r: &Run, reading: f64| r.bytes / (r.load - START - reading).max(0.01);
             let Some(least) = large().map(|r| pace(r, 0.0)).max_by(f64::total_cmp) else { return usual };
+            if large().count() > 1 {
+                return least;
+            }
             let most = large().map(|r| pace(r, read(r))).fold(least, f64::max);
             usual.clamp(least, most)
         };
@@ -513,6 +516,8 @@ mod tests {
             ..laptop().drive.unwrap()
         };
         assert_eq!(Pace::of(&[run(2.5, 3.6, 33)], Some(&d)), Pace::default(), "the drive explains the difference");
+        let twice = Pace::of(&[run(2.5, 3.6, 33), run(2.5, 3.5, 33)], Some(&d)).whole / GB;
+        assert!((0.9..1.0).contains(&twice), "the second one no longer waits for the drive: {twice}");
         let slow = Pace::of(&[run(2.5, 12.0, 33)], Some(&d)).whole / GB;
         assert!((0.2..0.3).contains(&slow), "the drive doesn't explain this one: {slow}");
     }
