@@ -1542,8 +1542,8 @@ export interface FansStatus {
   fans: Fan[]
   sources: { id: string; name: string; hw: string; temp: SensorValue }[]
   live: Record<string, { temp: number | null; held: number | null; percent: number | null; critical: boolean; note: string | null }>
-  /** Curve requested by the profile of the running game. */
-  game: number | null
+  /** One curve for all the fans, in place of the choices of the screen. */
+  asked: { by: 'game' | 'ai'; curve: number } | null
   reason: string | null
   critical: { cpu: number; gpu: number }
 }

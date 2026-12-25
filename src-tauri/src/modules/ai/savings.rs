@@ -89,6 +89,7 @@ mod tests {
 
     #[test]
     fn counting_again_starts_from_zero_also_with_the_server_on() {
+        let _server = server::sample::alone();
         let ctx = crate::core::Ctx::new(crate::core::paths::Paths::at(crate::core::paths::temp_dir("ai-savings")));
         server::sample::wrote(1000);
         assert_eq!(status(&ctx, ()).unwrap().totals.tokens, 1000);
@@ -99,7 +100,6 @@ mod tests {
         // A part without a reading counts for the whole sum.
         server::sample::without_the_card();
         assert!(status(&ctx, ()).unwrap().totals.missing.gpu);
-        server::sample::clear();
     }
 
     #[test]

@@ -1181,6 +1181,7 @@ export const en = {
   'fans.deleteUsed': 'The fans that use this curve go back to automatic control.',
   'fans.deleteUnused': 'The points you drew are lost.',
   'fans.byProfile': 'The profile of the open game is using the {name} curve on every fan.',
+  'fans.byAi': 'This PC is dedicated to AI, with the {name} curve on every fan.',
   'fans.curve': 'Curve',
   'fans.new': 'New curve',
   'fans.copyOf': '{name} (copy)',

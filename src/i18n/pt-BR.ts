@@ -1183,6 +1183,7 @@ export const ptBR: Dictionary = {
   'fans.deleteUsed': 'As ventoinhas que usam esta curva voltam ao controle automático.',
   'fans.deleteUnused': 'Os pontos desenhados são perdidos.',
   'fans.byProfile': 'O perfil do jogo aberto está usando a curva {name} em todas as ventoinhas.',
+  'fans.byAi': 'Este PC está dedicado à IA, com a curva {name} em todas as ventoinhas.',
   'fans.curve': 'Curva',
   'fans.new': 'Nova curva',
   'fans.copyOf': '{name} (cópia)',

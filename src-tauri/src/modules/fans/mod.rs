@@ -159,11 +159,17 @@ pub struct Status {
     fans: Vec<Fan>,
     sources: Vec<Source>,
     live: HashMap<u32, CurveLive>,
-    /// Curve requested by the profile of the open game.
-    game: Option<u32>,
+    /// One curve for all the fans, in place of the choices of this screen.
+    asked: Option<Asked>,
     /// Why no fan showed up.
     reason: Option<Key>,
     critical: Critical,
+}
+
+#[derive(Serialize)]
+struct Asked {
+    by: By,
+    curve: u32,
 }
 
 #[derive(Serialize)]
@@ -175,7 +181,7 @@ struct Critical {
 pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     let cfg = config(ctx);
     let mut fans = fans(ctx);
-    let (live, game) = engine::with(|r| {
+    let (live, asked) = engine::with(|r| {
         for f in &mut fans {
             if let Some(l) = r.fans.get(&f.id) {
                 (f.target, f.error) = (l.target, l.error.clone());
@@ -220,7 +226,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
         fans,
         sources,
         live,
-        game,
+        asked: asked.map(|(by, curve)| Asked { by, curve }),
         reason,
         critical: Critical { cpu: curve::CRITICAL_CPU, gpu: curve::CRITICAL_GPU },
     })

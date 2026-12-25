@@ -143,12 +143,12 @@ function Body({ d, refresh }: { d: FansStatus; refresh: () => Promise<void> }) {
     setSel(curves.find((x) => x.id !== c.id)?.id ?? 0)
     change({ curves: curves.filter((x) => x.id !== c.id), assign: Object.fromEntries(Object.entries(assign).filter(([, id]) => id !== c.id)) })
   }
-  const game = d.game !== null && curves.find((c) => c.id === d.game)
+  const asked = d.asked && curves.find((c) => c.id === d.asked?.curve)
   return (
     <>
-      {game && (
+      {asked && (
         <Note icon={ShieldCheck}>
-          {rich('fans.byProfile', { name: <span className="font-medium text-ink">{game.name}</span> })}
+          {rich(d.asked?.by === 'ai' ? 'fans.byAi' : 'fans.byProfile', { name: <span className="font-medium text-ink">{asked.name}</span> })}
         </Note>
       )}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">

@@ -74,6 +74,7 @@ Known limits of the environment: no AMD hardware, no PawnIO driver and no RGB co
 - The time to open a model was only the time to read its drive, less than half of the real one. It now counts the engine and the card, and
   follows the tests of the PC. Reading the file at once opens a model in 40 to 55% less time.
 - A minimized window kept receiving the readings, because WebView2 says that its page is still visible until the app says otherwise.
+- With the PC dedicated to AI, the Fans screen said that the profile of a game had chosen the curve.
 
 **Speed and memory**
 

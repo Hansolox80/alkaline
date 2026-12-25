@@ -479,11 +479,13 @@ pub fn delete(ctx: &Arc<Ctx>, a: Delete) -> Res<Deleted> {
 fn delete_with(ctx: &Arc<Ctx>, a: Delete, ollama: impl Fn() -> Option<u16>) -> Res<Deleted> {
     let (mut out, mut batch) = (Deleted::default(), recycle::Batch::default());
     for path in a.paths {
-        let (files, links, bytes) = match (models::find(&path), models::leftover(&path)) {
-            (Some(i), _) if i.files.iter().any(|f| server::uses(f)) => {
-                out.failed.push(Failure { path, error: msg::ai_in_use() });
-                continue;
-            }
+        let (item, left) = (models::find(&path), models::leftover(&path));
+        let mut files = item.iter().flat_map(|i| &i.files).chain(left.iter().flat_map(|l| &l.files));
+        if files.any(|f| server::uses(f)) {
+            out.failed.push(Failure { path, error: msg::ai_in_use() });
+            continue;
+        }
+        let (files, links, bytes) = match (item, left) {
             (Some(i), _) if !i.tags.is_empty() => {
                 if let Err(e) = ollama_remove(&i, &a.names, &ollama, &mut out) {
                     out.failed.push(Failure { path, error: e.message });
@@ -826,6 +828,14 @@ mod tests {
         delete(&ctx, Delete { paths: vec![model], forever: true, names: vec![] }).unwrap();
         let now = settings::read(&ctx).server;
         assert_eq!((now.model, now.gpu_layers), (None, None));
+        // A leftover that the server has open, by "Another file".
+        let kept = dir.join("y.gguf.part");
+        std::fs::write(&kept, sample::small()).unwrap();
+        found(&dir, Source::Custom);
+        let _server = server::sample::alone();
+        server::sample::has_open(&kept);
+        let d = delete(&ctx, Delete { paths: vec![kept.clone()], forever: true, names: vec![] }).unwrap();
+        assert_eq!((d.paths.len(), d.failed.len(), kept.exists()), (0, 1, true));
     }
 
     /// A folder of Ollama and a stand-in for its server, which deletes names and the files that nobody else uses.

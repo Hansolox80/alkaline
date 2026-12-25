@@ -573,6 +573,27 @@ fn is_over(guest: bool, closed: bool, idle: Duration) -> bool {
 pub mod sample {
     use super::*;
 
+    /// The state of the server for one test at a time. It's given back clean.
+    pub struct Alone {
+        _one: parking_lot::MutexGuard<'static, ()>,
+    }
+
+    pub fn alone() -> Alone {
+        static ONE: Mutex<()> = Mutex::new(());
+        Alone { _one: ONE.lock() }
+    }
+
+    impl Drop for Alone {
+        fn drop(&mut self) {
+            *STATE.lock() = State::default();
+        }
+    }
+
+    pub fn has_open(model: &Path) {
+        let mut s = STATE.lock();
+        (s.phase, s.launch) = (Phase::Ready, Some(Launch { model: model.into(), ..engine::sample::launch() }));
+    }
+
     /// As if the server had written this many tokens since it was turned on.
     pub fn wrote(tokens: u64) {
         STATE.lock().session.tokens = tokens;
@@ -581,10 +602,6 @@ pub mod sample {
     pub fn without_the_card() {
         let mut s = STATE.lock();
         (s.session.measured, s.session.missing.gpu) = (s.session.measured + 1, true);
-    }
-
-    pub fn clear() {
-        *STATE.lock() = State::default();
     }
 }
 
@@ -630,11 +647,12 @@ mod tests {
     /// A benchmark borrows the memory of the server, and another program may take its port in the meantime.
     #[test]
     fn a_server_that_does_not_come_back_says_why() {
+        let _server = sample::alone();
         let ctx = Ctx::new(crate::core::paths::Paths::at(crate::core::paths::temp_dir("ai-server-back")));
         let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let launch = Launch { port: taken.local_addr().unwrap().port(), ..engine::sample::launch() };
         drop(Paused(Some((ctx, launch, false))));
-        let s = std::mem::take(&mut *STATE.lock());
+        let s = STATE.lock();
         assert_eq!((s.phase, s.error.is_some()), (Phase::Failed, true));
     }
 

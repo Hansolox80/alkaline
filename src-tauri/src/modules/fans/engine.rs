@@ -58,7 +58,8 @@ pub struct FanLive {
 }
 
 /// Who can ask for one curve in all the fans, the most important first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum By {
     /// The profile of the open game.
     Game,
@@ -84,9 +85,9 @@ impl Runtime {
         };
     }
 
-    /// The curve that all the fans follow, when somebody asks for it.
-    pub fn asked(&self) -> Option<u32> {
-        self.asked.values().next().copied()
+    /// The curve that all the fans follow, and who asked for it.
+    pub fn asked(&self) -> Option<(By, u32)> {
+        self.asked.first_key_value().map(|(by, id)| (*by, *id))
     }
 }
 
@@ -280,7 +281,7 @@ impl Engine {
         // Fan → curve. A game profile or the mode for AI swaps the curve of all of them.
         let mut plan: HashMap<String, u32> =
             if cfg.on || asked.is_some() { cfg.assign.clone().into_iter().collect() } else { HashMap::new() };
-        if let Some(one) = asked {
+        if let Some((_, one)) = asked {
             if plan.is_empty() {
                 plan = super::fan_ids(&self.ctx).into_iter().map(|f| (f, one)).collect();
             }
@@ -544,13 +545,13 @@ mod tests {
         let mut r = Runtime::default();
         r.ask(By::Ai, Some(3));
         r.ask(By::Game, Some(1));
-        assert_eq!(r.asked(), Some(1));
+        assert_eq!(r.asked(), Some((By::Game, 1)));
         r.ask(By::Game, None);
-        assert_eq!(r.asked(), Some(3), "the end of the game took the curve of the mode");
+        assert_eq!(r.asked(), Some((By::Ai, 3)), "the end of the game took the curve of the mode");
         // The mode ends in the middle of a game.
         r.ask(By::Game, Some(1));
         r.ask(By::Ai, None);
-        assert_eq!(r.asked(), Some(1));
+        assert_eq!(r.asked(), Some((By::Game, 1)));
         r.ask(By::Game, None);
         assert_eq!(r.asked(), None);
     }
