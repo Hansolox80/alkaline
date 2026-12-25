@@ -23,7 +23,9 @@ internal static class Program
     private static readonly TimeSpan ControlLease = TimeSpan.FromSeconds(20);
 
     private static readonly BlockingCollection<Dictionary<string, object>?> Inbox = new();
-    private static readonly Dictionary<string, (IControl Control, DateTime Renewed)> Held = new();
+    private static readonly Dictionary<string, (IControl Control, TimeSpan Renewed)> Held = new();
+    /// Time since the start. The clock of Windows can be set back, and then nothing would happen until it caught up.
+    private static readonly Stopwatch Clock = Stopwatch.StartNew();
     private static TextWriter _out = TextWriter.Null;
 
     private static int Main(string[] args)
@@ -65,20 +67,20 @@ internal static class Program
     {
         var limits = LimitReasons.TryCreate(computer);
         var interval = TimeSpan.FromSeconds(1);
-        var next = DateTime.UtcNow;
+        var next = Clock.Elapsed;
         while (true)
         {
-            TimeSpan wait = next - DateTime.UtcNow;
-            if (wait > TimeSpan.Zero)
+            // Orders come before the next reading: on a slow board, the readings alone take all the time, and a fan
+            // would never be given back.
+            TimeSpan wait = next - Clock.Elapsed;
+            if (Inbox.TryTake(out var cmd, wait > TimeSpan.Zero ? wait : TimeSpan.Zero))
             {
-                if (!Inbox.TryTake(out var cmd, wait))
-                    continue;
                 if (cmd is null)
                     return;
                 Handle(computer, cmd, ref interval);
                 continue;
             }
-            next = DateTime.UtcNow + interval;
+            next = Clock.Elapsed + interval;
             ReleaseExpired();
             Publish(computer, limits);
         }
@@ -99,7 +101,7 @@ internal static class Program
                     {
                         float v = Convert.ToSingle(cmd["value"]);
                         control.SetSoftware(Math.Max(control.MinSoftwareValue, Math.Min(control.MaxSoftwareValue, v)));
-                        Held[id] = (control, DateTime.UtcNow);
+                        Held[id] = (control, Clock.Elapsed);
                     }
                     break;
                 case "default":
@@ -119,7 +121,7 @@ internal static class Program
 
     private static void ReleaseExpired()
     {
-        DateTime limit = DateTime.UtcNow - ControlLease;
+        TimeSpan limit = Clock.Elapsed - ControlLease;
         foreach (string id in Held.Where(h => h.Value.Renewed < limit).Select(h => h.Key).ToList())
         {
             Held[id].Control.SetDefault();

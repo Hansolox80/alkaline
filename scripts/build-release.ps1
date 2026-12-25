@@ -91,6 +91,9 @@ try {
         Step 'Rust target' { & rustup target add $target }
     }
 
+    # Deep sensors: optional, only with the .NET SDK.
+    $sdk = if (-not $NoSensors -and (Get-Command dotnet -ErrorAction SilentlyContinue)) { & dotnet --list-sdks } else { $null }
+
     if ($Check) {
         Step 'Types' { & $npx tsc --noEmit }
         Step 'Interface tests' { & $npx vitest run }
@@ -100,13 +103,12 @@ try {
             Step 'Clippy' { & cargo clippy --target $target --all-targets --locked -- -D warnings }
             Step 'Tests' { & cargo test --target $target --locked }
         } finally { Pop-Location }
+        if ($sdk) { Step 'Sensors component tests' { & node scripts/test-sensors.mjs } }
     }
 
     if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
     New-Item $app -ItemType Directory -Force | Out-Null
 
-    # Deep sensors: optional, only with the .NET SDK.
-    $sdk = if (-not $NoSensors -and (Get-Command dotnet -ErrorAction SilentlyContinue)) { & dotnet --list-sdks } else { $null }
     if ($sdk) {
         Step 'Sensors component' {
             & dotnet build sidecar/alkaline-sensors -c Release -o (Join-Path $app 'sensors') --nologo -v quiet

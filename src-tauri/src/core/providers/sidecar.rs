@@ -11,7 +11,7 @@ use crate::core::paths::beside_exe;
 use crate::core::reg::{self, Hive};
 use crate::core::telemetry::SensorTable;
 use crate::core::value::SensorValue;
-use crate::core::win::{now_ms, Handle, CREATE_NO_WINDOW};
+use crate::core::win::{Handle, CREATE_NO_WINDOW};
 use crate::i18n::{msg, Text};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -27,8 +27,8 @@ use windows::Win32::System::JobObjects::{AssignProcessToJobObject, TerminateJobO
 use windows::Win32::System::Threading::GetCurrentProcess;
 
 const SRC: &str = "LibreHardwareMonitor";
-/// Without messages for this long, the readings are considered stale.
-const STALE_MS: u64 = 8000;
+/// Without messages for this long, or for two turns at a slower pace, the readings are considered stale.
+const PATIENCE: Duration = Duration::from_secs(8);
 /// When the sidecar ends by itself, it comes back after this pause, and only a few times in a row: one that always fails
 /// would keep opening and closing.
 const PAUSE: Duration = Duration::from_secs(10);
@@ -93,7 +93,8 @@ pub struct DimmTimings {
 struct Shared {
     version: Option<String>,
     error: Option<Text>,
-    last_ms: u64,
+    /// When the last readings arrived.
+    last: Option<Instant>,
     sensors: Vec<RawSensor>,
     controls: Vec<FanControl>,
     limits: Option<Vec<Limit>>,
@@ -266,8 +267,12 @@ impl Sidecar {
         self.state
     }
 
+    fn patience(&self) -> Duration {
+        PATIENCE.max(Duration::from_millis(self.interval.unwrap_or(0)) * 2)
+    }
+
     fn fresh(&self) -> bool {
-        self.proc.is_some() && now_ms().saturating_sub(self.shared.lock().last_ms) < STALE_MS
+        self.proc.is_some() && self.shared.lock().last.is_some_and(|t| t.elapsed() < self.patience())
     }
 
     fn find(&self, kind: &str, names: &[&str]) -> Option<f64> {
@@ -337,7 +342,7 @@ fn handle_line(shared: &Mutex<Shared>, line: &str) {
                 Some(if code == "command" { msg::sidecar_refused(message) } else { msg::sidecar_read_failed(message) });
         }
         Message::Data { sensors, controls, limits, timings } => {
-            s.last_ms = now_ms();
+            s.last = Some(Instant::now());
             s.sensors = sensors;
             s.controls = controls;
             s.limits = limits;
@@ -424,7 +429,17 @@ mod tests {
         assert_eq!(s.sensors.len(), 2);
         assert_eq!(s.controls[0].max, 100.0);
         assert_eq!(s.limits, Some(vec![Limit::Power, Limit::Current]));
-        assert!(s.last_ms > 0);
+        assert!(s.last.is_some());
+    }
+
+    /// With one reading every 10 seconds, the old limit of 8 left the sensors empty part of the time.
+    #[test]
+    fn a_slow_pace_is_not_a_stopped_helper() {
+        let mut s = Sidecar::of(None);
+        assert_eq!(s.patience(), PATIENCE);
+        s.set_interval(10_000);
+        assert!(s.patience() > Duration::from_secs(15));
+        assert!(!s.fresh(), "nothing arrived yet");
     }
 
     #[test]

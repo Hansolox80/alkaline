@@ -109,7 +109,7 @@ function DiskCard({ d, volumes }: { d: DiskData['disks'][number]; volumes: DiskD
 
       {disk.asleep && (
         <div className="mt-4">
-          <Note>{t('disks.asleep')}</Note>
+          <Note>{[t('disks.asleep'), s.status !== 'unknown' && t('disks.asleepNumbers')].filter(Boolean).join(' ')}</Note>
         </div>
       )}
       {s.reasons.length > 0 && (
