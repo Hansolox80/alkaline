@@ -729,6 +729,26 @@ export interface ActivityStatus {
   privacy: PrivacyAccess[]
 }
 
+/** A program and the RAM that only it uses. */
+export interface MemoryProgram {
+  name: string
+  title: string | null
+  processes: number
+  memory: number
+  system: boolean
+}
+
+export interface MemoryUse {
+  total: number
+  used: number
+  committed: number | null
+  /** They add up to `used`. */
+  parts: { programs: number; compressed: number; kernel: number | null; rest: number }
+  programs: MemoryProgram[]
+  /** Programs left out of the list. */
+  others: number
+}
+
 /* ───────────── Network ───────────── */
 
 export interface NetAdapter {
@@ -1843,6 +1863,7 @@ export interface Commands {
   'latency.reset': { args: void; res: null }
   'throttling.status': { args: void; res: Throttling }
   'activity.status': { args: void; res: ActivityStatus }
+  'activity.memory': { args: { top: number }; res: MemoryUse }
 
   'stress.start': { args: StressArgs; res: null }
   'stress.status': { args: void; res: StressStatus }

@@ -122,9 +122,11 @@ and codenames: [VERSIONING.md](VERSIONING.md).
 | active pill | `#30353B` | `#DDE1E6` |
 | text / secondary | `#F3F5F7` / `#949CA5` | `#181B1F` / `#5B636D` |
 | track / fill | `#16191C` / `#8E97A2` | `#E6E9ED` / `#6B7480` |
-| healthy / warning / critical | `#6EE7B7` `#5CA984` / `#E5B567` / `#E06C75` | darker tones of the same hues |
+| healthy / warning / critical | `#A5C0B2` `#7D9A8C` / `#C9B48C` / `#C98A8F` | darker tones of the same hues |
 
-- Color only with a meaning. No neon, no flashy gradients, no colored shadows.
+- The look is the one of 1.0: clean, monochrome, little text on the screen. What is secondary stays in a `Fold`, closed.
+- The size of a card never follows its values: one line each, with fixed heights.
+- Color only with a meaning, and always dull. No neon, no flashy gradients, no colored shadows.
 - `tabular-nums` on every number that changes (class `num`).
 - Cards: `rounded-xl`, 1px border, `p-5`/`p-6`.
 - No continuous animation while the window is idle: every redrawn frame costs CPU. Hidden, everything stops; without the focus,

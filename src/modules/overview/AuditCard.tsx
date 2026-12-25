@@ -1,5 +1,5 @@
 import { ChevronRight, RefreshCw } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Badge, Button, Card, Empty, ErrorNote, IconButton, Loading, Modal, SeverityIcon, cn } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { useApp, useConfig } from '@/lib/app'
@@ -10,9 +10,8 @@ import type { Finding } from '@/types/ipc'
 import { applyWithGuard, auditStore, bySeverity, isIssue, isUnknown, runAudit, scoreLabel } from './audit'
 
 const tone = (n: number) => (n >= 75 ? 'ok' : n >= 50 ? 'warn' : 'crit')
-const ROWS = 5
 /** Height of a row with its two lines, in pixels. */
-const ROW = 52
+const ROW = 46
 
 export function AuditCard({ className }: { className?: string }) {
   const { t } = useI18n()
@@ -41,8 +40,9 @@ export function AuditCard({ className }: { className?: string }) {
   const issues = list.filter(isIssue).length
   const unknown = list.filter(isUnknown).length
   // Open issues first; the space left over confirms what is fine.
-  const rest = Math.max(0, list.length - ROWS)
-  const shown = all ? list : list.slice(0, ROWS)
+  const [box, rows] = useRows(ROW)
+  const rest = Math.max(0, list.length - rows)
+  const shown = all ? list : list.slice(0, rows)
 
   return (
     <Card
@@ -74,18 +74,15 @@ export function AuditCard({ className }: { className?: string }) {
       {!data && <Before error={error} idle={!busy && auto === false} />}
       {data && (
         <>
-          {/* Open or closed, the list asks for the same height: the full one scrolls inside the card. */}
-          <ul
-            className={cn('-mx-2 flex min-h-0 flex-col', all && 'overflow-y-auto')}
-            style={{ flex: `1 1 ${Math.min(ROWS, list.length) * ROW}px` }}
-          >
+          {/* The card has the height of its neighbor: the list shows what fits and, when opened, scrolls inside. */}
+          <ul ref={box} className={cn('-mx-2 flex min-h-0 flex-[1_1_0] flex-col', all ? 'overflow-y-auto' : 'overflow-hidden')}>
             {shown.map((f) => (
               <li key={f.id} className="shrink-0">
                 <button
                   type="button"
                   title={`${f.title}\n${f.summary}`}
                   onClick={() => setOpen(f.id)}
-                  className="group flex w-full items-center gap-3 rounded-lg px-2 py-[7px] text-left hover:bg-pill-hover"
+                  className="group flex w-full items-center gap-3 rounded-lg px-2 py-1 text-left hover:bg-pill-hover"
                 >
                   <SeverityIcon severity={f.severity} />
                   <span className="min-w-0 flex-1">
@@ -99,7 +96,7 @@ export function AuditCard({ className }: { className?: string }) {
           </ul>
           {rest > 0 && (
             <Button variant="ghost" size="sm" className="mt-1 -ml-2 self-start" aria-expanded={all} onClick={() => setAll(!all)}>
-              {all ? t('audit.less') : issues > ROWS ? t('audit.moreIssues', { n: issues - ROWS }) : t('audit.moreItems', { n: rest })}
+              {all ? t('audit.less') : issues > rows ? t('audit.moreIssues', { n: issues - rows }) : t('audit.moreItems', { n: rest })}
             </Button>
           )}
         </>
@@ -107,6 +104,21 @@ export function AuditCard({ className }: { className?: string }) {
       {open !== null && data && <AuditDialog findings={list} focus={open} score={data.score} onClose={() => setOpen(null)} />}
     </Card>
   )
+}
+
+/** How many rows of this height fit in the element, which is measured again when it changes size. */
+function useRows(row: number): [(el: HTMLElement | null) => (() => void) | undefined, number] {
+  const [rows, setRows] = useState(3)
+  const ref = useCallback(
+    (el: HTMLElement | null) => {
+      if (!el) return undefined
+      const watch = new ResizeObserver(([e]) => e && setRows(Math.max(1, Math.floor(e.contentRect.height / row))))
+      watch.observe(el)
+      return () => watch.disconnect()
+    },
+    [row],
+  )
+  return [ref, rows]
 }
 
 /** The card before the first result. */

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { loadLang } from '@/i18n'
 import type { Dimm, SystemInfo } from '@/types/ipc'
-import { ramChannels, ramModel, ramSlots, ramStatus } from './ram'
+import { programName, ramChannels, ramModel, ramSlots, ramStatus } from './ram'
 
 const GB = 1024 ** 3
 const dimm = (size: number | null) => ({ size: size && size * GB }) as Dimm
@@ -45,5 +45,13 @@ describe('memory of the dashboard', () => {
     expect(ramStatus(pc([8, 8], { timings: [spd('?')] }))?.text).toBe('Rated speed')
     expect(ramStatus(pc([8, 8], { mode: 'base' }))).toMatchObject({ text: 'Base speed', warn: true })
     expect(ramStatus(pc([8, 8], { mode: null }))).toBeNull()
+  })
+})
+
+describe('name of a program', () => {
+  it('is the one that the program gives itself, or the file without its extension', () => {
+    expect(programName({ name: 'chrome.exe', title: 'Google Chrome' })).toBe('Google Chrome')
+    expect(programName({ name: 'Discord.exe', title: null })).toBe('Discord')
+    expect(programName({ name: 'Registry', title: null })).toBe('Registry')
   })
 })

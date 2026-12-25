@@ -3,7 +3,7 @@
 const W = 1600
 const H = 900
 const EDGE = 72
-export const TONES = { ink: '#f3f5f7', mute: '#949ca5', ok: '#6ee7b7', warn: '#e5b567', crit: '#e06c75' }
+export const TONES = { ink: '#f3f5f7', mute: '#949ca5', ok: '#a5c0b2', warn: '#c9b48c', crit: '#c98a8f' }
 const SURFACE = { page: '#1a1d20', top: '#262b30', bottom: '#21252a', line: 'rgba(255,255,255,0.09)' }
 const font = (weight: number, px: number) => `${weight} ${px}px Inter, "Segoe UI", sans-serif`
 

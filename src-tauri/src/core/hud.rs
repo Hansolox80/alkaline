@@ -34,8 +34,8 @@ impl Tone {
         match self {
             Tone::Text => 0xF3F5F7,
             Tone::Dim => 0xAEB5BD,
-            Tone::Warn => 0xE5B567,
-            Tone::Crit => 0xE06C75,
+            Tone::Warn => 0xC9B48C,
+            Tone::Crit => 0xC98A8F,
         }
     }
 

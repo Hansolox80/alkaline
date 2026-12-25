@@ -57,6 +57,9 @@ export function mem(bytes: number, digits = 1): string {
   return `${num(bytes / 1024, 0)} KB`
 }
 
+/** Gigabytes, always with one decimal place: a big number that changes live keeps the same width. */
+export const gb = (bytes: number) => num(bytes / 1024 ** 3, 1)
+
 /** Drive capacity as the manufacturer advertises it (base 1000). */
 export function diskSize(bytes: number): string {
   if (bytes >= 1e12) return `${num(bytes / 1e12, 2, 0)} TB`

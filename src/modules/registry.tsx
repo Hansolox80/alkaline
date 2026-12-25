@@ -89,6 +89,7 @@ export const PILLARS = [
       tab('hw.disks', HardDrive, () => import('./disks/Disks')),
       tab('hw.energy', BatteryCharging, () => import('./energy/Energy')),
       tab('hw.throttling', Turtle, () => import('./throttling/Throttling')),
+      tab('hw.memory', MemoryStick, () => import('./activity/Memory')),
       tab('hw.usage', Users, () => import('./activity/Usage')),
       tab('hw.crashes', Bug, () => import('./crashes/Crashes')),
       tab('hw.latency', Timer, () => import('./latency/Latency')),

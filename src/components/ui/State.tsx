@@ -75,8 +75,8 @@ export function Note({ icon: Icon, tone = 'neutral', children, action }: { icon?
       className={cn(
         'flex items-center gap-3 rounded-lg border px-3.5 py-2.5 text-[13px]',
         tone === 'neutral' && 'border-line bg-pill-hover/60 text-mute',
-        tone === 'warn' && 'border-warn/25 bg-warn/7 text-ink',
-        tone === 'crit' && 'border-crit/30 bg-crit/8 text-ink',
+        tone === 'warn' && 'border-line bg-pill-hover/60 text-ink',
+        tone === 'crit' && 'border-crit/30 bg-pill-hover/60 text-ink',
       )}
     >
       {Icon && (

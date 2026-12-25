@@ -1,36 +1,44 @@
-import { Fragment, useMemo, useState, type ReactNode } from 'react'
-import { BigSensor, Card, Legend, LineChart, Meter, Page, Segmented, SensorText, Term, toneFor, type ChartSeries } from '@/components/ui'
+import { useMemo, useState, type ReactNode } from 'react'
+import { BigSensor, Card, Legend, LineChart, Meter, Segmented, SensorText, Term, toneFor, type ChartSeries } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
 import { useConfig } from '@/lib/app'
-import { clock, diskSize, mem, money, num, pct, tempShort, watts } from '@/lib/format'
+import { clock, diskSize, gb, mem, money, num, pct, tempShort, watts } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
-import { ramChannels, ramModel, ramSlots, ramStatus } from '@/lib/ram'
+import { programName, ramChannels, ramModel, ramSlots, ramStatus } from '@/lib/ram'
 import { primaryGpu, useLive, useReading, val } from '@/lib/telemetry'
 import type { CpuLive, GpuLive, Limit, Point, SensorValue, SystemInfo } from '@/types/ipc'
 import { AuditCard } from './AuditCard'
 
+/**
+ * The whole screen fits in the window that alkaline opens, without scrolling: the chart and the audit take the height that is
+ * left. In a smaller window the cards keep their size and the screen scrolls.
+ */
 export default function Panel() {
   const { t } = useI18n()
   const info = useApi('system.info').data
   return (
-    <Page title={t('panel.title')} subtitle={t('panel.subtitle')}>
-      <div className="grid grid-cols-6 gap-5">
-        <ThermalCard className="col-span-6 xl:col-span-4" />
-        <AuditCard className="col-span-6 xl:col-span-2" />
+    <div className="animate-enter mx-auto flex min-h-full w-full max-w-[1480px] shrink-0 flex-col gap-4 px-8 pt-6 pb-6">
+      <header>
+        <h1 className="text-[26px] leading-8 font-semibold tracking-[-0.01em]">{t('panel.title')}</h1>
+        <p className="mt-0.5 text-[14px] text-mute">{t('panel.subtitle')}</p>
+      </header>
+      <div className="grid flex-1 grid-cols-6 gap-4 xl:min-h-56">
+        <ThermalCard className="col-span-6 min-h-72 xl:col-span-4 xl:min-h-0" />
+        <AuditCard className="col-span-6 h-72 xl:col-span-2 xl:h-auto" />
       </div>
-      {/* Each card hands its rows to the grid, so the numbers and the bars of neighbors stay level when a text wraps. */}
-      <div className="-mb-5 grid grid-cols-1 gap-x-5 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <CpuCard info={info} />
         <GpuCard />
         <RamCard info={info} />
         <StorageCard />
       </div>
-      <div className="grid gap-5 lg:grid-cols-[3fr_2fr]">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <MemoryCard />
         <BlackboxCard />
         <EnergyCard />
       </div>
-    </Page>
+    </div>
   )
 }
 
@@ -87,7 +95,7 @@ function ThermalCard({ className }: { className?: string }) {
         series={series}
         label={t('panel.thermalLabel')}
         height="fill"
-        className="min-h-52"
+        className="min-h-30"
         min={20}
         max={100}
         unit="°C"
@@ -99,41 +107,32 @@ function ThermalCard({ className }: { className?: string }) {
   )
 }
 
-function Stat({
-  title,
-  model,
-  tab,
-  big,
-  line,
-  load,
-  meter,
-  foot,
-}: {
-  title: string
-  model: ReactNode
-  tab: string
-  big: ReactNode
-  line: ReactNode
-  load: ReactNode
-  meter: ReactNode
-  foot: ReactNode
-}) {
+/**
+ * Every line has its own fixed height and is cut instead of wrapping, so the card keeps the same size whatever the values are.
+ * The tooltip of a cut line has the rest.
+ */
+function Stat({ title, model, tab, big, line, load, meter, foot }: { title: string; model: string; tab: string; big: ReactNode; line: ReactNode; load: ReactNode; meter: ReactNode; foot: ReactNode }) {
   return (
-    <section className="card-surface row-span-5 mb-5 grid min-w-0 grid-rows-subgrid p-5">
-      <button type="button" onClick={() => go(tab)} className="group -m-1 min-w-0 self-start rounded-md p-1 text-left">
-        <h2 className="text-[15px] leading-6 font-semibold group-hover:underline group-hover:decoration-faint group-hover:underline-offset-4">{title}</h2>
-        <div className="text-mute">{model}</div>
-      </button>
-      <div className="mt-3 text-[34px] leading-10 font-semibold tracking-[-0.02em]">{big}</div>
-      <div className="num mt-1 flex flex-wrap content-start items-center gap-x-1.5 text-mute">{line}</div>
-      <div className="pt-4">
-        <div className="num mb-2 text-right text-[13px] text-mute">{load}</div>
-        {meter}
+    <section className="card-surface min-w-0 px-5 py-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-[15px] leading-6 font-semibold">
+          <button type="button" onClick={() => go(tab)} className="hover:underline hover:decoration-faint hover:underline-offset-4">
+            {title}
+          </button>
+        </h2>
+        <span className="num shrink-0 text-[13px] text-mute">{load}</span>
       </div>
-      <div className="num mt-2.5 text-[13px] text-mute">{foot}</div>
+      <div className="h-5 truncate text-[13px] text-mute">{model}</div>
+      <div className="num mt-2 flex h-9 items-baseline gap-1.5 overflow-hidden text-[30px] leading-9 font-semibold tracking-[-0.02em] whitespace-nowrap">{big}</div>
+      <div className="num mt-1 h-5 truncate text-[13px] leading-5 text-mute">{line}</div>
+      <div className="mt-3">{meter}</div>
+      <div className="num mt-2 h-5 truncate text-[13px] leading-5 text-mute">{foot}</div>
     </section>
   )
 }
+
+/** The brand comes before every model and only takes room from what tells them apart. */
+const short = (name: string) => name.replace(/^(NVIDIA|AMD|Intel\(R\)|Intel)\s+/, '')
 
 const Dot = () => <span aria-hidden>·</span>
 
@@ -149,10 +148,10 @@ const LIMITS: Record<Limit, PlainKey> = {
 export const limitText = (l: Limit[]) => l.map((x) => t(LIMITS[x])).join(', ')
 
 function throttling(c: CpuLive): ReactNode {
-  if (c.limitsKnown) return c.limits.length ? <span className="text-warn">{limitText(c.limits)}</span> : t('limit.none')
+  if (c.limitsKnown) return c.limits.length ? <span className="text-warn">{limitText(c.limits)}</span> : <span data-tip={t('limit.none')}>{t('panel.noLimit')}</span>
   // Without access to the registers, Windows still tells when it limits the maximum frequency.
   const p = val(c.perfLimit)
-  if (p !== null) return p < 100 ? <span className="text-warn">{t('limit.windows', { p: num(p) })}</span> : t('limit.noneWindows')
+  if (p !== null) return p < 100 ? <span className="text-warn">{t('limit.windows', { p: num(p) })}</span> : <span data-tip={t('limit.noneWindows')}>{t('panel.noLimit')}</span>
   return <SensorText value={c.perfLimit} format={(v) => v} />
 }
 
@@ -170,6 +169,7 @@ function CpuCard({ info }: { info: SystemInfo | undefined }) {
           <SensorText value={c?.clockMhz} format={clock} /> <Dot /> <SensorText value={c?.powerW} format={watts} />
           {info && (
             <>
+              {' '}
               <Dot /> <span>{t('panel.cores', { n: info.cpu.topology.cores })}</span>
             </>
           )}
@@ -187,7 +187,7 @@ function CpuCard({ info }: { info: SystemInfo | undefined }) {
 }
 
 function gpuBig(g: GpuLive | undefined): ReactNode {
-  if (g?.asleep) return <span className="text-[24px] text-mute">{t('panel.asleep')}</span>
+  if (g?.asleep) return <span className="text-[22px] text-mute">{t('panel.asleep')}</span>
   return <BigSensor value={g?.temp} format={tempShort} />
 }
 
@@ -199,7 +199,7 @@ function GpuCard() {
   return (
     <Stat
       title="GPU"
-      model={g?.name ?? t('common.reading')}
+      model={g ? short(g.name) : t('common.reading')}
       tab="hw.gpu"
       big={gpuBig(g)}
       line={
@@ -207,8 +207,7 @@ function GpuCard() {
           t('panel.gpuOff')
         ) : (
           <>
-            <SensorText value={g?.coreMhz} format={(v) => `${num(v)} MHz`} /> <Dot /> <SensorText value={g?.powerW} format={watts} /> <Dot />{' '}
-            <Term k="Hotspot">Hotspot</Term> <SensorText value={g?.hotspot} format={tempShort} />
+            <SensorText value={g?.coreMhz} format={(v) => `${num(v)} MHz`} /> <Dot /> <Term k="Hotspot">Hotspot</Term> <SensorText value={g?.hotspot} format={tempShort} />
           </>
         )
       }
@@ -216,7 +215,13 @@ function GpuCard() {
       meter={<Meter value={g?.asleep ? 0 : val(g?.load)} label={t('panel.gpuLoad')} />}
       foot={
         <>
-          <Term k="VRAM" />: {used !== null && total !== null ? `${num(used / 1024 ** 3, 1)} / ${num(total / 1024 ** 3, 1)} GB` : <SensorText value={g?.vramUsed} format={(v) => mem(v)} />}
+          <Term k="VRAM" />: {used !== null && total !== null ? `${gb(used)} / ${gb(total)} GB` : <SensorText value={g?.vramUsed} format={(v) => mem(v)} />}
+          {!g?.asleep && (
+            <>
+              {' '}
+              <Dot /> <SensorText value={g?.powerW} format={watts} />
+            </>
+          )}
         </>
       }
     />
@@ -227,35 +232,29 @@ function RamCard({ info }: { info: SystemInfo | undefined }) {
   const { t } = useI18n()
   const r = useReading((s) => s.ram)
   const status = info && ramStatus(info)
-  const specs = info && [ramChannels(info), ramSlots(info)].filter((s) => s !== null)
+  const specs = info && [ramChannels(info), ramSlots(info)].filter((s) => s !== null).join(' · ')
   return (
     <Stat
       title={t('panel.memory')}
       model={info ? ramModel(info) : t('common.reading')}
-      tab="hw.system"
+      tab="hw.memory"
       big={
         r?.total ? (
-          <span className="num flex flex-wrap items-baseline gap-x-1.5 whitespace-nowrap">
-            {mem(r.used)} <span className="text-[13px] leading-5 font-normal tracking-normal text-mute">{t('panel.ramOf', { total: mem(r.total) })}</span>
-          </span>
+          <>
+            {gb(r.used)} GB <span className="text-[13px] font-normal tracking-normal text-mute">{t('panel.ramOf', { total: `${gb(r.total)} GB` })}</span>
+          </>
         ) : (
           '—'
         )
       }
       line={
         <>
-          {specs?.map((s, i) => (
-            <Fragment key={s}>
-              {i > 0 && <Dot />} <span>{s}</span>
-            </Fragment>
-          ))}
+          {specs}
           {status && (
-            <>
-              {!!specs?.length && <Dot />}
-              <span data-tip={status.tip} tabIndex={0} className={status.warn ? 'text-warn' : ''}>
-                {status.text}
-              </span>
-            </>
+            <span data-tip={status.tip} tabIndex={0} className={status.warn ? 'text-warn' : ''}>
+              {specs && ' · '}
+              {status.text}
+            </span>
           )}
         </>
       }
@@ -263,20 +262,64 @@ function RamCard({ info }: { info: SystemInfo | undefined }) {
       meter={<Meter value={r?.total ? r.load : null} tone={toneFor(r?.load ?? null, 90, 96)} label={t('panel.ramLabel')} />}
       foot={
         r?.total ? (
-          <button type="button" onClick={() => go('hw.system')} className="flex flex-wrap gap-x-1.5 text-left hover:text-ink">
-            <span>{t('panel.ramAvailable', { size: mem(r.total - r.used) })}</span>
-            {r.committed !== null && (
-              <>
-                <Dot />
-                <span data-tip={t('panel.ramCommittedTip', { limit: r.commitLimit === null ? '—' : mem(r.commitLimit) })}>{t('panel.ramCommitted', { size: mem(r.committed) })}</span>
-              </>
-            )}
-          </button>
+          <span data-tip={r.committed === null ? undefined : `${t('panel.ramCommitted', { size: mem(r.committed) })}. ${t('panel.ramCommittedTip', { limit: r.commitLimit === null ? '—' : mem(r.commitLimit) })}`} tabIndex={0}>
+            {t('panel.ramAvailable', { size: `${gb(r.total - r.used)} GB` })}
+          </span>
         ) : (
           '—'
         )
       }
     />
+  )
+}
+
+const ROWS = 4
+
+/** What is using the RAM: the question that a full bar leaves open. */
+function MemoryCard() {
+  const { t } = useI18n()
+  const q = useApi('activity.memory', { top: ROWS }, { every: 5000 })
+  const rows = q.data?.programs ?? []
+  return (
+    <Small title={t('memory.who')} tab="hw.memory" action={t('memory.all')}>
+      {q.error ? (
+        <p className="text-[13px] text-mute">{q.error.message}</p>
+      ) : (
+        <ul className="flex flex-1 flex-col justify-between">
+          {Array.from({ length: ROWS }, (_, i) => {
+            const p = rows[i]
+            return (
+              <li key={i} className="flex h-5 items-center gap-3 text-[13px] leading-5">
+                <span className="min-w-0 flex-1 truncate">{p ? programName(p) : ''}</span>
+                <span className="w-20 shrink-0">{p && <Meter className="h-1.5" value={p.memory} max={rows[0]!.memory} label={programName(p)} />}</span>
+                <span className="num w-16 shrink-0 text-right text-mute">{p && mem(p.memory)}</span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </Small>
+  )
+}
+
+/** Card of the last row. They all have the height of the list of programs. */
+function Small({ title, tab, action, children }: { title: string; tab: string; action?: string; children: ReactNode }) {
+  return (
+    <section className="card-surface flex h-[156px] min-w-0 flex-col px-5 py-4">
+      <div className="mb-2.5 flex items-baseline justify-between gap-3">
+        <h2 className="truncate text-[15px] leading-6 font-semibold">
+          <button type="button" onClick={() => go(tab)} className="hover:underline hover:decoration-faint hover:underline-offset-4">
+            {title}
+          </button>
+        </h2>
+        {action && (
+          <button type="button" onClick={() => go(tab)} className="shrink-0 text-[13px] text-mute hover:text-ink">
+            {action}
+          </button>
+        )}
+      </div>
+      {children}
+    </section>
   )
 }
 
@@ -294,13 +337,13 @@ function StorageCard() {
   return (
     <Stat
       title={t('panel.storage')}
-      model={main ? `${main.disk.model} · ${diskSize(main.disk.size)}` : q.error ? t('panel.unreadable') : t('common.reading')}
+      model={main ? `${diskSize(main.disk.size)} · ${main.disk.model}` : q.error ? t('panel.unreadable') : t('common.reading')}
       tab="hw.disks"
       big={
         life !== null ? (
           <span className={smart?.status === 'critical' ? 'num text-crit' : smart?.status === 'warning' ? 'num text-warn' : 'num'}>{num(life)}%</span>
         ) : main ? (
-          <span className="text-[24px]">{status}</span>
+          <span className="text-[22px]">{status}</span>
         ) : (
           '—'
         )
@@ -308,14 +351,14 @@ function StorageCard() {
       line={
         <>
           <span>{t('panel.health')}</span> <Dot /> <SensorText value={smart?.temp} format={tempShort} /> <Dot />{' '}
-          <SensorText value={smart?.written} format={(v) => `${num(v / 1e12, v < 1e13 ? 1 : 0)}`} /> <Term k="TBW">TBW</Term> {t('panel.written')}
+          <SensorText value={smart?.written} format={(v) => `${num(v / 1e12, v < 1e13 ? 1 : 0)}`} /> <Term k="TBW">TBW</Term>
         </>
       }
-      load={used !== null && vol ? t('panel.used', { drive: vol.letter, p: pct(used) }) : '—'}
+      load={used !== null && vol ? t('panel.usedShort', { p: pct(used) }) : '—'}
       meter={<Meter value={used} tone={toneFor(used, 90, 97)} label={t('panel.usedLabel')} />}
       foot={
         <>
-          {t('panel.interface', { link: link ? `PCIe ${link.gen}.0 x${link.width}` : main ? main.disk.bus : '—', free: vol ? t('panel.free', { size: mem(vol.free, 0) }) : '' })}
+          {vol && t('panel.free', { drive: vol.letter, size: mem(vol.free, 0) })} {link ? `PCIe ${link.gen}.0 x${link.width}` : (main?.disk.bus ?? '—')}
         </>
       }
     />
@@ -331,26 +374,10 @@ function BlackboxCard() {
     return { times: points.map((x) => x.ts), series: [{ id: 'hot', label: t('panel.hottest'), values: hot, area: true, color: 'series-2' }] }
   }, [points, t])
   return (
-    <section className="card-surface flex min-w-0 flex-col p-5">
-      <div className="text-[13px] text-mute">{t('panel.recorder')}</div>
-      <h2 className="text-[15px] leading-6 font-semibold">
-        <button type="button" onClick={() => go('overview.blackbox')} className="hover:underline hover:decoration-faint hover:underline-offset-4">
-          {t('panel.blackbox')}
-        </button>
-      </h2>
-      <LineChart
-        className="mt-3"
-        times={times}
-        series={series}
-        label={t('panel.hottestLabel')}
-        height={64}
-        windowMs={15 * 60_000}
-        yAxis={false}
-        xAxis={false}
-        unit="°C"
-      />
+    <Small title={t('panel.blackbox')} tab="overview.blackbox">
+      <LineChart times={times} series={series} label={t('panel.hottestLabel')} height={58} windowMs={15 * 60_000} yAxis={false} xAxis={false} unit="°C" />
       <Recorder />
-    </section>
+    </Small>
   )
 }
 
@@ -358,11 +385,11 @@ function Recorder() {
   const { t } = useI18n()
   const st = useReading((s) => s.blackbox)
   return (
-    <div className="num mt-3 text-[13px] text-mute">
+    <div className="num mt-auto truncate text-[13px] leading-5 text-mute">
       {!st
         ? '—'
         : st.recentIncident
-          ? <span className="text-warn">{t('panel.incident')}</span>
+          ? <span className="text-warn" data-tip={t('panel.incidentTip')}>{t('panel.incident')}</span>
           : st.error
             ? <span className="text-warn">{st.error}</span>
             : t('panel.status', { state: st.recording ? t('panel.recording') : t('blackbox.off'), n: st.anomalies })}
@@ -375,30 +402,17 @@ function EnergyCard() {
   const p = useReading((s) => s.power)
   const cfg = useConfig()
   const battery = p?.source === 'battery'
+  const missing = val(p?.costHour) !== null && !!p?.missing.length
   return (
-    <section className="card-surface flex min-w-0 flex-col p-5">
-      <div className="text-[13px] text-mute">{t('panel.energy')}</div>
-      <h2 className="text-[15px] leading-6 font-semibold">
-        <button type="button" onClick={() => go('hw.energy')} className="hover:underline hover:decoration-faint hover:underline-offset-4">
-          {t('panel.energyTitle')}
-        </button>
-      </h2>
-      <div className="num mt-1 text-[13px] text-mute">
-        {t('panel.drawNow')} <SensorText value={p?.wallW} format={watts} />
-        {!battery && cfg && t('panel.efficiency', { p: num(cfg.psuEfficiency) })}
-        {battery && t('panel.byBattery')}
+    <Small title={t('panel.energyTitle')} tab="hw.energy">
+      <div className="num flex h-8 items-baseline gap-1.5 truncate text-[22px] leading-8 font-semibold">
+        <BigSensor value={p?.costHour} format={(v) => t('panel.perHour', { v: money(v) })} />
       </div>
-      <div className="mt-auto pt-4">
-        <span className="text-[22px] leading-7 font-semibold">
-          <BigSensor value={p?.costHour} format={(v) => t('panel.perHour', { v: money(v) })} />
-        </span>{' '}
-        {val(p?.costMonth) !== null && <span className="num text-mute">{t('panel.perMonth', { v: money(val(p?.costMonth) ?? 0) })}</span>}
-        {val(p?.costHour) !== null && !!p?.missing.length && (
-          <div className="mt-1 truncate text-[12.5px] text-faint" data-tip={t('panel.missingTip', { list: p.missing.join(', ') })}>
-            {t('panel.missing', { list: p.missing.join(', ') })}
-          </div>
-        )}
+      <div className="num h-5 truncate text-[13px] leading-5 text-mute">{val(p?.costMonth) !== null && t('panel.perMonth', { v: money(val(p?.costMonth) ?? 0) })}</div>
+      <div className="num mt-auto truncate text-[13px] leading-5 text-mute">
+        {t('panel.drawNow')} <SensorText value={p?.wallW} format={watts} />{' '}
+        {battery ? t('panel.byBattery') : missing ? <span data-tip={t('panel.missingTip', { list: p.missing.join(', ') })}>· {t('panel.partial')}</span> : cfg && t('panel.efficiency', { p: num(cfg.psuEfficiency) })}
       </div>
-    </section>
+    </Small>
   )
 }

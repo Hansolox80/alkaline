@@ -1,5 +1,6 @@
 //! "Who is using my hardware?": CPU, RAM, GPU, disk, network, microphone and camera by program.
 
+pub mod memory;
 mod privacy;
 
 use crate::core::lease::Leased;

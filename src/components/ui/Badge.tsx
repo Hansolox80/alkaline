@@ -7,9 +7,9 @@ import { cn } from './cn'
 export type BadgeTone = 'ok' | 'warn' | 'crit' | 'neutral'
 
 const tones: Record<BadgeTone, string> = {
-  ok: 'text-ok border-ok/25 bg-ok/8',
-  warn: 'text-warn border-warn/25 bg-warn/8',
-  crit: 'text-crit border-crit/30 bg-crit/8',
+  ok: 'text-ink border-line bg-pill-hover',
+  warn: 'text-warn border-line bg-pill-hover',
+  crit: 'text-crit border-line bg-pill-hover',
   neutral: 'text-mute border-line bg-pill-hover',
 }
 

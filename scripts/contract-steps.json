@@ -17,6 +17,7 @@
   {"cmd": "crashes.list"},
   {"cmd": "throttling.status"},
   {"cmd": "activity.status"},
+  {"cmd": "activity.memory", "args": {"top": 5}},
   {"cmd": "latency.status"},
   {"cmd": "activity.status", "wait": 1500},
   {"cmd": "latency.status", "wait": 1500},

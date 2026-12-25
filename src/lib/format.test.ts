@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { loadLang } from '@/i18n'
-import { ago, apart, bits, clock, driverDate, duration, fold, isoDate, list, mem, money, num, size, stamp, temp, tempShort, timer } from './format'
+import { gb, ago, apart, bits, clock, driverDate, duration, fold, isoDate, list, mem, money, num, size, stamp, temp, tempShort, timer } from './format'
 import { gap, metricText } from './measure'
 import { applyUnits, celsius } from './units'
 
@@ -22,6 +22,8 @@ describe('in English', () => {
   })
   it('sizes', () => {
     expect(mem(16 * 1024 ** 3)).toBe('16 GB')
+    // Big numbers that change live keep the same width.
+    expect([gb(11 * 1024 ** 3), gb(11.34 * 1024 ** 3)]).toEqual(['11.0', '11.3'])
     expect(size(1536)).toBe('1.5 KB')
     expect(size(0)).toBe('0 B')
     expect(bits(2.5e9)).toBe('2.5 Gb/s')

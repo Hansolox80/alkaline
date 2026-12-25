@@ -75,6 +75,7 @@ routes! {
     "latency.reset" => latency::reset,
     "throttling.status" => throttling::status,
     "activity.status" => activity::status,
+    "activity.memory" => activity::memory::status,
 
     "stress.start" => stress::start,
     "stress.status" => stress::status,

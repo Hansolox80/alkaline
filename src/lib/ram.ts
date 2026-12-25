@@ -55,3 +55,6 @@ export function ramStatus({ memory }: Source): { text: string; tip: string; warn
       return null
   }
 }
+
+/** The name that a program gives itself, or the one of its file. */
+export const programName = (p: { name: string; title: string | null }): string => p.title ?? p.name.replace(/\.exe$/i, '')
