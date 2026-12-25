@@ -2,7 +2,8 @@ import { Lock } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { t, useI18n } from '@/i18n'
 import { elevate } from '@/lib/nav'
-import type { SensorValue } from '@/types/ipc'
+import { useReading } from '@/lib/telemetry'
+import type { SensorValue, Snapshot } from '@/types/ipc'
 import { cn } from './cn'
 
 interface Props {
@@ -52,6 +53,19 @@ export function SensorText({ value, format, verbose, className }: Props) {
       {verbose ? <span className="text-[12.5px] font-normal">{why}</span> : '—'}
     </span>
   )
+}
+
+/**
+ * A sensor of the last reading that follows itself: the rest of the card isn't drawn again with it. Neither is this text,
+ * while the number behind it moves less than what is written.
+ */
+export function LiveText({ of, format, className }: { of: (s: Snapshot) => SensorValue | undefined; format: (v: number) => string; className?: string }) {
+  const now = useReading((s) => {
+    const v = of(s)
+    return v?.state === 'available' ? format(v.value) : v
+  })
+  if (typeof now === 'string') return <span className={cn('num', className)}>{now}</span>
+  return <SensorText value={now} format={format} {...(className && { className })} />
 }
 
 /** Headline number of a card. Without a reading, the reason appears in full at text size. */

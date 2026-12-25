@@ -11,11 +11,13 @@ use crate::core::value::SensorValue;
 use crate::core::win::{bytes_of, from_wide, ioctl, read_pod, wide, Handle};
 use crate::core::wmi::{RowExt, Wmi};
 use crate::i18n::{msg, Key, Text};
+use parking_lot::Mutex;
 use serde::Serialize;
-use windows::core::PCWSTR;
+use windows::core::{BOOL, PCWSTR};
 use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Ioctl::*;
+use windows::Win32::System::Power::GetDevicePowerState;
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -43,6 +45,8 @@ pub struct PhysicalDisk {
     pub link: Option<PcieLink>,
     /// Drive that Windows starts from.
     pub system: bool,
+    /// Stopped by Windows to save power.
+    pub asleep: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -143,6 +147,15 @@ fn query(h: &Handle, prop: STORAGE_PROPERTY_ID, extra: &[u8], out: &mut [u8]) ->
     ioctl(h, IOCTL_STORAGE_QUERY_PROPERTY, &q, out).ok()
 }
 
+/// Each drive as it was the last time that it was awake.
+static SEEN: Mutex<Vec<PhysicalDisk>> = Mutex::new(vec![]);
+
+/// Is the drive stopped to save power? This question doesn't wake it up; the others do.
+fn is_asleep(h: &Handle) -> bool {
+    let mut on = BOOL(1);
+    unsafe { GetDevicePowerState(h.raw(), &mut on) }.as_bool() && !on.as_bool()
+}
+
 /// Letters and physical drives present right now.
 pub fn physical_disks() -> Vec<PhysicalDisk> {
     let vols = volumes();
@@ -157,16 +170,22 @@ pub fn physical_disks() -> Vec<PhysicalDisk> {
     }
     idx.sort_unstable();
     idx.dedup();
-    idx.into_iter()
+    let mut seen = SEEN.lock();
+    let all: Vec<PhysicalDisk> = idx
+        .into_iter()
         .filter_map(|i| {
             let h = devices::open_query(&drive_path(i)).ok()?;
-            let mut d = identify(&h, i)?;
+            let known = seen.iter().find(|d| d.index == i).filter(|_| is_asleep(&h)).cloned();
+            let mut d = known.or_else(|| identify(&h, i))?;
+            d.asleep = is_asleep(&h);
             d.letters = vols.iter().filter(|v| v.disk == Some(i)).map(|v| v.letter.clone()).collect();
             d.system = vols.iter().any(|v| v.disk == Some(i) && v.system);
             d.link = nodes.iter().find(|n| n.0 == i).and_then(|n| link_of(&n.1));
             Some(d)
         })
-        .collect()
+        .collect();
+    seen.clone_from(&all);
+    all
 }
 
 fn device_number(h: &Handle) -> Option<u32> {

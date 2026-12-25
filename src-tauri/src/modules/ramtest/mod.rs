@@ -372,7 +372,7 @@ mod tests {
     #[test]
     fn complete_pass_without_errors() {
         let _g = crate::core::heavy::TEST.lock();
-        let heavy = Heavy::begin("teste").unwrap();
+        let heavy = Heavy::begin("test").unwrap();
         W.start("ramtest-t", State::default(), move |w| {
             let _heavy = heavy;
             let end = run(w, 128 << 20, 1).unwrap();

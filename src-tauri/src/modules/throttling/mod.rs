@@ -72,12 +72,19 @@ fn sample(s: &Snapshot, base: Option<f64>) -> Sample {
 pub fn start(ctx: &Arc<Ctx>) {
     ctx.hub.subscribe(|s| {
         let x = sample(s, base_mhz());
-        let mut r = RING.lock();
-        while r.front().is_some_and(|f| f.ts + WINDOW_MS < x.ts) {
-            r.pop_front();
-        }
-        r.push_back(x);
+        keep(&mut RING.lock(), x);
     });
+}
+
+fn keep(r: &mut VecDeque<Sample>, x: Sample) {
+    // The clock of Windows was set back: the times of before don't fit any more.
+    if r.back().is_some_and(|last| last.ts > x.ts) {
+        r.clear();
+    }
+    while r.front().is_some_and(|f| f.ts + WINDOW_MS < x.ts) {
+        r.pop_front();
+    }
+    r.push_back(x);
 }
 
 #[derive(Serialize)]
@@ -275,6 +282,17 @@ mod tests {
         assert!(reasons[0].active && !reasons[1].active);
         let t: Vec<_> = spans.iter().filter(|x| x.limit == Limit::Thermal).map(|x| (x.from, x.to)).collect();
         assert_eq!(t, vec![(1000, 3000), (5000, 5000)]);
+    }
+
+    #[test]
+    fn keeps_fifteen_minutes_of_one_clock() {
+        let mut r = VecDeque::new();
+        for ts in [1000, 2000, 2000 + WINDOW_MS] {
+            keep(&mut r, s(ts, &[]));
+        }
+        assert_eq!(r.iter().map(|x| x.ts).collect::<Vec<_>>(), [2000, 2000 + WINDOW_MS]);
+        keep(&mut r, s(500, &[]));
+        assert_eq!(r.iter().map(|x| x.ts).collect::<Vec<_>>(), [500], "the clock of Windows was set back");
     }
 
     #[test]

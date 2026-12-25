@@ -1,12 +1,12 @@
 import { Leaf, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
-import { Button, Card, cn, KV, Note, Page, Resolve, SensorText } from '@/components/ui'
+import { Button, Card, cn, KV, LiveText, Note, Page, Resolve } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { fail } from '@/lib/fail'
 import { clock, dateTime, temp, watts } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
-import { primaryGpu, useSnapshot } from '@/lib/telemetry'
+import { primaryGpu } from '@/lib/telemetry'
 import type { EcoLevel, EcoStatus } from '@/types/ipc'
 
 const LEVELS: Record<EcoLevel, { label: PlainKey; about: PlainKey }> = {
@@ -28,8 +28,6 @@ export default function EcoPage() {
 function Body({ d, refresh }: { d: EcoStatus; refresh: () => Promise<void> }) {
   const { t } = useI18n()
   const [busy, setBusy] = useState(false)
-  const snap = useSnapshot()
-  const gpu = primaryGpu(snap)
   const set = async (on: boolean, level: EcoLevel) => {
     setBusy(true)
     try {
@@ -124,9 +122,9 @@ function Body({ d, refresh }: { d: EcoStatus; refresh: () => Promise<void> }) {
           rows={[
             [t('eco.maxState'), cpu ?? t('eco.notReported')],
             ...(d.gpus.length ? d.gpus.map((g): [string, string] => [g.name, t('eco.upTo', { v: g.value })]) : [[t('nav.hw.gpu.title'), t('eco.noLimit')] as [string, string]]),
-            [t('eco.cpuClock'), <SensorText key="c" value={snap?.cpu.clockMhz} format={clock} />],
-            [t('eco.cpuTemp'), <SensorText key="t" value={snap?.cpu.temp} format={temp} />],
-            [t('eco.gpuPower'), <SensorText key="g" value={gpu?.powerW} format={watts} />],
+            [t('eco.cpuClock'), <LiveText key="c" of={(s) => s.cpu.clockMhz} format={clock} />],
+            [t('eco.cpuTemp'), <LiveText key="t" of={(s) => s.cpu.temp} format={temp} />],
+            [t('eco.gpuPower'), <LiveText key="g" of={(s) => primaryGpu(s)?.powerW} format={watts} />],
           ]}
         />
         <p className="mt-4 text-[13px] text-mute">{t('eco.note')}</p>

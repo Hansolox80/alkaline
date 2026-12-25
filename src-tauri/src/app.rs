@@ -247,6 +247,17 @@ fn browser_memory(app: &AppHandle, low: bool) {
     });
 }
 
+/// Sends a message in JSON to the page of the main window. `false` = there is no window.
+pub fn tell(app: &AppHandle, message: String) -> bool {
+    let Some(w) = app.get_webview_window(MAIN) else { return false };
+    let sent = w.with_webview(move |v| unsafe {
+        if let Ok(c) = v.controller().CoreWebView2() {
+            let _ = c.PostWebMessageAsJson(&windows::core::HSTRING::from(message));
+        }
+    });
+    sent.is_ok()
+}
+
 /// Gives Windows back the memory that isn't in use.
 pub fn trim_memory() {
     use windows::Win32::System::Memory::{GetProcessHeap, HeapCompact, HEAP_FLAGS};

@@ -208,13 +208,12 @@ export default function Sensors() {
   )
 }
 
+/** Even at the slowest pace, more than this between two readings is time without any. */
+const GAP_MS = 25_000
+
 function History({ row, every, onClose }: { row: SensorRow; every: number; onClose: () => void }) {
   const { t } = useI18n()
   const q = useApi('sensors.history', { ids: [row.id] }, { every })
-  const values = q.data?.[0] ?? []
-  // The history keeps one reading per cycle; the time axis comes from the configured interval.
-  const now = Date.now()
-  const times = values.map((_, i) => now - (values.length - 1 - i) * every)
   return (
     <Card
       title={row.name}
@@ -232,13 +231,13 @@ function History({ row, every, onClose }: { row: SensorRow; every: number; onClo
       }
     >
       <LineChart
-        times={times}
-        series={[{ id: row.id, label: row.name, values, area: true }]}
+        times={q.data?.times ?? []}
+        series={[{ id: row.id, label: row.name, values: q.data?.values[0] ?? [], area: true }]}
         label={t('sensors.history', { name: row.name })}
         height={180}
         unit={row.unit}
         digits={digits[row.kind]}
-        maxGap={every * 4}
+        maxGap={GAP_MS}
       />
     </Card>
   )

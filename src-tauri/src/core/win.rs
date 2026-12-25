@@ -9,12 +9,14 @@ use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Globalization::{MultiByteToWideChar, CP_OEMCP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS};
 use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
-use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+use windows::Win32::Storage::FileSystem::{
+    GetDiskFreeSpaceExW, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
+};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-use windows::Win32::System::SystemInformation::GetTickCount64;
+use windows::Win32::System::SystemInformation::{GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
@@ -293,24 +295,36 @@ pub struct ProcEntry {
     pub name: String,
 }
 
-/// Total and free physical memory, in bytes.
-pub fn memory() -> (u64, u64) {
-    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+fn memory_status() -> MEMORYSTATUSEX {
     let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
     unsafe {
         let _ = GlobalMemoryStatusEx(&mut m);
     }
+    m
+}
+
+/// Total and free physical memory, in bytes.
+pub fn memory() -> (u64, u64) {
+    let m = memory_status();
     (m.ullTotalPhys, m.ullAvailPhys)
 }
 
 /// Memory promised to the open programs and the most that Windows can promise (RAM plus page file), in bytes.
 pub fn commit() -> Option<(u64, u64)> {
-    use windows::Win32::System::ProcessStatus::{K32GetPerformanceInfo, PERFORMANCE_INFORMATION};
-    let size = std::mem::size_of::<PERFORMANCE_INFORMATION>() as u32;
-    let mut p = PERFORMANCE_INFORMATION { cb: size, ..Default::default() };
-    let ok = unsafe { K32GetPerformanceInfo(&mut p, size) }.as_bool();
-    let bytes = |pages: usize| pages as u64 * p.PageSize as u64;
-    (ok && p.CommitLimit > 0).then(|| (bytes(p.CommitTotal), bytes(p.CommitLimit)))
+    let m = memory_status();
+    let promised = m.ullTotalPageFile.checked_sub(m.ullAvailPageFile)?;
+    (m.ullTotalPageFile > 0).then_some((promised, m.ullTotalPageFile))
+}
+
+/// Is the content of this file only in the cloud, as OneDrive does? Reading it would download all of it.
+pub fn only_in_cloud(path: &std::path::Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    std::fs::metadata(path).is_ok_and(|m| is_far(m.file_attributes()))
+}
+
+fn is_far(attributes: u32) -> bool {
+    let far = FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
+    attributes & far.0 != 0
 }
 
 /// Bytes free for this account on the drive of a file, which may not exist yet.
@@ -468,12 +482,32 @@ mod tests {
         assert_eq!(from_wide(&[65, 0, 66]), "A");
     }
 
+    /// The way that costs 100 times more, to be sure that the numbers are the same.
+    #[test]
+    fn memory_promised_to_the_programs() {
+        use windows::Win32::System::ProcessStatus::{K32GetPerformanceInfo, PERFORMANCE_INFORMATION};
+        let size = std::mem::size_of::<PERFORMANCE_INFORMATION>() as u32;
+        let mut p = PERFORMANCE_INFORMATION { cb: size, ..Default::default() };
+        assert!(unsafe { K32GetPerformanceInfo(&mut p, size) }.as_bool());
+        let (now, most) = commit().unwrap();
+        let near = |bytes: u64, pages: usize| bytes.abs_diff(pages as u64 * p.PageSize as u64) < 256 << 20;
+        assert!(near(now, p.CommitTotal) && near(most, p.CommitLimit), "{now} {most} {p:?}");
+    }
+
     #[test]
     fn knows_the_free_space_even_for_a_file_that_does_not_exist_yet() {
         let there = free_space(&std::env::temp_dir()).unwrap();
         assert!(there > 0);
         assert!(free_space(&std::env::temp_dir().join(r"nothing\here\yet.bin")).is_some());
         assert_eq!(free_space(std::path::Path::new(r"no-such-drive")), None);
+    }
+
+    #[test]
+    fn a_file_kept_on_the_device_isnt_in_the_cloud() {
+        // Archive, sparse, link, offline, not pinned and recall on data access: how OneDrive marks a file that isn't here.
+        assert!(is_far(0x0050_1620));
+        // Archive, link and pinned: "Always keep on this device".
+        assert!(!is_far(0x0008_0420) && !is_far(0x20) && !is_far(0));
     }
 
     #[test]

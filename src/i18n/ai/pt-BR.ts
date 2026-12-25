@@ -298,6 +298,8 @@ export const aiPtBR: AiDictionary = {
   'ai.models.noMatch': 'Nenhum modelo com este filtro',
   'ai.models.params': 'Parâmetros',
   'ai.models.broken': 'Danificado',
+  'ai.models.cloud': 'Na nuvem',
+  'ai.models.cloudTip': 'Este arquivo não está no PC, e a leitura baixaria ele inteiro. Para usá-lo, escolha “Sempre manter neste dispositivo” no menu dele no Explorador de Arquivos.',
   'ai.models.missing': '{n|Falta|Faltam} {n} {n|parte|partes}',
   'ai.models.missingTip': 'O modelo só abre com todas as partes na mesma pasta',
   'ai.models.places': 'Procura sozinho em: Ollama, LM Studio, Hugging Face, Jan, GPT4All, llama.cpp, ComfyUI, Stable Diffusion WebUI e Downloads.',

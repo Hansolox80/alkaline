@@ -47,6 +47,7 @@ use std::sync::Arc;
 
 /// Services that stay active while the app exists, including in the tray.
 pub fn start_background(ctx: &Arc<Ctx>) {
+    app::start(ctx);
     blackbox::start(ctx);
     throttling::start(ctx);
     overlay::start(ctx);

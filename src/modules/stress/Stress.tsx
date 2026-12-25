@@ -3,7 +3,7 @@ import { Button, Card, Meter, Note, Page, Segmented, Select, SettingRow, Stat, T
 import { useI18n } from '@/i18n'
 import { num, timer } from '@/lib/format'
 import { useStore } from '@/lib/store'
-import { primaryGpu, useSnapshot } from '@/lib/telemetry'
+import { primaryGpu, useReading } from '@/lib/telemetry'
 import type { LoadKind } from '@/types/ipc'
 import { EndCard, KINDS, LimitFields, LiveParts, prefs, StressCharts, useStress } from './shared'
 
@@ -14,8 +14,9 @@ export default function StressPage() {
   const { t } = useI18n()
   const { data: s, running, busy, begin, stop } = useStress()
   const p = useStore(prefs)
-  const snap = useSnapshot()
-  const cores = snap?.cpu.cores.length ?? 0
+  const cpu = useReading((s) => s.cpu.name)
+  const cores = useReading((s) => s.cpu.cores.length) ?? 0
+  const gpu = useReading((s) => primaryGpu(s)?.name)
   const set = (patch: Partial<typeof p>) => prefs.set((v) => ({ ...v, ...patch }))
   const ready = p.cpu || p.gpu
   return (
@@ -48,7 +49,7 @@ export default function StressPage() {
         </Card>
       ) : (
         <Card title={t('stress.what')}>
-          <SettingRow title="CPU" hint={snap ? t('stress.cpuLine', { name: snap.cpu.name, n: num(cores) }) : t('system.cpu')}>
+          <SettingRow title="CPU" hint={cpu !== undefined ? t('stress.cpuLine', { name: cpu, n: num(cores) }) : t('system.cpu')}>
             <Segmented label={t('stress.kind')} value={p.kind} onChange={(kind: LoadKind) => set({ kind })} options={(Object.keys(KINDS) as LoadKind[]).map((k) => ({ value: k, label: t(KINDS[k].label), tip: t(KINDS[k].tip), disabled: !p.cpu }))} />
             <Select
               label={t('stress.threads')}
@@ -59,7 +60,7 @@ export default function StressPage() {
             />
             <Toggle label={t('stress.testCpu')} checked={p.cpu} onChange={(cpu) => set({ cpu })} />
           </SettingRow>
-          <SettingRow title="GPU" hint={primaryGpu(snap)?.name ?? t('nav.hw.gpu.title')}>
+          <SettingRow title="GPU" hint={gpu ?? t('nav.hw.gpu.title')}>
             <Toggle label={t('stress.testGpu')} checked={p.gpu} onChange={(gpu) => set({ gpu })} />
           </SettingRow>
           <SettingRow title={t('common.duration')} hint={t('stress.durationHint')}>

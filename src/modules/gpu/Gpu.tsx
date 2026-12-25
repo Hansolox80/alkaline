@@ -4,10 +4,10 @@ import { t, useI18n, type PlainKey } from '@/i18n'
 import { setConfig } from '@/lib/app'
 import { driverDate, mem, num, pct, watts } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
-import { useSnapshot, val } from '@/lib/telemetry'
+import { primaryGpu, useReading, val } from '@/lib/telemetry'
 import type { GpuLive, GpuSheet, Limit, SensorValue } from '@/types/ipc'
 
-const VENDOR = { nvidia: 'NVIDIA', amd: 'AMD', intel: 'Intel', other: t('gpu.otherVendor') }
+const VENDOR = { nvidia: 'NVIDIA', amd: 'AMD', intel: 'Intel', other: null }
 
 export const LIMIT_TEXT: Record<Limit, { name: PlainKey; about: PlainKey }> = {
   thermal: { name: 'sensors.temperature', about: 'gpu.thermalAbout' },
@@ -26,12 +26,12 @@ function powerLimit(l: NonNullable<GpuSheet['limits']>): string {
 export default function Gpu() {
   const { t } = useI18n()
   const q = useApi('gpu.list')
-  const snap = useSnapshot()
+  useApi('gpu.look', undefined, { every: 10_000 })
+  const primary = useReading((s) => primaryGpu(s)?.id)
   const [id, setId] = useState<string | null>(null)
   const list = q.data ?? []
-  const primary = snap?.gpus[snap.primaryGpu]?.id
   const sheet = list.find((g) => g.id === (id ?? primary)) ?? list[0]
-  const live = snap?.gpus.find((g) => g.id === sheet?.id)
+  const live = useReading((s) => s.gpus.find((g) => g.id === sheet?.id))
   return (
     <Page
       title={t('nav.hw.gpu.title')}
@@ -97,7 +97,7 @@ function Content({ s, g }: { s: GpuSheet; g: GpuLive | undefined }) {
         <section className="card-surface flex items-center gap-4 p-5">
           <div className="min-w-0 flex-1">
             <h2 className="text-[19px] leading-6 font-semibold text-balance">{s.name}</h2>
-            <div className="text-mute">{[VENDOR[s.vendor], s.architecture, s.vramBytes > 0 && `${mem(s.vramBytes)} ${s.vramType ?? ''}`].filter(Boolean).join(' · ')}</div>
+            <div className="text-mute">{[VENDOR[s.vendor] ?? t('gpu.otherVendor'), s.architecture, s.vramBytes > 0 && `${mem(s.vramBytes)} ${s.vramType ?? ''}`].filter(Boolean).join(' · ')}</div>
           </div>
           <Badge>{s.integrated ? t('gpu.integrated') : t('gpu.dedicated')}</Badge>
         </section>

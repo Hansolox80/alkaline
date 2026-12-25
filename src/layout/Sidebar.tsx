@@ -1,12 +1,11 @@
 import { Cpu, History, MemoryStick, Microchip, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { IconButton, Logo, SensorText, cn } from '@/components/ui'
+import { IconButton, LiveText, Logo, cn } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { setConfig, useConfig } from '@/lib/app'
 import { num, tempShort } from '@/lib/format'
-import { useApi } from '@/lib/ipc'
 import { go, useTab } from '@/lib/nav'
-import { primaryGpu, useLive } from '@/lib/telemetry'
+import { primaryGpu, useLive, useReading } from '@/lib/telemetry'
 import { PILLARS, pillarOf, titleOf } from '@/modules/registry'
 
 /** Last tab visited in each pillar, to come back to the same place. */
@@ -76,36 +75,46 @@ function Line({ icon: Icon, name, children }: { icon: LucideIcon; name: string; 
   )
 }
 
+const percent = (v: number) => `${num(v)}%`
+const gb = (b: number) => num(b / 1024 ** 3, 1)
+
 function Telemetry() {
   const { t } = useI18n()
-  const { snapshot: s, stale } = useLive()
-  const g = primaryGpu(s)
-  const bb = useApi('blackbox.status', undefined, { every: 5000 }).data
-  const gb = (b: number) => num(b / 1024 ** 3, 1)
+  const stale = useLive((l) => l.stale)
+  const asleep = useReading((s) => primaryGpu(s)?.asleep)
+  const ram = useReading((s) => `${gb(s.ram.used)} / ${gb(s.ram.total)} GB`)
   return (
     <footer className={cn('flex shrink-0 flex-col gap-3 border-t border-line px-5 py-4', stale && 'opacity-50')}>
       <Line icon={Cpu} name="CPU">
-        <SensorText value={s?.cpu.temp} format={tempShort} /> · <SensorText value={s?.cpu.load} format={(v) => `${num(v)}%`} />
+        <LiveText of={(s) => s.cpu.temp} format={tempShort} /> · <LiveText of={(s) => s.cpu.load} format={percent} />
       </Line>
       <Line icon={Microchip} name="GPU">
-        {g?.asleep ? (
+        {asleep ? (
           <span data-tip={t('sidebar.gpuIdle')}>{t('sidebar.idle')}</span>
         ) : (
           <>
-            <SensorText value={g?.temp} format={tempShort} /> · <SensorText value={g?.load} format={(v) => `${num(v)}%`} />
+            <LiveText of={(s) => primaryGpu(s)?.temp} format={tempShort} /> · <LiveText of={(s) => primaryGpu(s)?.load} format={percent} />
           </>
         )}
       </Line>
       <Line icon={MemoryStick} name="RAM">
-        {s ? `${gb(s.ram.used)} / ${gb(s.ram.total)} GB` : '—'}
+        {ram ?? '—'}
       </Line>
-      <button type="button" onClick={() => go('overview.blackbox')} className="group text-left">
-        <Line icon={History} name={t('sidebar.blackbox')}>
-          <span className={cn('group-hover:text-ink', !!bb?.recentIncident && 'text-warn')}>
-            {bb ? (bb.recentIncident ? t('sidebar.incident') : bb.recording ? t('sidebar.active') : t('sidebar.off')) : '—'}
-          </span>
-        </Line>
-      </button>
+      <Recorder />
     </footer>
+  )
+}
+
+function Recorder() {
+  const { t } = useI18n()
+  const bb = useReading((s) => s.blackbox)
+  return (
+    <button type="button" onClick={() => go('overview.blackbox')} className="group text-left">
+      <Line icon={History} name={t('sidebar.blackbox')}>
+        <span className={cn('group-hover:text-ink', !!bb?.recentIncident && 'text-warn')}>
+          {bb ? (bb.recentIncident ? t('sidebar.incident') : bb.recording ? t('sidebar.active') : t('sidebar.off')) : '—'}
+        </span>
+      </Line>
+    </button>
   )
 }

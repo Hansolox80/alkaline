@@ -7,7 +7,7 @@ import { api, errorText, useApi } from '@/lib/ipc'
 import { useJob } from '@/lib/job'
 import { elevate } from '@/lib/nav'
 import { persisted, useStore } from '@/lib/store'
-import { primaryGpu, useSnapshot, val } from '@/lib/telemetry'
+import { primaryGpu, useReading, val } from '@/lib/telemetry'
 import { toast } from '@/lib/toast'
 import type { AvgMax, BottleneckNow, BottleneckReport, BottleneckSession, Verdict } from '@/types/ipc'
 
@@ -58,9 +58,10 @@ export default function BottleneckPage() {
 
 function NowCard({ d }: { d: BottleneckNow }) {
   const { t } = useI18n()
-  const s = useSnapshot()
-  const gpu = primaryGpu(s)
-  const top = s?.cpu.cores[s.cpu.topCore]
+  const c = useReading((s) => s.cpu)
+  const ram = useReading((s) => s.ram)
+  const gpu = useReading(primaryGpu)
+  const top = c?.cores[c.topCore]
   const core = top ?? null
   // The game's thread can hop between cores: the higher reading of the two counts.
   const cpu = core === null ? d.thread : Math.max(core, d.thread ?? 0)
@@ -82,12 +83,12 @@ function NowCard({ d }: { d: BottleneckNow }) {
       <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-line-soft pt-5 md:grid-cols-3 xl:grid-cols-5">
         <Stat label="FPS" value={d.fps ? num(d.fps.fps) : '—'} hint={d.fps ? t('bottleneck.perFrame', { ms: num(d.fps.frametimeMs, 1) }) : t('bottleneck.noFps')} />
         <Stat label={<Term k="1% low">1% low</Term>} value={d.fps?.low1 ? num(d.fps.low1) : '—'} hint={d.fps?.low01 ? t('bottleneck.low01', { fps: num(d.fps.low01) }) : undefined} />
-        <Stat label={t('bottleneck.cpuTotal')} value={s ? <SensorText value={s.cpu.load} format={pct} /> : '—'} hint={s && s.cpu.temp.state === 'available' ? temp(s.cpu.temp.value) : undefined} />
-        <Stat label={t('bottleneck.topCore')} value={core === null ? '—' : pct(core)} hint={core === null || !s ? undefined : t('bottleneck.threadOf', { n: s.cpu.topCore + 1, total: s.cpu.cores.length })} />
+        <Stat label={t('bottleneck.cpuTotal')} value={c ? <SensorText value={c.load} format={pct} /> : '—'} hint={c?.temp.state === 'available' ? temp(c.temp.value) : undefined} />
+        <Stat label={t('bottleneck.topCore')} value={core === null ? '—' : pct(core)} hint={core === null || !c ? undefined : t('bottleneck.threadOf', { n: c.topCore + 1, total: c.cores.length })} />
         {d.process && <Stat label={t('bottleneck.mainThread')} value={d.thread === null ? '—' : pct(d.thread)} hint={t('bottleneck.ofCore')} />}
         <Stat label="GPU" value={gpu ? <SensorText value={gpu.load} format={pct} /> : '—'} hint={gpu && gpu.temp.state === 'available' ? temp(gpu.temp.value) : undefined} />
         <Stat label="VRAM" value={used !== null && total ? pct((used / total) * 100) : '—'} hint={used !== null && total ? t('common.gbOf', { used: num(used / 1024 ** 3, 1), total: num(total / 1024 ** 3, 1) }) : undefined} />
-        <Stat label="RAM" value={s ? pct(s.ram.load) : '—'} hint={s ? t('common.gbOf', { used: num(s.ram.used / 1024 ** 3, 1), total: num(s.ram.total / 1024 ** 3, 1) }) : undefined} />
+        <Stat label="RAM" value={ram ? pct(ram.load) : '—'} hint={ram ? t('common.gbOf', { used: num(ram.used / 1024 ** 3, 1), total: num(ram.total / 1024 ** 3, 1) }) : undefined} />
         <Stat label="Monitor" value={d.monitorHz ? `${num(d.monitorHz)} Hz` : '—'} hint={t('bottleneck.mainMonitor')} />
       </div>
       {d.fpsError && (

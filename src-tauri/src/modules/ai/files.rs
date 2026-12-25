@@ -153,6 +153,8 @@ fn loose(path: &Path) -> Res<Item> {
         source: Source::Custom,
         format: Format::Gguf,
         bytes,
+        disk: bytes,
+        cloud: win::only_in_cloud(path),
         modified: 0,
         head: None,
         problem: None,
@@ -170,6 +172,9 @@ pub fn start(ctx: &Arc<Ctx>, a: Start) -> Res<Status<Task>> {
         (None, Action::Check) => loose(&a.path)?,
         (None, Action::Move) => return Err(ApiError::invalid(msg::ai_not_in_list())),
     };
+    if item.cloud {
+        return Err(ApiError::invalid(msg::gguf_in_cloud()));
+    }
     let (target, also) = match a.action {
         Action::Check => (None, a.also.iter().map(|p| models::find(p).map_or_else(|| loose(p), Ok)).collect()),
         Action::Move => (Some(plan(&item, a.to.as_deref())?), Ok(vec![])),

@@ -104,6 +104,9 @@ pub struct Item {
     pub source: Source,
     pub format: Format,
     pub bytes: u64,
+    /// Space that it takes on the drive: less if Windows compresses it, and nothing if it's only in the cloud.
+    pub disk: u64,
+    pub cloud: bool,
     pub modified: u64,
     pub head: Option<Head>,
     /// Why the header couldn't be read.
@@ -188,7 +191,7 @@ impl Scan {
         for (source, path, bytes) in self
             .items
             .iter()
-            .map(|i| (i.source, &i.path, i.bytes))
+            .map(|i| (i.source, &i.path, i.disk))
             .chain(self.leftovers.iter().map(|l| (l.source, &l.path, l.bytes)))
         {
             let s = sources.entry(source).or_default();
@@ -227,6 +230,7 @@ struct Raw {
     path: PathBuf,
     source: Source,
     bytes: u64,
+    disk: u64,
     modified: u64,
     tags: Vec<String>,
     repo: Option<String>,
@@ -432,6 +436,12 @@ fn ollama(root: &Path, out: &mut Found) {
     let (all, good) = manifests(root);
     // Without a manifest that can be read, it isn't known what is in use, and nothing is called a leftover.
     let sure = good && !all.is_empty();
+    let mut stored: BTreeMap<String, Entry> = BTreeMap::new();
+    scan::walk(&blobs, 0, &mut |_, e| {
+        if !e.dir {
+            stored.insert(e.name.clone(), e.clone());
+        }
+    });
     for m in all {
         used.extend(m.used);
         for h in m.files {
@@ -440,6 +450,7 @@ fn ollama(root: &Path, out: &mut Found) {
                 path: blob(&h),
                 source: Source::Ollama,
                 bytes: meta.len(),
+                disk: stored.get(&format!("sha256-{h}")).map_or(meta.len(), |e| e.disk),
                 modified: ms(&meta),
                 tags: vec![],
                 repo: None,
@@ -456,16 +467,14 @@ fn ollama(root: &Path, out: &mut Found) {
 
     let mut partial: BTreeMap<String, Vec<(PathBuf, Entry)>> = BTreeMap::new();
     let mut orphans = vec![];
-    scan::walk(&blobs, 0, &mut |p, e| {
-        if e.dir {
-            return;
-        }
+    for e in stored.into_values() {
+        let p = blobs.join(&e.name);
         match (e.name.split_once("-partial"), hex(&e.name)) {
-            (Some((base, _)), _) => partial.entry(base.into()).or_default().push((p.into(), e.clone())),
-            (None, Some(h)) if e.disk >= MB && !used.contains(&h) => orphans.push((p.to_path_buf(), e.clone())),
+            (Some((base, _)), _) => partial.entry(base.into()).or_default().push((p, e)),
+            (None, Some(h)) if e.disk >= MB && !used.contains(&h) => orphans.push((p, e)),
             _ => {}
         }
-    });
+    }
     let left = |why: Why, all: Vec<(PathBuf, Entry)>| {
         let modified = all.iter().map(|x| x.1.modified).max()?;
         // The pieces get their full size right away. What counts is the space that they take.
@@ -550,12 +559,15 @@ fn tree(place: &Place, cancel: &AtomicBool, out: &mut Found) {
         }
         // Follows the shortcut, if the file is one.
         let Ok(meta) = std::fs::metadata(&p) else { return };
-        let blob = std::fs::canonicalize(&p).ok().filter(|_| hub);
-        let name = blob.and_then(|b| Some(b.file_name()?.to_string_lossy().into_owned()));
+        let link = e.size != meta.len();
+        let real = if hub || link { std::fs::canonicalize(&p).ok() } else { None };
+        let disk = if link { real.as_deref().and_then(scan::file).map_or(meta.len(), |e| e.disk) } else { e.disk };
+        let name = real.filter(|_| hub).and_then(|b| Some(b.file_name()?.to_string_lossy().into_owned()));
         let sha = name.filter(|n| n.len() == 64 && n.bytes().all(|b| b.is_ascii_hexdigit()));
         out.raw.push(Raw {
             source: place.source,
             bytes: meta.len(),
+            disk,
             modified: ms(&meta),
             tags: vec![],
             repo: repo(place.source, &place.root, &p),
@@ -652,6 +664,8 @@ fn understand(found: Vec<Raw>, cancel: &AtomicBool) -> Vec<Item> {
         parts.sort_by(|a, b| a.0.path.cmp(&b.0.path));
         let files: Vec<PathBuf> = parts.iter().map(|p| p.0.path.clone()).collect();
         let (bytes, modified) = (parts.iter().map(|p| p.0.bytes).sum(), parts.iter().map(|p| p.0.modified).max());
+        let disk = parts.iter().map(|p| p.0.disk).sum();
+        let cloud = files.iter().any(|f| win::only_in_cloud(f));
         let links = parts.iter_mut().flat_map(|p| std::mem::take(&mut p.1)).collect();
         let single = parts.len() == 1;
         let (first, _) = parts.swap_remove(0);
@@ -660,7 +674,7 @@ fn understand(found: Vec<Raw>, cancel: &AtomicBool) -> Vec<Item> {
         // The files of Ollama have no extension. They are almost always GGUF.
         let format = Format::of(&name).unwrap_or(Format::Gguf);
         let (mut head, mut problem) = (None, None);
-        if format == Format::Gguf {
+        if format == Format::Gguf && !cloud {
             let read =
                 if missing == 0 { gguf::open_all(&first.path) } else { gguf::Gguf::open(&first.path).map(|g| vec![g]) };
             match read {
@@ -674,6 +688,8 @@ fn understand(found: Vec<Raw>, cancel: &AtomicBool) -> Vec<Item> {
             source: first.source,
             format,
             bytes,
+            disk,
+            cloud,
             modified: modified.unwrap_or(0),
             head,
             problem,
@@ -710,7 +726,7 @@ fn sample(files: &[PathBuf]) -> Option<String> {
 
 fn groups(items: &[Item]) -> Vec<Group> {
     let mut sizes: BTreeMap<(Format, u64, usize), Vec<&Item>> = BTreeMap::new();
-    for i in items.iter().filter(|i| i.bytes >= MB && i.missing == 0) {
+    for i in items.iter().filter(|i| i.bytes >= MB && i.missing == 0 && !i.cloud) {
         sizes.entry((i.format, i.bytes, i.files.len())).or_default().push(i);
     }
     let mut out = vec![];
@@ -794,7 +810,8 @@ pub fn find(path: &Path) -> Option<Item> {
 
 /// The largest file of the last scan, for the test of the drive.
 pub fn largest() -> Option<PathBuf> {
-    JOB.update(|s| s.items.iter().max_by_key(|i| i.bytes).map(|i| i.path.clone())).filter(|p| p.is_file())
+    let here = |s: &mut Scan| s.items.iter().filter(|i| !i.cloud).max_by_key(|i| i.bytes).map(|i| i.path.clone());
+    JOB.update(here).filter(|p| p.is_file())
 }
 
 pub fn leftover(path: &Path) -> Option<Leftover> {
@@ -930,6 +947,37 @@ mod tests {
         assert!(tags.contains(&name_of(&file(&a))));
         assert_eq!(name_of(&orphan), orphan.file_name().unwrap().to_string_lossy());
         assert_eq!(name_of(&root.join(r"Tiny-GGUF\model.gguf")), "Tiny-GGUF (model)");
+    }
+
+    #[test]
+    fn a_model_that_is_only_in_the_cloud_isnt_downloaded_by_the_search() {
+        use windows::core::HSTRING;
+        use windows::Win32::Storage::FileSystem::{SetFileAttributesW, FILE_ATTRIBUTE_OFFLINE};
+        let root = temp_dir("ai-cloud");
+        let one = write(&root.join("one.gguf"), &model(1));
+        let far = write(&root.join("far.gguf"), &model(1));
+        unsafe { SetFileAttributesW(&HSTRING::from(far.as_path()), FILE_ATTRIBUTE_OFFLINE) }.unwrap();
+        assert!(!win::only_in_cloud(&one));
+        if !win::only_in_cloud(&far) {
+            return; // Wine doesn't keep this attribute.
+        }
+        let s = sample_store::scan(&[at(Source::Comfyui, &root)]);
+        let of = |p: &Path| s.items.iter().find(|i| i.path == p).unwrap();
+        assert!(of(&far).cloud && of(&far).head.is_none() && of(&far).problem.is_none(), "{:?}", of(&far));
+        assert!(!of(&one).cloud && of(&one).head.is_some() && s.groups.is_empty(), "{:?}", s.groups);
+        assert_eq!(gguf::Gguf::open(&far).err(), Some(gguf::Bad::Cloud));
+    }
+
+    #[test]
+    fn the_space_of_a_model_is_what_it_takes_on_the_drive() {
+        let root = temp_dir("ai-space");
+        write(&root.join("one.gguf"), &model(1));
+        let mut s = sample_store::scan(&[at(Source::Jan, &root)]);
+        assert!(s.items[0].disk >= s.items[0].bytes, "{:?}", s.items[0]);
+        // Compressed by Windows, or only a shortcut to the cloud.
+        s.items[0].disk = 4096;
+        s.close();
+        assert_eq!((s.sources[0].bytes, s.drives.iter().map(|d| d.models).sum::<u64>()), (4096, 4096));
     }
 
     #[test]

@@ -107,6 +107,11 @@ function DiskCard({ d, volumes }: { d: DiskData['disks'][number]; volumes: DiskD
         />
       </div>
 
+      {disk.asleep && (
+        <div className="mt-4">
+          <Note>{t('disks.asleep')}</Note>
+        </div>
+      )}
       {s.reasons.length > 0 && (
         <div className="mt-4 flex flex-col gap-2">
           {s.reasons.map((r) => (
@@ -116,7 +121,7 @@ function DiskCard({ d, volumes }: { d: DiskData['disks'][number]; volumes: DiskD
           ))}
         </div>
       )}
-      {s.status === 'unknown' && s.reasons.length === 0 && (
+      {s.status === 'unknown' && s.reasons.length === 0 && !disk.asleep && (
         <div className="mt-4">
           <Note>{sensorReason(s.lifePct)}</Note>
         </div>

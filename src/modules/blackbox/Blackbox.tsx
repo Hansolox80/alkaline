@@ -122,7 +122,7 @@ function Main({ onOpen }: { onOpen: (id: number) => void }) {
   const history = useApi('blackbox.history', undefined, { every: 5000 })
   // Between one query and the next, the clock keeps the relative texts right.
   const now = useNow(10_000)
-  const live = useLive()
+  const stale = useLive((l) => l.stale)
   const s = st.data
 
   const toggle = async (on: boolean) => {
@@ -147,7 +147,7 @@ function Main({ onOpen }: { onOpen: (id: number) => void }) {
       }
     >
       {s?.error && <Note tone="warn">{s.error}</Note>}
-      <Card title={t('blackbox.last15')} subtitle={live.stale ? t('blackbox.stale') : undefined}>
+      <Card title={t('blackbox.last15')} subtitle={stale ? t('blackbox.stale') : undefined}>
         <Resolve q={history}>
           {(h) => (
             <Tracks

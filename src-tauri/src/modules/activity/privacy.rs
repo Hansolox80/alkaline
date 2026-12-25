@@ -86,7 +86,7 @@ mod tests {
     #[test]
     fn names_and_dates() {
         assert_eq!(package_name("Microsoft.WindowsCamera_8wekyb3d8bbwe"), "WindowsCamera");
-        assert_eq!(desktop_name("C:#nao#existe#discord.exe"), "discord.exe");
+        assert_eq!(desktop_name("C:#not#there#discord.exe"), "discord.exe");
         assert_eq!(ms(133_444_736_000_000_000), 1_700_000_000_000);
     }
 }

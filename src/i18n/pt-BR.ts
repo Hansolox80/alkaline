@@ -905,6 +905,7 @@ export const ptBR: Dictionary = {
   'disks.loading': 'Consultando os discos',
   'disks.none': 'Nenhum disco físico encontrado',
   'disks.windows': ' · disco do Windows',
+  'disks.asleep': 'O Windows parou este disco para economizar energia. Os números são da última vez em que ele estava acordado. “Ler de novo” o acorda.',
   'disks.noLife': 'Vida útil não informada',
   'disks.lifeLabel': '{p}% de vida útil',
   'disks.life': 'vida útil',

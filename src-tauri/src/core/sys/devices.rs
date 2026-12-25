@@ -63,16 +63,20 @@ pub fn locate(instance_id: &str, phantom: bool) -> Option<u32> {
 
 fn prop_raw(dev: u32, key: &DEVPROPKEY) -> Option<(DEVPROPTYPE, Vec<u8>)> {
     let mut ty = DEVPROPTYPE(0);
-    let mut size = 0u32;
-    unsafe {
-        let r = CM_Get_DevNode_PropertyW(dev, key, &mut ty, None, &mut size, 0);
-        if r != CR_BUFFER_SMALL || size == 0 {
-            return None;
-        }
-        let mut buf = vec![0u8; size as usize];
-        let r = CM_Get_DevNode_PropertyW(dev, key, &mut ty, Some(buf.as_mut_ptr()), &mut size, 0);
-        (r == CR_SUCCESS).then_some((ty, buf))
+    // Almost everything fits, and is told at once instead of after asking for the size.
+    let mut buf = vec![0u8; 256];
+    let mut ask = |buf: &mut [u8]| {
+        let mut size = buf.len() as u32;
+        let r = unsafe { CM_Get_DevNode_PropertyW(dev, key, &mut ty, Some(buf.as_mut_ptr()), &mut size, 0) };
+        (r, size as usize)
+    };
+    let (mut r, mut size) = ask(&mut buf);
+    if r == CR_BUFFER_SMALL {
+        buf.resize(size, 0);
+        (r, size) = ask(&mut buf);
     }
+    buf.truncate(size);
+    (r == CR_SUCCESS && !buf.is_empty()).then_some((ty, buf))
 }
 
 fn utf16(buf: &[u8]) -> Vec<u16> {

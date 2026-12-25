@@ -1,53 +1,87 @@
-import { useEffect, useState } from 'react'
-import { api, useVisible } from './ipc'
-import { createStore, useStore } from './store'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { appStore } from './app'
-import type { GpuLive, Point, SensorValue, Snapshot } from '@/types/ipc'
+import { api, host } from './ipc'
+import { extended, following, kept } from './patch'
+import { createStore } from './store'
+import { useVisible } from './window'
+import type { GpuLive, News, Point, SensorValue, Snapshot } from '@/types/ipc'
 
 const MAX_POINTS = 900
 
 interface Live {
   snapshot: Snapshot | null
   points: Point[]
-  /** The backend stopped answering. */
+  /** The backend stopped answering, or stopped reading. */
   stale: boolean
 }
 
 export const live = createStore<Live>({ snapshot: null, points: [], stale: false })
 
-/** The app's only telemetry query: footer, Overview and live screens read from the same place. */
+/** Where nothing changed, the objects are the same as before, and nobody draws them again. */
+function take(snapshot: Snapshot, points: Point[], stale = false): void {
+  live.set({ snapshot: snapshot.ts ? snapshot : null, points: extended(live.get().points, points, snapshot.ts, MAX_POINTS), stale })
+}
+
+/**
+ * The app's only telemetry query: footer, Overview and live screens read from the same place. In the app the question is
+ * asked once, and from then on the backend sends what is new. In an ordinary browser it's asked every time.
+ */
 export function useTelemetryLoop(): void {
   const visible = useVisible()
   useEffect(() => {
     if (!visible) return
     let alive = true
+    let asking = false
     let timer: ReturnType<typeof setTimeout> | undefined
-    const tick = async () => {
-      const cur = live.get()
-      try {
-        const since = cur.points.at(-1)?.ts ?? 0
-        const r = await api('app.live', { since })
-        if (!alive) return
-        // Only replaces the list when a new point arrives, so that charts aren't redrawn for nothing.
-        const points = r.points.length ? [...cur.points, ...r.points].slice(-MAX_POINTS) : cur.points
-        if (r.snapshot.ts !== cur.snapshot?.ts || cur.stale) {
-          live.set({ snapshot: r.snapshot.ts ? r.snapshot : null, points, stale: false })
-        }
-      } catch {
-        if (alive && !cur.stale) live.set({ ...cur, stale: true })
-      }
-      if (alive) timer = setTimeout(tick, appStore.get()?.config.intervalMs ?? 1000)
+    const wait = () => {
+      const pace = appStore.get()?.config.intervalMs ?? 1000
+      clearTimeout(timer)
+      // A message that is this late isn't coming: asks again, for the values and for the messages.
+      timer = setTimeout(() => void ask(true), host ? pace * 3 + 2000 : pace)
     }
-    void tick()
+    const ask = async (late: boolean) => {
+      if (asking) return
+      asking = true
+      const { snapshot: old, points } = live.get()
+      try {
+        const r = await api('app.live', { since: points.at(-1)?.ts ?? 0, follow: !!host })
+        if (alive) take(kept(old, r.snapshot), r.points, !!host && late && old?.ts === r.snapshot.ts)
+      } catch {
+        if (alive) live.set({ ...live.get(), stale: true })
+      }
+      asking = false
+      if (alive) wait()
+    }
+    const hear = (e: Event) => {
+      const news = (e as MessageEvent<News>).data
+      const next = following(live.get().snapshot, news)
+      if (!next) return void ask(false)
+      take(next, news.points)
+      wait()
+    }
+    host?.addEventListener('message', hear)
+    void ask(false)
     return () => {
       alive = false
       clearTimeout(timer)
+      host?.removeEventListener('message', hear)
+      if (host) void api('app.unfollow').catch(() => {})
     }
   }, [visible])
 }
 
-export const useLive = () => useStore(live)
-export const useSnapshot = () => useStore(live).snapshot
+/**
+ * Follows one part of what is live. `pick` chooses something that is already there or a text made from it: the component is
+ * drawn again only when that part changes.
+ */
+export function useLive<T>(pick: (l: Live) => T): T {
+  return useSyncExternalStore(live.subscribe, () => pick(live.get()))
+}
+
+/** The same with a part of the last reading. `undefined` until the first one. */
+export function useReading<T>(pick: (s: Snapshot) => T): T | undefined {
+  return useLive(({ snapshot }) => (snapshot ? pick(snapshot) : undefined))
+}
 
 export function primaryGpu(s: Snapshot | null): GpuLive | undefined {
   return s?.gpus[s.primaryGpu]

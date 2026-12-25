@@ -6,7 +6,7 @@ import { ago, dateTime, fold, mem, num, pct, rate } from '@/lib/format'
 import { useApp } from '@/lib/app'
 import { useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
-import { useSnapshot } from '@/lib/telemetry'
+import { useNow, useReading } from '@/lib/telemetry'
 import type { ActivityStatus, AppUsage } from '@/types/ipc'
 
 /** Already in Full Mode and still without the speed of each program. */
@@ -48,7 +48,7 @@ const FLOOR: Record<Resource, number> = { cpu: 0.05, memory: 20e6, gpu: 1e-5, di
 export function AppList({ d, by, limit = 12, query = '' }: { d: ActivityStatus; by: Resource; limit?: number; query?: string }) {
   const { t } = useI18n()
   const m = METRICS[by]
-  const total = useSnapshot()?.ram.total ?? 0
+  const total = useReading((s) => s.ram.total) ?? 0
   const rows = useMemo(() => {
     const f = fold(query)
     return d.apps
@@ -146,6 +146,7 @@ export default function Usage() {
 
 function Privacy({ d }: { d: ActivityStatus | undefined }) {
   const { t } = useI18n()
+  const now = useNow(10_000)
   return (
     <Card title={t('usage.privacy')} subtitle={t('usage.privacyHint')}>
       {!d ? (
@@ -171,7 +172,7 @@ function Privacy({ d }: { d: ActivityStatus | undefined }) {
                           <Badge tone="warn">{t('usage.inUse')}</Badge>
                         ) : (
                           <span className="num shrink-0 text-[13px] text-mute" data-tip={dateTime(p.stopped ?? p.started)}>
-                            {ago(p.stopped ?? p.started)}
+                            {ago(p.stopped ?? p.started, now)}
                           </span>
                         )}
                       </li>

@@ -1,3 +1,4 @@
+import { parseAst } from 'vite'
 import { describe, expect, it } from 'vitest'
 import { loadLang, loadPart, t } from '.'
 import { aiEn } from './ai/en'
@@ -61,9 +62,25 @@ describe.each(DICTIONARIES)('dictionaries of $name', ({ english, portuguese, lea
   })
 })
 
-describe('texts that load later', () => {
-  const sources = import.meta.glob<string>('../**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true })
+const sources = import.meta.glob<string>('../**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true })
 
+/** Does the code ask for a text outside of any function? */
+function asksEarly(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(asksEarly)
+  if (!node || typeof node !== 'object') return false
+  const { type = '', callee } = node as { type?: string; callee?: { name?: string } }
+  return !type.includes('Function') && ((type === 'CallExpression' && callee?.name === 't') || Object.values(node).some(asksEarly))
+}
+
+describe('texts of the screens', () => {
+  it('are chosen when the screen is drawn, never when its file loads', () => {
+    // Chosen too early, a text stays in the language of that moment.
+    const early = Object.entries(sources).filter(([path, code]) => asksEarly(parseAst(code, { lang: path.endsWith('x') ? 'tsx' : 'ts' })))
+    expect(early.map(([path]) => path).filter((path) => !path.endsWith('.test.ts'))).toEqual([])
+  })
+})
+
+describe('texts that load later', () => {
   it('are only used by the screens that load them', () => {
     const keys = new Set(Object.keys(aiEn))
     const outside = Object.entries(sources).filter(([path]) => !path.startsWith('../modules/ai/') && !path.startsWith('./'))

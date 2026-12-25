@@ -4,7 +4,9 @@
 use super::cmdline::quote;
 use super::win::{wide, Handle, CREATE_NO_WINDOW};
 use super::{elevation, Res};
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader};
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{FromRawHandle, IntoRawHandle, OwnedHandle};
 use std::path::Path;
 use std::time::Duration;
@@ -44,12 +46,18 @@ unsafe impl Send for Child {}
 unsafe impl Sync for Child {}
 
 impl Child {
-    /// `on_line` receives, on a thread of its own, each line that the program prints.
-    pub fn start(exe: &Path, args: &[String], mut on_line: impl FnMut(String) + Send + 'static) -> Res<Self> {
+    /// `vars` = environment variables besides those of the app. `on_line` receives, on a thread of its own, each line that
+    /// the program prints.
+    pub fn start(
+        exe: &Path,
+        args: &[String],
+        vars: &[(&str, &str)],
+        mut on_line: impl FnMut(String) + Send + 'static,
+    ) -> Res<Self> {
         let job = kill_on_close_job()?;
         // Without the Administrator rights of the app: these programs read files that come from the internet.
         let token = if elevation::is_elevated() { plain_token() } else { None };
-        let (process, pid, output) = unsafe { spawn(exe, args, token.as_ref(), &job)? };
+        let (process, pid, output) = unsafe { spawn(exe, args, vars, token.as_ref(), &job)? };
         std::thread::Builder::new().name("child-output".into()).spawn(move || {
             let mut r = BufReader::new(output);
             let mut line = vec![];
@@ -99,6 +107,7 @@ impl Drop for Child {
 unsafe fn spawn(
     exe: &Path,
     args: &[String],
+    vars: &[(&str, &str)],
     token: Option<&Handle>,
     job: &Handle,
 ) -> Res<(Handle, u32, std::fs::File)> {
@@ -150,15 +159,20 @@ unsafe fn spawn(
     let mut line = wide(&line.join(" "));
     let program = wide(&exe.to_string_lossy());
     let folder = wide(&exe.parent().unwrap_or(exe).to_string_lossy());
-    let flags = PROCESS_CREATION_FLAGS(CREATE_NO_WINDOW) | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT;
+    let vars = variables(vars);
+    let vars = Some(vars.as_ptr().cast());
+    let flags = PROCESS_CREATION_FLAGS(CREATE_NO_WINDOW)
+        | CREATE_SUSPENDED
+        | CREATE_UNICODE_ENVIRONMENT
+        | EXTENDED_STARTUPINFO_PRESENT;
     let mut info = PROCESS_INFORMATION::default();
     let (program, line, folder) = (PCWSTR(program.as_ptr()), Some(PWSTR(line.as_mut_ptr())), PCWSTR(folder.as_ptr()));
     let start = &start.StartupInfo;
     match token {
         Some(t) => {
-            CreateProcessAsUserW(Some(t.raw()), program, line, None, None, true, flags, None, folder, start, &mut info)?
+            CreateProcessAsUserW(Some(t.raw()), program, line, None, None, true, flags, vars, folder, start, &mut info)?
         }
-        None => CreateProcessW(program, line, None, None, true, flags, None, folder, start, &mut info)?,
+        None => CreateProcessW(program, line, None, None, true, flags, vars, folder, start, &mut info)?,
     }
     let (process, thread) = (Handle(info.hProcess), Handle(info.hThread));
     if let Err(e) = AssignProcessToJobObject(job.raw(), process.raw()) {
@@ -167,6 +181,18 @@ unsafe fn spawn(
     }
     ResumeThread(thread.raw());
     Ok((process, info.dwProcessId, output))
+}
+
+/// The variables of the app and these others, in the format of `CreateProcessW`: sorted by name, and with a zero after each
+/// one and after the last.
+fn variables(theirs: &[(&str, &str)]) -> Vec<u16> {
+    let ours = std::env::vars_os().filter(|(k, _)| !theirs.iter().any(|(name, _)| k.eq_ignore_ascii_case(name)));
+    let mut all: Vec<(OsString, OsString)> = ours.chain(theirs.iter().map(|&(k, v)| (k.into(), v.into()))).collect();
+    all.sort_by_key(|(k, _)| k.to_ascii_uppercase());
+    let one = |(k, v): &(OsString, OsString)| -> Vec<u16> {
+        k.encode_wide().chain([b'='.into()]).chain(v.encode_wide()).chain([0]).collect()
+    };
+    all.iter().flat_map(one).chain([0]).collect()
 }
 
 /// The rights that a program opened normally would have. `None` = Windows refused, and the program keeps those of the
@@ -237,10 +263,10 @@ mod tests {
         folders::windows().unwrap().join(r"System32\cmd.exe")
     }
 
-    fn run(token: Option<&Handle>, script: &str) -> (Vec<String>, u32) {
+    fn run(token: Option<&Handle>, vars: &[(&str, &str)], script: &str) -> (Vec<String>, u32) {
         let job = kill_on_close_job().unwrap();
         let args = ["/d".to_string(), "/c".into(), script.into()];
-        let (process, pid, output) = unsafe { spawn(&cmd(), &args, token, &job).unwrap() };
+        let (process, pid, output) = unsafe { spawn(&cmd(), &args, vars, token, &job).unwrap() };
         let c = Child { process, job, pid };
         let lines = BufReader::new(output).lines().map_while(Result::ok).map(|l| l.trim_end().to_string()).collect();
         assert!(c.wait(Duration::from_secs(20)));
@@ -252,7 +278,7 @@ mod tests {
         let lines: Arc<Mutex<Vec<String>>> = Arc::default();
         let l = lines.clone();
         let args = ["/d", "/c", "echo first&echo second 1>&2&exit 3"].map(String::from);
-        let c = Child::start(&cmd(), &args, move |s| l.lock().push(s)).unwrap();
+        let c = Child::start(&cmd(), &args, &[], move |s| l.lock().push(s)).unwrap();
         assert!(c.wait(Duration::from_secs(20)));
         assert_eq!(c.exit_code(), Some(3));
         assert!(until(20, || lines.lock().len() == 2), "{:?}", lines.lock());
@@ -262,7 +288,7 @@ mod tests {
     #[test]
     fn ends_together_with_its_owner() {
         let args = ["/d", "/c", "pause"].map(String::from);
-        let c = Child::start(&cmd(), &args, |_| {}).unwrap();
+        let c = Child::start(&cmd(), &args, &[], |_| {}).unwrap();
         let pid = c.pid();
         // `pause` has nobody to press a key: without input it may end by itself, and that is fine too.
         drop(c);
@@ -271,13 +297,25 @@ mod tests {
 
     #[test]
     fn a_program_that_does_not_exist_is_an_error() {
-        assert!(Child::start(Path::new(r"C:\no\such.exe"), &[], |_| {}).is_err());
+        assert!(Child::start(Path::new(r"C:\no\such.exe"), &[], &[], |_| {}).is_err());
     }
 
     /// The same path taken in Full Mode, which works without being Administrator too.
     #[test]
     fn opens_a_program_without_the_rights_of_the_app() {
         let token = plain_token().expect("Windows gives the token to any process");
-        assert_eq!(run(Some(&token), "echo plain&exit 5"), (vec!["plain".to_string()], 5));
+        assert_eq!(run(Some(&token), &[], "echo plain&exit 5"), (vec!["plain".to_string()], 5));
+    }
+
+    #[test]
+    fn receives_the_variables_of_the_app_and_its_own() {
+        std::env::set_var("ALKALINE_TEST_OLD", "of the app");
+        let theirs = [("ALKALINE_TEST_NEW", "none"), ("Alkaline_Test_Old", "of the program")];
+        let script = "echo %ALKALINE_TEST_NEW%&echo %ALKALINE_TEST_OLD%&echo %SystemRoot%";
+        let root = std::env::var("SystemRoot").unwrap();
+        for token in [None, plain_token()] {
+            assert_eq!(run(token.as_ref(), &theirs, script).0, ["none", "of the program", &root]);
+            assert_eq!(run(token.as_ref(), &[], "echo %ALKALINE_TEST_OLD%").0, ["of the app"]);
+        }
     }
 }

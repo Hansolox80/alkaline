@@ -4,8 +4,8 @@ import { Badge, Button, Card, Empty, LineChart, Note, Page, Select, Slider, Stat
 import { useI18n, type PlainKey } from '@/i18n'
 import { openExternal } from '@/lib/app'
 import { num } from '@/lib/format'
-import { useVisible } from '@/lib/ipc'
 import { toast } from '@/lib/toast'
+import { useVisible } from '@/lib/window'
 import { DB_MIN, chime, gainOf, levels, noiseLevel, sweep, toDb, tone, type NoiseLevel, type Side, type Tone } from './sound'
 
 declare global {

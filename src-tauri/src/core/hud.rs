@@ -985,7 +985,7 @@ mod tests {
             opacity: 0.85,
             place: Place::Free { at: Some((300, 200)), on_top: true },
         };
-        show("teste", spec("1"));
+        show("test", spec("1"));
         // Only the window of this process: an alkaline running next to it may have its own too.
         let find = || unsafe {
             let mut h = None;
@@ -1007,20 +1007,20 @@ mod tests {
         send(WM_LBUTTONDOWN, 310, 215);
         send(WM_MOUSEMOVE, 710, 515);
         // A new reading during the drag doesn't pull the panel back.
-        show("teste", spec("2"));
+        show("test", spec("2"));
         send(WM_MOUSEMOVE, 730, 535);
         send(WM_LBUTTONUP, 730, 535);
         assert!(until(20, || MOVED.lock().is_some()));
         assert_eq!(*MOVED.lock(), Some(Act::Moved(720, 520)));
         // The old position may still arrive before the new one is saved.
-        show("teste", spec("3"));
+        show("test", spec("3"));
         let (seen, wait) = std::sync::mpsc::channel();
         host::post(move || {
             let _ = seen.send(());
         });
         wait.recv_timeout(Duration::from_secs(20)).expect("the reading above has already been drawn");
         assert_eq!((bounds(h).left, bounds(h).top), (720, 520));
-        hide("teste");
+        hide("test");
         assert!(until(20, || find().is_none()));
     }
 }

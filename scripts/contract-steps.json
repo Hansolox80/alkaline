@@ -11,6 +11,7 @@
   {"cmd": "sensors.list"},
   {"cmd": "sensors.providers"},
   {"cmd": "gpu.list"},
+  {"cmd": "gpu.look"},
   {"cmd": "disks.list"},
   {"cmd": "energy.status"},
   {"cmd": "crashes.list"},

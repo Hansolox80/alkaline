@@ -234,6 +234,7 @@ super::translation! {
     gguf_version = "Este arquivo GGUF usa a versão {v} do formato. O alkaline lê as versões 2 e 3.";
     gguf_big_endian = "Este modelo foi feito para processadores que leem os dados na ordem inversa. Ele não roda no Windows.";
     gguf_header = "O começo do arquivo está danificado ou incompleto. Baixe o modelo de novo.";
+    gguf_in_cloud = "Este arquivo está só na nuvem, e a leitura baixaria ele inteiro. Para usá-lo, escolha “Sempre manter neste dispositivo” no menu dele no Explorador de Arquivos.";
 
     local_closed = "Nenhum programa responde na porta {port} deste PC.";
     local_silent = "O programa parou de responder.";
@@ -1469,6 +1470,7 @@ super::translation! {
     sidecar_refused = "O componente de sensores recusou uma ordem: {e}";
 
     smart_not_opened = "não foi possível abrir o disco";
+    smart_asleep = "o disco está em repouso, e uma leitura o acordaria";
     smart_no_nvme = "o driver NVMe não respondeu ao log de saúde";
     smart_source_windows = "Windows (resumo)";
     smart_source_nvme = "NVMe (log de saúde)";

@@ -8,7 +8,7 @@ use crate::core::providers::gpu::Adapter;
 use crate::core::{ApiError, Res};
 use crate::i18n::{msg, Key};
 use serde::{Deserialize, Serialize};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use windows::core::Interface;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::*;
@@ -98,6 +98,15 @@ pub enum Path {
     Down,
 }
 
+/// Short batches: the driver doesn't report a hang and the screen keeps responding.
+const BATCH: f64 = 0.06;
+
+/// How many times the work goes in the next batch. The card speeds up along the test, and what was enough for it when it was
+/// half asleep would leave it waiting.
+fn paced(times: u32, took: f64) -> u32 {
+    (f64::from(times) * (BATCH / took.max(1e-5)).clamp(0.25, 4.0)).round().clamp(2.0, 4000.0) as u32
+}
+
 /// Seconds of warm-up, in which the clocks rise, and of the whole measurement.
 const VRAM_TIME: (f64, f64) = (1.5, 4.5);
 const BUS_TIME: (f64, f64) = (0.4, 1.6);
@@ -146,42 +155,19 @@ pub fn card(a: &Adapter, on: &mut dyn FnMut(Path, f64, f64) -> bool) -> Res<Opti
         let pair = |sizes: &[u32], in_ram: bool| {
             sizes.iter().find_map(|mb| Some((mb << 20, make(mb << 20, in_ram).ok()?, make(mb << 20, in_ram).ok()?)))
         };
-        let mut done = None;
-        dev.CreateQuery(&D3D11_QUERY_DESC { Query: D3D11_QUERY_EVENT, MiscFlags: 0 }, Some(&mut done))
-            .map_err(err(Key::ai_refused))?;
-        let done = done.ok_or_else(|| ApiError::new(msg::ai_refused_end()))?;
-
-        // Short batches: the driver doesn't report a hang and the screen keeps responding.
-        let batch = |work: &dyn Fn(u32), times: u32| -> Res<f64> {
-            let t = Instant::now();
-            (0..times).for_each(work);
-            ctx.End(&done);
-            ctx.Flush();
-            loop {
-                let mut ok = windows::core::BOOL(0);
-                ctx.GetData(&done, Some(&mut ok as *mut _ as *mut _), 4, 0).map_err(err(Key::ai_stopped))?;
-                if ok.as_bool() {
-                    break;
-                }
-                if t.elapsed() > Duration::from_secs(10) {
-                    return Err(ApiError::new(msg::ai_too_slow()));
-                }
-                if t.elapsed() > Duration::from_millis(2) {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-            }
-            Ok(t.elapsed().as_secs_f64())
-        };
+        let clock = vram::Clock::new(&d)?;
         let total = VRAM_TIME.1 + 2.0 * BUS_TIME.1;
         let mut gone = 0.0;
         // Speed of one path, or `None` if it was cancelled. `bytes` is what crosses the path each time.
         let mut measure = |path: Path, work: &dyn Fn(u32), bytes: f64, (warm, time): (f64, f64)| {
-            let first = batch(work, 2)?.max(1e-5);
-            let times = ((0.06 / first * 2.0) as u32).clamp(2, 4000);
             let start = Instant::now();
-            let mut all = vec![];
+            let (mut all, mut times) = (vec![], 2);
             while start.elapsed().as_secs_f64() < time {
-                let v = bytes * times as f64 / batch(work, times)? / GB;
+                let (card, wall) = clock.time(|| (0..times).for_each(work))?;
+                // Drivers are free to make part of a copy to the RAM outside the card, where its clock doesn't see it.
+                let took = if path == Path::Vram { card } else { wall };
+                let v = bytes * f64::from(times) / took / GB;
+                times = paced(times, wall);
                 let t = start.elapsed().as_secs_f64();
                 if t > warm {
                     all.push(v);
@@ -262,6 +248,20 @@ mod tests {
             });
             println!("{}: {r:?}", a.name);
         }
+    }
+
+    /// The first batch runs with the card still half asleep. If its size stayed, the card would spend the test waiting.
+    #[test]
+    fn the_batches_grow_with_the_card() {
+        let took = |times: u32, gbps: f64| f64::from(times) * 0.5 / gbps;
+        let mut times = 2;
+        for gbps in [18.0, 18.0, 110.0, 300.0, 300.0, 300.0, 300.0] {
+            times = paced(times, took(times, gbps));
+        }
+        assert!((0.05..0.07).contains(&took(times, 300.0)), "{times} times");
+        // A pause of the PC in the middle doesn't end the test, and a very slow card still has something to do.
+        assert!(paced(times, 5.0) >= times / 4);
+        assert_eq!(paced(2, 5.0), 2);
     }
 
     #[test]

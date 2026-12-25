@@ -4,11 +4,12 @@ import { Badge, Button, Card, Checkbox, cn, Note, Page, Segmented, sensorReason,
 import { useI18n, type PlainKey } from '@/i18n'
 import { setConfig, useConfig } from '@/lib/app'
 import { num, pct } from '@/lib/format'
-import { api, errorText, liveFrame, useApi, useVisible } from '@/lib/ipc'
+import { api, errorText, liveFrame, useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
-import { useSnapshot } from '@/lib/telemetry'
+import { useReading } from '@/lib/telemetry'
 import { toast } from '@/lib/toast'
-import type { OverlayConfig, OverlayField, OverlayMetric, OverlayStatus } from '@/types/ipc'
+import { useVisible } from '@/lib/window'
+import type { OverlayConfig, OverlayField, OverlayMetric } from '@/types/ipc'
 
 const METRICS: { id: OverlayMetric; label: PlainKey }[] = [
   { id: 'fps', label: 'blackbox.fps' },
@@ -40,18 +41,16 @@ function toggled<T extends string>(all: { id: T }[], now: T[], id: T, on: boolea
 
 export default function OverlayPage() {
   const { t, rich } = useI18n()
-  const [status, setStatus] = useState<OverlayStatus | null>(null)
   const q = useApi('overlay.status', undefined, { every: 1000 })
-  const s = status ?? q.data ?? null
-  // Each new answer from the backend replaces the one from the last click.
-  useEffect(() => setStatus(null), [q.data])
+  const s = q.data
   const c = useConfig()?.overlay
-  const cpuTemp = useSnapshot()?.cpu.temp
+  const cpuTemp = useReading((s) => s.cpu.temp)
 
   const act = async (cmd: 'overlay.set' | 'overlay.hotkey', on: boolean) => {
     try {
-      setStatus(await api(cmd, { on }))
+      await api(cmd, { on })
       if (cmd === 'overlay.hotkey') await setConfig({ overlay: { hotkey: on } })
+      await q.refresh()
     } catch (e) {
       toast.error(errorText(e))
     }

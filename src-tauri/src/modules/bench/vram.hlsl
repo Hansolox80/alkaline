@@ -2,14 +2,15 @@
 ByteAddressBuffer Source : register(t0);
 RWByteAddressBuffer Target : register(u0);
 
-// Each group reads 64 KB: 256 threads with 16 pieces of 16 bytes.
+// Each group reads 64 KB: 256 threads with 16 pieces of 16 bytes. Neighboring threads run together, so at each step they
+// ask for neighboring pieces: that is how a card reads its memory in the fewest requests.
 [numthreads(256, 1, 1)]
-void read_all(uint3 id : SV_DispatchThreadID)
+void read_all(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
 {
     uint4 all = 0;
     [unroll]
     for (uint i = 0; i < 16; i++)
-        all ^= Source.Load4((id.x * 16 + i) * 16);
+        all ^= Source.Load4(((group.x * 16 + i) * 256 + thread.x) * 16);
     // It almost never happens, but neither the compiler nor the card know that, so they really have to read everything.
     if (all.x == 0x9E3779B9 && all.y == 0x7F4A7C15)
         Target.Store4(0, all);

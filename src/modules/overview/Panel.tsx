@@ -6,7 +6,7 @@ import { clock, diskSize, mem, money, num, pct, tempShort, watts } from '@/lib/f
 import { useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import { ramChannels, ramModel, ramSlots, ramStatus } from '@/lib/ram'
-import { primaryGpu, useLive, val } from '@/lib/telemetry'
+import { primaryGpu, useLive, useReading, val } from '@/lib/telemetry'
 import type { CpuLive, GpuLive, Limit, Point, SensorValue, SystemInfo } from '@/types/ipc'
 import { AuditCard } from './AuditCard'
 
@@ -44,9 +44,11 @@ const track = (p: Point[], k: 'cpuTemp' | 'gpuTemp' | 'gpuHotspot') => p.map((x)
 
 function ThermalCard({ className }: { className?: string }) {
   const { t } = useI18n()
-  const { points, snapshot: s } = useLive()
+  const points = useLive((l) => l.points)
+  const cpu = useReading((s) => s.cpu.temp)
+  const gpu = useReading((s) => primaryGpu(s)?.temp)
+  const asleep = useReading((s) => primaryGpu(s)?.asleep)
   const [minutes, setMinutes] = useState<1 | 5 | 15>(5)
-  const g = primaryGpu(s)
   const interval = useConfig()?.intervalMs ?? 1000
   // Not every GPU reports a hotspot. When it doesn't, the curve is the core's, with the right name.
   const hotspot = points.some((p) => p.gpuHotspot !== null)
@@ -61,9 +63,9 @@ function ThermalCard({ className }: { className?: string }) {
   }, [points, minutes, hotspot])
 
   const missing: { name: string; value: SensorValue | undefined }[] = [
-    { name: 'CPU Core', value: s?.cpu.temp },
-    { name: 'GPU', value: g?.temp },
-  ].filter((m) => s && m.value?.state !== 'available')
+    { name: 'CPU Core', value: cpu },
+    { name: 'GPU', value: gpu },
+  ].filter((m) => cpu && m.value?.state !== 'available')
 
   return (
     <Card
@@ -74,7 +76,7 @@ function ThermalCard({ className }: { className?: string }) {
           <Legend series={[...series].reverse()} format={(v) => `(${tempShort(v)})`} />
           {missing.map((m) => (
             <span key={m.name} className="inline-flex items-center gap-1.5 text-[13px] text-mute">
-              {m.name} {g?.asleep && m.name === 'GPU' ? <span className="text-[12.5px]">{t('panel.asleepLower')}</span> : <SensorText value={m.value} format={(v) => v} />}
+              {m.name} {asleep && m.name === 'GPU' ? <span className="text-[12.5px]">{t('panel.asleepLower')}</span> : <SensorText value={m.value} format={(v) => v} />}
             </span>
           ))}
         </>
@@ -156,7 +158,7 @@ function throttling(c: CpuLive): ReactNode {
 
 function CpuCard({ info }: { info: SystemInfo | undefined }) {
   const { t } = useI18n()
-  const c = useLive().snapshot?.cpu
+  const c = useReading((s) => s.cpu)
   return (
     <Stat
       title="CPU"
@@ -191,7 +193,7 @@ function gpuBig(g: GpuLive | undefined): ReactNode {
 
 function GpuCard() {
   const { t } = useI18n()
-  const g = primaryGpu(useLive().snapshot)
+  const g = useReading(primaryGpu)
   const used = val(g?.vramUsed)
   const total = val(g?.vramTotal)
   return (
@@ -223,7 +225,7 @@ function GpuCard() {
 
 function RamCard({ info }: { info: SystemInfo | undefined }) {
   const { t } = useI18n()
-  const r = useLive().snapshot?.ram
+  const r = useReading((s) => s.ram)
   const status = info && ramStatus(info)
   const specs = info && [ramChannels(info), ramSlots(info)].filter((s) => s !== null)
   return (
@@ -322,12 +324,12 @@ function StorageCard() {
 
 function BlackboxCard() {
   const { t } = useI18n()
-  const { points } = useLive()
-  const st = useApi('blackbox.status', undefined, { every: 5000 }).data
+  const points = useLive((l) => l.points)
   // Curve of the higher temperature between CPU and GPU, which is what matters in a crash.
-  const p = points
-  const hot = useMemo(() => p.map((x) => Math.max(x.cpuTemp ?? -1, x.gpuHotspot ?? x.gpuTemp ?? -1)).map((v) => (v < 0 ? null : v)), [p])
-  const n = st?.anomalies.length ?? 0
+  const { times, series } = useMemo(() => {
+    const hot = points.map((x) => Math.max(x.cpuTemp ?? -1, x.gpuHotspot ?? x.gpuTemp ?? -1)).map((v) => (v < 0 ? null : v))
+    return { times: points.map((x) => x.ts), series: [{ id: 'hot', label: t('panel.hottest'), values: hot, area: true, color: 'series-2' }] }
+  }, [points, t])
   return (
     <section className="card-surface flex min-w-0 flex-col p-5">
       <div className="text-[13px] text-mute">{t('panel.recorder')}</div>
@@ -338,8 +340,8 @@ function BlackboxCard() {
       </h2>
       <LineChart
         className="mt-3"
-        times={p.map((x) => x.ts)}
-        series={[{ id: 'hot', label: t('panel.hottest'), values: hot, area: true, color: 'series-2' }]}
+        times={times}
+        series={series}
         label={t('panel.hottestLabel')}
         height={64}
         windowMs={15 * 60_000}
@@ -347,22 +349,30 @@ function BlackboxCard() {
         xAxis={false}
         unit="°C"
       />
-      <div className="num mt-3 text-[13px] text-mute">
-        {!st
-          ? '—'
-          : st.recentIncident
-            ? <span className="text-warn">{t('panel.incident')}</span>
-            : st.error
-              ? <span className="text-warn">{st.error}</span>
-              : t('panel.status', { state: st.recording ? t('panel.recording') : t('blackbox.off'), n })}
-      </div>
+      <Recorder />
     </section>
+  )
+}
+
+function Recorder() {
+  const { t } = useI18n()
+  const st = useReading((s) => s.blackbox)
+  return (
+    <div className="num mt-3 text-[13px] text-mute">
+      {!st
+        ? '—'
+        : st.recentIncident
+          ? <span className="text-warn">{t('panel.incident')}</span>
+          : st.error
+            ? <span className="text-warn">{st.error}</span>
+            : t('panel.status', { state: st.recording ? t('panel.recording') : t('blackbox.off'), n: st.anomalies })}
+    </div>
   )
 }
 
 function EnergyCard() {
   const { t } = useI18n()
-  const p = useLive().snapshot?.power
+  const p = useReading((s) => s.power)
   const cfg = useConfig()
   const battery = p?.source === 'battery'
   return (

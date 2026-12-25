@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Badge, Button, Card, Empty, Meter, Page, Segmented, Stat, cn, type BadgeTone } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
 import { num, pct } from '@/lib/format'
-import { useVisible } from '@/lib/ipc'
 import { toast } from '@/lib/toast'
+import { useVisible } from '@/lib/window'
 import { circularity, coverage, driftLevel, emptyOutline, trace, type DriftLevel, type Outline } from './stick'
 
 interface Pad {

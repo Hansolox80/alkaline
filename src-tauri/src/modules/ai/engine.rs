@@ -128,6 +128,13 @@ impl Launch {
         self.asked.0 != *now || (now.threads.is_none() && self.asked.1 != quiet)
     }
 
+    /// With everything on the card, the file is read at once: half the time of bringing each page when it's used. It goes in
+    /// a variable because a build that doesn't know an option refuses to start.
+    pub fn vars(&self) -> Vec<(&'static str, &'static str)> {
+        let whole = self.gpu_layers >= self.layers && self.cpu_moe == 0;
+        whole.then_some(("LLAMA_ARG_LOAD_MODE", "none")).into_iter().collect()
+    }
+
     /// The options of llama-server, in the order of its own documentation.
     pub fn args(&self) -> Vec<String> {
         let on = |b: bool| if b { "on" } else { "off" };
@@ -196,7 +203,7 @@ impl Engine {
         }
         let log = Arc::new(Mutex::new(Log::default()));
         let to = log.clone();
-        let child = Child::start(&launch.exe, &launch.args(), move |line| to.lock().push(line))?;
+        let child = Child::start(&launch.exe, &launch.args(), &launch.vars(), move |line| to.lock().push(line))?;
         Ok(Self { launch, child, log })
     }
 
@@ -326,6 +333,21 @@ mod tests {
         let l = decide(&m, bytes, &mine, Backend::Cuda13, &h).unwrap();
         assert_eq!((l.gpu_layers, l.threads, l.cache), (33, 3, Cache::F16));
         assert_eq!(decide(&m, bytes, &mine, Backend::Cpu, &h).unwrap().gpu_layers, 0);
+    }
+
+    /// With everything on the card, reading the file at once takes half the time of bringing each page when it's used.
+    #[test]
+    fn a_model_that_goes_to_the_card_is_read_at_once() {
+        let h = sample::laptop();
+        let (m, bytes) = model(4.9);
+        let with = |layers, backend| {
+            let o = Options { gpu_layers: Some(layers), ..Default::default() };
+            decide(&m, bytes, &o, backend, &h).unwrap().vars()
+        };
+        assert_eq!(with(99, Backend::Cuda13), [("LLAMA_ARG_LOAD_MODE", "none")]);
+        // In RAM, Windows can still let go of the pages of the file when another program needs the memory.
+        assert_eq!(with(20, Backend::Cuda13), []);
+        assert_eq!(with(99, Backend::Cpu), []);
     }
 
     #[test]

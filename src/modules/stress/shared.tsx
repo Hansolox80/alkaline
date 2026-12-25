@@ -6,7 +6,7 @@ import { clock, num, temp, timer, watts } from '@/lib/format'
 import { api, errorCode, errorText } from '@/lib/ipc'
 import { useJob } from '@/lib/job'
 import { persisted, useStore } from '@/lib/store'
-import { primaryGpu, useSnapshot, val } from '@/lib/telemetry'
+import { primaryGpu, useReading, val } from '@/lib/telemetry'
 import { toast } from '@/lib/toast'
 import { degreesApart, tempUnit } from '@/lib/units'
 import type { Limit, LoadKind, SensorValue, StressArgs, StressEnd, StressOutcome, StressStatus } from '@/types/ipc'
@@ -58,7 +58,7 @@ export function LimitFields({ disabled }: { disabled: boolean }) {
   const { t } = useI18n()
   const p = useStore(prefs)
   // Without a sensor, promising a cutoff would be misleading.
-  const cpu = useSnapshot()?.cpu.temp
+  const cpu = useReading((s) => s.cpu.temp)
   const blind = cpu && cpu.state !== 'available' ? t('stress.cutoffBlind', { why: sensorReason(cpu).replace(/\.?$/, '.') }) : ''
   const field = (key: 'cpuLimit' | 'gpuLimit', what: string, max: number) => (
     <TempInput label={t('stress.cutoffOf', { what })} value={p[key]} min={60} max={max} width="w-24" disabled={disabled} onCommit={(v) => prefs.set((s) => ({ ...s, [key]: v }))} />
@@ -113,23 +113,23 @@ function Part({ title, name, value, limit, tested, children, footer }: { title: 
 /** Live CPU and GPU cards. They also work with the test stopped. */
 export function LiveParts({ s, running }: { s: StressStatus | undefined; running: boolean }) {
   const { t } = useI18n()
-  const snap = useSnapshot()
+  const c = useReading((s) => s.cpu)
+  const g = useReading(primaryGpu)
   const p = useStore(prefs)
-  const g = primaryGpu(snap)
   const pct = (v: number) => `${num(v)}%`
   return (
     <div className="grid gap-5 xl:grid-cols-2">
       <Part
         title="CPU"
-        name={snap?.cpu.name ?? t('system.cpu')}
-        value={snap?.cpu.temp}
+        name={c?.name ?? t('system.cpu')}
+        value={c?.temp}
         limit={running && s ? s.cpuLimit : p.cpuLimit}
         tested={!running || Boolean(s?.cpu)}
         footer={running && s?.cpu ? t('stress.cpuFooter', { n: num(s.cpu.checks), threads: num(s.cpu.threads), errors: s.cpu.errors ? t('stress.withErrors', { n: num(s.cpu.errors) }) : t('stress.noErrors') }) : t('stress.cpuIdle')}
       >
-        <Reading label={t('stress.avgClock')} value={snap?.cpu.clockAvgMhz} format={clock} />
-        <Reading label={t('sensors.power')} value={snap?.cpu.powerW} format={watts} />
-        <Reading label={t('blackbox.usage')} value={snap?.cpu.load} format={pct} />
+        <Reading label={t('stress.avgClock')} value={c?.clockAvgMhz} format={clock} />
+        <Reading label={t('sensors.power')} value={c?.powerW} format={watts} />
+        <Reading label={t('blackbox.usage')} value={c?.load} format={pct} />
       </Part>
       {g ? (
         <Part

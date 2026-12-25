@@ -88,7 +88,7 @@ function Library({ scan, path }: { scan: Job<AiScan>; path: string | null }) {
         scan.running
           ? t('ai.models.looking', { folder: s?.folder || '…' })
           : s?.at
-            ? t('ai.models.found', { n: all.length, size: size(all.reduce((sum, f) => sum + f.bytes, 0)), when: ago(s.at) })
+            ? t('ai.models.found', { n: all.length, size: size(all.reduce((sum, f) => sum + f.disk, 0)), when: ago(s.at) })
             : t('ai.models.never')
       }
       action={
@@ -156,6 +156,7 @@ function Library({ scan, path }: { scan: Job<AiScan>; path: string | null }) {
 
 function Status({ f }: { f: AiFile }) {
   const { t } = useI18n()
+  if (f.cloud) return <Badge tip={t('ai.models.cloudTip')}>{t('ai.models.cloud')}</Badge>
   if (f.problem)
     return (
       <Badge tone="crit" tip={f.problem}>

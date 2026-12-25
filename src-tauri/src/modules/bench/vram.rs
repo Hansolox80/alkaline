@@ -6,6 +6,7 @@ use crate::core::{ApiError, Res};
 use crate::i18n::{msg, Key};
 use libloading::os::windows::{Library, Symbol};
 use std::ffi::c_void;
+use std::time::{Duration, Instant};
 use windows::core::{s, Interface, HRESULT, PCSTR};
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Graphics::Direct3D::{
@@ -177,6 +178,68 @@ impl Reader {
     }
 }
 
+/// Counts the time that the card takes for some work. Its own clock leaves out the pauses between one piece of work and the
+/// next, which would make a fast memory look slow.
+pub struct Clock {
+    ctx: ID3D11DeviceContext,
+    span: ID3D11Query,
+    from: ID3D11Query,
+    to: ID3D11Query,
+}
+
+impl Clock {
+    pub fn new(d: &Device) -> Res<Self> {
+        let query = |kind| -> Res<ID3D11Query> {
+            let mut q = None;
+            unsafe { d.dev.CreateQuery(&D3D11_QUERY_DESC { Query: kind, MiscFlags: 0 }, Some(&mut q)) }
+                .map_err(|e| ApiError::from(e).context(Key::ai_refused))?;
+            q.ok_or_else(|| ApiError::new(msg::ai_refused_end()))
+        };
+        Ok(Self {
+            ctx: d.ctx.clone(),
+            span: query(D3D11_QUERY_TIMESTAMP_DISJOINT)?,
+            from: query(D3D11_QUERY_TIMESTAMP)?,
+            to: query(D3D11_QUERY_TIMESTAMP)?,
+        })
+    }
+
+    /// Waits for the work to end. Seconds on the clock of the card and on the one of the PC.
+    pub fn time(&self, work: impl FnOnce()) -> Res<(f64, f64)> {
+        let began = Instant::now();
+        unsafe {
+            self.ctx.Begin(&self.span);
+            self.ctx.End(&self.from);
+            work();
+            self.ctx.End(&self.to);
+            self.ctx.End(&self.span);
+            self.ctx.Flush();
+        }
+        // The answer only arrives when everything before it is done. Until then, it stays at zero.
+        let mut span = D3D11_QUERY_DATA_TIMESTAMP_DISJOINT::default();
+        while span.Frequency == 0 {
+            self.ask(&self.span, &mut span)?;
+            if began.elapsed() > Duration::from_secs(10) {
+                return Err(ApiError::new(msg::ai_too_slow()));
+            }
+            if began.elapsed() > Duration::from_millis(2) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        let wall = began.elapsed().as_secs_f64();
+        let (mut from, mut to) = (0u64, 0u64);
+        self.ask(&self.from, &mut from)?;
+        self.ask(&self.to, &mut to)?;
+        // The clock may stop or jump, when the card saves energy for example.
+        let good = !span.Disjoint.as_bool() && from > 0 && to > from;
+        Ok((if good { (to - from) as f64 / span.Frequency as f64 } else { wall }, wall))
+    }
+
+    fn ask<T>(&self, q: &ID3D11Query, to: &mut T) -> Res<()> {
+        unsafe { self.ctx.GetData(q, Some(to as *mut T as *mut c_void), std::mem::size_of::<T>() as u32, 0) }
+            .map_err(|e| ApiError::from(e).context(Key::ai_stopped))
+    }
+}
+
 fn buffer(dev: &ID3D11Device, size: u32) -> Res<ID3D11Buffer> {
     let d = D3D11_BUFFER_DESC {
         ByteWidth: size,
@@ -211,9 +274,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_clock_of_the_card_counts_only_the_work() {
+        let d = device(None).unwrap();
+        let (r, c) = (Reader::new(&d, 64 * GROUP).unwrap(), Clock::new(&d).unwrap());
+        // The best of a few: the software card shares the processor with the other tests. The first one also waits for what
+        // was asked before.
+        let of = |times: u32| {
+            let all = (0..6).map(|_| c.time(|| (0..times).for_each(|_| r.pass())).unwrap());
+            all.skip(1).fold(f64::MAX, |best, (card, wall)| {
+                assert!(card > 0.0 && card < wall * 1.05, "{card} of the card in {wall} of the PC");
+                best.min(card)
+            })
+        };
+        let (little, much) = (of(2), of(20));
+        assert!(much > little * 3.0, "{little} and {much}");
+    }
+
     /// The software card of Windows runs the same shaders, so this doesn't depend on the hardware of the PC.
     #[test]
-    fn the_shader_reads_until_the_last_byte() {
+    fn the_shader_reads_everything() {
         let d = device(None).unwrap();
         let size = 4 * GROUP;
         let r = Reader::new(&d, size).unwrap();
@@ -225,13 +305,18 @@ mod tests {
 
         r.pass();
         assert_eq!(words(&r.target), [0; 4], "nothing to tell with random numbers");
-        // The last thread finds the two numbers that make it speak only if it reads everything up to the last byte.
-        let last = &block[block.len() - 64..];
-        let of = |lane: usize| last[..60].iter().skip(lane).step_by(4).fold(0, |a, b| a ^ b);
-        let key = [of(0) ^ 0x9E37_79B9, of(1) ^ 0x7F4A_7C15, of(2) ^ 5, of(3) ^ 6];
-        let area = D3D11_BOX { left: size - 16, right: size, bottom: 1, back: 1, ..Default::default() };
-        unsafe { d.ctx.UpdateSubresource(&r.block, 0, Some(&area), key.as_ptr().cast(), 0, 0) };
-        r.pass();
-        assert_eq!(words(&r.target), [0x9E37_79B9, 0x7F4A_7C15, 5, 6]);
+        // A thread finds the two numbers that make it speak only if it reads its 16 pieces, one in every 4 KB of its group.
+        for (group, thread) in [(0, 0), (1, 17), (2, 200), (3, 255)] {
+            let at = |piece: usize| ((group * 16 + piece) * 256 + thread) * 4;
+            let of = |lane: usize| (0..15).fold(0, |all, piece| all ^ block[at(piece) + lane]);
+            let key = [of(0) ^ 0x9E37_79B9, of(1) ^ 0x7F4A_7C15, of(2) ^ group as u32, of(3) ^ thread as u32];
+            let left = at(15) as u32 * 4;
+            let area = D3D11_BOX { left, right: left + 16, bottom: 1, back: 1, ..Default::default() };
+            unsafe { d.ctx.UpdateSubresource(&r.block, 0, Some(&area), key.as_ptr().cast(), 0, 0) };
+            r.pass();
+            assert_eq!(words(&r.target), [0x9E37_79B9, 0x7F4A_7C15, group as u32, thread as u32]);
+            unsafe { d.ctx.UpdateSubresource(&r.block, 0, Some(&area), block[at(15)..].as_ptr().cast(), 0, 0) };
+        }
+        assert_eq!(((3 * 16 + 15) * 256 + 255 + 1) * 16, size, "the last thread ends where the block ends");
     }
 }

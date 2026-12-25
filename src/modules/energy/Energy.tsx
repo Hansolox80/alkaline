@@ -40,8 +40,8 @@ export default function Energy() {
 
 function NowCard({ e }: { e: EnergyData }) {
   const { t } = useI18n()
-  const { points } = useLive()
-  const chart = useMemo(() => ({ t: points.map((p) => p.ts), v: points.map((p) => p.wallW) }), [points])
+  const points = useLive((l) => l.points)
+  const { times, series } = useMemo(() => ({ times: points.map((p) => p.ts), series: [{ id: 'w', label: t('energy.consumption'), values: points.map((p) => p.wallW), area: true }] }), [points, t])
   const p = e.power
   return (
     <Card
@@ -61,7 +61,7 @@ function NowCard({ e }: { e: EnergyData }) {
       {val(p.wallW) !== null && p.missing.length > 0 && (
         <p className="mt-1 text-[13px] text-mute">{t('energy.missing', { list: list(p.missing) })}</p>
       )}
-      <LineChart className="mt-4" times={chart.t} series={[{ id: 'w', label: t('energy.consumption'), values: chart.v, area: true }]} label={t('energy.chart')} height={150} unit="W" min={0} windowMs={5 * 60_000} />
+      <LineChart className="mt-4" times={times} series={series} label={t('energy.chart')} height={150} unit="W" min={0} windowMs={5 * 60_000} />
       <ul className="mt-4">
         {e.components.map((c, i) => (
           <li key={c.name + i} className="flex items-center justify-between gap-6 border-b border-line-soft py-2 last:border-0">

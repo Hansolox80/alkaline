@@ -4,7 +4,7 @@ import { Card, Legend, LineChart, Page, Resolve, SearchInput, sensorReason, type
 import { useI18n } from '@/i18n'
 import { bits, num, rate } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
-import { useSnapshot, val } from '@/lib/telemetry'
+import { useReading, val } from '@/lib/telemetry'
 import { AdminNote, AppList, NET_DENIED } from '../activity/Usage'
 
 const KEEP = 180
@@ -17,7 +17,7 @@ interface History {
 
 /** Keeps the last minutes while the screen is open, from the light telemetry that already exists. */
 function useNetHistory(): History {
-  const s = useSnapshot()
+  const s = useReading((s) => s)
   const h = useRef<History>({ ts: [], down: [], up: [] })
   return useMemo(() => {
     if (s && s.ts !== h.current.ts.at(-1)) {
@@ -31,7 +31,7 @@ function useNetHistory(): History {
 
 export default function NetUsage() {
   const { t } = useI18n()
-  const s = useSnapshot()
+  const net = useReading((s) => s.net)
   const h = useNetHistory()
   const info = useApi('network.info')
   const q = useApi('activity.status', undefined, { every: 1500 })
@@ -52,8 +52,8 @@ export default function NetUsage() {
         action={<Legend series={series} />}
       >
         <div className="mb-4 flex gap-10">
-          <Speed icon={ArrowDown} label={t('netUsage.receiving')} v={s?.net.down} />
-          <Speed icon={ArrowUp} label={t('netUsage.sending')} v={s?.net.up} />
+          <Speed icon={ArrowDown} label={t('netUsage.receiving')} v={net?.down} />
+          <Speed icon={ArrowUp} label={t('netUsage.sending')} v={net?.up} />
         </div>
         <LineChart times={h.ts} series={series} label={t('netUsage.chart')} height={190} unit="Mb/s" digits={1} min={0} windowMs={KEEP * 1000} />
       </Card>

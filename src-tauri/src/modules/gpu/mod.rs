@@ -68,6 +68,12 @@ pub fn list(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Sheet>> {
     Ok(sheets(ctx, true))
 }
 
+/// The page of the card asks again while it's open.
+pub fn look(ctx: &Arc<Ctx>, _: ()) -> Res<()> {
+    ctx.hub.gpus.lock().look_closely();
+    Ok(())
+}
+
 /// `full` includes the Direct3D level, which loads the whole graphics driver into the process. The audit doesn't need
 /// it.
 pub fn sheets(ctx: &Arc<Ctx>, full: bool) -> Vec<Sheet> {

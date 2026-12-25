@@ -23,6 +23,7 @@ macro_rules! routes {
 routes! {
     "app.info" => app::info,
     "app.live" => app::live,
+    "app.unfollow" => app::unfollow,
     "app.setConfig" => app::set_config,
     "app.elevate" => app::elevate,
     "app.window" => app::window,
@@ -66,6 +67,7 @@ routes! {
     "sensors.history" => sensors::history,
     "sensors.providers" => sensors::providers,
     "gpu.list" => gpu::list,
+    "gpu.look" => gpu::look,
     "disks.list" => disks::list,
     "energy.status" => energy::status,
     "crashes.list" => crashes::list,

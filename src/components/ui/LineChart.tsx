@@ -4,6 +4,7 @@ import { hourMinute, num, time as clockText } from '@/lib/format'
 import { useStore } from '@/lib/store'
 import { degrees, tempUnit, unitsStore } from '@/lib/units'
 import { token, useTheme } from '@/lib/theme'
+import { useCalm } from '@/lib/window'
 import { decimate, monotoneTangents, nearest, niceRange, segments, timeStep } from './chart-math'
 import { cn } from './cn'
 
@@ -84,7 +85,8 @@ function useChosenUnit(p: Props): Pick<Props, 'series' | 'refs' | 'min' | 'max'>
   }
 }
 
-export function LineChart(props: Props) {
+export function LineChart(newest: Props) {
+  const props = useCalm(newest)
   const { times, label, height: wanted = 200, digits = 0, windowMs, yAxis = true, xAxis = 'ago', names, marks, maxGap = 6000, empty, className } = props
   const { series, refs, min, max, unit } = useChosenUnit(props)
   const { t, lang } = useI18n()
@@ -131,8 +133,13 @@ export function LineChart(props: Props) {
     const g = c?.getContext('2d')
     if (!c || !g || width < 10) return
     const dpr = window.devicePixelRatio || 1
-    c.width = Math.round(width * dpr)
-    c.height = Math.round(height * dpr)
+    const [w, h] = [Math.round(width * dpr), Math.round(height * dpr)]
+    // A new size is a new surface on the graphics card, even when it's the same size again.
+    if (c.width !== w || c.height !== h) {
+      c.width = w
+      c.height = h
+    }
+    g.save()
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
     g.clearRect(0, 0, width, height)
     g.font = '11px Inter, "Segoe UI", sans-serif'
@@ -299,6 +306,7 @@ export function LineChart(props: Props) {
         g.stroke()
       })
     }
+    g.restore()
   }, [times, series, width, height, range, unit, windowMs, yAxis, xAxis, names, refs, marks, maxGap, hover, theme, lang])
 
   const pick = (clientX: number) => {

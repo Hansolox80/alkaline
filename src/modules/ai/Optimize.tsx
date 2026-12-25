@@ -7,9 +7,9 @@ import { dateTime, list, mem, num, temp } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import { persisted, useStore } from '@/lib/store'
-import { live, primaryGpu, useSnapshot, val } from '@/lib/telemetry'
+import { live, primaryGpu, useReading, val } from '@/lib/telemetry'
 import type { AiGuard, AiMode, AiPorts } from '@/types/ai'
-import type { Commands, EcoLevel, SensorValue } from '@/types/ipc'
+import type { Commands, EcoLevel } from '@/types/ipc'
 import { ServerAlerts } from './Alerts'
 import { coreMap, isSpilled } from './hardware'
 import { AiTerm, saveAi, useAiSettings } from './shared'
@@ -290,7 +290,7 @@ function useTrail(): Reading[] {
 
 function Spill() {
   const { t } = useI18n()
-  const g = primaryGpu(useSnapshot())
+  const g = useReading(primaryGpu)
   const [used, total, shared] = [val(g?.vramUsed), val(g?.vramTotal), val(g?.vramShared)]
   return (
     <Card title={<AiTerm k="spill">{t('ai.spill.title')}</AiTerm>} subtitle={t('ai.spill.about')}>
@@ -356,12 +356,11 @@ function SpillChart({ total }: { total: number | null }) {
 function Guard() {
   const { t } = useI18n()
   const settings = useAiSettings()
-  const snap = useSnapshot()
   if (!settings) return <Card title={t('ai.guard.title')} subtitle={t('ai.guard.about')} />
   const g = settings.guard
   const set = (patch: Partial<AiGuard>) => void saveAi({ guard: { ...g, ...patch } })
-  const limit = (key: 'gpu' | 'cpu', now: SensorValue | undefined) => (
-    <SettingRow title={t(`ai.guard.${key}`)} hint={<Now value={now} />}>
+  const limit = (key: 'gpu' | 'cpu') => (
+    <SettingRow title={t(`ai.guard.${key}`)} hint={<Now part={key} />}>
       <TempInput label={t(`ai.guard.${key}`)} width="w-24" min={60} max={105} value={g[key]} disabled={!g.on} onCommit={(v) => set({ [key]: v })} />
     </SettingRow>
   )
@@ -370,8 +369,8 @@ function Guard() {
       <SettingRow title={t('ai.guard.on')} hint={t('ai.guard.onHint')}>
         <Toggle label={t('ai.guard.on')} checked={g.on} onChange={(on) => set({ on })} />
       </SettingRow>
-      {limit('gpu', primaryGpu(snap)?.temp)}
-      {limit('cpu', snap?.cpu.temp)}
+      {limit('gpu')}
+      {limit('cpu')}
       <SettingRow title={t('ai.guard.stop')} hint={t('ai.guard.stopHint')}>
         <Toggle label={t('ai.guard.stop')} checked={g.stop} disabled={!g.on} onChange={(stop) => set({ stop })} />
       </SettingRow>
@@ -379,8 +378,9 @@ function Guard() {
   )
 }
 
-function Now({ value }: { value: SensorValue | undefined }) {
+function Now({ part }: { part: 'gpu' | 'cpu' }) {
   const { t } = useI18n()
+  const value = useReading((s) => (part === 'cpu' ? s.cpu : primaryGpu(s))?.temp)
   const v = val(value)
   return v === null ? <SensorText value={value} format={temp} /> : <span className="num">{t('ai.guard.now', { value: temp(v) })}</span>
 }

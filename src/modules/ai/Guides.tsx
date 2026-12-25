@@ -8,7 +8,7 @@ import { mem, num } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import { persisted, useStore } from '@/lib/store'
-import { primaryGpu, useSnapshot, val } from '@/lib/telemetry'
+import { primaryGpu, useReading, val } from '@/lib/telemetry'
 import type { AiMedia, AiMediaFormat, AiPicked, AiStep, AiTask } from '@/types/ai'
 import type { TabId } from '../registry'
 import { kilo, speedText } from './format'
@@ -373,7 +373,7 @@ function useFacts(): Partial<Facts> {
   const runs = useApi('ai.runs').data
   // Only what was already found: the guide doesn't start a search on the drives.
   const files = useApi('ai.scan').data?.items
-  const g = primaryGpu(useSnapshot())
+  const g = useReading(primaryGpu)
   const [used, total, shared] = [val(g?.vramUsed), val(g?.vramTotal), val(g?.vramShared)]
   const card = used !== null && total !== null && !g?.integrated ? { used, total, shared: shared ?? 0 } : undefined
   return { ...(hardware && { hardware }), ...(answer && { answer }), ...(slow && { slow }), ...(large && { large }), ...(matrix && { matrix }), ...(runs && { runs }), ...(files && { files }), ...(card && { card }) }

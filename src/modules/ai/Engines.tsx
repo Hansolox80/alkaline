@@ -6,11 +6,12 @@ import { openExternal } from '@/lib/app'
 import { copy } from '@/lib/copy'
 import { fail } from '@/lib/fail'
 import { list, mem, num, size } from '@/lib/format'
-import { api, useApi, useVisible } from '@/lib/ipc'
+import { api, useApi } from '@/lib/ipc'
 import { useJob } from '@/lib/job'
 import { go } from '@/lib/nav'
-import { useSnapshot } from '@/lib/telemetry'
+import { useReading } from '@/lib/telemetry'
 import { toast } from '@/lib/toast'
+import { useVisible } from '@/lib/window'
 import { Progress } from '@/modules/components/ComponentsList'
 import type { AcceleratorId, AiEnv, AiLaunch, AiOptions, AiProgram, AiServer, AiVram } from '@/types/ai'
 import type { AiBackend } from '@/types/ipc'
@@ -261,7 +262,7 @@ function Builds() {
   const job = useJob('components.status', 'components.install', 'components.stop', 500)
   const runs = useApi('ai.runs')
   const settings = useAiSettings()
-  const nvidia = useSnapshot()?.gpus.some((g) => g.vendor === 'nvidia') ?? false
+  const nvidia = useReading((s) => s.gpus.some((g) => g.vendor === 'nvidia')) ?? false
   const [asked, setAsked] = useState<AiBackend | null>(null)
   const engine = job.data?.items.find((i) => i.id === 'llama')
   const task = job.data?.tasks.find((x) => x.id === 'llama')

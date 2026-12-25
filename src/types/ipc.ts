@@ -4,6 +4,7 @@
  */
 
 import type { Lang } from '@/i18n'
+import type { Change } from '@/lib/patch'
 import type { Currency, TempUnit } from '@/lib/units'
 import type * as Ai from './ai'
 
@@ -212,6 +213,15 @@ export interface Snapshot {
   onAc: boolean | null
   fps: Fps | null
   ai: AiLive | null
+  /** `anomalies` of the last 15 minutes, and the crash of the last 24 h. */
+  blackbox: { recording: boolean; error: string | null; anomalies: number; recentIncident: number | null }
+}
+
+/** What the backend sends with each reading to the window that follows them: what changed since the one of `base`. */
+export interface News {
+  base: number
+  changes: Change[]
+  points: Point[]
 }
 
 export interface Point {
@@ -331,6 +341,8 @@ export interface PhysicalDisk {
   letters: string[]
   link: PcieLink | null
   system: boolean
+  /** Stopped by Windows to save power. */
+  asleep: boolean
 }
 
 export interface Volume {
@@ -1779,7 +1791,9 @@ export interface RgbLine {
 
 export interface Commands {
   'app.info': { args: void; res: AppInfo }
-  'app.live': { args: { since: number }; res: { snapshot: Snapshot; points: Point[] } }
+  /** With `base`, the reading that the window already has, only what changed since then comes back. */
+  'app.live': { args: { since: number; follow?: boolean }; res: { snapshot: Snapshot; points: Point[] } }
+  'app.unfollow': { args: void; res: null }
   'app.setConfig': { args: ConfigPatch; res: Config }
   /** `setup` = step of the Setup Wizard to go on from. */
   'app.elevate': { args: { tab: string; setup?: number }; res: null }
@@ -1816,9 +1830,11 @@ export interface Commands {
   'system.buses': { args: void; res: { pcie: PciDevice[]; usb: UsbDevice[] } }
   'sensors.list': { args: void; res: SensorRow[] }
   'sensors.reset': { args: void; res: null }
-  'sensors.history': { args: { ids: string[] }; res: (number | null)[][] }
+  'sensors.history': { args: { ids: string[] }; res: { times: number[]; values: (number | null)[][] } }
   'sensors.providers': { args: void; res: ProviderStatus[] }
   'gpu.list': { args: void; res: GpuSheet[] }
+  /** Someone is looking at the live values of the cards: for some seconds, the slow ones are read each time too. */
+  'gpu.look': { args: void; res: null }
   'disks.list': { args: { force?: boolean } | void; res: Disks }
   'energy.status': { args: void; res: Energy }
 

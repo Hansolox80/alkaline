@@ -116,13 +116,19 @@ pub struct Ring {
 impl Ring {
     /// Starts a new session, dropping the previous content.
     pub fn create(path: &Path, session_ms: u64, boot_ms: u64, boot_id: u32) -> io::Result<Self> {
-        let mut file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
-        file.set_len(0)?;
-        file.set_len(HEADER + CAPACITY as u64 * REC as u64)?;
-        let head = Header { session_ms, boot_ms, boot_id, updated_ms: session_ms, ..Default::default() }.seal();
-        file.write_all(bytes_of(&head))?;
-        file.sync_data()?;
-        Ok(Self { file, head })
+        let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
+        let head = Header { session_ms, boot_ms, boot_id, updated_ms: session_ms, ..Default::default() };
+        let mut ring = Self { file, head };
+        ring.restart()?;
+        Ok(ring)
+    }
+
+    /// Drops the records and goes on from the first position.
+    pub fn restart(&mut self) -> io::Result<()> {
+        self.file.set_len(0)?;
+        self.file.set_len(HEADER + CAPACITY as u64 * REC as u64)?;
+        self.head.count = 0;
+        self.write_header()
     }
 
     /// Writes the records and only then the header that makes them visible.
@@ -211,7 +217,7 @@ mod tests {
         b[8] ^= 1;
         std::fs::write(&p, &b).unwrap();
         assert!(load(&p).is_none());
-        std::fs::write(&p, b"curto").unwrap();
+        std::fs::write(&p, b"short").unwrap();
         assert!(load(&p).is_none());
     }
 }

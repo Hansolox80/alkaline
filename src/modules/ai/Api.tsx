@@ -233,6 +233,7 @@ function Share() {
 
 function Shared({ s, onAllow }: { s: AiShare; onAllow: () => void }) {
   const { t } = useI18n()
+  const now = useNow(10_000)
   const [chosen, setChosen] = useState('')
   const a = s.addresses.find((x) => x.name === chosen) ?? s.addresses[0]
   if (!a) return <Note tone="warn">{t('remote.noLan')}</Note>
@@ -266,7 +267,7 @@ function Shared({ s, onAllow }: { s: AiShare; onAllow: () => void }) {
                 <li key={`${g.ip} ${g.device}`} className="flex items-center gap-2">
                   <Smartphone size={15} className="shrink-0 text-ok-2" aria-hidden />
                   <span className="shrink-0 font-medium">{g.device}</span>
-                  <span className="num truncate text-mute">{`${g.ip}, ${t('ai.share.guest', { count: g.questions, when: ago(g.last) })}`}</span>
+                  <span className="num truncate text-mute">{`${g.ip}, ${t('ai.share.guest', { count: g.questions, when: ago(g.last, now) })}`}</span>
                 </li>
               ))}
             </ul>

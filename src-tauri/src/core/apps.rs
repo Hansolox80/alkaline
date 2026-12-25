@@ -211,7 +211,7 @@ mod tests {
         assert!(is_system(r"C:\Program Files\WindowsApps\MicrosoftWindows.Client.WebExperience_1_x64__c\Widgets.exe"));
         assert!(is_system(r"C:\Program Files\XboxService\x64\XboxService.exe"));
         assert!(!is_system(r"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1_x64__z\Spotify.exe"));
-        assert_eq!(title(r"C:\nao\existe.exe", "existe.exe"), "existe");
+        assert_eq!(title(r"C:\not\there.exe", "there.exe"), "there");
     }
 
     #[test]

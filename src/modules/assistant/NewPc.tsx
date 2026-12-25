@@ -8,7 +8,7 @@ import { fail } from '@/lib/fail'
 import { clock, dateTime, temp, timer, watts } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { useJob } from '@/lib/job'
-import { primaryGpu, useSnapshot, val } from '@/lib/telemetry'
+import { primaryGpu, useReading, val } from '@/lib/telemetry'
 import { toast } from '@/lib/toast'
 import type { AssistantStatus, AssistantStep, SensorValue } from '@/types/ipc'
 import { applyWithGuard } from '../overview/audit'
@@ -227,11 +227,11 @@ function Thermal({ s, notebook, again }: { s: AssistantStep; notebook: boolean; 
 
 /** Readings during the validation. */
 function LiveTemps() {
-  const snap = useSnapshot()
-  const gpu = primaryGpu(snap)
+  const cpu = useReading((s) => s.cpu)
+  const gpu = useReading(primaryGpu)
   return (
     <dl className="grid gap-4 sm:grid-cols-2">
-      <Part name="CPU" heat={snap?.cpu.temp} mhz={snap?.cpu.clockAvgMhz} w={snap?.cpu.powerW} />
+      <Part name="CPU" heat={cpu?.temp} mhz={cpu?.clockAvgMhz} w={cpu?.powerW} />
       {gpu && <Part name="GPU" heat={gpu.temp} mhz={gpu.coreMhz} w={gpu.powerW} />}
     </dl>
   )

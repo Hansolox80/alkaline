@@ -7,7 +7,7 @@ import { fail } from '@/lib/fail'
 import { clock, num, temp, watts } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { elevate, go } from '@/lib/nav'
-import { useSnapshot } from '@/lib/telemetry'
+import { useReading } from '@/lib/telemetry'
 import { toast } from '@/lib/toast'
 import type { GpuTuning } from '@/types/ipc'
 import { PRESETS } from './presets'
@@ -41,7 +41,7 @@ export default function TuningPage() {
 
 function GpuCard({ r, refresh }: { r: GpuTuning; refresh: () => Promise<void> }) {
   const { t } = useI18n()
-  const live = useSnapshot()?.gpus.find((g) => r.name.startsWith(g.name) || g.name.startsWith(r.name))
+  const live = useReading((s) => s.gpus.find((g) => r.name.startsWith(g.name) || g.name.startsWith(r.name)))
   const l = r.limit
   return (
     <Card title={r.name} action={r.changed && <Badge>{t('tuning.changed')}</Badge>}>

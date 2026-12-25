@@ -116,6 +116,18 @@ pub struct AiLive {
     pub spilled: bool,
 }
 
+/// The state of the Black Box, for the footer and the Overview.
+#[derive(Clone, Debug, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BlackboxLive {
+    pub recording: bool,
+    pub error: Option<Text>,
+    /// How many times something passed a limit in the last 15 min.
+    pub anomalies: usize,
+    /// Most recent crash, if it happened in the last 24 h.
+    pub recent_incident: Option<u64>,
+}
+
 #[derive(Clone, Debug, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -132,6 +144,7 @@ pub struct Snapshot {
     pub on_ac: Option<bool>,
     pub fps: Option<Fps>,
     pub ai: Option<AiLive>,
+    pub blackbox: BlackboxLive,
 }
 
 impl Snapshot {
@@ -185,6 +198,34 @@ struct Track {
     min: f64,
     max: f64,
     hist: VecDeque<f32>,
+    /// The reading that brought the last value.
+    turn: u64,
+}
+
+/// What some sensors showed over time: one series for each one, all over the same moments.
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Trail {
+    pub times: Vec<u64>,
+    pub values: Vec<Vec<Option<f32>>>,
+}
+
+/// Adds to the end, and lets go of the oldest one when there are enough.
+fn keep<T>(list: &mut VecDeque<T>, x: T) {
+    if list.len() == SENSOR_HISTORY {
+        list.pop_front();
+    }
+    list.push_back(x);
+}
+
+/// Adds the newest point. When the clock of Windows is set back, no chart can hold the two times: only the new one stays.
+fn keep_point(history: &mut VecDeque<Point>, p: Point) {
+    if history.back().is_some_and(|last| last.ts > p.ts) {
+        history.clear();
+    }
+    if history.len() == HISTORY {
+        history.pop_front();
+    }
+    history.push_back(p);
 }
 
 /// Lowest, highest and short history of each sensor since the app opened (or since the last reset).
@@ -196,6 +237,10 @@ pub struct SensorTable {
     /// Where the next reading goes, while the table is being filled in.
     at: usize,
     tracks: HashMap<String, Track>,
+    /// When the last readings were made. The pace isn't always the same: the person changes it, a fan curve needs more, the PC
+    /// sleeps.
+    times: VecDeque<u64>,
+    turn: u64,
 }
 
 /// Is `id` what `wanted` writes? Without writing it anywhere.
@@ -243,8 +288,15 @@ impl SensorTable {
     }
 
     /// Drops the rows of what is gone and keeps the values of the others.
-    fn end(&mut self) {
+    fn end(&mut self, ts: u64) {
         self.rows.truncate(self.at);
+        self.turn += 1;
+        // The clock of Windows was set back.
+        if self.times.back().is_some_and(|last| *last > ts) {
+            self.times.clear();
+            self.tracks.values_mut().for_each(|t| t.hist.clear());
+        }
+        keep(&mut self.times, ts);
         for r in &self.rows {
             let v = r.value.get();
             match self.tracks.get_mut(&r.id) {
@@ -253,14 +305,17 @@ impl SensorTable {
                         t.min = t.min.min(v);
                         t.max = t.max.max(v);
                     }
-                    if t.hist.len() == SENSOR_HISTORY {
-                        t.hist.pop_front();
+                    let absent = self.turn - t.turn - 1;
+                    for _ in 0..absent.min(SENSOR_HISTORY as u64) {
+                        keep(&mut t.hist, f32::NAN);
                     }
-                    t.hist.push_back(v.map(|x| x as f32).unwrap_or(f32::NAN));
+                    keep(&mut t.hist, v.map_or(f32::NAN, |x| x as f32));
+                    t.turn = self.turn;
                 }
                 None => {
                     if let Some(v) = v {
-                        self.tracks.insert(r.id.clone(), Track { min: v, max: v, hist: VecDeque::from([v as f32]) });
+                        let hist = VecDeque::from([v as f32]);
+                        self.tracks.insert(r.id.clone(), Track { min: v, max: v, hist, turn: self.turn });
                     }
                 }
             }
@@ -290,8 +345,25 @@ impl SensorTable {
         self.tracks.clear();
     }
 
-    pub fn history(&self, id: &str) -> Vec<Option<f32>> {
-        self.tracks.get(id).map(|t| t.hist.iter().map(|v| v.is_finite().then_some(*v)).collect()).unwrap_or_default()
+    pub fn history(&self, ids: &[String]) -> Trail {
+        // From the newest to the oldest value, because the end is the same for all of them.
+        let back = |id: &String| {
+            let Some(t) = self.tracks.get(id) else { return vec![] };
+            let absent = std::iter::repeat_n(None, (self.turn - t.turn) as usize);
+            let known = t.hist.iter().rev().map(|v| v.is_finite().then_some(*v));
+            let mut all: Vec<_> = absent.chain(known).take(self.times.len()).collect();
+            while all.last() == Some(&None) {
+                all.pop();
+            }
+            all
+        };
+        let mut values: Vec<_> = ids.iter().map(back).collect();
+        let n = values.iter().map(Vec::len).max().unwrap_or(0);
+        for v in &mut values {
+            v.resize(n, None);
+            v.reverse();
+        }
+        Trail { times: self.times.range(self.times.len() - n..).copied().collect(), values }
     }
 }
 
@@ -309,6 +381,7 @@ pub struct Hub {
     pub fps: RwLock<Option<Fps>>,
     /// Filled in by the AI server while it is on.
     pub ai: RwLock<Option<AiLive>>,
+    pub blackbox: RwLock<BlackboxLive>,
     subscribers: RwLock<Vec<Subscriber>>,
     interval_ms: AtomicU64,
     /// How many tests are asking for readings at the fastest pace right now.
@@ -338,6 +411,7 @@ impl Hub {
             batteries: RwLock::default(),
             fps: RwLock::default(),
             ai: RwLock::default(),
+            blackbox: RwLock::default(),
             subscribers: RwLock::default(),
             interval_ms: AtomicU64::new(cfg.interval_ms),
             fast: AtomicUsize::new(0),
@@ -480,13 +554,7 @@ impl Hub {
                     let done = catch_unwind(AssertUnwindSafe(|| {
                         let snap = Arc::new(s.tick(&hub, &config()));
                         *hub.latest.write() = snap.clone();
-                        {
-                            let mut h = hub.history.lock();
-                            if h.len() == HISTORY {
-                                h.pop_front();
-                            }
-                            h.push_back(Point::of(&snap));
-                        }
+                        keep_point(&mut hub.history.lock(), Point::of(&snap));
                         for f in hub.subscribers.read().iter() {
                             f(&snap);
                         }
@@ -580,6 +648,7 @@ impl Sampler {
             ram: ram(),
             fps: hub.fps.read().clone(),
             ai: hub.ai.read().clone(),
+            blackbox: hub.blackbox.read().clone(),
             ..Default::default()
         };
         merge_cpu(&mut s.cpu, &hub.sidecar.lock(), &hub.vendor.lock());
@@ -610,7 +679,7 @@ impl Sampler {
         native_rows(&mut table, &s, &self.cpu, &bats);
         side.poll(&mut table);
         vendor.poll(&mut table);
-        table.end();
+        table.end(s.ts);
         s
     }
 }
@@ -851,7 +920,7 @@ mod tests {
         let mut second = |v: SensorValue| {
             t.start();
             row(&mut t, "a", v);
-            t.end();
+            t.end(1);
             t.list().remove(0)
         };
         assert_eq!(second(SensorValue::RequiresAdmin).min, None);
@@ -860,9 +929,59 @@ mod tests {
         }
         let l = second(SensorValue::Unsupported);
         assert_eq!((l.min, l.max, l.reading.value), (Some(1.0), Some(9.0), SensorValue::Unsupported));
-        assert_eq!(t.history("a"), vec![Some(5.0), Some(9.0), Some(1.0), None]);
+        assert_eq!(t.history(&["a".into()]).values, [[Some(5.0), Some(9.0), Some(1.0), None]]);
         t.reset();
         assert_eq!(t.list()[0].max, None);
+        assert!(t.history(&["a".into()]).times.is_empty());
+    }
+
+    /// The pace changes, the PC sleeps, a sensor leaves and comes back: each value stays in the moment when it was read.
+    #[test]
+    fn each_value_of_the_history_keeps_its_time() {
+        let mut t = SensorTable::default();
+        for (ts, ids) in [(10, &["a"][..]), (11, &["a", "b"]), (16, &["b"]), (90, &["a", "b"]), (91, &["a"])] {
+            t.start();
+            for id in ids {
+                row(&mut t, id, SensorValue::of(ts as f64));
+            }
+            t.end(ts);
+        }
+        let ids = ["a", "b", "gone"].map(String::from);
+        let all = t.history(&ids);
+        assert_eq!(all.times, [10, 11, 16, 90, 91]);
+        assert_eq!(all.values[0], [Some(10.0), Some(11.0), None, Some(90.0), Some(91.0)]);
+        assert_eq!(all.values[1], [None, Some(11.0), Some(16.0), Some(90.0), None]);
+        assert_eq!(all.values[2], [None; 5]);
+        // One that arrived later doesn't bring the time of when it wasn't there.
+        assert_eq!(t.history(&ids[1..2]).times, [11, 16, 90, 91]);
+        // Only so much is kept, and a long absence doesn't leave a hole bigger than that.
+        for ts in 100..100 + SENSOR_HISTORY as u64 * 2 {
+            t.start();
+            row(&mut t, "b", SensorValue::of(1.0));
+            t.end(ts);
+        }
+        t.start();
+        row(&mut t, "a", SensorValue::of(2.0));
+        t.end(9999);
+        let a = t.history(&ids[..1]);
+        assert_eq!((a.times, a.values), (vec![9999], vec![vec![Some(2.0)]]));
+        assert_eq!(t.history(&ids[1..2]).times.len(), SENSOR_HISTORY);
+    }
+
+    #[test]
+    fn a_clock_set_back_starts_the_charts_again() {
+        let mut points = VecDeque::new();
+        let mut t = SensorTable::default();
+        for ts in [9000, 9001, 9002, 5, 6] {
+            keep_point(&mut points, Point { ts, ..Default::default() });
+            t.start();
+            row(&mut t, "a", SensorValue::of(ts as f64));
+            t.end(ts);
+        }
+        assert_eq!(points.iter().map(|p| p.ts).collect::<Vec<_>>(), [5, 6]);
+        let a = t.history(&["a".into()]);
+        assert_eq!((a.times, a.values), (vec![5, 6], vec![vec![Some(5.0), Some(6.0)]]));
+        assert_eq!(t.list()[0].max, Some(9002.0), "the highest value has nothing to do with the clock");
     }
 
     /// The graphics card falls asleep, a USB sensor leaves, another arrives in the middle.
@@ -874,7 +993,7 @@ mod tests {
             for (i, id) in ids.iter().enumerate() {
                 row(&mut t, id, SensorValue::of(i as f64));
             }
-            t.end();
+            t.end(1);
             let l: Vec<_> = t.list().into_iter().map(|r| (r.reading.id, r.reading.value)).collect();
             let want: Vec<_> =
                 ids.iter().enumerate().map(|(i, id)| (id.to_string(), SensorValue::of(i as f64))).collect();
@@ -889,13 +1008,13 @@ mod tests {
         for hw in ["Main", "Dock"] {
             t.start();
             t.put(format_args!("bat/0/volt"), hw, Kind::Voltage, SensorValue::of(12.0), "t", || Text::plain("n"));
-            t.end();
+            t.end(1);
             assert_eq!(t.list()[0].reading.hw, hw);
         }
         t.start();
         let ours = Key::sensor_ram;
         t.put(format_args!("bat/0/volt"), ours, Kind::Voltage, SensorValue::of(12.0), "t", || Text::plain("n"));
-        t.end();
+        t.end(1);
         assert!(t.list()[0].reading.hw.is(ours));
     }
 

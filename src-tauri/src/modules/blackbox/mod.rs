@@ -6,7 +6,7 @@ mod ring;
 use crate::core::eventlog;
 use crate::core::fmt::{num, temp};
 use crate::core::reg::{self, Hive};
-use crate::core::telemetry::Snapshot;
+use crate::core::telemetry::{BlackboxLive, Snapshot};
 use crate::core::win::{boot_time_ms, now_ms};
 use crate::core::{ApiError, Ctx, Res};
 use crate::i18n::{msg, Text};
@@ -64,6 +64,8 @@ struct Recorder {
     anomalies: Vec<Anomaly>,
     active: [bool; 5],
     error: Option<Text>,
+    /// The newest incident on the drive.
+    incident: Option<u64>,
 }
 
 static REC: Mutex<Option<Recorder>> = Mutex::new(None);
@@ -97,6 +99,16 @@ fn to_record(s: &Snapshot) -> Record {
 
 impl Recorder {
     fn push(&mut self, r: Record) {
+        // The clock of Windows was set back. For hours, what is here would still be in the future, on the drive too, and
+        // nothing else would be written.
+        if self.recent.back().is_some_and(|last| last.ts > r.ts) {
+            self.recent.clear();
+            self.pending.clear();
+            self.anomalies.clear();
+            self.active = Default::default();
+            self.flushed_ms = 0;
+            self.write(Ring::restart);
+        }
         while self.recent.front().is_some_and(|f| f.ts + WINDOW_MS < r.ts) {
             self.recent.pop_front();
         }
@@ -109,6 +121,15 @@ impl Recorder {
                 self.flush();
                 self.flushed_ms = r.ts;
             }
+        }
+    }
+
+    fn brief(&self, now: u64) -> BlackboxLive {
+        BlackboxLive {
+            recording: self.ring.is_some(),
+            error: self.error.clone(),
+            anomalies: self.anomalies.len(),
+            recent_incident: self.incident.filter(|t| now.saturating_sub(*t) < 86_400_000),
         }
     }
 
@@ -130,13 +151,15 @@ impl Recorder {
     }
 
     fn flush(&mut self) {
-        if let Some(ring) = self.ring.as_mut() {
-            if let Err(e) = ring.append(&self.pending) {
-                self.error = Some(msg::blackbox_stopped(e.to_string()));
-                self.ring = None;
-            }
+        let new = std::mem::take(&mut self.pending);
+        self.write(|ring| ring.append(&new));
+    }
+
+    fn write(&mut self, f: impl FnOnce(&mut Ring) -> std::io::Result<()>) {
+        if let Some(Err(e)) = self.ring.as_mut().map(f) {
+            self.error = Some(msg::blackbox_stopped(e.to_string()));
+            self.ring = None;
         }
-        self.pending.clear();
     }
 }
 
@@ -157,11 +180,15 @@ fn rebooted(h: &ring::Header, id: u32, boot_ms: u64) -> bool {
 
 pub fn start(ctx: &Arc<Ctx>) {
     preserve_crash(ctx);
-    *REC.lock() = Some(Recorder::default());
+    *REC.lock() = Some(Recorder { incident: last_incident(ctx), ..Default::default() });
     set_recording(ctx, ctx.config().blackbox_enabled);
-    ctx.hub.subscribe(|s| {
+    let hub = Arc::downgrade(&ctx.hub);
+    ctx.hub.subscribe(move |s| {
         if let Some(r) = REC.lock().as_mut() {
             r.push(to_record(s));
+            if let Some(hub) = hub.upgrade() {
+                *hub.blackbox.write() = r.brief(s.ts);
+            }
         }
     });
 }
@@ -196,6 +223,10 @@ fn incident_files(dir: &Path) -> Vec<(u64, PathBuf)> {
         .collect();
     v.sort();
     v
+}
+
+fn last_incident(ctx: &Ctx) -> Option<u64> {
+    incident_files(&ctx.paths.dir("blackbox")).last().map(|f| f.0)
 }
 
 fn set_recording(ctx: &Ctx, on: bool) {
@@ -243,7 +274,7 @@ pub struct Status {
 }
 
 pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
-    let files = incident_files(&ctx.paths.dir("blackbox"));
+    let incidents = incident_files(&ctx.paths.dir("blackbox")).len();
     let g = REC.lock();
     let r = g.as_ref().ok_or_else(|| ApiError::new(msg::blackbox_not_started()))?;
     Ok(Status {
@@ -254,8 +285,8 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
             _ => 0,
         },
         anomalies: r.anomalies.clone(),
-        incidents: files.len(),
-        recent_incident: files.last().map(|f| f.0).filter(|t| now_ms().saturating_sub(*t) < 86_400_000),
+        incidents,
+        recent_incident: r.brief(now_ms()).recent_incident,
     })
 }
 
@@ -374,6 +405,9 @@ pub fn incident(ctx: &Arc<Ctx>, a: IncidentArgs) -> Res<Incident> {
 
 pub fn delete_incident(ctx: &Arc<Ctx>, a: IncidentArgs) -> Res<()> {
     std::fs::remove_file(ctx.paths.dir("blackbox").join(format!("{}.bin", a.id)))?;
+    if let Some(r) = REC.lock().as_mut() {
+        r.incident = last_incident(ctx);
+    }
     Ok(())
 }
 
@@ -446,6 +480,32 @@ mod tests {
     }
 
     #[test]
+    fn each_reading_carries_the_state_of_the_recorder() {
+        let mut r = Recorder { incident: Some(5000), ..Default::default() };
+        r.push(rec(1000, &[(Field::CpuTemp, 98.0)]));
+        let now = r.brief(6000);
+        assert_eq!((now.recording, now.anomalies, now.recent_incident), (false, 1, Some(5000)));
+        assert_eq!(r.brief(5000 + 86_400_000).recent_incident, None, "a crash of the day before is no news");
+    }
+
+    /// Windows corrects the clock some time after signing in, for example when the PC also has Linux.
+    #[test]
+    fn a_clock_set_back_does_not_stop_the_recording() {
+        let path = crate::core::paths::temp_dir("bbox-clock").join(FILE);
+        let mut r = Recorder { ring: Some(Ring::create(&path, 1, 1, 0).unwrap()), ..Default::default() };
+        for i in 0..10 {
+            r.push(rec(10_800_000 + i * 1000, &[(Field::CpuTemp, 99.0)]));
+        }
+        for i in 1..=10 {
+            r.push(rec(i * 1000, &[(Field::CpuTemp, 60.0)]));
+        }
+        assert_eq!((r.recent.len(), r.anomalies.len()), (10, 0), "one chart can't hold two clocks");
+        let saved: Vec<u64> = ring::load(&path).unwrap().1.iter().map(|r| r.ts).collect();
+        assert_eq!(saved.first(), Some(&1000), "what came before would look like the end of the session");
+        assert!(saved.last().is_some_and(|ts| *ts >= 10_000 - FLUSH_MS), "{saved:?}");
+    }
+
+    #[test]
     fn keeps_only_fifteen_minutes() {
         let mut r = Recorder::default();
         for i in 0..2000u64 {
@@ -498,10 +558,12 @@ mod tests {
         preserve_crash(&ctx);
         let l = incidents(&ctx, ()).unwrap();
         assert_eq!(l.len(), 1);
+        assert_eq!(last_incident(&ctx), Some(l[0].id));
         let i = incident(&ctx, IncidentArgs { id: l[0].id }).unwrap();
         assert_eq!(i.ts, 5000);
         assert_eq!(i.series.cpu_temp, vec![Some(60.0)]);
         delete_incident(&ctx, IncidentArgs { id: l[0].id }).unwrap();
         assert_eq!(incidents(&ctx, ()).unwrap().len(), 0);
+        assert_eq!(last_incident(&ctx), None);
     }
 }

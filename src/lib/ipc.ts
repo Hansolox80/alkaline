@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { answersStore, type Lang } from '@/i18n'
 import type { ApiError, Command, Commands, LabBoot } from '@/types/ipc'
+import { kept } from './patch'
 import { useStore } from './store'
 import type { Units } from './units'
+import { useVisible } from './window'
 
 declare global {
   interface Window {
@@ -12,8 +14,12 @@ declare global {
      */
     __ALKALINE__?: { theme: 'dark' | 'light'; tab: string; elevated: boolean; lang: Lang; units: Units; setup?: number; declined?: boolean; lab?: LabBoot }
     __TAURI_INTERNALS__?: unknown
+    chrome?: { webview?: EventTarget }
   }
 }
+
+/** Where the messages that the backend sends on its own arrive. An ordinary browser doesn't have it. */
+export const host = window.chrome?.webview
 
 export class IpcError extends Error {
   readonly code: ApiError['code']
@@ -77,17 +83,6 @@ export async function liveFrame(source: 'bench' | 'overlay'): Promise<ImageData 
   return new ImageData(new Uint8ClampedArray(raw, 8), w!, h!)
 }
 
-/** True while the window is visible. Minimized, everything that polls the backend pauses. */
-export function useVisible(): boolean {
-  const [v, set] = useState(() => !document.hidden)
-  useEffect(() => {
-    const f = () => set(!document.hidden)
-    document.addEventListener('visibilitychange', f)
-    return () => document.removeEventListener('visibilitychange', f)
-  }, [])
-  return v
-}
-
 export interface Query<T> {
   data: T | undefined
   error: IpcError | undefined
@@ -118,7 +113,12 @@ export function useApi<K extends Command>(
     try {
       const call = api as (c: K, a: unknown) => Promise<Commands[K]['res']>
       const data = await call(cmd, JSON.parse(key))
-      if (id === run.current) setState({ data, loading: false })
+      if (id !== run.current) return
+      // The same answer again draws nothing.
+      setState((s) => {
+        const next = kept(s.data, data)
+        return s.data === next && !s.error && !s.loading ? s : { data: next, loading: false }
+      })
     } catch (e) {
       // Keeps the last good data on the screen next to the error.
       if (id === run.current) setState((s) => ({ ...s, error: toError(e), loading: false }))

@@ -234,6 +234,7 @@ super::messages! {
     gguf_version(v) = "This GGUF file uses version {v} of the format. alkaline reads versions 2 and 3.";
     gguf_big_endian() = "This model was made for processors that read data in the opposite order. It doesn't run on Windows.";
     gguf_header() = "The beginning of the file is damaged or incomplete. Download the model again.";
+    gguf_in_cloud() = "This file is only in the cloud, and reading it would download all of it. To use it, choose “Always keep on this device” in its menu in File Explorer.";
 
     local_closed(port) = "No program answers on port {port} of this PC.";
     local_silent() = "The program stopped answering.";
@@ -1469,6 +1470,7 @@ super::messages! {
     sidecar_refused(e) = "The sensor component refused an order: {e}";
 
     smart_not_opened() = "couldn't open the drive";
+    smart_asleep() = "the drive is asleep, and a reading would wake it up";
     smart_no_nvme() = "the NVMe driver didn't answer the health log request";
     smart_source_windows() = "Windows (summary)";
     smart_source_nvme() = "NVMe (health log)";

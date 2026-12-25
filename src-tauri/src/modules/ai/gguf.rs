@@ -4,7 +4,7 @@
 //! These files come from the internet: every size written in them is compared with the size of the file before it is used.
 
 use crate::core::llm::Model;
-use crate::core::ApiError;
+use crate::core::{win, ApiError};
 use crate::i18n::msg;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -28,6 +28,8 @@ pub enum Bad {
     BigEndian,
     /// The file ends in the middle of the header, or the header doesn't make sense.
     Header,
+    /// Only in the cloud. Not even the beginning is read, because Windows would download the whole file.
+    Cloud,
     Io(String),
 }
 
@@ -48,6 +50,7 @@ impl From<Bad> for ApiError {
             Bad::Version(v) => msg::gguf_version(v),
             Bad::BigEndian => msg::gguf_big_endian(),
             Bad::Header => msg::gguf_header(),
+            Bad::Cloud => msg::gguf_in_cloud(),
             Bad::Io(e) => return ApiError::new(crate::i18n::Text::plain(e)),
         })
     }
@@ -299,6 +302,9 @@ pub struct Gguf {
 
 impl Gguf {
     pub fn open(path: &Path) -> Result<Self, Bad> {
+        if win::only_in_cloud(path) {
+            return Err(Bad::Cloud);
+        }
         let f = File::open(path).map_err(|e| Bad::Io(e.to_string()))?;
         let size = f.metadata()?.len();
         let mut i = Input { r: BufReader::with_capacity(256 << 10, f), at: 0, size };

@@ -297,6 +297,8 @@ export const aiEn = {
   'ai.models.noMatch': 'No model with this filter',
   'ai.models.params': 'Parameters',
   'ai.models.broken': 'Damaged',
+  'ai.models.cloud': 'In the cloud',
+  'ai.models.cloudTip': "This file isn't on the PC, and reading it would download all of it. To use it, choose “Always keep on this device” in its menu in File Explorer.",
   'ai.models.missing': '{n} {n|part|parts} missing',
   'ai.models.missingTip': 'The model only opens with all of its parts in the same folder',
   'ai.models.places': 'Searched on its own: Ollama, LM Studio, Hugging Face, Jan, GPT4All, llama.cpp, ComfyUI, Stable Diffusion WebUI and Downloads.',

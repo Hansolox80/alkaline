@@ -277,6 +277,9 @@ export interface AiFile {
   source: AiSource
   format: 'gguf' | 'safetensors' | 'onnx'
   bytes: number
+  /** Space that it takes on the drive: less if Windows compresses it, and nothing if it's only in the cloud. */
+  disk: number
+  cloud: boolean
   modified: number
   head: {
     arch: string
