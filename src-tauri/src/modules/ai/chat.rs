@@ -62,7 +62,7 @@ pub struct Reply {
 }
 
 /// The instructions of the person go first.
-fn with_system(s: &Sampling, mut messages: Vec<Message>) -> Vec<Message> {
+pub fn with_system(s: &Sampling, mut messages: Vec<Message>) -> Vec<Message> {
     let has = messages.first().is_some_and(|m| m.role == Who::System);
     if !has && !s.system.trim().is_empty() {
         messages.insert(0, Message { role: Who::System, content: s.system.trim().into() });

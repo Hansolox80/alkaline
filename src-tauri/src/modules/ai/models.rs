@@ -756,6 +756,11 @@ pub fn find(path: &Path) -> Option<Item> {
     JOB.update(|s| s.items.iter().find(|i| i.path == path).cloned())
 }
 
+/// The largest file of the last scan, for the test of the drive.
+pub fn largest() -> Option<PathBuf> {
+    JOB.update(|s| s.items.iter().max_by_key(|i| i.bytes).map(|i| i.path.clone())).filter(|p| p.is_file())
+}
+
 pub fn leftover(path: &Path) -> Option<Leftover> {
     JOB.update(|s| s.leftovers.iter().find(|l| l.path == path).cloned())
 }

@@ -127,7 +127,7 @@ fn now(s: &Snapshot) -> Vec<String> {
     l.iter().map(Text::to_string).collect()
 }
 
-fn limit_name(l: Limit) -> Key {
+pub fn limit_name(l: Limit) -> Key {
     match l {
         Limit::Thermal => Key::ai_limit_thermal,
         Limit::Power => Key::ai_limit_power,

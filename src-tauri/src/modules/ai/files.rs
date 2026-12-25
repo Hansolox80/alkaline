@@ -5,7 +5,7 @@
 
 use super::gguf::{self, Integrity};
 use super::models::{self, Format, Item, Source};
-use super::{ports, settings};
+use super::{ports, server, settings};
 use crate::core::direct::{open_raw, read_at, Buf, PAGE};
 use crate::core::signature::Sha256;
 use crate::core::worker::{Status, Worker};
@@ -257,6 +257,9 @@ fn plan(item: &Item, to: Option<&Path>) -> Res<Vec<(PathBuf, PathBuf)>> {
         Source::Huggingface => return Err(ApiError::invalid(msg::ai_move_managed("Hugging Face", "HF_HOME"))),
         _ => {}
     }
+    if item.files.iter().any(|f| server::uses(f)) {
+        return Err(ApiError::invalid(msg::ai_in_use()));
+    }
     if !item.links.is_empty() {
         return Err(ApiError::invalid(msg::ai_move_linked()));
     }
@@ -435,6 +438,10 @@ pub fn delete(_: &Arc<Ctx>, a: Delete) -> Res<Deleted> {
                 continue;
             }
         };
+        if files.iter().any(|f| server::uses(f)) {
+            out.failed.push(Failure { path, error: msg::ai_in_use() });
+            continue;
+        }
         let r = if tags.is_empty() { remove(&files, a.forever) } else { ollama_remove(&tags) };
         match r {
             Ok(End::Gone) => {

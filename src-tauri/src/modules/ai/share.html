@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#1f2327">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="alkaline">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<title>alkaline</title>
+<style>
+/* STYLE */
+body { display: flex; flex-direction: column; height: 100dvh; }
+main { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 16px max(14px, env(safe-area-inset-right)) 16px max(14px, env(safe-area-inset-left)); }
+#list { display: flex; flex-direction: column; gap: 14px; max-width: 760px; margin: 0 auto; }
+#model { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+#start { max-width: 420px; margin: 14vh auto 0; text-align: center; }
+#start b { display: block; font-size: 18px; font-weight: 600; margin-bottom: 6px; }
+#note { max-width: 760px; margin: 0 auto 14px; padding: 12px 16px; }
+.mine { align-self: flex-end; max-width: 86%; padding: 9px 14px; border-radius: 12px; background: var(--pill); white-space: pre-wrap; overflow-wrap: anywhere; }
+.answer { padding: 12px 16px; overflow-wrap: anywhere; user-select: text; }
+.answer p, .answer li { white-space: pre-wrap; } .answer > * + * { margin-top: 9px; }
+.answer h3 { font-size: 15px; font-weight: 600; } .answer ul, .answer ol { padding-left: 20px; }
+.answer pre { padding: 10px 12px; border-radius: 9px; background: var(--track); overflow-x: auto; font-size: 13px; }
+.answer code { font-family: ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace; font-size: .92em; }
+.answer p code, .answer li code { padding: 1px 5px; border-radius: 5px; background: var(--track); }
+.numbers { font-size: 12.5px; margin-top: 6px; padding: 0 4px; }
+footer {
+  border-top: 1px solid var(--line); background: var(--chrome);
+  padding: 10px max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+form { display: flex; align-items: flex-end; gap: 8px; max-width: 760px; margin: 0 auto; }
+textarea {
+  flex: 1; min-width: 0; min-height: 42px; max-height: 32dvh; resize: none; padding: 9px 13px; border: 1px solid var(--line-strong); border-radius: 12px;
+  background: var(--canvas); color: inherit; font: inherit; font-size: 16px; line-height: 1.4; outline-offset: 0;
+}
+textarea::placeholder { color: var(--mute); }
+#go { width: 42px; height: 42px; background: var(--ink); color: var(--canvas); border-radius: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="4.5"/><path d="M12 6.9 17.1 12 12 17.1 6.9 12Z"/><path d="m4 4 5.4 5.4M20 4l-5.4 5.4M4 20l5.4-5.4M20 20l-5.4-5.4"/></svg>
+  <b>alkaline</b>
+  <span class="badge" data-t="chat_badge"></span>
+  <div class="grow mute" id="model"></div>
+  <span class="dot" id="dot"></span>
+  <button id="theme" data-label="chat_theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg></button>
+  <button id="new" data-label="chat_new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6"/><path d="M17.6 3.4a1.9 1.9 0 0 1 2.9 2.7L13 14l-4 1 1-4Z"/></svg></button>
+</header>
+<main id="scroll">
+  <p id="note" class="card mute" role="alert" hidden></p>
+  <div id="start"><b data-t="chat_start"></b><p class="mute" data-t="chat_about"></p></div>
+  <div id="list" aria-live="polite"></div>
+</main>
+<footer>
+  <form id="form">
+    <textarea id="text" rows="1" data-label="chat_write" enterkeyhint="send"></textarea>
+    <button id="go" type="submit" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path id="sign" d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+  </form>
+</footer>
+<script>
+'use strict'
+const $ = (id) => document.getElementById(id)
+const code = location.hash.slice(1)
+let words = WORDS
+const t = (key, args = {}) => words.t[key].replace(/\{(\w+)\}/g, (_, a) => args[a])
+const num = (v, d) => v.toLocaleString(words.lang, { minimumFractionDigits: d, maximumFractionDigits: d })
+/** The whole conversation. It exists only in this page. */
+let talk = []
+/** Ends the answer in progress. */
+let busy = null
+let ready = false
+
+function el(tag, name, text) {
+  const e = document.createElement(tag)
+  if (name) e.className = name
+  if (text) e.textContent = text
+  return e
+}
+
+/** Bold and code inside a line. Everything becomes text, never a page of its own. */
+function line(to, text) {
+  for (const part of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)) {
+    if (/^`.+`$/.test(part)) to.append(el('code', '', part.slice(1, -1)))
+    else if (/^\*\*.+\*\*$/.test(part)) to.append(el('b', '', part.slice(2, -2)))
+    else if (part) to.append(part)
+  }
+  return to
+}
+
+/** The few marks that the models use: code, titles, lists and paragraphs. */
+function write(to, text) {
+  to.replaceChildren()
+  text.split(/^```.*$/m).forEach((block, i) => {
+    if (i % 2) return void (block.trim() && to.append(el('pre', '', block.replace(/^\n|\n$/g, ''))))
+    let list = null
+    for (const part of block.split(/\n{2,}|\n(?=\s*(?:[-*•]|\d+[.)]|#{1,6})\s)|(?<=^#{1,6}\s.*)\n/m)) {
+      const text = part.trim()
+      if (!text) continue
+      const item = /^(?:([-*•])|\d+[.)])\s+(.*)$/s.exec(text)
+      const title = /^#{1,6}\s+(.*)$/s.exec(text)
+      if (item) {
+        const kind = item[1] ? 'UL' : 'OL'
+        if (!list || list.tagName !== kind) to.append((list = el(kind)))
+        list.append(line(el('li'), item[2]))
+      } else {
+        list = null
+        to.append(line(el(title ? 'h3' : 'p'), title ? title[1] : text))
+      }
+    }
+  })
+}
+
+const low = () => $('scroll').scrollHeight - $('scroll').scrollTop - $('scroll').clientHeight < 80
+const down = () => { $('scroll').scrollTop = $('scroll').scrollHeight }
+
+function note(key, text) {
+  $('note').hidden = !key && !text
+  $('note').textContent = key ? t(key) : text || ''
+}
+
+function paint() {
+  $('dot').className = 'dot ' + (ready ? 'on' : 'bad')
+  $('start').hidden = talk.length > 0
+  $('go').disabled = !busy && (!ready || !$('text').value.trim())
+  $('go').setAttribute('aria-label', t(busy ? 'chat_stop' : 'chat_send'))
+  $('sign').setAttribute('d', busy ? 'M8 8h8v8H8Z' : 'M12 19V5m-6 6 6-6 6 6')
+}
+
+const ask = (path, more = {}) => fetch(path, { ...more, headers: { Authorization: 'Bearer ' + code } })
+
+/** Is the model on? Asks again while the answer is no. */
+async function check() {
+  clearTimeout(check.timer)
+  if (!code) return note('chat_no_code')
+  let again = 5000
+  try {
+    const r = await ask('/state')
+    if (r.status === 401 || r.status === 403) {
+      ready = false
+      note('chat_expired')
+      return paint()
+    }
+    const s = await r.json()
+    ready = s.ready
+    $('model').textContent = s.model || ''
+    note(ready ? '' : 'chat_off')
+    if (ready) again = 30000
+  } catch {
+    ready = false
+    note('chat_lost')
+  }
+  paint()
+  if (!document.hidden) check.timer = setTimeout(check, again)
+}
+
+async function send(text) {
+  talk.push({ role: 'user', content: text })
+  $('list').append(el('div', 'mine', text))
+  const box = el('div', 'answer card')
+  const numbers = el('div', 'numbers mute')
+  const status = line(el('p', 'mute'), t('chat_reading'))
+  box.append(status)
+  const all = el('div')
+  all.append(box, numbers)
+  $('list').append(all)
+  busy = new AbortController()
+  paint()
+  down()
+  let out = ''
+  let drawn = 0
+  const draw = () => {
+    drawn = 0
+    const follow = low()
+    write(box, out)
+    if (follow) down()
+  }
+  const take = (d) => {
+    if (d.text) {
+      out += d.text
+      // Once per frame, however fast the words arrive.
+      drawn ||= requestAnimationFrame(draw)
+    } else if (d.thinking && !out) status.textContent = t('chat_thinking')
+    else if (d.reading && !out) status.textContent = t('chat_reading') + ' ' + num((d.reading[0] / d.reading[1]) * 100, 0) + '%'
+    else if (d.error) note('', d.error)
+    else if (d.stats) {
+      const s = d.stats
+      if (s.speed && s.first !== null && s.tokens) numbers.textContent = t('chat_numbers', { speed: num(s.speed, 1), first: num(s.first / 1000, 1), tokens: num(s.tokens, 0) })
+      if (s.end === 'length') numbers.textContent += ' · ' + t('chat_long')
+    }
+  }
+  try {
+    const r = await ask('/chat', { method: 'POST', body: JSON.stringify(talk), signal: busy.signal })
+    if (!r.ok) throw r
+    const reader = r.body.getReader()
+    const decoder = new TextDecoder()
+    let rest = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      rest += decoder.decode(value, { stream: !done })
+      const lines = rest.split('\n')
+      rest = lines.pop()
+      for (const l of lines) if (l) take(JSON.parse(l))
+      if (done) break
+    }
+  } catch (e) {
+    if (e.name !== 'AbortError') check()
+  }
+  cancelAnimationFrame(drawn)
+  if (out) {
+    draw()
+    talk.push({ role: 'assistant', content: out })
+  } else {
+    // Without an answer, the question goes back to be sent again.
+    all.remove()
+    $('list').lastChild.remove()
+    talk.pop()
+    if (!$('text').value) $('text').value = text
+  }
+  busy = null
+  size()
+  paint()
+}
+
+function size() {
+  const x = $('text')
+  x.style.height = 'auto'
+  x.style.height = x.scrollHeight + 2 + 'px'
+}
+
+$('form').addEventListener('submit', (e) => {
+  e.preventDefault()
+  if (busy) return busy.abort()
+  const text = $('text').value.trim()
+  if (!text || !ready) return
+  $('text').value = ''
+  size()
+  send(text)
+})
+$('text').addEventListener('input', () => { size(); paint() })
+$('text').addEventListener('keydown', (e) => {
+  // With a real keyboard, Shift+Enter breaks the line. On the phone, the key of the keyboard sends.
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy) $('form').requestSubmit() }
+})
+$('new').addEventListener('click', () => {
+  if (busy) busy.abort()
+  talk = []
+  $('list').replaceChildren()
+  paint()
+  $('text').focus()
+})
+
+const store = { get: () => { try { return localStorage.theme } catch { return null } }, set: (v) => { try { localStorage.theme = v } catch { /* private window */ } } }
+function theme(v) {
+  document.documentElement.dataset.theme = v
+  document.querySelector('meta[name=theme-color]').content = v === 'light' ? '#eceef1' : '#1f2327'
+}
+theme(store.get() === 'light' ? 'light' : 'dark')
+$('theme').addEventListener('click', () => {
+  const v = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'
+  theme(v)
+  store.set(v)
+})
+
+document.documentElement.lang = words.lang
+for (const e of document.querySelectorAll('[data-t]')) e.textContent = t(e.dataset.t)
+for (const e of document.querySelectorAll('[data-label]')) e.setAttribute('aria-label', t(e.dataset.label))
+$('text').placeholder = t('chat_write')
+document.addEventListener('visibilitychange', () => document.hidden || check())
+paint()
+check()
+</script>
+</body>
+</html>

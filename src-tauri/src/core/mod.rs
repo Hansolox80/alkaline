@@ -58,6 +58,7 @@ pub mod sys;
 pub mod telemetry;
 pub mod unzip;
 pub mod value;
+pub mod web;
 pub mod win;
 pub mod wipe;
 pub mod wmi;

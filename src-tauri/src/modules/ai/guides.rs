@@ -1,0 +1,682 @@
+//! Guides that look at this PC before answering: which model to choose, and what to check when something goes wrong.
+
+use super::catalog::{self, Card, Entry, Task, MODELS};
+use super::engine::Launch;
+use super::gguf::{Info, Integrity};
+use super::hardware::{self, Drive, Hardware};
+use super::server::{self, Phase};
+use super::settings::{self, Options, Sampling};
+use super::{accel, calc, diagnose, files};
+use crate::core::llm::{self, Cache, Fit, Plan, Room, Setup};
+use crate::core::providers::Limit;
+use crate::core::runtime::{self, Backend};
+use crate::core::{fmt, ip, Ctx, Res};
+use crate::i18n::{msg, Key, Text};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+// ---------------------------------------------------------------- which model to choose
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Priority {
+    Speed,
+    Balance,
+    Quality,
+}
+
+impl Priority {
+    /// Tokens per second that make sense for each choice. People read about 5 per second.
+    fn enough(self) -> f64 {
+        match self {
+            Self::Speed => 40.0,
+            Self::Balance => 15.0,
+            Self::Quality => 6.0,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Wish {
+    pub task: Task,
+    pub priority: Priority,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestion {
+    pub model: Card,
+    pub quant: String,
+    pub bytes: f64,
+    pub plan: Plan,
+    /// Commands that download the model and open it.
+    pub ollama: String,
+    pub llama: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Picked {
+    pub list: Vec<Suggestion>,
+    /// None reaches the speed of the choice on this PC: these are the fastest ones.
+    pub slow: bool,
+    /// The speed that the choice asks for, in tokens per second.
+    pub enough: f64,
+    /// Nothing for this task fits on this PC: memory that the smallest one needs.
+    pub needs: Option<u64>,
+}
+
+fn middle(p: &Plan) -> f64 {
+    p.tokens.map_or(0.0, |(low, high)| (low + high) / 2.0)
+}
+
+/// Part of the RAM that a model can take without asking the person to close everything.
+const COMFORT: f64 = 0.6;
+/// What the specialty of a model is worth in the order of the catalog.
+const SPECIALTY: u8 = 6;
+
+/// The best three for a task: the most capable ones that reach the speed of the choice.
+fn choose(w: &Wish, gpu: Option<Room>, ram: Room) -> (Vec<(&'static Entry, calc::Cell)>, bool) {
+    let senses = matches!(w.task, Task::Vision | Task::Audio);
+    let mut fast: Vec<(&'static Entry, calc::Cell)> = vec![];
+    let mut rest = vec![];
+    for e in MODELS.iter().filter(|e| e.is(w.task)) {
+        let cells: Vec<_> = e.cells(senses, gpu, ram).into_iter().filter(|c| c.plan.fit != Fit::No).collect();
+        let light = |p: &Plan| w.priority == Priority::Quality || p.ram as f64 <= ram.bytes * COMFORT;
+        let good = cells.iter().filter(|c| middle(&c.plan) >= w.priority.enough() && light(&c.plan));
+        // The smaller file is faster, the larger one more faithful.
+        let good =
+            if w.priority == Priority::Quality { good.last() } else { good.min_by(|a, b| a.bytes.total_cmp(&b.bytes)) };
+        match (good, cells.first()) {
+            (Some(c), _) => fast.push((e, c.clone())),
+            (None, Some(c)) => rest.push((e, c.clone())),
+            _ => {}
+        }
+    }
+    let slow = fast.is_empty();
+    if slow {
+        rest.sort_by(|a, b| middle(&b.1.plan).total_cmp(&middle(&a.1.plan)));
+        fast = rest;
+    } else {
+        let place = |e: &Entry| e.rank + if e.tasks[0] == w.task { SPECIALTY } else { 0 };
+        fast.sort_by_key(|x| std::cmp::Reverse(place(x.0)));
+    }
+    fast.truncate(3);
+    (fast, slow)
+}
+
+/// Downloads the file from the page of the model and opens it with the numbers of this PC.
+fn command(e: &Entry, quant: &str, p: &Plan, threads: u32) -> String {
+    let moe = if p.cpu_moe > 0 { format!(" -ncmoe {}", p.cpu_moe) } else { String::new() };
+    let context = Setup::default().context;
+    format!("llama-server -hf {}:{quant} -c {context} -ngl {}{moe} -t {threads} -fa on", e.repo, p.on_gpu)
+}
+
+pub fn pick(ctx: &Arc<Ctx>, w: Wish) -> Res<Picked> {
+    let h = hardware::read(ctx);
+    let (list, slow) = choose(&w, h.room, h.ram_room());
+    let of = |(e, c): (&'static Entry, calc::Cell)| Suggestion {
+        model: catalog::card(e, h.room, h.ram_room()),
+        ollama: format!("ollama run hf.co/{}:{}", e.repo, c.quant),
+        llama: command(e, &c.quant, &c.plan, h.cpu.best),
+        quant: c.quant,
+        bytes: c.bytes,
+        plan: c.plan,
+    };
+    let needs = list.is_empty().then(|| smallest(w.task)).flatten();
+    Ok(Picked { list: list.into_iter().map(of).collect(), slow, enough: w.priority.enough(), needs })
+}
+
+/// Memory of the smallest model that does a task.
+fn smallest(task: Task) -> Option<u64> {
+    let need =
+        |e: &Entry| e.files.first().map(|(_, b)| e.model.need(*b as f64 + e.extra as f64, &Setup::default()).total);
+    MODELS.iter().filter(|e| e.is(task)).filter_map(need).min()
+}
+
+// ---------------------------------------------------------------- when something goes wrong
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Problem {
+    /// Out of memory.
+    Memory,
+    /// Two or three words per second.
+    Slow,
+    /// Answers without sense or full of marks.
+    Garbled,
+    /// The model never finishes loading.
+    Stuck,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Which {
+    pub problem: Problem,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    Ok,
+    Bad,
+    /// It can't be known now, and the text says why.
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Step {
+    pub state: State,
+    pub title: Key,
+    pub text: Text,
+    /// The screen where it's solved.
+    pub tab: Option<&'static str>,
+}
+
+/// What was read from the PC, from the server and from the file.
+struct Facts {
+    h: Hardware,
+    phase: Phase,
+    error: Option<Text>,
+    launch: Option<Launch>,
+    live: server::Live,
+    spill: Option<f64>,
+    options: Options,
+    sampling: Sampling,
+    model: Option<Loaded>,
+    /// Builds of llama.cpp that are ready to use, and the best one for this PC.
+    builds: Vec<(Backend, String)>,
+    best: Backend,
+    port_busy: bool,
+    on_battery: Option<bool>,
+    /// Why the card is slowing down at this moment.
+    limits: Vec<Limit>,
+}
+
+struct Loaded {
+    name: String,
+    info: Arc<Info>,
+    integrity: Integrity,
+    drive: Option<Drive>,
+}
+
+fn facts(ctx: &Arc<Ctx>) -> Facts {
+    let s = settings::read(ctx);
+    let now = server::status(ctx, ()).ok();
+    let launch = now.as_ref().and_then(|n| n.launch.clone());
+    // The model in use counts more than the one chosen for next time.
+    let path = launch.as_ref().map(|l| l.model.clone()).or(s.server.model.clone());
+    let model = path.and_then(|p| {
+        let info = calc::file_info(&p).ok()?;
+        let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let parts = files::inspect(ctx, files::OnePath { path: p.clone() }).map(|i| i.parts).unwrap_or_default();
+        let bad = parts.iter().map(|x| x.integrity).find(|i| !matches!(i, Integrity::Ok | Integrity::Unknown));
+        Some(Loaded { name, info, integrity: bad.unwrap_or(Integrity::Ok), drive: hardware::drive_of(ctx, &p) })
+    });
+    let snap = ctx.hub.latest();
+    let phase = now.as_ref().map_or(Phase::Off, |n| n.phase);
+    Facts {
+        h: hardware::read(ctx),
+        error: now.as_ref().and_then(|n| n.error.clone()),
+        launch,
+        live: now.as_ref().map(|n| n.live.clone()).unwrap_or_default(),
+        spill: now.and_then(|n| n.spill),
+        model,
+        builds: runtime::builds(&ctx.paths).into_iter().map(|b| (b.backend, b.tag)).collect(),
+        best: accel::build(),
+        port_busy: matches!(phase, Phase::Off | Phase::Failed) && ip::is_listening(s.server.port),
+        on_battery: snap.on_ac.map(|ac| !ac),
+        limits: snap.gpu().filter(|g| !g.integrated).map(|g| g.limits.clone()).unwrap_or_default(),
+        options: s.server,
+        sampling: s.sampling,
+        phase,
+    }
+}
+
+pub fn trouble(ctx: &Arc<Ctx>, w: Which) -> Res<Vec<Step>> {
+    let f = facts(ctx);
+    Ok(match w.problem {
+        Problem::Memory => memory(&f),
+        Problem::Slow => slow(&f),
+        Problem::Garbled => garbled(&f),
+        Problem::Stuck => stuck(&f),
+    })
+}
+
+fn ok(title: Key, text: Text) -> Step {
+    Step { state: State::Ok, title, text, tab: None }
+}
+
+fn bad(title: Key, text: Text, tab: &'static str) -> Step {
+    Step { state: State::Bad, title, text, tab: Some(tab) }
+}
+
+fn unknown(title: Key, text: Text, tab: Option<&'static str>) -> Step {
+    Step { state: State::Unknown, title, text, tab }
+}
+
+fn size(v: f64) -> fmt::Size {
+    fmt::size(v.max(0.0) as u64)
+}
+
+impl Facts {
+    fn is_on(&self) -> bool {
+        self.phase == Phase::Ready
+    }
+
+    /// The card that holds the models, if there is one.
+    fn card(&self) -> Option<&hardware::Gpu> {
+        self.h.gpus.iter().filter(|g| g.holds_models()).max_by(|a, b| a.total.total_cmp(&b.total))
+    }
+
+    fn setup(&self) -> Setup {
+        let o = &self.options;
+        let cache = if o.flash { o.cache } else { Cache::F16 };
+        Setup { context: o.context, cache, flash: o.flash, ..Default::default() }
+    }
+
+    fn no_model(&self, title: Key) -> Step {
+        unknown(title, msg::ai_fix_choose_model(), Some("ai.engines"))
+    }
+}
+
+fn memory(f: &Facts) -> Vec<Step> {
+    let mut steps = vec![];
+    if let Some(g) = f.card() {
+        let title = Key::ai_fix_apps_title;
+        steps.push(match g.free.filter(|_| !g.asleep) {
+            // The model that is open now also takes memory, and it isn't a problem.
+            Some(free) => {
+                let used = (g.total - free - f.live.vram.unwrap_or(0.0)).max(0.0);
+                let (used_text, total) = (size(used), size(g.total));
+                if used > g.total * 0.15 {
+                    bad(title, msg::ai_fix_apps_bad(used_text, total), "ai.engines")
+                } else {
+                    ok(title, msg::ai_fix_apps_ok(used_text, total))
+                }
+            }
+            None => unknown(title, msg::ai_fix_apps_unknown(), None),
+        });
+    }
+    let title = Key::ai_fix_size_title;
+    let s = f.setup();
+    let Some(m) = &f.model else {
+        steps.push(f.no_model(title));
+        return steps;
+    };
+    let (model, bytes) = (&m.info.model, m.info.bytes as f64);
+    if f.is_on() {
+        steps.push(ok(title, msg::ai_fix_size_open(&m.name)));
+    } else {
+        let need = model.need(bytes, &s).total as f64;
+        let plan = llm::plan(model, bytes, &s, f.h.room_now, f.h.ram_room_now());
+        let (need, card) = (size(need), size(f.h.room_now.map_or(0.0, |r| r.bytes)));
+        steps.push(match plan.fit {
+            Fit::Gpu => ok(title, msg::ai_fix_size_ok(&m.name, need, card)),
+            Fit::Split | Fit::Ram => ok(title, msg::ai_fix_size_split(&m.name, need, card)),
+            Fit::No => bad(title, msg::ai_fix_size_bad(&m.name, need, card), "ai.readiness"),
+        });
+        let title = Key::ai_fix_layers_title;
+        steps.push(match f.options.gpu_layers {
+            Some(n) if n > plan.on_gpu => bad(title, msg::ai_fix_layers_bad(n, plan.on_gpu), "ai.engines"),
+            Some(n) => ok(title, msg::ai_fix_layers_fixed(n)),
+            None => ok(title, msg::ai_fix_layers_auto()),
+        });
+    }
+    let cache = model.cache(&s);
+    let title = Key::ai_fix_context_title;
+    let eighth = model.cache(&Setup { cache: Cache::Q8, ..s });
+    steps.push(if cache < 1.5e9 {
+        ok(title, msg::ai_fix_context_ok(s.context, size(cache)))
+    } else if s.cache == Cache::F16 {
+        bad(title, msg::ai_fix_context_bad(s.context, size(cache), size(eighth)), "ai.engines")
+    } else {
+        bad(title, msg::ai_fix_context_long(s.context, size(cache)), "ai.engines")
+    });
+    let title = Key::ai_fix_flash_title;
+    steps.push(if f.options.flash {
+        ok(title, msg::ai_fix_flash_ok())
+    } else {
+        let more = model.work(&s) - model.work(&Setup { flash: true, ..s });
+        bad(title, msg::ai_fix_flash_bad(size(more)), "ai.engines")
+    });
+    steps
+}
+
+fn slow(f: &Facts) -> Vec<Step> {
+    let title = Key::ai_fix_card_title;
+    let mut steps = vec![];
+    let card = f.card();
+    match (&f.launch, card) {
+        (_, None) => steps.push(bad(title, msg::ai_fix_card_none(), "ai.guides")),
+        (Some(l), Some(_)) if f.is_on() => steps.push(if l.backend == Backend::Cpu {
+            bad(title, msg::ai_fix_card_cpu(f.best.label()), "tools.settings")
+        } else if l.gpu_layers == 0 {
+            bad(title, msg::ai_fix_card_idle(), "ai.engines")
+        } else if l.gpu_layers < l.layers || l.cpu_moe > 0 {
+            bad(title, msg::ai_fix_card_split(l.gpu_layers, l.layers), "ai.readiness")
+        } else {
+            ok(title, msg::ai_fix_card_ok())
+        }),
+        _ => steps.push(unknown(title, msg::ai_fix_server_off(), Some("ai.engines"))),
+    }
+    if card.is_some() {
+        let title = Key::ai_fix_spill_title;
+        steps.push(match f.spill {
+            _ if !f.is_on() => unknown(title, msg::ai_fix_server_off(), Some("ai.engines")),
+            Some(b) => bad(title, msg::ai_fix_spill_bad(size(b)), "ai.optimize"),
+            None => ok(title, msg::ai_fix_spill_ok()),
+        });
+    }
+    let fast = f.h.cpu.best;
+    let used = f.launch.as_ref().map(|l| l.threads).or(f.options.threads).unwrap_or(fast);
+    let title = Key::ai_fix_threads_title;
+    steps.push(if used > fast {
+        bad(title, msg::ai_fix_threads_bad(used, fast), "ai.optimize")
+    } else {
+        ok(title, msg::ai_fix_threads_ok(used, fast))
+    });
+    if let (true, Some(battery)) = (f.h.portable, f.on_battery) {
+        let title = Key::ai_fix_power_title;
+        let step = if battery {
+            Step { tab: None, ..bad(title, msg::ai_fix_power_bad(), "") }
+        } else {
+            ok(title, msg::ai_fix_power_ok())
+        };
+        steps.push(step);
+    }
+    if card.is_some() {
+        let title = Key::ai_fix_limits_title;
+        // Every card at full load stays at its power limit: only heat and the regulator are a problem.
+        let hot = f.limits.iter().find(|l| matches!(l, Limit::Thermal | Limit::Vrm | Limit::Reliability));
+        steps.push(match hot {
+            Some(l) => bad(title, msg::ai_fix_limits_bad(diagnose::limit_name(*l)), "hw.throttling"),
+            None => ok(title, msg::ai_fix_limits_ok()),
+        });
+    }
+    if let (Some(m), Some(l), Some(speed)) = (&f.model, &f.launch, f.live.speed) {
+        let s = Setup { context: l.context, cache: l.cache, flash: l.flash, ..Default::default() };
+        let plan = llm::plan(&m.info.model, m.info.bytes as f64, &s, f.h.room, f.h.ram_room());
+        if let Some((low, high)) = plan.tokens {
+            let title = Key::ai_fix_speed_title;
+            let (now, low_text, high_text) = (fmt::num(speed, 1), fmt::num(low, 0), fmt::num(high, 0));
+            steps.push(if speed < low * 0.6 {
+                bad(title, msg::ai_fix_speed_bad(now, low_text, high_text), "ai.bench")
+            } else {
+                ok(title, msg::ai_fix_speed_ok(now, low_text, high_text))
+            });
+        }
+    }
+    steps
+}
+
+fn garbled(f: &Facts) -> Vec<Step> {
+    let title = Key::ai_fix_template_title;
+    let mut steps = vec![];
+    if let Some(m) = &f.model {
+        steps.push(match m.info.chat_template {
+            Some(_) => ok(title, msg::ai_fix_template_ok()),
+            None => bad(title, msg::ai_fix_template_bad(), "ai.models"),
+        });
+        let title = Key::ai_fix_base_title;
+        steps.push(if is_base(&m.name) {
+            bad(title, msg::ai_fix_base_bad(), "ai.guides")
+        } else {
+            ok(title, msg::ai_fix_base_ok())
+        });
+        let title = Key::ai_fix_bits_title;
+        let bits = fmt::num(m.info.bits, 1);
+        steps.push(if m.info.bits < 3.0 {
+            bad(title, msg::ai_fix_bits_bad(bits), "ai.readiness")
+        } else {
+            ok(title, msg::ai_fix_bits_ok(bits))
+        });
+        steps.push(whole(m));
+    } else {
+        steps.push(f.no_model(title));
+    }
+    let s = &f.sampling;
+    let title = Key::ai_fix_sampling_title;
+    let wild = s.temperature > 1.2 || s.repeat_penalty > 1.25 || (s.min_p <= 0.0 && s.top_p >= 1.0 && s.top_k == 0);
+    let (temperature, penalty) = (fmt::num(s.temperature, 2), fmt::num(s.repeat_penalty, 2));
+    steps.push(if wild {
+        bad(title, msg::ai_fix_sampling_bad(temperature, penalty), "ai.playground")
+    } else {
+        ok(title, msg::ai_fix_sampling_ok(temperature, penalty))
+    });
+    if let Some(l) = f.launch.as_ref().filter(|l| f.is_on() && l.context > 0) {
+        let title = Key::ai_fix_full_title;
+        let part = f.live.used as f64 / l.context as f64 * 100.0;
+        steps.push(if part > 90.0 {
+            bad(title, msg::ai_fix_full_bad(fmt::num(part, 0)), "ai.engines")
+        } else {
+            ok(title, msg::ai_fix_full_ok(fmt::num(part, 0)))
+        });
+    }
+    steps
+}
+
+/// Base models only continue a text. The name is the only clue that the files give.
+fn is_base(name: &str) -> bool {
+    let words: Vec<String> = name.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(String::from).collect();
+    let has = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
+    has(&["base", "pretrained", "pt"]) && !has(&["instruct", "it", "chat"])
+}
+
+fn whole(m: &Loaded) -> Step {
+    let title = Key::ai_fix_file_title;
+    match m.integrity {
+        Integrity::Truncated { missing } => bad(title, msg::ai_fix_file_cut(size(missing as f64)), "ai.models"),
+        Integrity::Scrambled => bad(title, msg::ai_fix_file_bad(), "ai.models"),
+        _ => ok(title, msg::ai_fix_file_ok()),
+    }
+}
+
+fn stuck(f: &Facts) -> Vec<Step> {
+    let mut steps = vec![];
+    if let Some(e) = &f.error {
+        steps.push(bad(Key::ai_fix_error_title, e.clone(), "ai.engines"));
+    }
+    let title = Key::ai_fix_runtime_title;
+    steps.push(match f.builds.first() {
+        Some((b, tag)) => ok(title, msg::ai_fix_runtime_ok(b.label(), tag)),
+        None => bad(title, msg::ai_no_runtime(), "tools.settings"),
+    });
+    match &f.model {
+        Some(m) => {
+            steps.push(whole(m));
+            let title = Key::ai_fix_drive_title;
+            let speed = m.drive.as_ref().and_then(|d| d.speed).map(|s| s.value).filter(|v| *v > 0.0);
+            let letter = m.drive.as_ref().map_or("?", |d| d.letter.as_str());
+            let is_slow = m.drive.as_ref().is_some_and(|d| d.media == "hdd");
+            steps.push(match speed {
+                Some(v) => {
+                    let seconds = m.info.bytes as f64 / (v * 1e6);
+                    let text = |f: fn(&str, u64) -> Text| f(letter, seconds.ceil() as u64);
+                    if seconds > 60.0 {
+                        bad(title, text(|l, s| msg::ai_fix_drive_bad(l, s)), "ai.models")
+                    } else {
+                        ok(title, text(|l, s| msg::ai_fix_drive_ok(l, s)))
+                    }
+                }
+                None if is_slow => bad(title, msg::ai_fix_drive_hdd(letter), "ai.models"),
+                None => unknown(title, msg::ai_fix_drive_unknown(letter), Some("ai.readiness")),
+            });
+            if !f.is_on() {
+                let title = Key::ai_fix_ram_title;
+                let plan = llm::plan(&m.info.model, m.info.bytes as f64, &f.setup(), f.h.room_now, f.h.ram_room_now());
+                let (need, free) = (size(plan.ram as f64), size(f.h.ram.free));
+                steps.push(if plan.fit == Fit::No {
+                    bad(title, msg::ai_fix_ram_bad(need, free), "ai.readiness")
+                } else {
+                    ok(title, msg::ai_fix_ram_ok(need, free))
+                });
+            }
+        }
+        None => steps.push(f.no_model(Key::ai_fix_file_title)),
+    }
+    let title = Key::ai_fix_port_title;
+    let port = f.launch.as_ref().map_or(f.options.port, |l| l.port);
+    steps.push(if f.port_busy {
+        bad(title, msg::ai_fix_port_bad(port), "ai.engines")
+    } else {
+        ok(title, msg::ai_fix_port_ok(port))
+    });
+    steps
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::llm::GB;
+    use crate::core::paths::temp_dir;
+    use crate::modules::ai::engine::sample;
+    use crate::modules::ai::gguf;
+    use std::sync::LazyLock;
+
+    const RAM: Room = Room { bytes: 12.0 * GB, gbps: 41.0 };
+
+    fn names(task: Task, priority: Priority, vram: f64, ram: Room) -> (Vec<&'static str>, bool) {
+        let gpu = (vram > 0.0).then_some(Room { bytes: vram * GB, gbps: 336.0 });
+        let (list, slow) = choose(&Wish { task, priority }, gpu, ram);
+        assert!(!list.is_empty() && list.len() <= 3);
+        assert!(list.iter().all(|(e, c)| e.is(task) && c.plan.fit != Fit::No));
+        (list.iter().map(|x| x.0.id).collect(), slow)
+    }
+
+    #[test]
+    fn quality_gives_up_speed_and_speed_gives_up_quality() {
+        for task in [Task::Chat, Task::Code, Task::Reasoning, Task::Vision, Task::Translation] {
+            let best = |p| {
+                let gpu = Some(Room { bytes: 11.5 * GB, gbps: 500.0 });
+                let (list, slow) = choose(&Wish { task, priority: p }, gpu, Room { bytes: 28.0 * GB, gbps: 60.0 });
+                (list[0].0.rank, middle(&list[0].1.plan), slow)
+            };
+            let (speed, balance, quality) = (best(Priority::Speed), best(Priority::Balance), best(Priority::Quality));
+            assert!(quality.0 >= balance.0, "{task:?}: {quality:?} {balance:?}");
+            assert!(speed.2 || speed.1 >= 40.0, "{task:?}: {speed:?}");
+            assert!(balance.2 || balance.1 >= 15.0, "{task:?}: {balance:?}");
+        }
+    }
+
+    #[test]
+    fn always_has_an_answer_and_admits_when_it_is_slow() {
+        // Without a card and with slow RAM, nothing for code reaches 40 tokens per second.
+        let (list, slow) = names(Task::Code, Priority::Speed, 0.0, Room { gbps: 15.0, ..RAM });
+        assert!(slow, "{list:?}");
+        // A model for code doesn't fit in 1 GB, and the answer says how much it takes.
+        let tiny = Room { bytes: 1.0 * GB, gbps: 15.0 };
+        assert!(choose(&Wish { task: Task::Code, priority: Priority::Speed }, None, tiny).0.is_empty());
+        assert!(smallest(Task::Code).unwrap() > 1_000_000_000);
+        let (_, slow) = names(Task::Chat, Priority::Speed, 5.9, RAM);
+        assert!(!slow);
+    }
+
+    #[test]
+    fn the_command_downloads_the_right_file() {
+        let e = catalog::find("qwen3.5-4b").unwrap();
+        let p = llm::plan(&e.model, 2.8e9, &Setup::default(), Some(Room { bytes: 6.0 * GB, gbps: 336.0 }), RAM);
+        let c = command(e, "Q4_K_M", &p, 8);
+        assert!(c.starts_with(&format!("llama-server -hf {}:Q4_K_M -c 8192 -ngl {} ", e.repo, p.on_gpu)), "{c}");
+        assert!(c.ends_with("-t 8 -fa on"));
+    }
+
+    /// Read only once: the tests run at the same time.
+    static INFO: LazyLock<Info> = LazyLock::new(|| {
+        let file = temp_dir("ai-guides").join("model.gguf");
+        std::fs::write(&file, gguf::sample::small()).unwrap();
+        gguf::info(&gguf::open_all(&file).unwrap()).unwrap()
+    });
+
+    fn model() -> Loaded {
+        let mut info = INFO.clone();
+        (info.model, info.bytes, info.bits) = (llm::typical(8.0), 4_900_000_000, 4.9);
+        info.chat_template = Some(100);
+        Loaded { name: "Model-8B-Instruct-Q4_K_M".into(), info: Arc::new(info), integrity: Integrity::Ok, drive: None }
+    }
+
+    fn calm() -> Facts {
+        Facts {
+            h: hardware::sample::laptop(),
+            phase: Phase::Off,
+            error: None,
+            launch: None,
+            live: Default::default(),
+            spill: None,
+            options: Default::default(),
+            sampling: Default::default(),
+            model: Some(model()),
+            builds: vec![(Backend::Cuda13, "b13368".into())],
+            best: Backend::Cuda13,
+            port_busy: false,
+            on_battery: Some(false),
+            limits: vec![],
+        }
+    }
+
+    fn state(steps: &[Step], title: Key) -> State {
+        steps.iter().find(|s| s.title == title).unwrap_or_else(|| panic!("without {title}")).state
+    }
+
+    #[test]
+    fn finds_what_fills_the_memory() {
+        let mut f = calm();
+        assert_eq!(state(&memory(&f), Key::ai_fix_flash_title), State::Ok);
+        f.h.gpus[0].free = Some(3.0 * GB);
+        f.options = Options { context: 131_072, flash: false, gpu_layers: Some(99), ..Default::default() };
+        let s = memory(&f);
+        for title in
+            [Key::ai_fix_apps_title, Key::ai_fix_layers_title, Key::ai_fix_context_title, Key::ai_fix_flash_title]
+        {
+            assert_eq!(state(&s, title), State::Bad, "{title}");
+        }
+        f.model = None;
+        assert_eq!(state(&memory(&f), Key::ai_fix_size_title), State::Unknown);
+    }
+
+    #[test]
+    fn finds_what_slows_the_server_down() {
+        let mut f = calm();
+        // Nothing about the server can be said while it's off.
+        assert_eq!(state(&slow(&f), Key::ai_fix_card_title), State::Unknown);
+        let l = sample::launch();
+        f.phase = Phase::Ready;
+        f.launch = Some(Launch { gpu_layers: l.layers, threads: 8, ..l.clone() });
+        assert!(slow(&f).iter().all(|s| s.state == State::Ok), "{:?}", slow(&f));
+        f.launch = Some(Launch { backend: Backend::Cpu, gpu_layers: 0, threads: 16, ..l });
+        (f.spill, f.on_battery, f.limits) = (Some(2.0 * GB), Some(true), vec![Limit::Power, Limit::Thermal]);
+        let s = slow(&f);
+        assert!(s.iter().all(|s| s.state == State::Bad), "{s:?}");
+        // The power limit alone is normal at full load.
+        f.limits = vec![Limit::Power];
+        assert_eq!(state(&slow(&f), Key::ai_fix_limits_title), State::Ok);
+        f.h.gpus.clear();
+        assert_eq!(state(&slow(&f), Key::ai_fix_card_title), State::Bad);
+    }
+
+    #[test]
+    fn finds_why_the_answers_make_no_sense() {
+        let mut f = calm();
+        assert!(garbled(&f).iter().all(|s| s.state == State::Ok));
+        let m = f.model.as_mut().unwrap();
+        let mut info = (*m.info).clone();
+        (info.chat_template, info.bits) = (None, 2.2);
+        (m.info, m.name, m.integrity) = (Arc::new(info), "Model-8B-Base".into(), Integrity::Scrambled);
+        f.sampling.temperature = 1.8;
+        assert!(garbled(&f).iter().all(|s| s.state == State::Bad), "{:?}", garbled(&f));
+        assert!(is_base("gemma-4-12b-pt") && !is_base("gemma-4-12b-it") && !is_base("Database-8B-Instruct"));
+    }
+
+    #[test]
+    fn finds_why_it_never_finishes_loading() {
+        let mut f = calm();
+        let s = stuck(&f);
+        assert_eq!((state(&s, Key::ai_fix_runtime_title), state(&s, Key::ai_fix_port_title)), (State::Ok, State::Ok));
+        let m = f.model.as_mut().unwrap();
+        m.integrity = Integrity::Truncated { missing: 1 << 30 };
+        m.drive = Some(Drive { letter: "D:".into(), model: "X".into(), bus: "SATA".into(), media: "hdd", speed: None });
+        (f.builds, f.port_busy, f.error) = (vec![], true, Some(msg::ai_fail_memory()));
+        f.h.ram.free = 0.5 * GB;
+        f.h.room_now = None;
+        assert!(stuck(&f).iter().all(|s| s.state == State::Bad), "{:?}", stuck(&f));
+    }
+}

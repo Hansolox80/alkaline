@@ -2,9 +2,13 @@
 //! calculations here are as exact as the ones for a model on the drive. Nothing is downloaded: the buttons open the page
 //! of the model.
 
-use crate::core::llm::Model;
+use super::calc::Cell;
+use super::hardware;
+use crate::core::llm::{self, Fit, Model, Room, Setup, GB};
+use crate::core::{Ctx, Res};
 use crate::i18n::Key;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -74,6 +78,67 @@ impl Entry {
     pub fn is(&self, task: Task) -> bool {
         self.tasks.contains(&task)
     }
+
+    /// Every file against the memory of a PC. The part that sees or hears stays on the card with the model.
+    pub fn cells(&self, senses: bool, gpu: Option<Room>, ram: Room) -> Vec<Cell> {
+        let extra = if senses { self.extra as f64 } else { 0.0 };
+        let gpu = gpu.map(|g| Room { bytes: (g.bytes - extra).max(0.0), ..g });
+        let of = |(q, b): &(&'static str, u64)| Cell {
+            quant: q.to_string(),
+            bytes: *b as f64,
+            plan: llm::plan(&self.model, *b as f64, &Setup::default(), gpu, ram),
+        };
+        self.files.iter().map(of).collect()
+    }
+}
+
+/// A model of the list and what this PC does with it.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Card {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub maker: &'static str,
+    pub page: &'static str,
+    pub repo: &'static str,
+    pub license: &'static str,
+    pub tasks: &'static [Task],
+    pub rank: u8,
+    pub about: Key,
+    /// Billions of parameters.
+    pub billions: f64,
+    pub context: u32,
+    pub moe: bool,
+    pub extra: u64,
+    pub files: Vec<Cell>,
+    /// Which of the files to use here: the largest that fits on the card or, if none does, the smallest.
+    pub best: usize,
+}
+
+pub fn card(e: &'static Entry, gpu: Option<Room>, ram: Room) -> Card {
+    let files = e.cells(e.is(Task::Vision) || e.is(Task::Audio), gpu, ram);
+    Card {
+        id: e.id,
+        name: e.name,
+        maker: e.maker,
+        page: e.page,
+        repo: e.repo,
+        license: e.license,
+        tasks: e.tasks,
+        rank: e.rank,
+        about: e.about,
+        billions: e.model.params / GB,
+        context: e.model.context,
+        moe: e.model.is_moe(),
+        extra: e.extra,
+        best: files.iter().rposition(|c| c.plan.fit == Fit::Gpu).unwrap_or(0),
+        files,
+    }
+}
+
+pub fn list(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Card>> {
+    let h = hardware::read(ctx);
+    Ok(MODELS.iter().map(|e| card(e, h.room, h.ram_room())).collect())
 }
 
 pub static MODELS: [Entry; 40] = [
@@ -1134,5 +1199,28 @@ mod tests {
         // 8 GB cards run it whole, with 8K of conversation.
         let need = m.model.need(q4, &Setup::default());
         assert!((6.0e9..7.0e9).contains(&(need.total as f64)), "{need:?}");
+    }
+
+    #[test]
+    fn crosses_the_list_with_the_pc() {
+        let ram = Room { bytes: 12.0 * GB, gbps: 41.0 };
+        let on = |gb: f64| {
+            let gpu = (gb > 0.0).then_some(Room { bytes: gb * GB, gbps: 400.0 });
+            MODELS.iter().map(|e| card(e, gpu, ram)).collect::<Vec<_>>()
+        };
+        let fit = |list: &[Card], id: &str| {
+            let c = list.iter().find(|c| c.id == id).unwrap();
+            (c.files[c.best].quant.clone(), c.files[c.best].plan.fit)
+        };
+        let (small, large, none) = (on(5.9), on(23.0), on(0.0));
+        assert_eq!(fit(&small, "llama-3.2-3b"), ("Q8_0".into(), Fit::Gpu));
+        assert_eq!(fit(&small, "llama-3.1-8b"), ("Q4_K_M".into(), Fit::Split));
+        assert_eq!(fit(&large, "llama-3.1-8b"), ("Q8_0".into(), Fit::Gpu));
+        assert_eq!(fit(&small, "llama-3.3-70b").1, Fit::No);
+        assert_eq!(fit(&none, "llama-3.2-3b").1, Fit::Ram);
+        // The eyes of the model also take their part of the card.
+        let e = find("qwen3-vl-8b").unwrap();
+        let room = Some(Room { bytes: 7.0 * GB, gbps: 400.0 });
+        assert!(e.cells(true, room, ram)[0].plan.on_gpu < e.cells(false, room, ram)[0].plan.on_gpu + 1);
     }
 }

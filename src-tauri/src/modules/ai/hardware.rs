@@ -63,6 +63,11 @@ impl Gpu {
     pub fn holds_models(&self) -> bool {
         self.total >= if self.integrated { LARGE_SHARE } else { GB } && self.speed.is_some()
     }
+
+    /// Its memory with every program closed: Windows always keeps a part.
+    pub fn usable(&self) -> f64 {
+        self.total * (1.0 - RESERVED)
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -305,22 +310,27 @@ fn fixed(ctx: &Arc<Ctx>) -> Fixed {
     let gpus = gpus.collect();
     drop(hub);
     let folder = super::settings::models_folder(ctx);
-    let f = Fixed { gpus, ram, drive: drive_with(&results, &folder), vulkan: runtime::vulkan_version() };
+    let f = Fixed { gpus, ram, drive: drive_with(ctx, &results, &folder), vulkan: runtime::vulkan_version() };
     *FIXED.lock() = Some((Instant::now(), f.clone()));
     f
 }
 
 /// The drive where a path is, with the best speed known for it.
 pub fn drive_of(ctx: &Arc<Ctx>, path: &std::path::Path) -> Option<Drive> {
-    drive_with(&bench::results(ctx, ()).unwrap_or_default(), path)
+    drive_with(ctx, &bench::results(ctx, ()).unwrap_or_default(), path)
 }
 
-fn drive_with(results: &[bench::Entry], path: &std::path::Path) -> Option<Drive> {
+fn drive_with(ctx: &Arc<Ctx>, results: &[bench::Entry], path: &std::path::Path) -> Option<Drive> {
     let text = path.to_string_lossy();
     let letter = text.get(..2).filter(|l| l.ends_with(':'))?.to_uppercase();
     let d: PhysicalDisk = storage::physical_disks().into_iter().find(|d| d.letters.contains(&letter))?;
     let prefix = format!("disk|{}|", d.model);
-    let speed = metric(results, bench::Bench::Disk, "seq8.read", |e| e.key.starts_with(&prefix))
+    // The test with a real model says more about the load than the benchmark of the drive.
+    let speed = super::settings::read(ctx)
+        .drives
+        .get(&d.model)
+        .copied()
+        .or(metric(results, bench::Bench::Disk, "seq8.read", |e| e.key.starts_with(&prefix)))
         .map(|value| Speed { value, source: Source::Measured });
     Some(Drive { letter, model: d.model, bus: d.bus, media: d.media, speed })
 }
@@ -382,9 +392,8 @@ pub fn read(ctx: &Arc<Ctx>) -> Hardware {
             holders.iter().filter_map(|g| g.speed.map(|s| Room { bytes: bytes(g), gbps: s.value })).collect();
         join(&rooms)
     };
-    let clean = |g: &Gpu| g.total * (1.0 - RESERVED);
-    let room = room_of(&clean);
-    let room_now = room_of(&|g| g.free.unwrap_or(g.total).min(clean(g)));
+    let room = room_of(&Gpu::usable);
+    let room_now = room_of(&|g| g.free.unwrap_or(g.total).min(g.usable()));
     let free: Vec<f64> = holders.iter().map(|g| g.free.unwrap_or(g.total)).collect();
     let split = (holders.len() > 1).then(|| llm::split(&free));
     Hardware {

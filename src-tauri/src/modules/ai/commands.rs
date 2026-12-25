@@ -123,28 +123,8 @@ fn short(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::engine::sample::launch;
     use super::*;
-    use crate::core::runtime::Backend;
-
-    fn launch() -> Launch {
-        Launch {
-            model: r"D:\My models\It's Olá.gguf".into(),
-            name: "Olá Model 8B (Q4_K_M)".into(),
-            port: 9931,
-            context: 8192,
-            gpu_layers: 28,
-            layers: 33,
-            cpu_moe: 0,
-            threads: 8,
-            batch_threads: 16,
-            cache: Cache::Q8,
-            flash: true,
-            backend: Backend::Cuda13,
-            label: "CUDA 13",
-            tag: "b1".into(),
-            exe: r"C:\x\llama-server.exe".into(),
-        }
-    }
 
     #[test]
     fn the_commands_survive_spaces_and_quotes() {

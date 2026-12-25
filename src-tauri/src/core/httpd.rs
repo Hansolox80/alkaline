@@ -157,6 +157,8 @@ pub fn write_response(mut s: &TcpStream, r: &Response) -> std::io::Result<()> {
         401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
         _ => "Error",
     };
     let mut head = format!(

@@ -59,6 +59,11 @@ pub fn card_name(name: &str, portable: bool) -> Option<&'static str> {
     hardware::gpu(name, portable, "").map(|g| g.name)
 }
 
+/// Strength of a card compared with the RTX 3060, which is 100, from the name that Windows shows.
+pub fn card_index(name: &str, portable: bool) -> Option<f64> {
+    hardware::gpu(name, portable, "").map(|g| g.index)
+}
+
 struct Machine {
     gpu: Gpu,
     cpu: f64,

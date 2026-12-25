@@ -6,6 +6,7 @@ use crate::core::{paths, win, Ctx, Res};
 use crate::i18n::{msg, Currency};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -156,6 +157,8 @@ pub struct Settings {
     pub share: Share,
     /// Other local ports to check.
     pub ports: Vec<u16>,
+    /// Reading speed of each drive with a real model, in MB/s, by the name of the drive.
+    pub drives: BTreeMap<String, f64>,
 }
 
 /// Reads each part on its own: a damaged one doesn't take the others with it.
@@ -173,6 +176,7 @@ fn parse(v: serde_json::Value) -> Settings {
         totals: part(&v, "totals"),
         share: part(&v, "share"),
         ports: part(&v, "ports"),
+        drives: part(&v, "drives"),
     };
     s.checked()
 }
@@ -204,6 +208,7 @@ impl Settings {
         self.ports.dedup();
         self.ports.truncate(16);
         self.folders.truncate(32);
+        self.drives.retain(|_, v| v.is_finite() && *v > 0.0);
         self
     }
 }
