@@ -50,7 +50,7 @@ function Groups({ s, refresh }: { s: AiScan; refresh: () => Promise<void> }) {
           return (
             <li key={g.paths[0]} className="py-3 first:pt-1 last:pb-0">
               <div className="flex items-center gap-3">
-                <span className="num min-w-0 flex-1 truncate font-medium">{t('ai.copies.each', { n: g.paths.length, size: size(g.bytes) })}</span>
+                <span className="num min-w-0 flex-1 font-medium">{t('ai.copies.each', { n: g.paths.length, size: size(g.bytes) })}</span>
                 {g.sure ? (
                   <Badge tone="ok">{t('ai.copies.sure')}</Badge>
                 ) : (

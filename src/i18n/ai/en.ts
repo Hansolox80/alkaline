@@ -168,7 +168,7 @@ export const aiEn = {
   'ai.load.seconds': '{n} s',
   'ai.load.drive': 'Drive',
   'ai.load.again': 'Next loads',
-  'ai.load.cached': 'Much faster: the free RAM can keep the whole file',
+  'ai.load.cached': 'Much faster: the file fits in the free RAM',
   'ai.load.notCached': "Almost the same: the free RAM can't keep the whole file",
 
   'ai.upgrade.title': 'Upgrade simulator',
@@ -558,7 +558,6 @@ export const aiEn = {
   'ai.hist.about': 'Everything measured on this PC. Mark two tests of the same type to compare them side by side.',
   'ai.hist.when': 'When',
   'ai.hist.test': 'Test',
-  'ai.hist.options': 'Options',
   'ai.hist.result': 'Writing',
   'ai.hist.mark': 'Compare {model}, {when}',
   'ai.hist.deleteTitle': 'Delete this result?',

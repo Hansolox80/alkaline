@@ -26,8 +26,10 @@ const BLOCK: usize = 4 << 20;
 const SPARE: u64 = 1 << 30;
 
 static JOB: LazyLock<Worker<Task>> = LazyLock::new(Default::default);
+/// Size, date and SHA-256 of each file.
+type Hashes = HashMap<PathBuf, (u64, SystemTime, String)>;
 /// Hashes already calculated, while the file stays the same.
-static KNOWN: LazyLock<Mutex<HashMap<PathBuf, (u64, SystemTime, String)>>> = LazyLock::new(Default::default);
+static KNOWN: LazyLock<Mutex<Hashes>> = LazyLock::new(Default::default);
 
 fn stamp(path: &Path) -> Option<(u64, SystemTime)> {
     let m = std::fs::metadata(path).ok()?;

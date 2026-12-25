@@ -4,6 +4,7 @@
 //! the server off, nothing here runs.
 
 use super::engine::{self, Engine, Launch};
+use super::mode;
 use super::settings::{self, Guard, Totals};
 use super::vram::Meter;
 use crate::core::fmt::temp;
@@ -104,6 +105,8 @@ pub struct Status {
     pub phase: Phase,
     pub error: Option<Text>,
     pub launch: Option<Launch>,
+    /// The choices changed after it opened: it takes another start to use them.
+    pub stale: bool,
     pub since: u64,
     pub load_seconds: Option<f64>,
     pub live: Live,
@@ -112,13 +115,15 @@ pub struct Status {
     pub spill: Option<f64>,
 }
 
-pub fn status(_: &Arc<Ctx>, _: ()) -> Res<Status> {
+pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     *SEEN.lock() = Some(Instant::now());
+    let (options, quiet) = (settings::read(ctx).server, mode::is_quiet(ctx));
     let s = STATE.lock();
     Ok(Status {
         phase: s.phase,
         error: s.error.clone(),
         launch: s.launch.clone(),
+        stale: s.launch.as_ref().is_some_and(|l| l.is_stale(&options, quiet)),
         since: s.since,
         load_seconds: s.load_seconds,
         live: s.live.clone(),

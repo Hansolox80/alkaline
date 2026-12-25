@@ -169,7 +169,7 @@ export const aiPtBR: AiDictionary = {
   'ai.load.seconds': '{n} s',
   'ai.load.drive': 'Disco',
   'ai.load.again': 'Próximas cargas',
-  'ai.load.cached': 'Bem mais rápidas: a RAM livre consegue guardar o arquivo inteiro',
+  'ai.load.cached': 'Bem mais rápidas: o arquivo cabe na RAM livre',
   'ai.load.notCached': 'Quase iguais: a RAM livre não consegue guardar o arquivo inteiro',
 
   'ai.upgrade.title': 'Simulador de upgrade',
@@ -559,7 +559,6 @@ export const aiPtBR: AiDictionary = {
   'ai.hist.about': 'Tudo o que foi medido neste PC. Marque dois testes do mesmo tipo para comparar lado a lado.',
   'ai.hist.when': 'Quando',
   'ai.hist.test': 'Teste',
-  'ai.hist.options': 'Opções',
   'ai.hist.result': 'Escrita',
   'ai.hist.mark': 'Comparar {model}, {when}',
   'ai.hist.deleteTitle': 'Apagar este resultado?',

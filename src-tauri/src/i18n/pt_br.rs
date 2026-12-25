@@ -90,6 +90,7 @@ super::translation! {
     ai_stopped_cpu = "Desligado para proteger o PC: o processador chegou a {temp}, e o limite é {limit}.";
     ai_online_model = "Este modelo roda no serviço on-line do Ollama, não neste PC. Escolha um modelo que esteja no disco.";
     ai_too_long = "A conversa tem {tokens} tokens, e este servidor só aceita {context}. Comece uma nova ou aumente o contexto.";
+    ai_still_loading = "O modelo ainda está carregando. Tente de novo em alguns segundos.";
     ai_server_refused = "O servidor do modelo recusou: {reason}";
     ai_no_answer = "O servidor encerrou a conversa sem responder.";
     ai_empty_question = "Escreva uma pergunta primeiro.";

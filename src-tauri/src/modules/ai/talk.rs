@@ -198,6 +198,9 @@ fn refusal(v: &Value) -> Option<ApiError> {
         let text = |n: u64| fmt::num(n as f64, 0);
         return Some(ApiError::new(msg::ai_too_long(text(tokens), text(context))));
     }
+    if e["type"].as_str() == Some("unavailable_error") {
+        return Some(ApiError::new(msg::ai_still_loading()));
+    }
     let said = e.as_str().or(e["message"].as_str()).unwrap_or("?");
     // An answer of another program: it can be anything.
     let said: String = said.chars().filter(|c| !c.is_control()).take(300).collect();
@@ -302,6 +305,7 @@ mod tests {
     use super::super::ports::sample;
     use super::*;
     use crate::core::local::sample::server;
+    use crate::i18n::Key;
 
     fn user(text: &str) -> Vec<Message> {
         vec![Message { role: Who::User, content: text.into() }]
@@ -366,6 +370,11 @@ mod tests {
         let (port, _t) = server(vec![long], 0);
         let e = all(&Server { port, kind: Kind::Llama, model: None, once: false }).0.unwrap_err();
         assert!(e.message.has("60,010") && e.message.has("4,096"), "{e}");
+        // Right after opening, llama-server answers before the model is in the memory.
+        let busy = "HTTP/1.1 503 Service Unavailable\r\n\r\n{\"error\":{\"message\":\"Loading model\",\"type\":\"unavailable_error\",\"code\":503}}";
+        let (port, _t) = server(vec![busy], 0);
+        let e = all(&Server { port, kind: Kind::Llama, model: None, once: false }).0.unwrap_err();
+        assert!(e.message.is(Key::ai_still_loading), "{e}");
         let (port, _t) =
             server(vec!["HTTP/1.1 200 OK\r\n\r\n", "data: {\"error\":{\"message\":\"broken\\nthing\"}}\n\n"], 0);
         assert!(all(&Server { port, kind: Kind::Llama, model: None, once: false })

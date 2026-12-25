@@ -383,9 +383,9 @@ fn tcp_rows(class: TCP_TABLE_CLASS, mut each: impl FnMut(TcpRow)) {
         let u = |o: usize| super::win::read_pod::<u32>(&buf, o);
         let address = |o: usize| -> Option<IpAddr> {
             if af == 2 {
-                super::win::read_pod::<[u8; 4]>(&buf, o).map(|b| IpAddr::from(b))
+                super::win::read_pod::<[u8; 4]>(&buf, o).map(IpAddr::from)
             } else {
-                super::win::read_pod::<[u8; 16]>(&buf, o).map(|b| IpAddr::from(b))
+                super::win::read_pod::<[u8; 16]>(&buf, o).map(IpAddr::from)
             }
         };
         for i in 0..u(0).unwrap_or(0) as usize {

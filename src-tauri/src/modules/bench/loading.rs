@@ -83,7 +83,7 @@ fn prepare(pool: &Pool, dir: &Scratch, on: &mut dyn FnMut(f64) -> bool) -> Res<O
         let m = made[(i * 29 + i / UNIQUE) % UNIQUE].lock();
         write_at(&h, at, m.0.bytes())?;
         table.push((at, m.1));
-        at += m.0.len() as u64;
+        at += m.0.bytes().len() as u64;
         packed += m.1 as u64;
         if i % 32 == 0 && !on(i as f64 / BLOCKS as f64 * 0.6) {
             return Ok(None);

@@ -71,7 +71,7 @@ function Score({ h }: { h: AiHardware }) {
       </div>
       <ul className="mt-5 flex flex-col gap-3">
         {h.score.axes.map((a) => (
-          <li key={a.axis} data-tip={t(`ai.axis.${a.axis}About`)} tabIndex={0} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_34px] items-center gap-x-4">
+          <li key={a.axis} data-tip={t(`ai.axis.${a.axis}About`)} tabIndex={0} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1.5fr)_34px] items-center gap-x-4">
             <span className="truncate text-[13px]">{t(`ai.axis.${a.axis}`)}</span>
             <span className="min-w-0">
               <span className="num mb-1 block truncate text-[12.5px] text-mute" data-tip={values[a.axis].tip}>
@@ -381,7 +381,7 @@ function Needs({ a }: { a: AiAnswer }) {
         {mark(total, card ? t('ai.calc.cardTotal', { size: mem(total) }) : t('ai.calc.ramTotal', { size: mem(total) }), false)}
         {free < total * 0.98 && mark(free, t('ai.calc.freeNow', { size: mem(free) }), true)}
       </div>
-      <dl className="grid gap-x-8 sm:grid-cols-2">
+      <dl className="grid gap-x-8 xl:grid-cols-2">
         {PARTS.map((p) => (
           <div key={p.id} className="flex items-baseline gap-2.5 border-b border-line-soft py-1.5 text-[13px]">
             <span className="size-2.5 shrink-0 translate-y-px rounded-[3px]" style={{ background: `var(--${p.color})` }} aria-hidden />

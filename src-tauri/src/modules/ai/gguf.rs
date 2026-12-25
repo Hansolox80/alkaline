@@ -385,7 +385,7 @@ impl Gguf {
 
     /// Where the file has to end, if this version knows every format in it.
     pub fn end(&self) -> Option<u64> {
-        let ends = self.tensors.iter().map(|t| Some(t.offset.checked_add(t.bytes()?)?.checked_add(self.data)?));
+        let ends = self.tensors.iter().map(|t| t.offset.checked_add(t.bytes()?)?.checked_add(self.data));
         ends.collect::<Option<Vec<_>>>().map(|v| v.into_iter().max().unwrap_or(self.data))
     }
 }
@@ -461,7 +461,7 @@ pub fn model(all: &[Gguf]) -> Model {
     let layers = n("block_count").saturating_sub(n("nextn_predict_layers")).min(LIST);
     let heads = g.layer("attention.head_count", 0).unwrap_or(0);
     let embd = n("embedding_length");
-    let default = if heads > 0 { embd / heads } else { 0 };
+    let default = embd.checked_div(heads).unwrap_or(0);
     let key = g.number("attention.key_length").unwrap_or(default);
     let value = g.number("attention.value_length").unwrap_or(default);
     let near =
@@ -675,17 +675,20 @@ pub mod sample {
                 V::B(b) => (head(7), o.push(*b as u8)).1,
                 V::S(s) => (head(8), text(&mut o, s)).1,
                 V::Texts(n) => {
-                    (head(9), head(8)).1;
+                    head(9);
+                    head(8);
                     o.extend(n.to_le_bytes());
                     (0..*n).for_each(|i| text(&mut o, &format!("word {i}")));
                 }
                 V::Bools(b) => {
-                    (head(9), head(7)).1;
+                    head(9);
+                    head(7);
                     o.extend((b.len() as u64).to_le_bytes());
                     o.extend(b.iter().map(|b| *b as u8));
                 }
                 V::Ints(n) => {
-                    (head(9), head(5)).1;
+                    head(9);
+                    head(5);
                     o.extend((n.len() as u64).to_le_bytes());
                     n.iter().for_each(|n| o.extend(n.to_le_bytes()));
                 }

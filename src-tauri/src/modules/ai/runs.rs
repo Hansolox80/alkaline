@@ -156,7 +156,7 @@ impl Run {
             model: l.name.clone(),
             quant: info.quant.clone(),
             arch: info.arch.clone(),
-            params: info.model.params as f64,
+            params: info.model.params,
             bytes: info.bytes as f64,
             backend: Some(l.backend),
             label: l.label.into(),

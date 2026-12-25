@@ -49,22 +49,6 @@ export function PhaseBadge({ phase }: { phase: AiServer['phase'] }) {
   return <Badge tone={PHASES[phase].tone}>{t(PHASES[phase].label)}</Badge>
 }
 
-/** Something chosen on the screen isn't what the server opened with. */
-export function outdated(o: AiOptions, l: AiLaunch): boolean {
-  const differs = (chosen: number | string | null, used: number | string) => chosen !== null && chosen !== used
-  return (
-    differs(o.model, l.model) ||
-    o.port !== l.port ||
-    o.context !== l.context ||
-    o.flash !== l.flash ||
-    o.cache !== l.cache ||
-    differs(o.gpuLayers, l.gpuLayers) ||
-    differs(o.cpuMoe, l.cpuMoe) ||
-    differs(o.threads, l.threads) ||
-    differs(o.backend, l.backend)
-  )
-}
-
 const CONTEXTS = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
 
 function Server() {
@@ -94,7 +78,7 @@ function Server() {
           <PhaseBadge phase={s.phase} />
           {on ? (
             <>
-              {s.launch && outdated(o, s.launch) && (
+              {s.stale && (
                 <Button icon={RotateCw} busy={busy} onClick={() => void run('ai.serverStart')} tip={t('ai.server.restartTip')}>
                   {t('ai.server.restart')}
                 </Button>

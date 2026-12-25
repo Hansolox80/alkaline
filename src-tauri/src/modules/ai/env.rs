@@ -2,7 +2,7 @@
 //! each change keeps the original value to be undone.
 
 use crate::core::reg::{self, Hive, RegValue};
-use crate::core::rollback::Change;
+use crate::core::rollback::{Change, Entry};
 use crate::core::{win, ApiError, Ctx, Res};
 use crate::i18n::{msg, Key, Text};
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,13 @@ struct Var {
     default: &'static str,
     options: &'static [&'static str],
     about: Key,
+}
+
+impl Var {
+    /// Is this the change that alkaline made to it?
+    fn is_in(&self, e: &Entry) -> bool {
+        matches!(&e.change, Change::Registry { name, .. } if name == self.name)
+    }
 }
 
 const fn choice(name: &'static str, default: &'static str, options: &'static [&'static str], about: Key) -> Var {
@@ -97,7 +104,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
             about: v.about.into(),
             value: reg::read_str(Hive::Hkcu, USER, v.name),
             machine: reg::read_str(Hive::Hklm, MACHINE, v.name),
-            changed: active.iter().any(|e| e.title.to_string() == v.name),
+            changed: active.iter().any(|e| v.is_in(e)),
         })
         .collect();
     let running = win::processes().iter().any(|p| p.name.to_lowercase().starts_with("ollama"));
@@ -136,7 +143,7 @@ pub fn set(ctx: &Arc<Ctx>, a: Args) -> Res<Status> {
             ctx.rollback.apply(MODULE, Text::plain(v.name), change)?;
         }
         None => {
-            for e in ctx.rollback.active_of(MODULE).into_iter().filter(|e| e.title.to_string() == v.name) {
+            for e in ctx.rollback.active_of(MODULE).into_iter().filter(|e| v.is_in(e)) {
                 ctx.rollback.revert(e.id)?;
             }
         }

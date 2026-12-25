@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AiRun } from '@/types/ai'
-import { best, changed, compare, main, most, partner } from './runs'
+import { best, changed, compare, main, most } from './runs'
 
 const run = (r: Partial<AiRun>): AiRun => ({
   id: 'a',
@@ -69,13 +69,6 @@ describe('comparison of two benchmarks', () => {
     expect(changed(run({ gpuLayers: 37 }), run({ gpuLayers: 999 }))).toEqual([])
     expect(changed(run({ gpuLayers: 37 }), run({ gpuLayers: 20 }))).toEqual(['layers'])
     expect(changed(run({}), run({ quant: 'Q8_0', model: 'Qwen3.5-4B-Q8_0' }))).toEqual(['model', 'quant'])
-  })
-
-  it('suggests the latest one of the same model, or else the latest one of the same test', () => {
-    const list = [run({ id: '1', ts: 1 }), run({ id: '2', ts: 2, model: 'other' }), run({ id: '3', ts: 3, kind: 'context' }), run({ id: '4', ts: 4 })]
-    expect(partner(list, list[3]!)?.id).toBe('1')
-    expect(partner(list, list[1]!)?.id).toBe('4')
-    expect(partner(list, list[2]!)).toBeNull()
   })
 })
 

@@ -133,9 +133,3 @@ export function changed(a: AiRun, b: AiRun): Change[] {
   ]
   return pairs.filter(([, x, y]) => x !== y).map(([id]) => id)
 }
-
-/** The most useful one to compare with: the latest of the same model, or else the latest of the same test. */
-export function partner(list: readonly AiRun[], r: AiRun): AiRun | null {
-  const same = list.filter((x) => x.kind === r.kind && x.id !== r.id)
-  return same.findLast((x) => x.model === r.model) ?? same.at(-1) ?? null
-}

@@ -245,7 +245,7 @@ impl Eyes {
         if let Some(t) = self.looked {
             let speed = f64::from(self.count) / t.elapsed().as_secs_f64();
             // The first interval of a round also has the reading of the question.
-            w.update(|s| s.live = Some(speed).filter(|_| t.elapsed() < Duration::from_millis(1500)));
+            w.update(|s| s.live = (t.elapsed() < Duration::from_millis(1500)).then_some(speed));
         }
         (self.looked, self.count) = (Some(Instant::now()), 0);
         let most = |a: Option<f64>, b: Option<f64>| a.into_iter().chain(b).reduce(f64::max);

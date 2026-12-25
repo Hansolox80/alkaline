@@ -237,15 +237,30 @@ pub fn score(gpus: &[Gpu], room: Option<Room>, ram: &Ram, cpu: &Cpu, drive: Opti
 /// it at every movement of a slider.
 #[derive(Clone)]
 struct Fixed {
-    gpus: Vec<(String, Option<Speed>, Option<(u32, u32)>)>,
+    gpus: Vec<Card>,
     ram: Option<Speed>,
     drive: Option<Drive>,
     vulkan: Option<String>,
 }
 
+#[derive(Clone)]
+struct Card {
+    id: String,
+    speed: Option<Speed>,
+    compute: Option<(u32, u32)>,
+}
+
+/// CUDA compute capability and bandwidth of a card.
+#[derive(Clone)]
+struct Awake {
+    id: String,
+    compute: (u32, u32),
+    gbps: f64,
+}
+
 static FIXED: Mutex<Option<(Instant, Fixed)>> = Mutex::new(None);
-/// CUDA compute capability and bandwidth of each card, read while it was awake.
-static KNOWN: Mutex<Vec<(String, (u32, u32), f64)>> = Mutex::new(vec![]);
+/// What each card answered while it was awake.
+static KNOWN: Mutex<Vec<Awake>> = Mutex::new(vec![]);
 const FRESH: Duration = Duration::from_secs(20);
 
 /// A new benchmark or a new folder of models: the next reading starts over.
@@ -289,23 +304,23 @@ fn fixed(ctx: &Arc<Ctx>) -> Fixed {
     let gpus = hub.adapters.iter().map(|a| {
         // The driver only answers with the card awake, and asking would wake it up.
         if let (Some(n), Some(i), false) = (&hub.nvml, a.nvml, GpuHub::is_asleep(a)) {
-            if let (Some(c), Some(b)) = (n.cuda_compute(i), n.bandwidth(i)) {
+            if let (Some(compute), Some(gbps)) = (n.cuda_compute(i), n.bandwidth(i)) {
                 let mut known = KNOWN.lock();
-                known.retain(|k| k.0 != a.id);
-                known.push((a.id.clone(), c, b));
+                known.retain(|k| k.id != a.id);
+                known.push(Awake { id: a.id.clone(), compute, gbps });
             }
         }
-        let known = KNOWN.lock().iter().find(|k| k.0 == a.id).cloned();
+        let known = KNOWN.lock().iter().find(|k| k.id == a.id).cloned();
         let vram = a.dedicated_bytes as f64 / (1u64 << 30) as f64;
         let speed = if a.integrated {
             ram
         } else {
             metric(&results, Bench::Ai, "vram", |e| e.gpu.as_deref() == Some(a.name.as_str()))
                 .map(|value| Speed { value, source: Source::Measured })
-                .or(known.as_ref().map(|k| Speed { value: k.2, source: Source::Calculated }))
+                .or(known.as_ref().map(|k| Speed { value: k.gbps, source: Source::Calculated }))
                 .or(gpus::find(&a.name, vram, portable).map(|c| Speed { value: c.gbps, source: Source::Table }))
         };
-        (a.id.clone(), speed, known.map(|k| k.1))
+        Card { id: a.id.clone(), speed, compute: known.map(|k| k.compute) }
     });
     let gpus = gpus.collect();
     drop(hub);
@@ -369,7 +384,7 @@ pub fn read(ctx: &Arc<Ctx>) -> Hardware {
             let asleep = GpuHub::is_asleep(a);
             let total = a.dedicated_bytes as f64;
             let used = if asleep { Some(0.0) } else { live.and_then(|g| g.vram_used.get()) };
-            let of = f.gpus.iter().find(|g| g.0 == a.id);
+            let of = f.gpus.iter().find(|g| g.id == a.id);
             Gpu {
                 id: a.id.clone(),
                 name: a.name.clone(),
@@ -379,8 +394,8 @@ pub fn read(ctx: &Arc<Ctx>) -> Hardware {
                 total,
                 // An integrated GPU reports what it borrowed from the RAM, not its own part.
                 free: used.filter(|_| !a.integrated).map(|u| (total - u).clamp(0.0, total)),
-                speed: of.and_then(|g| g.1),
-                compute: of.and_then(|g| g.2),
+                speed: of.and_then(|g| g.speed),
+                compute: of.and_then(|g| g.compute),
                 link: hub.nvml.as_ref().zip(a.nvml).filter(|_| !asleep).and_then(|(n, i)| n.pcie(i)),
             }
         })

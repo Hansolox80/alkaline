@@ -6,7 +6,7 @@ import type { AiBackend, GpuVendor } from './ipc'
 /** What every long job says about itself. */
 export interface JobState {
   running: boolean
-  crashed: boolean
+  crashed?: boolean
 }
 
 /** Least and most: every estimate is a range. */
@@ -208,6 +208,8 @@ export interface AiServer {
   phase: 'off' | 'loading' | 'ready' | 'failed'
   error: string | null
   launch: AiLaunch | null
+  /** The choices changed after it opened. */
+  stale: boolean
   since: number
   loadSeconds: number | null
   live: {

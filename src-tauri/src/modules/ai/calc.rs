@@ -55,19 +55,25 @@ impl From<&Entry> for Target {
     }
 }
 
+struct Opened {
+    path: PathBuf,
+    changed: Option<SystemTime>,
+    info: Arc<gguf::Info>,
+}
+
 /// The last file opened: the calculators ask about the same one at every movement of a slider.
-static LAST: Mutex<Option<(PathBuf, Option<SystemTime>, Arc<gguf::Info>)>> = Mutex::new(None);
+static LAST: Mutex<Option<Opened>> = Mutex::new(None);
 
 pub fn file_info(path: &Path) -> Res<Arc<gguf::Info>> {
     let changed = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-    if let Some((p, t, i)) = LAST.lock().as_ref() {
-        if p == path && *t == changed && t.is_some() {
-            return Ok(i.clone());
+    if let Some(o) = LAST.lock().as_ref() {
+        if o.path == path && o.changed == changed && changed.is_some() {
+            return Ok(o.info.clone());
         }
     }
     let all = gguf::open_all(path)?;
     let info = Arc::new(gguf::info(&all).ok_or_else(|| ApiError::invalid(msg::gguf_not()))?);
-    *LAST.lock() = Some((path.to_path_buf(), changed, info.clone()));
+    *LAST.lock() = Some(Opened { path: path.to_path_buf(), changed, info: info.clone() });
     Ok(info)
 }
 

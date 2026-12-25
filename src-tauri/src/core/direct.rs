@@ -33,9 +33,6 @@ impl Buf {
     fn layout(len: usize) -> Layout {
         Layout::from_size_align(len.max(PAGE), PAGE).expect("valid size")
     }
-    pub fn len(&self) -> usize {
-        self.len
-    }
     pub fn ptr(&self) -> *mut u8 {
         self.p
     }

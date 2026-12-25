@@ -90,6 +90,7 @@ super::messages! {
     ai_stopped_cpu(temp, limit) = "Turned off to protect the PC: the processor reached {temp}, and the limit is {limit}.";
     ai_online_model() = "This model runs on Ollama's online service, not on this PC. Choose a model that is on the drive.";
     ai_too_long(tokens, context) = "The conversation has {tokens} tokens, and this server only accepts {context}. Start a new one or raise the context.";
+    ai_still_loading() = "The model is still loading. Try again in a few seconds.";
     ai_server_refused(reason) = "The model server refused: {reason}";
     ai_no_answer() = "The server closed the conversation without answering.";
     ai_empty_question() = "Write a question first.";

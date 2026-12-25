@@ -41,6 +41,9 @@ pub struct Launch {
     pub tag: String,
     #[serde(skip)]
     pub exe: PathBuf,
+    /// What the person had chosen, and whether the quiet mode was on.
+    #[serde(skip)]
+    pub asked: (Options, bool),
 }
 
 /// The build that alkaline would use: the one asked for, the best for this PC or the one there is.
@@ -71,7 +74,8 @@ pub fn resolve(ctx: &Arc<Ctx>, o: &Options) -> Res<Launch> {
     let build = build(ctx, o.backend)?;
     let h = hardware::read(ctx);
     let mut l = decide(&info.model, info.bytes as f64, o, build.backend, &h)?;
-    if o.threads.is_none() && super::mode::is_quiet(ctx) {
+    l.asked.1 = super::mode::is_quiet(ctx);
+    if o.threads.is_none() && l.asked.1 {
         (l.threads, l.batch_threads) = ((l.threads / 2).max(1), (l.batch_threads / 2).max(1));
     }
     (l.name, l.model, l.tag, l.exe) = (name, path, build.tag.clone(), build.exe(runtime::SERVER));
@@ -110,10 +114,16 @@ fn decide(m: &Model, bytes: f64, o: &Options, backend: Backend, h: &hardware::Ha
         label: backend.label(),
         tag: String::new(),
         exe: PathBuf::new(),
+        asked: (o.clone(), false),
     })
 }
 
 impl Launch {
+    /// The choices changed after it opened. The numbers above can't tell: the engine adjusts them to the model.
+    pub fn is_stale(&self, now: &Options, quiet: bool) -> bool {
+        self.asked.0 != *now || (now.threads.is_none() && self.asked.1 != quiet)
+    }
+
     /// The options of llama-server, in the order of its own documentation.
     pub fn args(&self) -> Vec<String> {
         let on = |b: bool| if b { "on" } else { "off" };
@@ -284,6 +294,7 @@ pub mod sample {
             label: "CUDA 13",
             tag: "b1".into(),
             exe: r"C:\x\llama-server.exe".into(),
+            asked: Default::default(),
         }
     }
 }
@@ -311,6 +322,22 @@ mod tests {
         let l = decide(&m, bytes, &mine, Backend::Cuda13, &h).unwrap();
         assert_eq!((l.gpu_layers, l.threads, l.cache), (33, 3, Cache::F16));
         assert_eq!(decide(&m, bytes, &mine, Backend::Cpu, &h).unwrap().gpu_layers, 0);
+    }
+
+    #[test]
+    fn only_another_choice_asks_to_open_again() {
+        // The engine adjusts all of these numbers to the model and to the build, and the choice is still the same.
+        let o =
+            Options { context: 1 << 20, gpu_layers: Some(99), cache: Cache::Q8, flash: false, ..Default::default() };
+        let (m, bytes) = model(4.9);
+        let mut l = decide(&m, bytes, &o, Backend::Cpu, &sample::laptop()).unwrap();
+        assert!(!l.is_stale(&o, false));
+        assert!(l.is_stale(&Options { context: 4096, ..o.clone() }, false));
+        assert!(l.is_stale(&Options { backend: Some(Backend::Vulkan), ..o.clone() }, false));
+        // The quiet mode only changes the threads that alkaline chooses.
+        assert!(l.is_stale(&o, true));
+        l.asked.0.threads = Some(4);
+        assert!(!l.is_stale(&Options { threads: Some(4), ..o }, true));
     }
 
     #[test]

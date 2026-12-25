@@ -83,10 +83,12 @@ fn choose(w: &Wish, gpu: Option<Room>, ram: Room) -> (Vec<(&'static Entry, calc:
     for e in MODELS.iter().filter(|e| e.is(w.task)) {
         let cells: Vec<_> = e.cells(senses, gpu, ram).into_iter().filter(|c| c.plan.fit != Fit::No).collect();
         let light = |p: &Plan| w.priority == Priority::Quality || p.ram as f64 <= ram.bytes * COMFORT;
-        let good = cells.iter().filter(|c| middle(&c.plan) >= w.priority.enough() && light(&c.plan));
+        let mut good = cells.iter().filter(|c| middle(&c.plan) >= w.priority.enough() && light(&c.plan));
         // The smaller file is faster, the larger one more faithful.
-        let good =
-            if w.priority == Priority::Quality { good.last() } else { good.min_by(|a, b| a.bytes.total_cmp(&b.bytes)) };
+        let good = match w.priority {
+            Priority::Quality => good.next_back(),
+            _ => good.min_by(|a, b| a.bytes.total_cmp(&b.bytes)),
+        };
         match (good, cells.first()) {
             (Some(c), _) => fast.push((e, c.clone())),
             (None, Some(c)) => rest.push((e, c.clone())),

@@ -45,8 +45,6 @@ export function History({ runs, shown, onShow, refresh }: { runs: AiRun[]; shown
             <Th>{t('ai.hist.when')}</Th>
             <Th>{t('ai.hist.test')}</Th>
             <Th>{t('ai.calc.model')}</Th>
-            <Th>{t('ai.bench.engine')}</Th>
-            <Th>{t('ai.hist.options')}</Th>
             <Th right>{t('ai.hist.result')}</Th>
             <Th />
           </tr>
@@ -64,14 +62,11 @@ export function History({ runs, shown, onShow, refresh }: { runs: AiRun[]; shown
                   {ago(r.ts)}
                 </Td>
                 <Td className="whitespace-nowrap">{t(`ai.bench.${r.kind}`)}</Td>
-                <Td className="w-1/3 max-w-0">
+                <Td className="w-full max-w-0">
                   <button type="button" className="block w-full truncate text-left font-medium" data-tip={r.model} onClick={() => onShow(r)}>
                     {r.model}
                   </button>
-                </Td>
-                <Td className="whitespace-nowrap">{r.label}</Td>
-                <Td className="w-1/3 max-w-0 truncate text-mute" data-tip={runOptions(t, r)}>
-                  {runOptions(t, r)}
+                  <span className="block text-[12.5px] text-mute">{`${r.label} · ${runOptions(t, r)}`}</span>
                 </Td>
                 <Td right>
                   {v === null ? '—' : tokens(v)}

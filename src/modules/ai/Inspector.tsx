@@ -12,6 +12,7 @@ import { go } from '@/lib/nav'
 import { toast } from '@/lib/toast'
 import type { AiFile, AiFileTask, AiInspection, AiIntegrity } from '@/types/ai'
 import type { Commands } from '@/types/ipc'
+import { attention } from './describe'
 import { kilo, million } from './format'
 import { AiTerm, canChat, fileName, saveAi, sourceName, useAiSettings } from './shared'
 
@@ -64,11 +65,10 @@ const Repo = ({ name }: { name: string }) => (
 
 /** "32, with 8 of keys and values (GQA 4:1)" */
 function heads(t: I18n['t'], i: AiInspection['info']): string {
-  const kv = i.kvHeads
-  if (!kv || !i.model.heads) return num(i.model.heads)
-  const text = kv[0] === kv[1] ? num(kv[0]) : `${num(kv[0])}–${num(kv[1])}`
-  const ratio = i.model.heads / Math.max(1, kv[1])
-  return ratio > 1 && kv[0] === kv[1] ? t('ai.look.gqa', { n: num(i.model.heads), kv: text, ratio: num(ratio, 1, 0) }) : t('ai.look.heads', { n: num(i.model.heads), kv: text })
+  const n = num(i.model.heads)
+  const a = attention(i.model.heads, i.kvHeads)
+  if (!a) return n
+  return a.ratio ? t('ai.look.gqa', { n, kv: a.kv, ratio: num(a.ratio, 1, 0) }) : t('ai.look.heads', { n, kv: a.kv })
 }
 
 function Header({ d, file }: { d: AiInspection; file: AiFile | undefined }) {
