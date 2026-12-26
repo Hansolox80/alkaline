@@ -42,16 +42,13 @@ fn mask(l: &[Limit]) -> u8 {
 
 fn base_mhz() -> Option<f64> {
     static B: OnceLock<Option<f64>> = OnceLock::new();
-    *B.get_or_init(|| cpuinfo::read().base_mhz.map(f64::from))
+    *B.get_or_init(|| cpuinfo::base_mhz().map(f64::from))
 }
 
-fn sample(s: &Snapshot, base: Option<f64>) -> Sample {
+fn sample(s: &Snapshot) -> Sample {
     let f = |v: &SensorValue| v.get().map(|x| x as f32);
     let c = &s.cpu;
-    let below = match (c.load.get(), c.clock_avg_mhz.get(), base) {
-        (Some(l), Some(k), Some(b)) => l >= 70.0 && k < b * 0.97,
-        _ => false,
-    };
+    let below = c.load.get().is_some_and(|l| l >= 70.0) && c.pace.is_some_and(|p| p < 97.0);
     let cpu = Side {
         mask: mask(&c.limits),
         temp: f(&c.temp),
@@ -71,7 +68,7 @@ fn sample(s: &Snapshot, base: Option<f64>) -> Sample {
 
 pub fn start(ctx: &Arc<Ctx>) {
     ctx.hub.subscribe(|s| {
-        let x = sample(s, base_mhz());
+        let x = sample(s);
         keep(&mut RING.lock(), x);
     });
 }
@@ -307,9 +304,16 @@ mod tests {
     fn detects_a_clock_below_base() {
         let mut x = Snapshot::default();
         x.cpu.load = SensorValue::of(95.0);
-        x.cpu.clock_avg_mhz = SensorValue::of(1800.0);
-        assert!(sample(&x, Some(2304.0)).cpu.below_base);
+        x.cpu.pace = Some(78.0);
+        assert!(sample(&x).cpu.below_base);
         x.cpu.load = SensorValue::of(20.0);
-        assert!(!sample(&x, Some(2304.0)).cpu.below_base);
+        assert!(!sample(&x).cpu.below_base);
+        // The small cores of a hybrid CPU bring the average clock down without anything being wrong: what counts is the pace of
+        // each core compared with its own base clock.
+        (x.cpu.load, x.cpu.clock_avg_mhz) = (SensorValue::of(95.0), SensorValue::of(1100.0));
+        x.cpu.pace = Some(121.0);
+        assert!(!sample(&x).cpu.below_base);
+        x.cpu.pace = None;
+        assert!(!sample(&x).cpu.below_base, "nothing is said without a reading");
     }
 }

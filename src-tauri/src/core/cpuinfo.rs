@@ -3,6 +3,7 @@
 use super::reg::{self, Hive, RegValue};
 use super::win::read_pod;
 use serde::Serialize;
+use windows::Win32::System::Power::{CallNtPowerInformation, ProcessorInformation, PROCESSOR_POWER_INFORMATION};
 use windows::Win32::System::SystemInformation::{GetLogicalProcessorInformationEx, RelationAll};
 use windows::Win32::System::Threading::{IsProcessorFeaturePresent, PF_VIRT_FIRMWARE_ENABLED};
 
@@ -33,7 +34,10 @@ pub struct CpuInfo {
     pub model: u32,
     pub stepping: u32,
     pub microcode: Option<String>,
+    /// On hybrid CPUs, the one of the performance cores.
     pub base_mhz: Option<u32>,
+    /// Base clock of the efficiency cores.
+    pub e_base_mhz: Option<u32>,
     pub topology: Topology,
     pub features: Vec<&'static str>,
     /// Virtualization enabled in the BIOS.
@@ -150,8 +154,43 @@ fn parse_topology(b: &[u8]) -> Topology {
 
 const CPU_KEY: &str = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0";
 
-/// Base clock, without the turbo.
+/// Base clock of each logical processor, without the turbo. Empty when Windows doesn't answer.
+///
+/// The registry (`~MHz`) has the same number for all of them, and on hybrid CPUs it's the base clock of none: a Core Ultra 7
+/// 155H says 2995 there, with cores of 1400, 900 and 700.
+pub fn base_clocks() -> Vec<u32> {
+    let mut all = vec![PROCESSOR_POWER_INFORMATION::default(); super::win::processors().len()];
+    let size = std::mem::size_of_val(&all[..]) as u32;
+    let st = unsafe { CallNtPowerInformation(ProcessorInformation, None, 0, Some(all.as_mut_ptr().cast()), size) };
+    if st.is_err() {
+        return vec![];
+    }
+    let mut out = vec![0; all.len()];
+    for p in all {
+        if let Some(mhz) = out.get_mut(p.Number as usize) {
+            *mhz = p.MaxMhz;
+        }
+    }
+    out
+}
+
+/// Base clock of the fast cores and, on hybrid CPUs, of the others, from the clock and the class of each thread.
+fn bases(own: &[u32], class: &[u8], registry: Option<u32>) -> (Option<u32>, Option<u32>) {
+    let top = class.iter().max();
+    let of = |fast| own.iter().zip(class).filter(|(_, c)| (Some(*c) == top) == fast).map(|x| *x.0).max();
+    match of(true).filter(|mhz| *mhz > 0) {
+        Some(mhz) => (Some(mhz), of(false).filter(|mhz| *mhz > 0)),
+        None => (registry, None),
+    }
+}
+
+/// Base clock of the CPU, without the turbo. On hybrid CPUs, the one of the performance cores.
 pub fn base_mhz() -> Option<u32> {
+    bases(&base_clocks(), &topology().class_of, registry_mhz()).0
+}
+
+/// What Windows measured when it started, the same for every core.
+pub fn registry_mhz() -> Option<u32> {
     reg::read_u32(Hive::Hklm, CPU_KEY, "~MHz")
 }
 
@@ -179,6 +218,8 @@ pub fn read() -> CpuInfo {
             .map(|v| format!("0x{v:X}")),
         _ => None,
     };
+    let topology = topology();
+    let (base_mhz, e_base_mhz) = bases(&base_clocks(), &topology.class_of, registry_mhz());
     CpuInfo {
         name: super::providers::cpu::cpu_name(),
         vendor: String::from_utf8_lossy(&vendor).into_owned(),
@@ -186,8 +227,9 @@ pub fn read() -> CpuInfo {
         model,
         stepping,
         microcode,
-        base_mhz: base_mhz(),
-        topology: topology(),
+        base_mhz,
+        e_base_mhz,
+        topology,
         features,
         virtualization: hypervisor || unsafe { IsProcessorFeaturePresent(PF_VIRT_FIRMWARE_ENABLED).as_bool() },
         hypervisor,
@@ -236,6 +278,18 @@ mod tests {
         let t = parse_topology(&b);
         assert_eq!((t.cores, t.threads, t.p_cores, t.e_cores), (3, 4, 1, 2));
         assert_eq!(t.class_of, vec![1, 1, 0, 0]);
+    }
+
+    #[test]
+    fn base_clocks_of_a_hybrid_cpu() {
+        let own = [vec![1400; 12], vec![900; 8], vec![700; 2]].concat();
+        let class = [vec![2; 12], vec![1; 8], vec![0; 2]].concat();
+        assert_eq!(bases(&own, &class, Some(2995)), (Some(1400), Some(900)));
+        // Without two kinds of core there is only one base clock, whatever each thread says.
+        assert_eq!(bases(&[2304; 16], &[0; 16], Some(2304)), (Some(2304), None));
+        // Windows didn't answer: the registry has the clock of the whole CPU.
+        assert_eq!(bases(&[], &class, Some(2995)), (Some(2995), None));
+        assert_eq!(bases(&[], &[], None), (None, None));
     }
 
     #[test]

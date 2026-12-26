@@ -158,6 +158,8 @@ pub struct Hardware {
     pub drive: Option<Drive>,
     pub portable: bool,
     pub vulkan: Option<String>,
+    /// Bytes of the cards with every program closed. `null` = no card holds models.
+    pub usable: Option<f64>,
     pub score: Score,
     /// Part of the model for each card that holds models, in the order of `gpus`. Only with more than one.
     pub split: Option<Vec<f64>>,
@@ -196,7 +198,7 @@ pub fn score(gpus: &[Gpu], room: Option<Room>, ram: &Ram, cpu: &Cpu, drive: Opti
     let has = |f: &str| cpu.features.contains(&f);
     let vram = card
         .map_or(0.0, |_| scale(gpus.iter().filter(|g| g.holds_models()).map(|g| g.total).sum::<f64>() / GB, 2.0, 32.0));
-    let gbps = room.map(|r| r.gbps).or(ram.speed.map(|s| s.value));
+    let gbps = room.map(|r| r.gbps).or(ram.speed.map(reached));
     let acceleration = match card {
         Some(g) if g.vendor == Vendor::Nvidia => match g.compute {
             Some(c) if c < (5, 0) => 40.0,
@@ -214,13 +216,8 @@ pub fn score(gpus: &[Gpu], room: Option<Room>, ram: &Ram, cpu: &Cpu, drive: Opti
         .filter(|(f, _)| has(f))
         .map(|x| x.1)
         .sum();
-    let storage = drive.and_then(|d| match (d.speed, d.media, d.bus.as_str()) {
-        (Some(s), ..) => Some(scale(s.value, 100.0, 7000.0)),
-        (None, "ssd", "NVMe") => Some(80.0),
-        (None, "ssd", _) => Some(40.0),
-        (None, "hdd", _) => Some(5.0),
-        _ => None,
-    });
+    // The kind of drive doesn't say how fast this one is.
+    let storage = drive.and_then(|d| d.speed).map(|s| scale(s.value, 100.0, 7000.0));
     let axes = vec![
         Points { axis: Axis::Vram, points: Some(vram), weight: 30.0 },
         Points { axis: Axis::Bandwidth, points: gbps.map(|v| scale(v, 20.0, 1000.0)), weight: 20.0 },
@@ -244,7 +241,9 @@ pub fn score(gpus: &[Gpu], room: Option<Room>, ram: &Ram, cpu: &Cpu, drive: Opti
 }
 
 fn room_of(holders: &[&Gpu], bytes: impl Fn(&Gpu) -> f64) -> Option<Room> {
-    let rooms = holders.iter().filter_map(|g| g.speed.map(|s| Room { bytes: bytes(g), gbps: s.value }));
+    // The memory of an integrated GPU is the RAM.
+    let gbps = |g: &Gpu, s: Speed| if g.integrated { reached(s) } else { s.value };
+    let rooms = holders.iter().filter_map(|g| g.speed.map(|s| Room { bytes: bytes(g), gbps: gbps(g, s) }));
     join(&rooms.collect::<Vec<_>>())
 }
 
@@ -297,6 +296,15 @@ fn ram_limit() -> Option<f64> {
     Some(mts as f64 * 8.0 * channels as f64 / 1000.0)
 }
 
+/// What a program gets from the RAM: what the benchmark measured or, without it, the usual part of the theory.
+fn reached(s: Speed) -> f64 {
+    if s.source == Source::Measured {
+        s.value
+    } else {
+        s.value * RAM_REAL
+    }
+}
+
 fn metric(results: &[bench::Entry], id: bench::Bench, name: &str, same: impl Fn(&bench::Entry) -> bool) -> Option<f64> {
     let e =
         results.iter().rev().filter(|e| e.id == id && same(e)).find_map(|e| e.metrics.iter().find(|m| m.id == name));
@@ -334,7 +342,7 @@ fn fixed(ctx: &Arc<Ctx>) -> Fixed {
         .filter(|v| limit.is_none_or(|l| *v < l * 1.05 && *v > l * 0.35));
     let ram = measured
         .map(|value| Speed { value, source: Source::Measured })
-        .or(limit.map(|l| Speed { value: l * RAM_REAL, source: Source::Calculated }));
+        .or(limit.map(|value| Speed { value, source: Source::Calculated }));
     let hub = ctx.hub.cards();
     let gpus = hub.adapters.iter().map(|a| {
         // The driver only answers with the card awake, and asking would wake it up.
@@ -444,6 +452,7 @@ pub fn read(ctx: &Arc<Ctx>) -> Hardware {
         score: score(&gpus, room, &ram, &cpu, f.drive.as_ref(), f.vulkan.is_some()),
         notes: notes(&gpus),
         split,
+        usable: room.map(|r| r.bytes),
         room,
         room_now,
         open,
@@ -466,9 +475,9 @@ impl Hardware {
         Room { bytes: (self.ram.free - MARGIN).max(0.0), gbps: self.ram_gbps() }
     }
 
+    /// Zero when neither the BIOS nor a benchmark says it. The plans then come without a speed.
     fn ram_gbps(&self) -> f64 {
-        // A DDR4 PC with two channels, when the BIOS doesn't say what it has.
-        self.ram.speed.map_or(35.0, |s| s.value)
+        self.ram.speed.map_or(0.0, reached)
     }
 }
 
@@ -570,6 +579,7 @@ pub mod sample {
             score: score(&gpus, room, &ram, &cpu, Some(&drive), true),
             split: None,
             notes: notes(&gpus),
+            usable: room.map(|r| r.bytes),
             room,
             room_now: room.map(|r| Room { bytes: r.bytes - 1.0 * GB, ..r }),
             open: 0.0,
@@ -587,6 +597,7 @@ pub mod sample {
 mod tests {
     use super::sample::*;
     use super::*;
+    use crate::core::llm::Model;
 
     #[test]
     fn the_score_follows_the_hardware() {
@@ -617,8 +628,36 @@ mod tests {
         // The other axes are worth the same as before.
         let expected: f64 = s.axes.iter().filter_map(|a| a.points.map(|p| p * a.weight)).sum::<f64>() / 90.0;
         assert_eq!(s.total, expected.round());
-        let slow = Drive { media: "hdd", bus: "SATA".into(), ..pc.drive.clone().unwrap() };
-        assert!(with(Some(&slow)).total < with(pc.drive.as_ref()).total);
+        // Being an NVMe SSD says nothing about the speed of this one: it only counts after a test.
+        assert_eq!(with(pc.drive.as_ref()).axes.last().unwrap().points, None);
+        let tested = |mbps: f64| {
+            let speed = Some(Speed { value: mbps, source: Source::Measured });
+            with(Some(&Drive { speed, ..pc.drive.clone().unwrap() })).total
+        };
+        assert!(tested(120.0) < s.total && s.total < tested(7000.0));
+    }
+
+    #[test]
+    fn the_theory_of_the_ram_is_not_what_programs_get() {
+        let of = |speed| Hardware { ram: Ram { speed, ..laptop().ram }, ..laptop() }.ram_room().gbps;
+        let speed = |value, source| Some(Speed { value, source });
+        // DDR4-3200 in two channels carries 51.2 GB/s in theory. A test already says what a program gets.
+        assert!((of(speed(51.2, Source::Calculated)) - 40.96).abs() < 1e-9);
+        assert_eq!(of(speed(45.0, Source::Measured)), 45.0);
+        // Without a reading there is no speed to promise.
+        assert_eq!(of(None), 0.0);
+        let pc = Hardware { ram: Ram { speed: None, ..laptop().ram }, ..laptop() };
+        let small = Model { params: 1e9, layers: 16, embd: 2048, heads: 32, keys: 16_384, ..Default::default() };
+        let plan = |gpu| llm::plan(&small, 1e9, &Default::default(), gpu, pc.ram_room());
+        assert_eq!((plan(None).fit, plan(None).tokens), (llm::Fit::Ram, None));
+        assert!(plan(pc.room).tokens.is_some(), "whole on the card, the RAM doesn't matter");
+        // What Windows borrows from the RAM for the integrated graphics has the speed of the RAM.
+        let shared = Gpu {
+            integrated: true,
+            speed: speed(100.0, Source::Calculated),
+            ..gpu("AMD Radeon 890M Graphics", Vendor::Amd, 16.0, 100.0)
+        };
+        assert_eq!(room_of(&[&shared], Gpu::usable).unwrap().gbps, 80.0);
     }
 
     #[test]

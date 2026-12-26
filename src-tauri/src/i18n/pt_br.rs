@@ -540,6 +540,7 @@ super::translation! {
     bottleneck_gpu = "A GPU limitou o jogo";
     bottleneck_vram = "A memória de vídeo limitou o jogo";
     bottleneck_none = "Nada chegou ao limite";
+    bottleneck_loading = "Só houve carregamento ou menus";
     bottleneck_unknown = "Sem leitura da GPU";
     bottleneck_often = "{name} foi o mais frequente, em {p}% do tempo. {text}";
     bottleneck_share = "{name} em {p}% de {time}. {text}";
@@ -550,6 +551,7 @@ super::translation! {
     bottleneck_at_gpu = "GPU no limite";
     bottleneck_at_vram = "Memória de vídeo no limite";
     bottleneck_at_none = "Nada no limite";
+    bottleneck_at_loading = "Carregamento ou menus";
     bottleneck_not_saved = "Não foi possível salvar o relatório";
 
     bsod_0a = "Um driver acessou memória inválida em um momento proibido.";
@@ -974,6 +976,7 @@ super::translation! {
     gpu_core_clock = "Clock do núcleo";
     gpu_memory_clock = "Clock da memória";
     gpu_board_power = "Consumo da placa";
+    gpu_chip_power = "Consumo do chip";
     gpu_power_limit = "Limite de energia";
     gpu_core_voltage = "Tensão do núcleo";
     gpu_fan = "Ventoinha";
@@ -1472,6 +1475,8 @@ super::translation! {
     sensor_reading = "Leitura";
     sensor_writing = "Gravação";
     sensor_active_time = "Tempo ativo";
+    energy_charging = "Carga da bateria";
+    energy_only_chip = "{name} (só o chip)";
     sensor_battery_rate = "Carga (+) / descarga (−)";
     sensor_voltage = "Tensão";
     sensor_rail_package = "RAPL: pacote";
@@ -1560,6 +1565,7 @@ super::translation! {
     smart_attr_other = "Atributo do fabricante";
     smart_unknown_unit = "o fabricante não documenta a unidade deste contador (valor bruto {raw})";
     smart_failing = "Um atributo passou do limite de falha definido pelo fabricante";
+    smart_aged = "Passou da idade prevista pelo fabricante";
     smart_uncorrectable = "{n} {n|erro de leitura não corrigível|erros de leitura não corrigíveis}";
     smart_pending = "{n} {n|setor pendente|setores pendentes} de realocação";
     smart_reallocated = "{n} {n|setor realocado|setores realocados}";
@@ -1779,7 +1785,9 @@ super::translation! {
     verdict_vram = "A memória da placa de vídeo encheu. O excesso vai para a RAM, bem mais lenta, e causa engasgos.";
     verdict_synced = "O FPS acompanha {h} Hz: o V-Sync ou um limitador segura os quadros, e sobra desempenho.";
     verdict_capped = "Sobram CPU e GPU. O FPS deve estar preso por um limite do jogo, do driver ou do V-Sync.";
+    verdict_held = "Os quadros saem em um ritmo fixo e sobra placa de vídeo: um limite do jogo, do driver ou do V-Sync segura o FPS.";
     verdict_idle = "CPU, GPU e memória de vídeo têm folga agora. A conclusão só vale com um jogo rodando.";
+    verdict_loading = "A placa de vídeo está esperando: o jogo está carregando, em um menu ou quase não usa a placa. Este momento não diz o que limita o FPS.";
     verdict_unknown = "Este PC não informa o uso da GPU, então não dá para comparar os dois lados.";
 
     web_connecting = "Conectando ao PC";

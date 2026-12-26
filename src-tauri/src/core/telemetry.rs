@@ -59,12 +59,13 @@ impl Default for Io {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Power {
-    /// Sum of what has a sensor: CPU and dedicated GPUs. On battery, it's the measured discharge.
+    /// Sum of what has a meter: the CPU, the dedicated GPUs and what goes into the battery. On battery, it's the discharge.
     pub measured_w: SensorValue,
     /// `battery` (measurement of the whole PC) or `components` (sum + base value).
     pub source: &'static str,
-    /// Draw at the wall, already counting the rest of the PC and the efficiency of the power supply.
-    pub wall_w: SensorValue,
+    /// What the PC draws now. On battery it's the measurement; plugged in, an estimate of the wall, with the rest of the PC and
+    /// what the power supply loses.
+    pub draw_w: SensorValue,
     /// Components without a power reading on this PC.
     pub missing: Vec<&'static str>,
     pub cost_hour: SensorValue,
@@ -77,7 +78,7 @@ impl Default for Power {
         Self {
             measured_w: w.clone(),
             source: "components",
-            wall_w: w.clone(),
+            draw_w: w.clone(),
             missing: vec![],
             cost_hour: w.clone(),
             cost_month: w,
@@ -164,7 +165,7 @@ pub struct Point {
     pub cpu_load: Option<f32>,
     pub gpu_load: Option<f32>,
     pub ram_load: f32,
-    pub wall_w: Option<f32>,
+    pub draw_w: Option<f32>,
 }
 
 impl Point {
@@ -179,7 +180,7 @@ impl Point {
             cpu_load: f(&s.cpu.load),
             gpu_load: g.and_then(|g| f(&g.load)),
             ram_load: s.ram.load as f32,
-            wall_w: f(&s.power.wall_w),
+            draw_w: f(&s.power.draw_w),
         }
     }
 }
@@ -725,16 +726,21 @@ fn ram() -> Ram {
     Ram { used, total, load: used / total * 100.0, committed, commit_limit }
 }
 
+/// What the batteries are receiving, in watts.
+pub fn charging_w(bats: &[Battery]) -> f64 {
+    bats.iter().filter_map(|b| b.rate_w.get()).filter(|r| *r > 0.0).sum()
+}
+
 /// Power draw and cost. Only adds up what was measured; the rest of the PC goes in as the configurable base value.
 pub fn estimate_power(s: &Snapshot, bats: &[Battery], cfg: &Config) -> Power {
     let discharge: f64 = bats.iter().filter_map(|b| b.rate_w.get()).filter(|r| *r < 0.0).map(|r| -r).sum();
     let on_battery = s.on_ac == Some(false) && discharge > 0.5;
     let mut p = Power::default();
+    // What leaves the wall: now or, for the battery, when it's charged back.
     let wall = if on_battery {
         p.source = "battery";
         p.measured_w = SensorValue::of(discharge);
-        // When charging back, this energy goes through the efficiency of the power supply.
-        discharge / (cfg.psu_efficiency / 100.0)
+        cfg.at_wall(discharge)
     } else {
         // Without the first reading of the CPU, the sum would be below the real value.
         if s.cpu.power_w == SensorValue::unavailable(WARMING_UP) {
@@ -760,15 +766,16 @@ pub fn estimate_power(s: &Snapshot, bats: &[Battery], cfg: &Config) -> Power {
         }
         if !any {
             p.measured_w = SensorValue::unavailable(msg::sensor_no_power());
-            p.wall_w = p.measured_w.clone();
+            p.draw_w = p.measured_w.clone();
             p.cost_hour = p.measured_w.clone();
             p.cost_month = p.measured_w.clone();
             return p;
         }
+        sum += charging_w(bats);
         p.measured_w = SensorValue::of(sum);
-        (sum + cfg.base_watts()) / (cfg.psu_efficiency / 100.0)
+        cfg.at_wall(sum + cfg.base_watts())
     };
-    p.wall_w = SensorValue::of(wall);
+    p.draw_w = SensorValue::of(if on_battery { discharge } else { wall });
     let hour = cost_per_hour(wall, cfg.kwh_price);
     p.cost_hour = SensorValue::of(hour);
     p.cost_month = SensorValue::of(hour * cfg.hours_per_day * 30.0);
@@ -896,16 +903,35 @@ mod tests {
             ..Default::default()
         };
         let p = estimate_power(&snap(Some(60.0)), &[], &cfg);
-        assert_eq!(p.wall_w, SensorValue::of(125.0));
+        assert_eq!(p.draw_w, SensorValue::of(125.0));
         assert_eq!(p.cost_hour, SensorValue::of(0.125));
         assert_eq!(p.cost_month, SensorValue::of(37.5));
         assert!(p.missing.is_empty());
     }
 
+    /// The meter of the battery said 20 W and the screen showed 25, "measured by the battery".
+    #[test]
+    fn on_battery_the_draw_is_what_the_battery_measures() {
+        let cfg = Config { other_watts: Some(40.0), psu_efficiency: 80.0, kwh_price: 1.0, ..Default::default() };
+        let battery = |rate| [Battery { rate_w: SensorValue::of(rate), ..Default::default() }];
+        let out = Snapshot { on_ac: Some(false), ..snap(Some(12.0)) };
+        let p = estimate_power(&out, &battery(-20.0), &cfg);
+        assert_eq!((p.source, p.draw_w, p.measured_w), ("battery", SensorValue::of(20.0), SensorValue::of(20.0)));
+        // Charging it back takes 25 W from the wall, and that's what the bill sees.
+        assert_eq!(p.cost_hour, SensorValue::of(0.025));
+
+        // Plugged in, what goes into the battery also leaves the wall.
+        let plugged = Snapshot { on_ac: Some(true), ..snap(Some(30.0)) };
+        let p = estimate_power(&plugged, &battery(50.0), &cfg);
+        assert_eq!((p.source, p.measured_w, p.draw_w), ("components", SensorValue::of(80.0), SensorValue::of(150.0)));
+        // A full battery receives nothing.
+        assert_eq!(estimate_power(&plugged, &battery(0.0), &cfg).measured_w, SensorValue::of(30.0));
+    }
+
     #[test]
     fn without_a_power_sensor_no_number_is_made_up() {
         let p = estimate_power(&snap(None), &[], &Config::default());
-        assert!(!p.wall_w.is_available());
+        assert!(!p.draw_w.is_available());
         assert!(!p.cost_hour.is_available());
         assert_eq!(p.missing, vec!["CPU"]);
     }

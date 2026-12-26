@@ -52,6 +52,8 @@ export interface AiHardware {
   drive: AiDrive | null
   portable: boolean
   vulkan: string | null
+  /** Bytes of the cards with every program closed. `null` = no card holds models. */
+  usable: number | null
   /** `points` = `null` without a reading. The axis then doesn't count. */
   score: {
     total: number
@@ -80,8 +82,26 @@ export interface AiModel {
   state: number
   experts: number
   expertsUsed: number
+  /** Parameters that work on each token, in a mixture of experts. 0 = all of them. */
+  active: number
   expertShare: number
   lookupShare: number
+  /** Released with the experts already in 4 bits: no other format is more precise. */
+  native: boolean
+}
+
+/** Where the memory goes. The parts add up to `total`, which is never less than the file. */
+export interface AiNeed {
+  /** The whole file. */
+  weights: number
+  /** Part of the weights that is only looked up and stays in the RAM. */
+  lookup: number
+  cache: number
+  work: number
+  driver: number
+  total: number
+  /** What has to fit on the card for the model to run entirely there. */
+  card: number
 }
 
 /** Entirely on the card, divided with the RAM, only in the RAM, or nowhere. */
@@ -96,13 +116,14 @@ export interface AiPlan {
   share: number
   vram: number
   ram: number
-  /** Tokens per second, estimated. */
+  /** Tokens per second, estimated. `null` = it doesn't fit, or nothing says how fast the RAM is. */
   tokens: Range | null
 }
 
 export interface AiCell {
   quant: string
   bytes: number
+  need: AiNeed
   plan: AiPlan
 }
 
@@ -110,7 +131,10 @@ export interface AiRow {
   id: string
   name: string
   billions: number
-  moe: boolean
+  /** Billions that work on each token. `null` = all of them. */
+  active: number | null
+  /** Most layers keep a summary of the conversation instead of all of it. */
+  summary: boolean
   cells: AiCell[]
 }
 
@@ -123,15 +147,15 @@ export interface AiAnswer {
   bytes: number
   /** The size comes from a real file. */
   exact: boolean
-  need: { weights: number; cache: number; work: number; driver: number; total: number }
+  need: AiNeed
   longest: number | null
   /** With the memory free at this moment, and with the other programs closed. */
   now: AiPlan
   clean: AiPlan
-  /** `loss` = rise of the perplexity. `total` includes the conversation and the working memory. */
+  /** `loss` = rise of the perplexity. `total` = everything in use, as in `need`. */
   quants: { id: string; bits: number; loss: number | null; bytes: number; exact: boolean; total: number; plan: AiPlan }[]
   /** What each number of layers on the card uses and gives. */
-  curve: { layers: number; vram: number; tokens: Range }[]
+  curve: { layers: number; vram: number; tokens: Range | null }[]
   /** Estimated seconds to open it, from the drive and with the file still in the RAM (`null` = it can't keep the file). */
   load: { drive: AiDrive; seconds: number | null; again: number | null } | null
   vramTotal: number
@@ -495,7 +519,8 @@ export interface AiCard {
   about: string
   billions: number
   context: number
-  moe: boolean
+  /** Billions that work on each token. `null` = all of them. */
+  active: number | null
   /** Extra file for images or sound. */
   extra: number
   files: AiCell[]

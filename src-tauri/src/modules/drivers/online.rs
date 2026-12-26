@@ -102,13 +102,29 @@ fn written_date(s: &str) -> Option<String> {
 
 /* ───────────── AMD ───────────── */
 
-pub fn amd() -> Res<Latest> {
-    amd_page(&fetch("GET", links::AMD, "", &[])?).ok_or_else(|| changed("AMD"))
+/// `device` = PCI number of the card.
+pub fn amd(device: u32) -> Res<Latest> {
+    let (page, old) = if polaris_or_vega(device) { (links::AMD_POLARIS_VEGA, true) } else { (links::AMD, false) };
+    amd_page(&fetch("GET", page, "", &[])?, old).map(|l| Latest { url: page.into(), ..l }).ok_or_else(|| changed("AMD"))
 }
 
-/// The installer on the page is called "…adrenalin-edition-26.12.1-minimalsetup-261214_web.exe".
-fn amd_page(html: &str) -> Option<Latest> {
+/// Cards and processors that no longer receive every version of the Adrenalin: they have a package of their own. For them, the
+/// newest version of the others would be an update that never installs.
+fn polaris_or_vega(device: u32) -> bool {
+    matches!(device,
+        0x67C0..=0x67FF | 0x6FDF | 0x6980..=0x699F | 0x694C..=0x694F // Polaris
+        | 0x6860..=0x687F | 0x69A0..=0x69AF | 0x66A0..=0x66AF // Vega
+        | 0x15DD | 0x15D8 | 0x1636 | 0x1638 | 0x164C | 0x15E7) // Vega inside the Ryzen from the 2000 to the 5000 series
+}
+
+/// The installer on the page is called "…adrenalin-edition-26.12.1-minimalsetup-261214_web.exe", or
+/// "…adrenalin-edition-26.12.1-win11-dec-vega-polaris.exe".
+fn amd_page(html: &str, old: bool) -> Option<Latest> {
     let found = html.split("adrenalin-edition-").skip(1).filter_map(|rest| {
+        let file = &rest[..rest.find(['"', '<', ' ']).unwrap_or(rest.len())];
+        if file.contains("polaris") != old {
+            return None;
+        }
         let version = leading_version(rest).filter(|v| v.split('.').count() == 3)?;
         let stamp = rest.split_once("setup-").and_then(|(_, r)| r.get(..6));
         let date = stamp.filter(|s| s.bytes().all(|b| b.is_ascii_digit()));
@@ -204,11 +220,24 @@ mod tests {
     fn amd_page_versions() {
         let html = r#"<a href="https://drivers.amd.com/drivers/installer/26.20/whql/amd-software-adrenalin-edition-26.12.1-minimalsetup-261214_web.exe">
             <a href="/x/amd-software-adrenalin-edition-26.9.2-win11.exe">"#;
-        let l = amd_page(html).unwrap();
+        let l = amd_page(html, false).unwrap();
         assert_eq!((l.version.as_str(), l.date.as_deref()), ("26.12.1", Some("2026-12-14")));
-        assert_eq!(amd_page("<html>"), None);
+        assert_eq!(amd_page("<html>", false), None);
         assert!(amd_retired("AMD Radeon R9 380 Series") && amd_retired("AMD Radeon HD 7700 Series"));
         assert!(!amd_retired("AMD Radeon RX 580 Series") && !amd_retired("AMD Radeon(TM) Graphics"));
+    }
+
+    /// RX 580 and Vega: the version of the newer cards would ask for an update that doesn't exist for them.
+    #[test]
+    fn older_amd_cards_have_a_package_of_their_own() {
+        let html = r#"<a href="https://drivers.amd.com/x/whql-amd-software-adrenalin-edition-26.5.2-win11-may-vega-polaris.exe">
+            <a href="https://drivers.amd.com/x/whql-amd-software-adrenalin-edition-26.11.1-win11-a.exe">"#;
+        assert_eq!(amd_page(html, true).map(|l| l.version).as_deref(), Some("26.5.2"));
+        assert_eq!(amd_page(html, false).map(|l| l.version).as_deref(), Some("26.11.1"));
+        // RX 580, RX 560, RX 550, Vega 56, Radeon VII, Ryzen 5 5600G.
+        assert!([0x67DF, 0x67FF, 0x699F, 0x687F, 0x66AF, 0x1638].into_iter().all(polaris_or_vega));
+        // RX 5700, RX 6800, RX 7900, RX 9070, and the graphics of the Ryzen 6000, 7000 and 8000.
+        assert!(![0x731F, 0x73BF, 0x744C, 0x7550, 0x1681, 0x164E, 0x15BF].into_iter().any(polaris_or_vega));
     }
 
     #[test]

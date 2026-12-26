@@ -31,8 +31,8 @@ const all: Facts = {
   slow: answer(0.58, 4096),
   large: answer(0.53, 2048),
   matrix: [
-    { name: 'Llama 8B', moe: false, cells: [{ quant: 'Q4_K_M', bytes: 5 * GB, plan: plan(33) }] },
-    { name: 'gpt-oss 20B', moe: true, cells: [{ quant: 'MXFP4', bytes: 11.3 * GB, plan: plan(25) }] },
+    { name: 'Llama 8B', active: null, cells: [{ quant: 'Q4_K_M', bytes: 5 * GB, plan: plan(33) }] },
+    { name: 'gpt-oss 20B', active: 3.6, cells: [{ quant: 'MXFP4', bytes: 11.3 * GB, plan: plan(25) }] },
   ] as AiRow[],
   runs: [run(40, 'Small'), run(58, 'Qwen')],
   files: [file(2 * GB, true), file(3 * GB, false), file(GB, false, 'onnx')],

@@ -4,7 +4,7 @@
 
 use super::calc::Cell;
 use super::hardware;
-use crate::core::llm::{self, Fit, Model, Room, Setup, GB};
+use crate::core::llm::{Fit, Model, Room, GB};
 use crate::core::{Ctx, Res};
 use crate::i18n::Key;
 use serde::{Deserialize, Serialize};
@@ -58,8 +58,10 @@ const NONE: Model = Model {
     state: 0,
     experts: 0,
     experts_used: 0,
+    active: 0.0,
     expert_share: 0.0,
     lookup_share: 0.0,
+    native: false,
 };
 
 pub fn find(id: &str) -> Option<&'static Entry> {
@@ -67,12 +69,9 @@ pub fn find(id: &str) -> Option<&'static Entry> {
 }
 
 impl Entry {
-    /// Size of the model in a format: the real file when the list has it, the average of the format otherwise.
-    pub fn bytes(&self, quant: &str) -> Option<(f64, bool)> {
-        if let Some((_, b)) = self.files.iter().find(|(q, _)| *q == quant) {
-            return Some((*b as f64, true));
-        }
-        crate::core::llm::quant(quant).map(|q| (self.model.bytes(q), false))
+    /// Billions of parameters that work on each token, in a mixture of experts.
+    pub fn active(&self) -> Option<f64> {
+        self.model.is_moe().then_some(self.model.active / GB)
     }
 
     pub fn is(&self, task: Task) -> bool {
@@ -83,12 +82,7 @@ impl Entry {
     pub fn cells(&self, senses: bool, gpu: Option<Room>, ram: Room) -> Vec<Cell> {
         let extra = if senses { self.extra as f64 } else { 0.0 };
         let gpu = gpu.map(|g| Room { bytes: (g.bytes - extra).max(0.0), ..g });
-        let of = |(q, b): &(&'static str, u64)| Cell {
-            quant: q.to_string(),
-            bytes: *b as f64,
-            plan: llm::plan(&self.model, *b as f64, &Setup::default(), gpu, ram),
-        };
-        self.files.iter().map(of).collect()
+        self.files.iter().map(|(q, b)| Cell::of(&self.model, q, *b as f64, gpu, ram)).collect()
     }
 }
 
@@ -108,7 +102,8 @@ pub struct Card {
     /// Billions of parameters.
     pub billions: f64,
     pub context: u32,
-    pub moe: bool,
+    /// Billions that work on each token. `null` = all of them.
+    pub active: Option<f64>,
     pub extra: u64,
     pub files: Vec<Cell>,
     /// Which of the files to use here: the largest that fits on the card or, if none does, the smallest.
@@ -129,7 +124,7 @@ pub fn card(e: &'static Entry, gpu: Option<Room>, ram: Room) -> Card {
         about: e.about,
         billions: e.model.params / GB,
         context: e.model.context,
-        moe: e.model.is_moe(),
+        active: e.active(),
         extra: e.extra,
         best: files.iter().rposition(|c| c.plan.fit == Fit::Gpu).unwrap_or(0),
         files,
@@ -505,6 +500,7 @@ pub static MODELS: [Entry; 40] = [
             state: 294_912,
             experts: 32,
             experts_used: 4,
+            active: 1_685_667_264.0,
             expert_share: 0.9059,
             ..NONE
         },
@@ -631,8 +627,10 @@ pub static MODELS: [Entry; 40] = [
             window: 128,
             experts: 32,
             experts_used: 4,
+            active: 3_608_307_264.0,
             expert_share: 0.8415,
             lookup_share: 0.0509,
+            native: true,
             ..NONE
         },
     },
@@ -683,6 +681,7 @@ pub static MODELS: [Entry; 40] = [
             state: 491_520,
             experts: 64,
             experts_used: 4,
+            active: 2_454_808_192.0,
             expert_share: 0.9536,
             ..NONE
         },
@@ -711,6 +710,7 @@ pub static MODELS: [Entry; 40] = [
             window: 1024,
             experts: 128,
             experts_used: 8,
+            active: 3_822_527_246.0,
             expert_share: 0.8477,
             ..NONE
         },
@@ -787,6 +787,7 @@ pub static MODELS: [Entry; 40] = [
             keys: 51_136,
             experts: 64,
             experts_used: 4,
+            active: 3_579_571_840.0,
             expert_share: 0.9162,
             lookup_share: 0.0097,
             ..NONE
@@ -814,6 +815,7 @@ pub static MODELS: [Entry; 40] = [
             keys: 49_152,
             experts: 128,
             experts_used: 8,
+            active: 3_041_867_776.0,
             expert_share: 0.9462,
             lookup_share: 0.0094,
             ..NONE
@@ -842,6 +844,7 @@ pub static MODELS: [Entry; 40] = [
             state: 65_863_680,
             experts: 256,
             experts_used: 8,
+            active: 3_323_425_920.0,
             expert_share: 0.551,
             lookup_share: 0.3667,
             ..NONE
@@ -869,6 +872,7 @@ pub static MODELS: [Entry; 40] = [
             keys: 65_536,
             experts: 8,
             experts_used: 2,
+            active: 12_748_853_248.0,
             expert_share: 0.9598,
             lookup_share: 0.0026,
             ..NONE
@@ -921,6 +925,7 @@ pub static MODELS: [Entry; 40] = [
             state: 79_036_416,
             experts: 512,
             experts_used: 10,
+            active: 3_563_764_480.0,
             expert_share: 0.9647,
             lookup_share: 0.0036,
             ..NONE
@@ -950,8 +955,10 @@ pub static MODELS: [Entry; 40] = [
             window: 128,
             experts: 128,
             experts_used: 4,
+            active: 5_132_849_472.0,
             expert_share: 0.9637,
             lookup_share: 0.0097,
+            native: true,
             ..NONE
         },
     },
@@ -977,6 +984,7 @@ pub static MODELS: [Entry; 40] = [
             keys: 20_736,
             experts: 128,
             experts_used: 4,
+            active: 6_095_717_376.0,
             expert_share: 0.9667,
             lookup_share: 0.0042,
             ..NONE
@@ -1004,6 +1012,7 @@ pub static MODELS: [Entry; 40] = [
             keys: 11_264,
             experts: 288,
             experts_used: 8,
+            active: 17_128_494_942.0,
             expert_share: 0.9507,
             lookup_share: 0.0034,
             ..NONE
@@ -1031,8 +1040,10 @@ pub static MODELS: [Entry; 40] = [
             keys: 40_960,
             experts: 384,
             experts_used: 6,
+            active: 16_130_547_824.0,
             expert_share: 0.5698,
             lookup_share: 0.4135,
+            native: true,
             ..NONE
         },
     },
@@ -1129,6 +1140,7 @@ pub static MODELS: [Entry; 40] = [
             keys: 49_152,
             experts: 128,
             experts_used: 8,
+            active: 3_204_403_072.0,
             expert_share: 0.8802,
             lookup_share: 0.0254,
             ..NONE
@@ -1162,6 +1174,7 @@ pub static MODELS: [Entry; 40] = [
 
 #[cfg(test)]
 mod tests {
+    use super::super::calc::Target;
     use super::*;
     use crate::core::llm::{quant, Setup};
 
@@ -1185,20 +1198,38 @@ mod tests {
             }
             assert_eq!(s.is_moe(), s.experts > 0, "{}", m.id);
             assert!(s.expert_share + s.lookup_share < 1.0, "{}", m.id);
+            // Between a fiftieth and a third of a mixture works on each token; in the others, all of it does.
+            let part = s.active / s.params;
+            assert!(if s.is_moe() { (0.02..0.34).contains(&part) } else { part == 0.0 }, "{}: {part}", m.id);
+            // Every name that the calculator doesn't know belongs to a file that exists.
+            assert!(!s.native || m.files.iter().all(|(q, _)| quant(q).is_none()), "{}", m.id);
         }
     }
 
     #[test]
     fn the_size_comes_from_the_real_file_when_there_is_one() {
         let m = find("llama-3.1-8b").unwrap();
-        let (q4, exact) = m.bytes("Q4_K_M").unwrap();
+        let t = Target::from(m);
+        let (q4, exact) = t.bytes("Q4_K_M").unwrap();
         assert!(exact && (q4 - 4.92e9).abs() < 0.01e9);
-        let (q6, exact) = m.bytes("Q6_K").unwrap();
+        let (q6, exact) = t.bytes("Q6_K").unwrap();
         assert!(!exact && (6.4e9..6.8e9).contains(&q6));
-        assert!(m.bytes("Q9_X").is_none() && find("nothing").is_none());
+        assert!(t.bytes("Q9_X").is_none() && find("nothing").is_none());
         // 8 GB cards run it whole, with 8K of conversation.
         let need = m.model.need(q4, &Setup::default());
         assert!((6.0e9..7.0e9).contains(&(need.total as f64)), "{need:?}");
+    }
+
+    #[test]
+    fn a_mixture_says_how_much_of_it_works_on_each_token() {
+        // The page of OpenAI: "117B parameters with 5.1B active" and "21B parameters with 3.6B active".
+        let of = |id: &str| {
+            let m = &find(id).unwrap().model;
+            ((m.params / 1e9 * 10.0).round() / 10.0, (m.active / 1e9 * 10.0).round() / 10.0)
+        };
+        assert_eq!((of("gpt-oss-120b"), of("gpt-oss-20b")), ((116.8, 5.1), (20.9, 3.6)));
+        // Mixtral: 12.9 billion of 46.7, as in its paper, without the table that is only looked up.
+        assert_eq!(of("mixtral-8x7b"), (46.7, 12.7));
     }
 
     #[test]

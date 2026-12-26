@@ -190,7 +190,7 @@ impl<'a> Live<'a> {
             net: flow(&s.net),
             disk: [read, write, short(&s.disk_active)],
             energy: Energy {
-                watts: short(&s.power.wall_w),
+                watts: short(&s.power.draw_w),
                 cost: s.power.cost_hour.get(),
                 measured: s.power.source == "battery",
                 missing: &s.power.missing,

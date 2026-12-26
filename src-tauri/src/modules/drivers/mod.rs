@@ -448,7 +448,7 @@ fn consult(ctx: &Ctx, w: &Worker<Progress>) {
             Vendor::Amd if online::amd_retired(&g.name) => {
                 Answer { error: Some(msg::drivers_amd_retired()), latest: None }
             }
-            Vendor::Amd => online::amd().into(),
+            Vendor::Amd => online::amd(devices::code(&g.id, "DEV_").unwrap_or(0)).into(),
             // Intel's website refuses queries from programs.
             _ => Answer {
                 error: Some(match links::intel_graphics(&g.name, model) {

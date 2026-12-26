@@ -82,7 +82,7 @@ fn to_record(s: &Snapshot) -> Record {
     put(Field::CpuLoad, s.cpu.load.get());
     put(Field::CpuPower, s.cpu.power_w.get());
     put(Field::RamLoad, (s.ram.total > 0.0).then_some(s.ram.load));
-    put(Field::WallPower, s.power.wall_w.get());
+    put(Field::WallPower, s.power.draw_w.get());
     put(Field::Fps, s.fps.as_ref().map(|f| f.fps));
     if let Some(g) = s.gpu() {
         put(Field::GpuTemp, g.temp.get());

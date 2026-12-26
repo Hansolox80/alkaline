@@ -540,6 +540,7 @@ super::messages! {
     bottleneck_gpu() = "The GPU limited the game";
     bottleneck_vram() = "Video memory limited the game";
     bottleneck_none() = "Nothing reached its limit";
+    bottleneck_loading() = "There was only loading or menus";
     bottleneck_unknown() = "No GPU reading";
     bottleneck_often(name, p, text) = "{name} was the most frequent, {p}% of the time. {text}";
     bottleneck_share(name, p, time, text) = "{name} during {p}% of {time}. {text}";
@@ -550,6 +551,7 @@ super::messages! {
     bottleneck_at_gpu() = "GPU at its limit";
     bottleneck_at_vram() = "Video memory at its limit";
     bottleneck_at_none() = "Nothing at its limit";
+    bottleneck_at_loading() = "Loading or menus";
     bottleneck_not_saved() = "Couldn't save the report";
 
     bsod_0a() = "A driver accessed invalid memory at a forbidden moment.";
@@ -974,6 +976,7 @@ super::messages! {
     gpu_core_clock() = "Core clock";
     gpu_memory_clock() = "Memory clock";
     gpu_board_power() = "Board power";
+    gpu_chip_power() = "Chip power";
     gpu_power_limit() = "Power limit";
     gpu_core_voltage() = "Core voltage";
     gpu_fan() = "Fan";
@@ -1472,6 +1475,8 @@ super::messages! {
     sensor_reading() = "Reading";
     sensor_writing() = "Writing";
     sensor_active_time() = "Active time";
+    energy_charging() = "Battery charging";
+    energy_only_chip(name) = "{name} (only the chip)";
     sensor_battery_rate() = "Charge (+) / discharge (−)";
     sensor_voltage() = "Voltage";
     sensor_rail_package() = "RAPL: package";
@@ -1560,6 +1565,7 @@ super::messages! {
     smart_attr_other() = "Manufacturer attribute";
     smart_unknown_unit(raw) = "the manufacturer doesn't document the unit of this counter (raw value {raw})";
     smart_failing() = "An attribute went past the failure limit set by the manufacturer";
+    smart_aged() = "Past the age that the manufacturer planned for";
     smart_uncorrectable(n) = "{n} {n|uncorrectable read error|uncorrectable read errors}";
     smart_pending(n) = "{n} {n|sector|sectors} waiting to be reallocated";
     smart_reallocated(n) = "{n} reallocated {n|sector|sectors}";
@@ -1779,7 +1785,9 @@ super::messages! {
     verdict_vram() = "The graphics card's memory filled up. The excess goes to RAM, which is much slower, and causes stutters.";
     verdict_synced(h) = "The FPS follows {h} Hz: V-Sync or a limiter is holding the frames, and there is performance to spare.";
     verdict_capped() = "CPU and GPU have headroom. The FPS is probably held by a limit in the game, the driver or V-Sync.";
+    verdict_held() = "The frames come out at a fixed pace and the graphics card has headroom: a limit in the game, in the driver or V-Sync is holding the FPS.";
     verdict_idle() = "CPU, GPU and video memory have headroom right now. The conclusion is only valid with a game running.";
+    verdict_loading() = "The graphics card is waiting: the game is loading, in a menu or barely uses it. This moment doesn't tell what limits the FPS.";
     verdict_unknown() = "This PC doesn't report the GPU load, so the two sides can't be compared.";
 
     web_connecting() = "Connecting to the PC";

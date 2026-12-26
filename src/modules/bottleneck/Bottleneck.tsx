@@ -16,6 +16,7 @@ const VERDICTS: Record<Verdict, { label: PlainKey; tone: BadgeTone; color: strin
   cpu: { label: 'bottleneck.cpu', tone: 'warn', color: 'var(--series-2)' },
   vram: { label: 'bottleneck.vram', tone: 'crit', color: 'var(--series-3)' },
   none: { label: 'bottleneck.free', tone: 'neutral', color: 'var(--series-4)' },
+  loading: { label: 'bottleneck.loading', tone: 'neutral', color: 'var(--track)' },
   unknown: { label: 'bottleneck.unknown', tone: 'neutral', color: 'var(--track)' },
 }
 
@@ -60,7 +61,7 @@ function NowCard({ d }: { d: BottleneckNow }) {
   const { t } = useI18n()
   const c = useReading((s) => s.cpu)
   const ram = useReading((s) => s.ram)
-  const gpu = useReading(primaryGpu)
+  const gpu = useReading((s) => s.gpus.find((g) => g.id === d.gpu) ?? primaryGpu(s))
   const top = c?.cores[c.topCore]
   const core = top ?? null
   // The game's thread can hop between cores: the higher reading of the two counts.
@@ -220,6 +221,7 @@ function ReportCard({ r }: { r: BottleneckReport }) {
           </li>
         ))}
       </ul>
+      {r.skipped >= 1 && <p className="mt-2.5 text-[13px] text-mute">{t('bottleneck.skipped', { time: duration(r.skipped * 1000) })}</p>}
       <div className="mt-5 grid gap-x-10 gap-y-6 border-t border-line-soft pt-5 lg:grid-cols-[auto_minmax(0,1fr)]">
         <div className="flex gap-8 lg:flex-col lg:gap-4">
           <Stat label={t('estimate.average')} value={r.fps ? num(r.fps.avg) : '—'} hint={r.fps ? undefined : t('bottleneck.fpsAdmin')} />

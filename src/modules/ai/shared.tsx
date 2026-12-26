@@ -18,14 +18,22 @@ export { fileName }
 export const TERMS = ['token', 'gguf', 'quant', 'kv', 'context', 'flash', 'batch', 'offload', 'moe', 'spill', 'cores', 'ttft', 'tpot', 'mmap', 'template'] as const
 export type TermId = (typeof TERMS)[number]
 
-/** Technical term with its explanation on hover, as `Term` does for the rest of the app. */
-export function AiTerm({ k, children }: { k: TermId; children?: ReactNode }) {
+/** Technical term with its explanation on hover, as `Term` does for the rest of the app. `more` = what it means here. */
+export function AiTerm({ k, more, children }: { k: TermId; more?: string; children?: ReactNode }) {
   const { t } = useI18n()
   return (
-    <span tabIndex={0} data-tip={t(`ai.term.${k}.text`)} className="underline decoration-faint decoration-dotted underline-offset-[3px]">
+    <span tabIndex={0} data-tip={[t(`ai.term.${k}.text`), more].filter(Boolean).join(' ')} className="underline decoration-faint decoration-dotted underline-offset-[3px]">
       {children ?? t(`ai.term.${k}.name`)}
     </span>
   )
+}
+
+/** Size of a model and, in a mixture of experts, how much of it works at a time. */
+export function Params({ billions, active }: { billions: number; active: number | null }) {
+  const { t } = useI18n()
+  const total = num(billions, billions < 10 ? 1 : 0, 0)
+  if (active === null) return `${total} B`
+  return <AiTerm k="moe" more={t('ai.matrix.active', { active: num(active, 1), total })}>{`${total} B`}</AiTerm>
 }
 
 /** Where a model runs, in the words used by every table. */

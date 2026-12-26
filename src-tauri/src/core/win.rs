@@ -16,7 +16,9 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-use windows::Win32::System::SystemInformation::{GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows::Win32::System::SystemInformation::{
+    GetPhysicallyInstalledSystemMemory, GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
@@ -312,6 +314,14 @@ fn memory_status() -> MEMORYSTATUSEX {
 pub fn memory() -> (u64, u64) {
     let m = memory_status();
     (m.ullTotalPhys, m.ullAvailPhys)
+}
+
+/// What is plugged into the motherboard, in bytes. It's more than the total of [`memory`]: the BIOS sets a part aside for the
+/// devices, mostly for the integrated graphics.
+pub fn installed_memory() -> Option<u64> {
+    let mut kb = 0;
+    unsafe { GetPhysicallyInstalledSystemMemory(&mut kb) }.ok()?;
+    Some(kb * 1024)
 }
 
 /// Memory promised to the open programs and the most that Windows can promise (RAM plus page file), in bytes.

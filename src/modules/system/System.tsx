@@ -53,7 +53,7 @@ function Content({ d }: { d: SystemInfo }) {
   const threads = chip.eCores > 0 ? `${chip.cores} (${chip.pCores} P + ${chip.eCores} E) / ${chip.threads}` : `${chip.cores} / ${chip.threads}`
   const cpuRows: Row[] = [
     [t('system.cores'), threads],
-    [t('system.baseClock'), cpu.baseMhz && clock(cpu.baseMhz)],
+    [t('system.baseClock'), cpu.baseMhz && (cpu.eBaseMhz ? `${clock(cpu.baseMhz)} (P) · ${clock(cpu.eBaseMhz)} (E)` : clock(cpu.baseMhz))],
     [t('system.biosMaxClock'), b.cpuMaxMhz && clock(b.cpuMaxMhz)],
     [t('system.socket'), b.cpuSocket],
     [t('system.cache', { level: 1 }), chip.l1d ? t('system.l1', { data: num(chip.l1d / 1024), code: num(chip.l1i / 1024) }) : null],

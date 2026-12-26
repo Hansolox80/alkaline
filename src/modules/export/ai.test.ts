@@ -8,9 +8,9 @@ const t = ((key: string, vars?: Record<string, string | number>) => [key, ...Obj
 const hardware = {
   gpus: [
     { integrated: true, total: 8e9, speed: { value: 41 }, compute: null },
-    { integrated: false, total: 6e9, speed: { value: 336 }, compute: [8, 6] },
+    { integrated: false, total: 6e9, speed: { value: 336, source: 'calculated' }, compute: [8, 6] },
   ],
-  ram: { speed: { value: 41.2 } },
+  ram: { speed: { value: 41.2, source: 'measured' } },
   cpu: { best: 8, features: ['AVX2', 'AVX-512'] },
   vulkan: '1.4.329',
   score: { total: 68.4 },
@@ -24,7 +24,8 @@ describe('AI in the report of the PC', () => {
     expect(rest).toEqual([])
     expect(sheet!.rows).toEqual([
       ['export.aiScore', 'export.aiOf|68'],
-      ['export.aiMemory', 'export.aiCard|336 GB/s · export.aiRam|41 GB/s'],
+      // Where the number comes from goes with it: a calculated speed was never measured.
+      ['export.aiMemory', 'export.aiCard|export.theory|336 GB/s · export.aiRam|export.measured|41 GB/s'],
       ['export.aiTech', 'CUDA · Vulkan 1.4 · AVX-512'],
       ['export.aiThreads', '8'],
     ])

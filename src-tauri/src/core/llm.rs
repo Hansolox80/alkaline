@@ -17,6 +17,9 @@ const STEP: (f64, f64) = (1.5e-3, 0.5e-3);
 pub const DRIVER: f64 = 0.35 * GB;
 /// Working memory of the part that runs on the CPU.
 const CPU_WORK: f64 = 0.3 * GB;
+/// The programs map the file instead of copying it. When the RAM is short, Windows drops a table of this size and reads
+/// again only the lines that a token needs, and nobody notices. A larger one needs a place.
+const SMALL_TABLE: f64 = 1.0 * GB;
 /// RAM left for Windows and the other programs, when the question is "does this PC run it?" and not "does it fit now?".
 pub const SYSTEM: f64 = 4.0 * GB;
 
@@ -41,6 +44,33 @@ pub const QUANTS: [Quant; 8] = [
 
 pub fn quant(id: &str) -> Option<&'static Quant> {
     QUANTS.iter().find(|q| q.id.eq_ignore_ascii_case(id))
+}
+
+/// Size of a model in a format that has no file at hand, in bytes. A model never follows the average of the format exactly:
+/// small parts of it stay in a better one. The files that exist say how far this model is from the average.
+pub fn estimate<'a>(params: f64, files: impl Iterator<Item = (&'a str, f64)>, q: &Quant) -> f64 {
+    let usual = |q: &Quant| params * q.bits / 8.0;
+    let mut known: Vec<(f64, f64)> =
+        files.filter_map(|(id, bytes)| quant(id).map(|k| (k.bits, bytes / usual(k).max(1.0)))).collect();
+    if known.is_empty() {
+        return usual(q);
+    }
+    // Without a file of 16 bits, there is nothing to guess there: 16 bits are 16 bits in any model.
+    let full = &QUANTS[0];
+    if known.iter().all(|k| k.0 < full.bits) {
+        known.push((full.bits, 1.0));
+    }
+    known.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let above = known.iter().position(|k| k.0 >= q.bits);
+    let ratio = match above {
+        Some(0) => known[0].1,
+        Some(i) => {
+            let (a, b) = (known[i - 1], known[i]);
+            a.1 + (b.1 - a.1) * (q.bits - a.0) / (b.0 - a.0)
+        }
+        None => known[known.len() - 1].1,
+    };
+    usual(q) * ratio
 }
 
 /// Format of the conversation kept in memory (KV cache).
@@ -112,10 +142,15 @@ pub struct Model {
     /// Mixture of experts: how many exist and how many each token uses. Zero in the other models.
     pub experts: u32,
     pub experts_used: u32,
+    /// Mixture of experts: parameters that work on each token. Zero in the other models, where all of them do.
+    pub active: f64,
     /// Part of the weights that is in the experts.
     pub expert_share: f64,
     /// Part of the weights in tables that are only looked up. They stay in RAM and cost almost nothing.
     pub lookup_share: f64,
+    /// Released with the experts already in 4 bits (MXFP4). A format with more bits doesn't make it better or much larger,
+    /// because there is nothing more precise to convert from.
+    pub native: bool,
 }
 
 /// Bytes of the weights, by what happens to them.
@@ -129,13 +164,19 @@ pub struct Weights {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Need {
+    /// The whole file.
     pub weights: u64,
+    /// The part of the weights that is only looked up. It stays in the RAM even with every layer on the card.
+    pub lookup: u64,
     pub cache: u64,
     /// Working memory of the calculation.
     pub work: u64,
     /// What the driver takes to open the program on the card.
     pub driver: u64,
+    /// Everything in use, in the two memories. It's never less than the file.
     pub total: u64,
+    /// What has to fit on the card for the model to run entirely there.
+    pub card: u64,
 }
 
 /// The conversation is kept in blocks of 256 tokens.
@@ -146,10 +187,6 @@ fn cells(tokens: u32) -> f64 {
 impl Model {
     pub fn is_moe(&self) -> bool {
         self.experts > 0 && self.expert_share > 0.0
-    }
-
-    pub fn bytes(&self, q: &Quant) -> f64 {
-        self.params * q.bits / 8.0
     }
 
     pub fn weights(&self, bytes: f64) -> Weights {
@@ -190,16 +227,12 @@ impl Model {
         }
     }
 
-    /// Everything on the card.
+    /// Memory to run with every layer on the card. The parts always add up to the total.
     pub fn need(&self, bytes: f64, s: &Setup) -> Need {
-        let (weights, cache, work) = (bytes - self.weights(bytes).lookup, self.cache(s), self.work(s));
-        Need {
-            weights: weights as u64,
-            cache: cache as u64,
-            work: work as u64,
-            driver: DRIVER as u64,
-            total: (weights + cache + work + DRIVER) as u64,
-        }
+        let (weights, lookup) = (bytes as u64, self.weights(bytes).lookup as u64);
+        let (cache, work, driver) = (self.cache(s) as u64, self.work(s) as u64, DRIVER as u64);
+        let total = weights + cache + work + driver;
+        Need { weights, lookup, cache, work, driver, total, card: total - lookup }
     }
 }
 
@@ -236,7 +269,7 @@ pub struct Plan {
     pub share: f64,
     pub vram: u64,
     pub ram: u64,
-    /// Estimated range of tokens per second.
+    /// Estimated range of tokens per second. `null` = it doesn't fit, or nothing says how fast the RAM is.
     pub tokens: Option<(f64, f64)>,
 }
 
@@ -262,24 +295,24 @@ pub fn divide(m: &Model, bytes: f64, s: &Setup, on_gpu: u32, cpu_moe: u32, gpu: 
     let cache_on_card = cache * on_gpu.min(m.layers) as f64 / count;
     let vram = if on_gpu == 0 { 0.0 } else { on_card + cache_on_card + m.work(s) + DRIVER };
     let all_on_card = on_gpu > m.layers && cpu_moe == 0;
-    let rest = w.total - on_card - if all_on_card { w.lookup } else { 0.0 };
-    let in_ram = rest + cache - cache_on_card + if all_on_card { 0.0 } else { CPU_WORK };
+    let (rest, spare) =
+        if all_on_card { (w.lookup, SMALL_TABLE) } else { (w.total - on_card + cache - cache_on_card + CPU_WORK, 0.0) };
+    let in_ram = rest.max(0.0);
     let read_card = layer * on_gpu as f64 + experts * moe_on_card * m.used();
     let read_ram = (m.read(&w) - read_card).max(0.0);
     let fits_card = gpu.is_some_and(|g| vram <= g.bytes) || on_gpu == 0;
     let fit = match () {
-        _ if !fits_card => Fit::No,
+        _ if !fits_card || in_ram > ram.bytes.max(spare) => Fit::No,
         _ if all_on_card => Fit::Gpu,
-        _ if in_ram > ram.bytes => Fit::No,
         _ if on_gpu > 0 => Fit::Split,
         _ => Fit::Ram,
     };
-    let tokens = (fit != Fit::No).then(|| {
+    let tokens = (fit != Fit::No && (all_on_card || ram.gbps > 0.0)).then(|| {
         let card = gpu.filter(|_| on_gpu > 0).map(|g| (read_card, g.gbps));
         speed(card, (if all_on_card { 0.0 } else { read_ram }, ram.gbps))
     });
     let share = if w.total > w.lookup { on_card / (w.total - w.lookup) } else { 0.0 };
-    Plan { fit, on_gpu, layers: m.layers + 1, cpu_moe, share, vram: vram as u64, ram: in_ram.max(0.0) as u64, tokens }
+    Plan { fit, on_gpu, layers: m.layers + 1, cpu_moe, share, vram: vram as u64, ram: in_ram as u64, tokens }
 }
 
 /// Finds the division with the most of the model on the card. With experts, it's better to keep only them in RAM: they are
@@ -478,14 +511,62 @@ mod tests {
     fn a_table_that_is_only_looked_up_stays_out_of_the_card() {
         let m = Model { lookup_share: 0.4, ..typical(8.03) };
         let need = m.need(10.0 * GB, &Setup::default());
-        assert_eq!(need.weights, 6_000_000_000);
+        // It's in use all the same, in the RAM: nothing uses less memory than its own file.
+        assert_eq!((need.weights, need.lookup), (10_000_000_000, 4_000_000_000));
+        assert_eq!(need.total, need.weights + need.cache + need.work + need.driver);
+        assert_eq!(need.card, need.total - need.lookup);
         assert_eq!(m.read(&m.weights(10.0 * GB)), 6.0 * GB);
+        // Whole on the card, the two parts of the plan add up to the same.
+        let gpu = Room { bytes: 24.0 * GB, gbps: 900.0 };
+        let of = |ram: f64| plan(&m, 10.0 * GB, &Setup::default(), Some(gpu), Room { bytes: ram * GB, gbps: 50.0 });
+        let p = of(28.0);
+        assert_eq!((p.fit, p.vram, p.ram), (Fit::Gpu, need.card, need.lookup));
+        // The table also needs a place.
+        assert_eq!(of(3.0).fit, Fit::No);
+    }
+
+    #[test]
+    fn a_format_without_a_file_follows_the_files_that_exist() {
+        // Qwen3.5 9B and Llama 3.1 8B: the files of unsloth and bartowski, on Hugging Face.
+        let real = [
+            (
+                8_953_803_264.0,
+                [("Q4_K_M", 5_680_522_464.0), ("Q8_0", 9_527_502_048.0)],
+                [
+                    ("Q6_K", 7_458_301_152.0),
+                    ("Q5_K_M", 6_577_841_376.0),
+                    ("IQ4_XS", 5_168_653_536.0),
+                    ("Q3_K_M", 4_673_643_744.0),
+                ],
+            ),
+            (
+                8_030_261_312.0,
+                [("Q4_K_M", 4_920_739_232.0), ("Q8_0", 8_540_775_840.0)],
+                [
+                    ("Q6_K", 6_596_011_424.0),
+                    ("Q5_K_M", 5_732_992_416.0),
+                    ("IQ4_XS", 4_447_667_616.0),
+                    ("Q3_K_M", 4_018_922_912.0),
+                ],
+            ),
+        ];
+        for (params, files, others) in real {
+            for (id, bytes) in others {
+                let e = estimate(params, files.iter().copied(), quant(id).unwrap());
+                assert!((e / bytes - 1.0).abs() < 0.011, "{id}: {e} instead of {bytes}");
+            }
+            // 16 bits are 16 bits in any model.
+            let full = estimate(params, files.iter().copied(), quant("FP16").unwrap());
+            assert!((full / (params * 2.0) - 1.0).abs() < 1e-3, "{full}");
+        }
+        // Without any file, the average of the format.
+        assert_eq!(estimate(8e9, [].into_iter(), quant("Q8_0").unwrap()), 8e9 * 8.5008 / 8.0);
     }
 
     #[test]
     fn sizes_follow_the_bits_of_each_format() {
         let m = llama_8b();
-        let gb = |id| (m.bytes(quant(id).unwrap()) / GB * 100.0).round() / 100.0;
+        let gb = |id| (estimate(m.params, [].into_iter(), quant(id).unwrap()) / GB * 100.0).round() / 100.0;
         assert_eq!((gb("FP16"), gb("Q8_0"), gb("Q4_K_M"), gb("iq2_xxs")), (16.06, 8.53, 4.91, 2.39));
         assert!(quant("Q9").is_none());
         // Only two formats have no official loss.

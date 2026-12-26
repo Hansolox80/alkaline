@@ -5,9 +5,13 @@ use crate::core::providers::gpu::{Adapter, GpuHub, Vendor};
 use crate::core::providers::nvml::{clock, public_version, PowerLimits};
 use crate::core::sys::storage::{self, PcieLink};
 use crate::core::sys::{devices, tweaks::Tweak};
+use crate::core::win::system_dll;
 use crate::core::{Ctx, Res};
 use serde::Serialize;
+use std::ffi::c_void;
 use std::sync::Arc;
+use windows::core::{Interface, GUID, HRESULT};
+use windows::Win32::Graphics::Dxgi::IDXGIAdapter1;
 
 #[derive(Clone, Debug, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -206,57 +210,84 @@ fn board_maker(id: u32) -> Option<&'static str> {
     })
 }
 
-/// Direct3D feature level. It creates a temporary device, so it only runs with the GPU awake.
+/// Highest Direct3D feature level. It loads the driver into the process, so it only runs with the GPU awake.
 fn feature_level(a: &Adapter) -> Option<&'static str> {
-    use windows::Win32::Foundation::HMODULE;
-    use windows::Win32::Graphics::Direct3D::*;
-    use windows::Win32::Graphics::Direct3D11::*;
     use windows::Win32::Graphics::Dxgi::*;
     unsafe {
         let f = CreateDXGIFactory1::<IDXGIFactory1>().ok()?;
-        let ad = (0..).map_while(|i| f.EnumAdapters1(i).ok()).find(|x| {
+        let card = (0..).map_while(|i| f.EnumAdapters1(i).ok()).find(|x| {
             x.GetDesc1()
                 .is_ok_and(|d| (d.AdapterLuid.HighPart, d.AdapterLuid.LowPart) == (a.luid.HighPart, a.luid.LowPart))
         })?;
-        let mut level = D3D_FEATURE_LEVEL::default();
-        D3D11CreateDevice(
-            &ad,
-            D3D_DRIVER_TYPE_UNKNOWN,
-            HMODULE::default(),
-            D3D11_CREATE_DEVICE_FLAG(0),
-            Some(&[
-                D3D_FEATURE_LEVEL_12_1,
-                D3D_FEATURE_LEVEL_12_0,
-                D3D_FEATURE_LEVEL_11_1,
-                D3D_FEATURE_LEVEL_11_0,
-                D3D_FEATURE_LEVEL_10_1,
-                D3D_FEATURE_LEVEL_10_0,
-            ]),
-            D3D11_SDK_VERSION,
-            None,
-            Some(&mut level),
-            None,
-        )
-        .ok()?;
-        Some(match level {
-            D3D_FEATURE_LEVEL_12_1 => "12_1",
-            D3D_FEATURE_LEVEL_12_0 => "12_0",
-            D3D_FEATURE_LEVEL_11_1 => "11_1",
-            D3D_FEATURE_LEVEL_11_0 => "11_0",
-            D3D_FEATURE_LEVEL_10_1 => "10_1",
-            _ => "10_0",
-        })
+        level_12(&card).or_else(|| level_11(&card))
     }
+}
+
+/// Direct3D 12 is the only one that knows the levels above 12_1. Without a place for the device, it only answers whether the
+/// card reaches the level.
+unsafe fn level_12(card: &IDXGIAdapter1) -> Option<&'static str> {
+    type Create = unsafe extern "system" fn(*mut c_void, i32, *const GUID, *mut *mut c_void) -> HRESULT;
+    const DEVICE: GUID = GUID::from_u128(0x189819f1_1db6_4b57_be54_1821339b85f7);
+    const LEVELS: [(i32, &str); 5] =
+        [(0xC200, "12_2"), (0xC100, "12_1"), (0xC000, "12_0"), (0xB100, "11_1"), (0xB000, "11_0")];
+    let dll = system_dll("d3d12.dll")?;
+    let create = dll.get::<Create>(b"D3D12CreateDevice\0").ok()?;
+    LEVELS.iter().find(|l| create(card.as_raw(), l.0, &DEVICE, std::ptr::null_mut()).is_ok()).map(|l| l.1)
+}
+
+/// Cards older than Direct3D 12, or without a driver for it.
+unsafe fn level_11(card: &IDXGIAdapter1) -> Option<&'static str> {
+    use windows::Win32::Foundation::HMODULE;
+    use windows::Win32::Graphics::Direct3D::*;
+    use windows::Win32::Graphics::Direct3D11::*;
+    let mut level = D3D_FEATURE_LEVEL::default();
+    D3D11CreateDevice(
+        card,
+        D3D_DRIVER_TYPE_UNKNOWN,
+        HMODULE::default(),
+        D3D11_CREATE_DEVICE_FLAG(0),
+        Some(&[
+            D3D_FEATURE_LEVEL_12_1,
+            D3D_FEATURE_LEVEL_12_0,
+            D3D_FEATURE_LEVEL_11_1,
+            D3D_FEATURE_LEVEL_11_0,
+            D3D_FEATURE_LEVEL_10_1,
+            D3D_FEATURE_LEVEL_10_0,
+        ]),
+        D3D11_SDK_VERSION,
+        None,
+        Some(&mut level),
+        None,
+    )
+    .ok()?;
+    Some(match level {
+        D3D_FEATURE_LEVEL_12_1 => "12_1",
+        D3D_FEATURE_LEVEL_12_0 => "12_0",
+        D3D_FEATURE_LEVEL_11_1 => "11_1",
+        D3D_FEATURE_LEVEL_11_0 => "11_0",
+        D3D_FEATURE_LEVEL_10_1 => "10_1",
+        _ => "10_0",
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::providers::gpu::enumerate;
 
     #[test]
     fn bandwidth_of_known_cards() {
         // RTX 3060 desktop: 15 Gb/s, 192 bits = 360 GB/s
         assert_eq!(bandwidth(7500.0, 192, "GDDR6"), Some(360.0));
         assert_eq!(bandwidth(7500.0, 192, "?"), None);
+    }
+
+    /// `cargo test --lib the_level_of_each_card -- --ignored --nocapture`
+    #[test]
+    #[ignore = "prints the cards of this PC"]
+    fn the_level_of_each_card() {
+        for a in enumerate() {
+            println!("{}: {:?}", a.name, feature_level(&a));
+        }
     }
 }

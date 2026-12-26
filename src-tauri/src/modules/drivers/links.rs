@@ -35,6 +35,8 @@ pub fn intel() -> &'static str {
 }
 
 pub const AMD: &str = "https://www.amd.com/en/support/download/drivers.html";
+/// Page of one of the Polaris cards. All of them, and the Vega ones, share a package that AMD updates less often.
+pub const AMD_POLARIS_VEGA: &str = "https://www.amd.com/en/support/downloads/drivers.html/graphics/radeon-600-500-400/radeon-rx-500-series/radeon-rx-580.html";
 pub const INTEL_CHIPSET: &str = "https://www.intel.com/content/www/us/en/download/19347/chipset-inf-utility.html";
 pub const INTEL_WIFI: &str = "https://www.intel.com/content/www/us/en/download/19351/intel-wireless-wi-fi-drivers-for-windows-10-and-windows-11.html";
 pub const INTEL_BLUETOOTH: &str = "https://www.intel.com/content/www/us/en/download/18649/intel-wireless-bluetooth-drivers-for-windows-10-and-windows-11.html";

@@ -10,8 +10,14 @@ pub enum Verdict {
     Gpu,
     Vram,
     None,
+    /// Loading screen, menu or a program that barely draws: nothing to conclude.
+    Loading,
     /// The GPU load reading is missing; without it there is nothing to compare.
     Unknown,
+}
+
+impl Verdict {
+    pub const ALL: [Self; 6] = [Self::Gpu, Self::Cpu, Self::Vram, Self::None, Self::Loading, Self::Unknown];
 }
 
 /// One reading. Percentages from 0 to 100; missing = no sensor.
@@ -23,33 +29,58 @@ pub struct Reading {
     pub thread: Option<f64>,
     pub gpu: Option<f64>,
     pub vram: Option<f64>,
+    /// RAM that the card is borrowing, in % of its own memory.
+    pub borrowed: Option<f64>,
     pub ram: Option<f64>,
     pub fps: Option<f64>,
+    /// Whether almost every frame of the last second took the same time.
+    pub steady: Option<bool>,
 }
 
 /// With the GPU above this, it's the limit.
 const GPU_FULL: f64 = 95.0;
+/// Below this the card is waiting: there is no scene being drawn that something could limit.
+const GPU_RESTING: f64 = 12.0;
+/// The same when the whole processor is busy: that is unpacking data or preparing shaders.
+const GPU_WAITING: f64 = 30.0;
+/// With fewer frames than this, the game isn't being played.
+const FPS_STOPPED: f64 = 10.0;
 const VRAM_FULL: f64 = 96.0;
+/// Every game borrows some RAM to send data to the card. More than this part of the video memory, it overflowed.
+const OVERFLOW: f64 = 10.0;
 const CORE_FULL: f64 = 92.0;
 const THREAD_FULL: f64 = 88.0;
 const CPU_FULL: f64 = 90.0;
 pub const RAM_HIGH: f64 = 92.0;
 
-pub fn judge(r: &Reading) -> Verdict {
+pub fn judge(r: &Reading, hz: Option<u32>) -> Verdict {
     let over = |v: Option<f64>, limit: f64| v.is_some_and(|v| v >= limit);
-    if over(r.vram, VRAM_FULL) {
+    let Some(gpu) = r.gpu else { return Verdict::Unknown };
+    let stopped = r.fps.is_some_and(|f| f < FPS_STOPPED) && gpu < GPU_FULL;
+    if stopped || gpu < GPU_RESTING || gpu < GPU_WAITING && over(r.cpu, CPU_FULL) {
+        return Verdict::Loading;
+    }
+    if over(r.vram, VRAM_FULL) && r.borrowed.is_none_or(|b| b >= OVERFLOW) {
         return Verdict::Vram;
     }
-    if over(r.gpu, GPU_FULL) {
+    if gpu >= GPU_FULL {
         return Verdict::Gpu;
     }
-    if r.gpu.is_none() {
-        return Verdict::Unknown;
+    // A limiter waits for the time of the next frame by spinning, and that fills a core without the CPU being short.
+    if held(r, hz) {
+        return Verdict::None;
     }
-    if over(r.thread, THREAD_FULL) || over(r.core, CORE_FULL) || over(r.cpu, CPU_FULL) {
+    // Another program can fill a core. That one only speaks for the game when its threads can't be read.
+    let core = if r.thread.is_some() { over(r.thread, THREAD_FULL) } else { over(r.core, CORE_FULL) };
+    if core || over(r.cpu, CPU_FULL) {
         return Verdict::Cpu;
     }
     Verdict::None
+}
+
+/// The frames come out at a fixed pace, which only a limiter or V-Sync does.
+fn held(r: &Reading, hz: Option<u32>) -> bool {
+    r.steady.unwrap_or(synced(r.fps, hz).is_some())
 }
 
 /// The FPS follows the refresh rate of the monitor (V-Sync) or half of it.
@@ -67,9 +98,11 @@ pub fn explain(v: Verdict, r: &Reading, hz: Option<u32>) -> Text {
         Verdict::Vram => msg::verdict_vram(),
         Verdict::None => match synced(r.fps, hz) {
             Some(h) => msg::verdict_synced(h),
+            None if r.steady == Some(true) => msg::verdict_held(),
             None if r.fps.is_some() => msg::verdict_capped(),
             None => msg::verdict_idle(),
         },
+        Verdict::Loading => msg::verdict_loading(),
         Verdict::Unknown => msg::verdict_unknown(),
     }
 }
@@ -82,7 +115,7 @@ pub fn tips(v: Verdict, fps: bool) -> &'static [Key] {
         Verdict::Cpu => &[Key::tip_view_distance, Key::tip_close_programs, Key::tip_xmp, Key::tip_raise_quality],
         Verdict::Vram => &[Key::tip_textures, Key::tip_frame_generation, Key::tip_close_gpu_programs],
         Verdict::None => &[Key::tip_uncap, Key::tip_keep_cap],
-        Verdict::Unknown => &[],
+        Verdict::Loading | Verdict::Unknown => &[],
     }
 }
 
@@ -96,6 +129,7 @@ mod tests {
 
     #[test]
     fn points_out_what_limits() {
+        let judge = |r: &Reading| judge(r, Some(144));
         assert_eq!(judge(&r(45.0, 70.0, 98.0, 60.0)), Verdict::Gpu);
         assert_eq!(judge(&r(30.0, 99.0, 60.0, 60.0)), Verdict::Cpu);
         // A full thread gives the CPU away even without any core at its limit.
@@ -105,6 +139,63 @@ mod tests {
         // Both at the limit: the GPU is already delivering all it can.
         assert_eq!(judge(&r(95.0, 99.0, 99.0, 50.0)), Verdict::Gpu);
         assert_eq!(judge(&Reading { gpu: None, ..r(95.0, 99.0, 0.0, 50.0) }), Verdict::Unknown);
+    }
+
+    /// Unpacking data and preparing shaders takes every core while the card waits. It isn't the CPU holding the game.
+    #[test]
+    fn a_loading_screen_is_not_a_limit() {
+        let judge = |r: &Reading| judge(r, Some(144));
+        assert_eq!(judge(&r(97.0, 100.0, 22.0, 60.0)), Verdict::Loading);
+        assert_eq!(judge(&Reading { thread: Some(99.0), ..r(30.0, 99.0, 4.0, 60.0) }), Verdict::Loading);
+        // Frames hardly come out, whatever the card is doing.
+        let stuck = Reading { fps: Some(3.0), thread: Some(99.0), ..r(40.0, 99.0, 45.0, 60.0) };
+        assert_eq!(judge(&stuck), Verdict::Loading);
+        // A very heavy scene also has few frames, but the card is at work.
+        assert_eq!(judge(&Reading { fps: Some(7.0), ..r(20.0, 40.0, 99.0, 60.0) }), Verdict::Gpu);
+        // An old processor with every core taken, in a game that draws.
+        assert_eq!(judge(&Reading { fps: Some(52.0), ..r(98.0, 100.0, 45.0, 60.0) }), Verdict::Cpu);
+        assert!(tips(Verdict::Loading, true).is_empty());
+    }
+
+    /// Limiters wait for the time of the next frame by spinning, which fills a whole core.
+    #[test]
+    fn a_frame_limit_is_not_the_cpu_at_its_limit() {
+        let spinning = |fps, steady| Reading { fps, steady, thread: Some(99.0), ..r(20.0, 99.0, 60.0, 50.0) };
+        assert_eq!(judge(&spinning(Some(143.9), Some(true)), Some(144)), Verdict::None);
+        assert_eq!(
+            judge(&spinning(Some(90.0), Some(true)), Some(144)),
+            Verdict::None,
+            "a limit that isn't the monitor's"
+        );
+        assert_eq!(judge(&spinning(Some(90.0), Some(false)), Some(144)), Verdict::Cpu);
+        // The FPS passes by the refresh rate, but each frame takes a different time.
+        assert_eq!(judge(&spinning(Some(143.0), Some(false)), Some(144)), Verdict::Cpu);
+        // Without the frames, only the threads tell.
+        assert_eq!(judge(&spinning(None, None), Some(144)), Verdict::Cpu);
+        // A steady pace with the card full is still the card.
+        assert_eq!(
+            judge(&Reading { steady: Some(true), fps: Some(60.0), ..r(20.0, 50.0, 99.0, 50.0) }, None),
+            Verdict::Gpu
+        );
+        let text = explain(Verdict::None, &spinning(Some(90.0), Some(true)), Some(144));
+        assert!(text.is(Key::verdict_held), "{text}");
+    }
+
+    /// Many games fill the memory with textures that they may need. It only hurts when it overflows into the RAM.
+    #[test]
+    fn a_full_video_memory_only_counts_when_it_overflows() {
+        let full = |borrowed| Reading { borrowed, ..r(30.0, 60.0, 98.0, 99.0) };
+        assert_eq!(judge(&full(Some(3.0)), None), Verdict::Gpu);
+        assert_eq!(judge(&full(Some(25.0)), None), Verdict::Vram);
+        assert_eq!(judge(&full(None), None), Verdict::Vram, "without that reading, the full memory is what there is");
+    }
+
+    /// Another program can take a core for itself. What counts is the busiest thread of the game.
+    #[test]
+    fn another_program_on_a_core_is_not_the_game() {
+        let thread = |thread| Reading { thread, ..r(25.0, 100.0, 60.0, 50.0) };
+        assert_eq!(judge(&thread(Some(40.0)), None), Verdict::None);
+        assert_eq!(judge(&thread(None), None), Verdict::Cpu, "without the threads, the busiest core is what there is");
     }
 
     #[test]

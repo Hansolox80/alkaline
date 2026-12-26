@@ -66,6 +66,92 @@ time. Everything they had is here, and by decision of the owner the number went 
   benchmarks, custom address, wrong address, unload. LM Studio, KoboldCpp, Jan, GPT4All and vLLM only against test servers that answer as
   their documentation says.
 
+### Truthfulness & Data Accuracy Audit
+
+Every number, formula, state and explanation was read again, module by module, against its source. What was wrong was corrected, each
+one with a test that repeats the mistake. What was right is listed at the end, with the reason.
+
+**Local AI: one formula for every model**
+- `Llama 3.1 8B` on "card + RAM" while `Qwen3.5 9B`, a larger one, fits "on the card" is true, not a mistake of the sum, but the screen
+  didn't say why. Qwen3.5 keeps a summary of the conversation in 24 of its 32 layers: with 8K of context it takes 0.32 GB, against
+  1.07 GB of Llama. Now the weights, the conversation, the working memory and the driver are shown apart, and a larger model of the same
+  family can never fit better than a smaller one (test over the whole catalog).
+- "In use" smaller than the file was impossible. The calculator used two formulas. Now there is one, `core::llm`, for the calculator, the
+  catalog, the readiness, the benchmarks and the export: weights + conversation + working memory + driver, never below the file.
+- gpt-oss was published with its experts already in 4 bits (MXFP4), so FP16 and Q8 of it don't exist with the sizes that the table
+  invented. The real files go from 62.6 to 65.4 GB in the 120B and from 11.6 to 13.8 GB in the 20B, and those are the ones shown.
+- The speed of a mixture of experts comes from the parameters that work on each token (5.1 of the 117 billion of gpt-oss 120B), not from
+  the size of the file. Checked for the 14 mixtures of the catalog. The sizes of 40 models are the ones of the official files; the others
+  are at most 1.1% away.
+- The RAM of 35 GB/s and the points for a drive that nobody measured were invented. Without the speed of the memory there is no estimate
+  of tokens per second, and without a measurement the drive says "not measured".
+- The bandwidth of the card is the maximum memory clock × 2 × bus ÷ 8. On the RTX 3060 Laptop it gives 336 GB/s and the benchmark measured
+  326.7. Each screen, the report and the poster say which one they show: "in theory" or "measured".
+- Instructions of the processor come from CPUID and from what Windows saves for them (XGETBV), never from the name of the model.
+- Estimates against the real llama.cpp on the test laptop: 3.30 and 5.51 GB expected, 3.08 and 5.44 measured (Qwen3 4B, Gemma 2 9B);
+  67 to 108 and 13 to 21 tokens per second expected, 91.0 and 19.6 measured.
+- The cost of the answers was the energy after the power supply. The bill is of what leaves the wall: now it counts what the supply
+  loses, as the energy card always did.
+
+**FPS estimate**
+- Laptop and desktop cards of the same name are different entries, with their own memory and power, and one is never taken for the other
+  (RTX 3060 Laptop with 6 GB, RTX 3060 with 12 GB). Seven cards that fell on a neighbor have an entry of their own.
+- The confidence of the match is on the screen. A card that isn't in the base says so, with a wider range, instead of an exact number.
+- With less video memory than the game asks for, the lower end of the range opens: the drop depends on the scene, and nobody can give one
+  number for it.
+- References: the GPU and CPU hierarchies of Tom's Hardware ([1](https://www.tomshardware.com/reviews/gpu-hierarchy,4388.html),
+  [2](https://www.tomshardware.com/reviews/cpu-hierarchy,4312.html)), the comparisons of laptop cards of Notebookcheck
+  ([1](https://www.notebookcheck.net/GeForce-RTX-3060-vs-GeForce-RTX-3060-Laptop-GPU_10960_10478.247598.0.html),
+  [2](https://www.notebookcheck.net/GeForce-RTX-4070-4060-4050-Laptop-Analysis-Nvidia-s-new-Mainstream-Laptop-GPUs-in-Review.696414.0.html))
+  and the reviews of TechSpot.
+
+**Bottleneck and FPS meter**
+- A loading screen, a menu and a frame limiter were accused of "processor at its limit". Loading is now a verdict of its own and stays out
+  of the averages, as does the time with the game in the background.
+- A core taken by another program was blamed on the game, and a full video memory was a limit even with nothing in the RAM.
+- A game running on the integrated graphics had no verdict: it was compared with the other card.
+
+**Sensors**
+- Processors with two kinds of cores: the counter of Windows is a percentage of the base clock of each core, and the Registry has the same
+  clock for all of them. The fast ones showed 5.85 GHz, and the throttling hint compared with the wrong base. Each kind has its own base now
+  ([source](https://github.com/platmon/platmon/pull/115)).
+- AMD cards that only report the draw of the chip showed it as the draw of the whole card. It has its own name now.
+- DirectX stopped at level 12_1, because Direct3D 11 can't say more. The question goes to Direct3D 12, which knows 12_2 (12 Ultimate).
+- The graphics of the first Ryzen laptops counted as a dedicated card, and the Iris Xe MAX, which is one, as integrated.
+- Memory: installed, usable by Windows, reserved for the hardware, available and in cache are separate lines, as in the Task Manager.
+
+**Drives**
+- The life of SATA SSDs could come from a counter that never moves: 100% forever. "ST" anywhere in the name made it a Seagate, and
+  a counter that only some brands have was read in all of them. The meaning of each attribute now depends on the maker
+  ([smartmontools](https://github.com/smartmontools/smartmontools)).
+- A warm or an old drive was marked as failing. Only the attributes that foretell a failure do that.
+
+**Power and cost**
+- On battery, the number "measured by the battery" had already been divided by the efficiency of the charger. Now it is the measurement,
+  and only the cost counts the charger. Plugged in, what goes into the battery is part of the draw.
+- The estimate of the wall opens into what was measured, what is assumed for the rest of the PC (yours or the typical one) and what the
+  power supply loses. The lines add up to the number of the card, and what isn't measured has "~". It never passes for a wall meter.
+
+**Drivers**
+- AMD publishes a separate package for Polaris, Vega and the graphics of the Ryzen 2000 to 5000. An RX 580 was compared with a version
+  that doesn't exist for it ([notes](https://www.amd.com/en/resources/support-articles/release-notes/RN-RAD-WIN-26-12-1-polaris-vega.html)).
+
+**Read again and right as it was**
+- Load of the processor: based on time, like the current Task Manager
+  ([source](https://www.bleepingcomputer.com/news/microsoft/windows-11-kb5064081-update-clears-up-cpu-usage-metrics-in-task-manager/)).
+- 1% low: average of the slowest 1% of the frames. Same definition in the code, in the glossary and in the overlay.
+- Bufferbloat: added latency against the median at rest, with the scale of the public tests. Ping, lag source and usage by program.
+- Battery wear: full capacity ÷ design capacity, both from the battery itself. Video memory: NVML and the memory manager of Windows.
+- Devices with an error: only the connected ones, without the disabled by the person and the codes that aren't failures.
+- Virtualization security, TPM, BIOS and memory profiles: read from Windows and from the firmware, never deduced.
+
+**Validated**
+- 792 tests of the backend and 203 of the interface, without a failure. The new ones failed on the old code first.
+- The answers of 105 commands were checked against the declared types with the real executable, under Wine.
+- The screens of energy, memory and calculator were looked at with the readings of two example PCs (`scripts/visual/pc.mjs`), a laptop
+  and a desktop, because the build container has no sensors. What depends on a real card, the level of Direct3D 12 and the page of the
+  AMD drivers, still has to be seen on the test laptop.
+
 ### Third internal build
 
 What the owner asked for after using the first internal build. The second one had the same, and the laptop of the tests found two things in
@@ -311,7 +397,7 @@ Not checked yet on the PC with the Gigabyte motherboard.
 ## Stage 4 — Games, overlay and automation
 
 **Built**
-- FPS estimate: local database with 87 games, 183 GPUs and 276 CPUs, with a likely range, what limits it, lack of VRAM and an upgrade simulation. HowManyFPS is only asked with the person's own key and on a click.
+- FPS estimate: local database with 87 games, 190 GPUs and 276 CPUs, with a likely range, what limits it, lack of VRAM and an upgrade simulation. HowManyFPS is only asked with the person's own key and on a click.
 - Own FPS meter through ETW (DXGI, Direct3D 9 and kernel), without injecting anything into the game. Needs Admin.
 - Live and per-session bottleneck detector, with the busiest thread of the game, history and a verdict in words.
 - Native overlay (layered window that takes no clicks) with four corners, three sizes, opacity and the Ctrl + Shift + O shortcut.

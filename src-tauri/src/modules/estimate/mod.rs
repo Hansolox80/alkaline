@@ -7,7 +7,7 @@ mod hardware;
 use crate::core::{http, smbios, ApiError, Ctx, Res};
 use crate::i18n::{msg, Text};
 use games::{Game, Genre};
-use hardware::Gpu;
+use hardware::{Cpu, Gpu};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -44,6 +44,7 @@ pub struct Estimate {
     id: &'static str,
     name: Text,
     genre: Genre,
+    /// Middle of the estimate. It orders the list; what the screen shows is the range.
     fps: f64,
     /// Likely range.
     low: f64,
@@ -66,7 +67,7 @@ pub fn card_index(name: &str, portable: bool) -> Option<f64> {
 
 struct Machine {
     gpu: Gpu,
-    cpu: f64,
+    cpu: Cpu,
 }
 
 fn estimate(g: &Game, m: &Machine, res: Resolution, quality: Quality) -> Estimate {
@@ -76,30 +77,30 @@ fn estimate(g: &Game, m: &Machine, res: Resolution, quality: Quality) -> Estimat
         (g.scale.get(q).map_or(1.0, |s| *s as f64), [1.15, 1.08, 1.03, 1.0][q], [0.55, 0.7, 0.85, 1.0][q]);
     let need = g.vram[r] as f64 * vram_scale;
     let short = !m.gpu.integrated() && need > m.gpu.vram_gb * 1.02;
-    let mut by_gpu = g.gpu[r] as f64 * gpu_scale * m.gpu.index / 100.0;
-    if short {
-        by_gpu *= shortage(m.gpu.vram_gb / need);
-    }
-    let by_cpu = g.cpu as f64 * cpu_scale * m.cpu / 100.0;
+    let left = if short { shortage(m.gpu.vram_gb / need) } else { Left { usual: 1.0, worst: 1.0 } };
+    let by_gpu = g.gpu[r] as f64 * gpu_scale * m.gpu.index / 100.0;
+    let by_cpu = g.cpu as f64 * cpu_scale * m.cpu.index / 100.0;
     // The slowest part rules, but when the two are close the FPS drops a little below both.
-    let free = (by_gpu.powi(-6) + by_cpu.powi(-6)).powf(-1.0 / 6.0);
+    let together = |left: f64| ((by_gpu * left).powi(-6) + by_cpu.powi(-6)).powf(-1.0 / 6.0);
     // Laptops vary with the GPU's power limit; integrated graphics, with the speed of the RAM.
     let spread = match m.gpu {
         g if g.integrated() => 0.25,
         g if g.portable() => 0.20,
         _ => 0.15,
-    };
+    } + if m.gpu.loose || m.cpu.loose { 0.10 } else { 0.0 };
+    let (fps, low, high) =
+        (together(left.usual), together(left.worst) * (1.0 - spread), together(1.0) * (1.0 + spread));
     let lock = g.lock.map_or(f64::INFINITY, f64::from);
     Estimate {
         id: g.id,
         name: g.title(),
         genre: g.genre,
-        fps: free.min(lock).round(),
-        low: (free * (1.0 - spread)).min(lock).round(),
-        high: (free * (1.0 + spread)).min(lock).round(),
+        fps: fps.min(lock).round(),
+        low: low.min(lock).round(),
+        high: high.min(lock).round(),
         limit: match () {
-            _ if free * (1.0 - spread) >= lock => LimitedBy::Game,
-            _ if by_cpu < by_gpu => LimitedBy::Cpu,
+            _ if low >= lock => LimitedBy::Game,
+            _ if by_cpu < by_gpu * left.usual => LimitedBy::Cpu,
             _ => LimitedBy::Gpu,
         },
         vram: short,
@@ -107,14 +108,21 @@ fn estimate(g: &Game, m: &Machine, res: Resolution, quality: Quality) -> Estimat
     }
 }
 
-/// FPS loss when video memory runs short: slight at first, large when a lot is missing.
-fn shortage(ratio: f64) -> f64 {
+/// Part of the FPS that is left when video memory runs short.
+struct Left {
+    usual: f64,
+    worst: f64,
+}
+
+/// `ratio` is the memory that the card has over the memory that the preset asks for. What happens depends on the game:
+/// some load simpler textures and lose almost nothing, others swap with the RAM all the time and fall to a fraction. In
+/// the published tests of cards with 4 and 6 GB there is everything from no loss to a sixth of the FPS.
+fn shortage(ratio: f64) -> Left {
     const KNEE: f64 = 0.7;
-    if ratio >= KNEE {
-        ratio.powf(0.6)
-    } else {
-        KNEE.powf(0.6) * (ratio / KNEE).powf(1.5)
-    }
+    const CLIFF: f64 = 0.9;
+    let usual = if ratio >= KNEE { ratio.powf(0.6) } else { KNEE.powf(0.6) * (ratio / KNEE).powf(1.5) };
+    let worst = if ratio >= CLIFF { 1.0 - 6.5 * (1.0 - ratio) } else { 0.35 * (ratio / CLIFF).powf(2.2) };
+    Left { usual, worst }
 }
 
 /// What was found on this PC and the equivalent model in the database.
@@ -124,6 +132,8 @@ pub struct Detected {
     name: String,
     /// `None` when the model isn't in the database.
     known: Option<&'static str>,
+    /// The name doesn't tell the exact model, so the ranges are wider.
+    loose: bool,
 }
 
 #[derive(Serialize)]
@@ -137,7 +147,7 @@ pub struct Options {
 struct Local {
     cpu: Detected,
     gpu: Detected,
-    machine: (Option<f64>, Option<Gpu>),
+    machine: (Option<Cpu>, Option<Gpu>),
 }
 
 fn local(ctx: &Arc<Ctx>) -> Local {
@@ -145,18 +155,21 @@ fn local(ctx: &Arc<Ctx>) -> Local {
     let portable = smbios::read().is_portable;
     let cpu = hardware::cpu(&s.cpu.name);
     let live = s.gpu();
-    let gpu = live.and_then(|g| hardware::gpu(&g.name, portable, &s.cpu.name)).map(|mut g| {
-        // There are versions of the same card with more or less memory: the installed one counts.
-        let bytes = live.and_then(|l| l.vram_total.get()).unwrap_or(0.0);
-        if !g.integrated() && bytes > 0.0 {
-            g.vram_gb = bytes / (1u64 << 30) as f64;
-        }
-        g
-    });
+    // There are versions of the same card with more or less memory: the installed one counts.
+    let gb = live.and_then(|g| g.vram_total.get()).unwrap_or(0.0) / (1u64 << 30) as f64;
+    let gpu = live.and_then(|g| hardware::gpu(&g.name, portable, &s.cpu.name)).map(|g| g.with_memory(gb));
     Local {
-        cpu: Detected { name: s.cpu.name.trim().into(), known: cpu.map(|c| c.0) },
-        gpu: Detected { name: live.map_or(String::new(), |g| g.name.clone()), known: gpu.map(|g| g.name) },
-        machine: (cpu.map(|c| c.1), gpu),
+        cpu: Detected {
+            name: s.cpu.name.trim().into(),
+            known: cpu.map(|c| c.name),
+            loose: cpu.is_some_and(|c| c.loose),
+        },
+        gpu: Detected {
+            name: live.map_or(String::new(), |g| g.name.clone()),
+            known: gpu.map(|g| g.name),
+            loose: gpu.is_some_and(|g| g.loose),
+        },
+        machine: (cpu, gpu),
     }
 }
 
@@ -182,7 +195,9 @@ pub struct TableArgs {
 fn machine(ctx: &Arc<Ctx>, cpu: Option<&str>, gpu: Option<&str>) -> Res<Machine> {
     let l = local(ctx);
     let cpu = match cpu {
-        Some(n) => hardware::CPUS.iter().find(|c| c.0 == n).map(|c| c.1 as f64),
+        Some(n) => {
+            hardware::CPUS.iter().find(|c| c.0 == n).map(|&(name, i)| Cpu { name, index: i as f64, loose: false })
+        }
         None => l.machine.0,
     };
     let gpu = match gpu {
@@ -190,6 +205,7 @@ fn machine(ctx: &Arc<Ctx>, cpu: Option<&str>, gpu: Option<&str>) -> Res<Machine>
             name,
             index: i as f64,
             vram_gb: v as f64,
+            loose: false,
         }),
         None => l.machine.1,
     };
@@ -276,19 +292,67 @@ mod tests {
 
     fn fps(game: &str, cpu: &str, gpu: &str, portable: bool, r: Resolution, q: Quality) -> Estimate {
         let g = games::all().find(|g| g.id == game).unwrap();
-        let m = Machine { gpu: hardware::gpu(gpu, portable, cpu).unwrap(), cpu: hardware::cpu(cpu).unwrap().1 };
+        let m = Machine { gpu: hardware::gpu(gpu, portable, cpu).unwrap(), cpu: hardware::cpu(cpu).unwrap() };
         estimate(&g, &m, r, q)
     }
 
-    /// Notebookcheck measurements on a laptop with an RTX 3060 and an i7-11800H.
+    /// Averages of the laptops tested by Notebookcheck, without ray tracing and without upscaling.
     #[test]
     fn matches_published_measurements() {
         use {Quality::*, Resolution::*};
-        let cases = [(Hd, Low, 105.0), (Hd, Medium, 89.0), (Hd, High, 68.0), (Hd, Ultra, 61.0), (Qhd, Ultra, 37.0)];
-        for (r, q, real) in cases {
-            let e = fps("cp2077", "i7-11800H", "NVIDIA GeForce RTX 3060 Laptop GPU", true, r, q);
-            assert!((e.low..=e.high).contains(&real), "{r:?} {q:?}: {e:?} and the measurement is {real}");
-        }
+        const RTX_3060: &str = "NVIDIA GeForce RTX 3060 Laptop GPU";
+        const RTX_3050: &str = "NVIDIA GeForce RTX 3050 Laptop GPU";
+        let cases = [
+            ("cp2077", RTX_3060, Hd, Low, 105.0),
+            ("cp2077", RTX_3060, Hd, Medium, 89.0),
+            ("cp2077", RTX_3060, Hd, High, 68.0),
+            ("cp2077", RTX_3060, Hd, Ultra, 61.0),
+            ("cp2077", RTX_3060, Qhd, Ultra, 37.0),
+            ("cp2077", RTX_3060, Uhd, Ultra, 15.0),
+            ("starfield", RTX_3060, Hd, High, 40.1),
+            ("starfield", RTX_3060, Hd, Ultra, 35.3),
+            ("starfield", RTX_3060, Qhd, Ultra, 28.6),
+            ("starfield", RTX_3060, Uhd, Ultra, 18.8),
+            ("f125", RTX_3060, Hd, Low, 186.8),
+            ("f125", RTX_3060, Hd, Medium, 165.1),
+            ("f125", RTX_3060, Hd, High, 126.5),
+            ("gtav", RTX_3060, Hd, High, 154.0),
+            ("gtav", RTX_3060, Hd, Ultra, 90.0),
+            ("gtav", RTX_3060, Qhd, Ultra, 74.0),
+            // The 6 GB aren't enough from the High preset on, and this game falls apart.
+            ("stalker2", RTX_3060, Hd, Medium, 54.7),
+            ("stalker2", RTX_3060, Hd, High, 16.1),
+            ("stalker2", RTX_3060, Hd, Ultra, 11.6),
+            ("stalker2", RTX_3060, Qhd, Ultra, 4.0),
+            ("starfield", RTX_3050, Hd, Low, 41.4),
+            ("starfield", RTX_3050, Hd, Medium, 34.0),
+            ("starfield", RTX_3050, Hd, High, 25.7),
+            ("starfield", RTX_3050, Hd, Ultra, 23.1),
+            ("liesofp", RTX_3050, Hd, Low, 82.1),
+            ("liesofp", RTX_3050, Hd, Medium, 72.9),
+            ("liesofp", RTX_3050, Hd, High, 62.8),
+            ("liesofp", RTX_3050, Hd, Ultra, 55.7),
+            // Here the same lack of memory costs almost nothing: the game loads simpler textures.
+            ("diablo4", RTX_3050, Hd, Low, 94.2),
+            ("diablo4", RTX_3050, Hd, Medium, 75.2),
+            ("diablo4", RTX_3050, Hd, High, 69.3),
+            ("diablo4", RTX_3050, Hd, Ultra, 57.2),
+            ("cp2077", "NVIDIA GeForce RTX 4050 Laptop GPU", Hd, Ultra, 65.0),
+            ("cp2077", "NVIDIA GeForce RTX 4050 Laptop GPU", Qhd, Ultra, 32.0),
+            ("cp2077", "NVIDIA GeForce RTX 3070 Ti Laptop GPU", Hd, Ultra, 79.2),
+            ("cp2077", "NVIDIA GeForce RTX 3070 Ti Laptop GPU", Qhd, Ultra, 50.1),
+            ("cp2077", "NVIDIA GeForce RTX 3080 Ti Laptop GPU", Hd, Ultra, 93.6),
+            ("cp2077", "NVIDIA GeForce RTX 3080 Ti Laptop GPU", Qhd, Ultra, 55.4),
+        ];
+        let wrong: Vec<_> = cases
+            .into_iter()
+            .filter_map(|(game, gpu, r, q, real)| {
+                let e = fps(game, "i7-11800H", gpu, true, r, q);
+                let inside = (e.low..=e.high).contains(&real);
+                (!inside).then(|| format!("{game} {r:?} {q:?} on {gpu}: {real} measured, {} to {} here", e.low, e.high))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]
@@ -312,8 +376,9 @@ mod tests {
             let mut last = 0.0;
             for &&(name, index, _) in &gpus {
                 // Same memory, to compare only the strength of the card.
-                let gpu = Gpu { name, index: index as f64, vram_gb: 16.0 };
-                let e = estimate(&g, &Machine { gpu, cpu: 100.0 }, Resolution::Hd, Quality::High);
+                let gpu = Gpu { name, index: index as f64, vram_gb: 16.0, loose: false };
+                let cpu = hardware::cpu("AMD Ryzen 5 5600 6-Core Processor").unwrap();
+                let e = estimate(&g, &Machine { gpu, cpu }, Resolution::Hd, Quality::High);
                 assert!(e.fps >= last, "{} on {}", name, g.name);
                 assert!(e.low <= e.fps && e.fps <= e.high);
                 last = e.fps;
@@ -323,10 +388,36 @@ mod tests {
 
     #[test]
     fn lack_of_video_memory() {
-        assert!((shortage(1.0) - 1.0).abs() < 1e-9);
-        assert!(shortage(0.9) > 0.9 && shortage(0.5) < 0.55 && shortage(0.3) < 0.3);
-        // No step where the curve changes.
-        assert!((shortage(0.7) - shortage(0.6999)).abs() < 1e-3);
+        let (usual, worst) = (|r| shortage(r).usual, |r| shortage(r).worst);
+        assert!((usual(1.0) - 1.0).abs() < 1e-9 && (worst(1.0) - 1.0).abs() < 1e-9);
+        assert!(usual(0.9) > 0.9 && usual(0.5) < 0.55 && usual(0.3) < 0.3);
+        // No step where the curves change.
+        assert!((usual(0.7) - usual(0.6999)).abs() < 1e-3);
+        assert!((worst(0.9) - worst(0.8999)).abs() < 1e-3);
+        for r in (5..100).map(|r| r as f64 / 100.0) {
+            assert!(worst(r) > 0.0 && worst(r) <= usual(r) && worst(r) < worst(r + 0.01), "{r}");
+        }
+    }
+
+    /// Without enough memory nobody can say which of the two the game does, so the range covers both.
+    #[test]
+    fn the_range_opens_up_when_video_memory_runs_short() {
+        use {Quality::*, Resolution::*};
+        let laptop = "NVIDIA GeForce RTX 3060 Laptop GPU";
+        let enough = fps("stalker2", "i7-11800H", laptop, true, Hd, Medium);
+        let short = fps("stalker2", "i7-11800H", laptop, true, Hd, High);
+        assert!(!enough.vram && short.vram);
+        assert!(enough.high / enough.low < 1.6 && short.high / short.low > 3.0, "{enough:?} {short:?}");
+    }
+
+    #[test]
+    fn a_match_that_is_only_approximate_has_a_wider_range() {
+        use {Quality::*, Resolution::*};
+        let width = |gpu: &str| {
+            let e = fps("cs2", "i5-12400", gpu, true, Hd, High);
+            (e.high - e.low) / e.fps
+        };
+        assert!(width("Intel(R) UHD Graphics") > width("Intel(R) UHD Graphics 770") + 0.1);
     }
 
     #[test]

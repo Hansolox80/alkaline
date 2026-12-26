@@ -5,6 +5,7 @@ use super::rounds::{self, Ask, Program, Round, Subject, Watch};
 use super::runs::{self, Energy, Heat, Kind, Missing, Point, Run, Sample, Verdict};
 use super::settings::{self, Options};
 use super::{calc, runtime, server};
+use crate::core::config::Config;
 use crate::core::fmt::{num, temp};
 use crate::core::heavy::Heavy;
 use crate::core::providers::Limit;
@@ -273,7 +274,7 @@ fn at_rest(ctx: &Arc<Ctx>, w: Job) -> Draw {
     d
 }
 
-fn energy(rest: &Draw, busy: &Draw, speed: f64) -> Option<Energy> {
+fn energy(rest: &Draw, busy: &Draw, speed: f64, cfg: &Config) -> Option<Energy> {
     let (watts, before) = (busy.average()?, rest.average()?);
     if rest.source != busy.source || watts <= 0.0 || speed <= 0.0 {
         return None;
@@ -286,7 +287,7 @@ fn energy(rest: &Draw, busy: &Draw, speed: f64) -> Option<Energy> {
         missing: rest.missing.or(busy.missing),
         per_watt: speed / watts,
         // One million tokens take 1,000,000 / speed seconds; 3,600,000 joules are one kWh.
-        kwh_million: (extra > 0.0).then(|| extra / speed / 3.6),
+        kwh_million: (extra > 0.0).then(|| cfg.at_wall(extra) / speed / 3.6),
     })
 }
 
@@ -461,7 +462,7 @@ fn rounds_of_speed(ctx: &Arc<Ctx>, t: &mut Test, rest: &Draw, full: bool) -> Res
         (wrote, seconds) = (wrote + f64::from(r.wrote), seconds + f64::from(r.wrote) / r.writing);
     }
     if seconds > 0.0 {
-        t.x.run.energy = energy(rest, &busy, wrote / seconds);
+        t.x.run.energy = energy(rest, &busy, wrote / seconds, &ctx.config());
     }
     Ok(Some(()))
 }
@@ -759,13 +760,25 @@ mod tests {
             values: vec![w; 4],
             ..Default::default()
         };
-        let e = energy(&draw(40.0, "components"), &draw(130.0, "components"), 50.0).unwrap();
+        let perfect = Config { psu_efficiency: 100.0, ..Default::default() };
+        let energy = |rest: &Draw, busy: &Draw| energy(rest, busy, 50.0, &perfect);
+        let e = energy(&draw(40.0, "components"), &draw(130.0, "components")).unwrap();
         assert!((e.per_watt - 50.0 / 130.0).abs() < 1e-9);
         // 90 W for 20,000 seconds are 0.5 kWh.
         assert!((e.kwh_million.unwrap() - 0.5).abs() < 1e-9, "{e:?}");
-        assert_eq!(energy(&draw(40.0, "components"), &draw(130.0, "battery"), 50.0), None);
-        assert_eq!(energy(&draw(40.0, "components"), &draw(39.0, "components"), 50.0).unwrap().kwh_million, None);
-        assert_eq!(energy(&Draw::default(), &draw(130.0, "components"), 50.0), None);
+        assert_eq!(energy(&draw(40.0, "components"), &draw(130.0, "battery")), None);
+        assert_eq!(energy(&draw(40.0, "components"), &draw(39.0, "components")).unwrap().kwh_million, None);
+        assert_eq!(energy(&Draw::default(), &draw(130.0, "components")), None);
+    }
+
+    /// The bill is of what leaves the wall, as on the energy card, and the meters are after the power supply.
+    #[test]
+    fn the_cost_of_a_million_tokens_counts_what_the_power_supply_loses() {
+        let draw = |w: f64| Draw { ts: 1, source: Some("components"), values: vec![w; 4], ..Default::default() };
+        let supply = Config { psu_efficiency: 80.0, ..Default::default() };
+        let e = energy(&draw(40.0), &draw(130.0), 50.0, &supply).unwrap();
+        assert!((e.kwh_million.unwrap() - 0.625).abs() < 1e-9, "{e:?}");
+        assert_eq!((e.watts, e.rest), (130.0, 40.0), "what was measured stays as measured");
     }
 
     #[test]
@@ -781,8 +794,9 @@ mod tests {
             // Windows stopped giving the watts of the processor in the middle.
             busy.add(&snapshot(i, 90.0, if i > 2 { vec!["CPU"] } else { vec![] }));
         }
-        assert_eq!(energy(&rest, &busy, 50.0).unwrap().missing, Missing { cpu: true, gpu: false });
-        assert_eq!(energy(&rest, &rest, 50.0).unwrap().missing, Missing::default());
+        let energy = |busy: &Draw| energy(&rest, busy, 50.0, &Config::default()).unwrap();
+        assert_eq!(energy(&busy).missing, Missing { cpu: true, gpu: false });
+        assert_eq!(energy(&rest).missing, Missing::default());
     }
 
     fn second(temp: f64, limits: Vec<Limit>) -> Snapshot {

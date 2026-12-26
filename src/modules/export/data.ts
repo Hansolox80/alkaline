@@ -118,7 +118,7 @@ export function blocks(r: Report): Block[] {
     out.push({
       title: t('nav.hw.energy.title'),
       rows: [
-        [t('export.drawNow'), sv(e.power.wallW, watts)],
+        [t(e.power.source === 'battery' ? 'export.drawNow' : 'export.drawWall'), sv(e.power.drawW, watts)],
         ...e.batteries.flatMap((b): Rows => [
           [t('export.batteryName', { name: b.name }), t('export.batteryOf', { now: sv(b.fullMwh, (v) => `${num(v / 1000, 1)} Wh`), full: sv(b.designMwh, (v) => `${num(v / 1000, 1)} Wh`) })],
           [t('energy.wear'), sv(b.wearPct, (v) => `${num(v, 1)}%`)],

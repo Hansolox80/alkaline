@@ -64,6 +64,13 @@ function Programs({ m }: { m: MemoryUse }) {
   )
 }
 
+const Tip = ({ name, tip }: { name: string; tip: string }) => (
+  <span data-tip={tip} tabIndex={0}>
+    {name}
+  </span>
+)
+
+/** The first list adds up to what is in use. The second one has the other numbers of Task Manager. */
 function Division({ m }: { m: MemoryUse }) {
   const { t } = useI18n()
   const { programs, compressed, graphics, windows, rest } = m.parts
@@ -94,13 +101,16 @@ function Division({ m }: { m: MemoryUse }) {
             </span>,
             bytes === null ? null : mem(bytes),
           ]),
+        ]}
+      />
+      <KV
+        className="mt-3 border-t border-line pt-3"
+        rows={[
           [t('memory.available'), `${gb(m.total - m.used)} GB`],
-          [
-            <span key="committed" data-tip={t('memory.committedTip')} tabIndex={0}>
-              {t('memory.committed')}
-            </span>,
-            m.committed === null ? null : mem(m.committed),
-          ],
+          [<Tip key="c" name={t('memory.cached')} tip={t('memory.cachedTip')} />, m.cached === null ? null : mem(m.cached)],
+          [<Tip key="p" name={t('memory.committed')} tip={t('memory.committedTip')} />, m.committed === null ? null : m.commitLimit === null ? mem(m.committed) : `${gb(m.committed)} / ${gb(m.commitLimit)} GB`],
+          [t('memory.installed'), m.installed === null ? null : mem(m.installed)],
+          [<Tip key="r" name={t('memory.reserved')} tip={t('memory.reservedTip')} />, m.installed === null ? null : mem(m.installed - m.total)],
         ]}
       />
     </Card>

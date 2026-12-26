@@ -8,6 +8,7 @@ import { useApi } from '@/lib/ipc'
 import { useLive, val } from '@/lib/telemetry'
 import { currencySign } from '@/lib/units'
 import type { Battery, Energy as EnergyData } from '@/types/ipc'
+import { breakdown, type Part } from './breakdown'
 
 export default function Energy() {
   const { t } = useI18n()
@@ -41,8 +42,16 @@ export default function Energy() {
 function NowCard({ e }: { e: EnergyData }) {
   const { t } = useI18n()
   const points = useLive((l) => l.points)
-  const { times, series } = useMemo(() => ({ times: points.map((p) => p.ts), series: [{ id: 'w', label: t('energy.consumption'), values: points.map((p) => p.wallW), area: true }] }), [points, t])
+  const { times, series } = useMemo(() => ({ times: points.map((p) => p.ts), series: [{ id: 'w', label: t('energy.consumption'), values: points.map((p) => p.drawW), area: true }] }), [points, t])
+  const cfg = useConfig()
   const p = e.power
+  const name = (x: Part) =>
+    ({
+      measured: x.name,
+      assumed: t(e.baseAuto ? 'energy.assumed' : 'energy.assumedByYou', { rest: e.hasBattery ? t('energy.andScreen') : t('energy.andFans') }),
+      lost: t('energy.lost', { p: num(cfg?.psuEfficiency ?? 0) }),
+      rest: t('energy.restOfPc'),
+    })[x.kind]
   return (
     <Card
       title={t('energy.now')}
@@ -50,23 +59,23 @@ function NowCard({ e }: { e: EnergyData }) {
     >
       <div className="flex items-baseline gap-3">
         <span className="text-[34px] leading-10 font-semibold tracking-[-0.02em]">
-          <BigSensor value={p.wallW} format={watts} />
+          <BigSensor value={p.drawW} format={watts} />
         </span>
-        {p.source === 'components' && val(p.wallW) !== null && (
+        {p.source === 'components' && val(p.drawW) !== null && (
           <span className="num text-mute">
             <SensorText value={p.measuredW} format={(v) => t('energy.measured', { w: watts(v) })} />
           </span>
         )}
       </div>
-      {val(p.wallW) !== null && p.missing.length > 0 && (
+      {val(p.drawW) !== null && p.missing.length > 0 && (
         <p className="mt-1 text-[13px] text-mute">{t('energy.missing', { list: list(p.missing) })}</p>
       )}
       <LineChart className="mt-4" times={times} series={series} label={t('energy.chart')} height={150} unit="W" min={0} windowMs={5 * 60_000} />
       <ul className="mt-4">
-        {e.components.map((c, i) => (
-          <li key={c.name + i} className="flex items-center justify-between gap-6 border-b border-line-soft py-2 last:border-0">
-            <span className="min-w-0 truncate text-mute">{c.name}</span>
-            <SensorText value={c.watts} format={watts} />
+        {breakdown(e).map((x, i) => (
+          <li key={x.kind + i} className="flex items-center justify-between gap-6 border-b border-line-soft py-2 last:border-0">
+            <span className="min-w-0 truncate text-mute">{name(x)}</span>
+            <SensorText value={x.watts} format={(v) => (x.kind === 'measured' || x.kind === 'rest' ? watts(v) : `~${watts(v)}`)} />
           </li>
         ))}
       </ul>
@@ -78,8 +87,9 @@ function CostCard({ e }: { e: EnergyData }) {
   const { t } = useI18n()
   const cfg = useConfig()
   const p = e.power
-  const w = val(p.wallW)
-  const day = w !== null && cfg ? (w / 1000) * cfg.kwhPrice * cfg.hoursPerDay : null
+  // On battery, the bill sees what charging it back takes: the cost already counts it.
+  const hour = val(p.costHour)
+  const day = hour !== null && cfg ? hour * cfg.hoursPerDay : null
   return (
     <Card title={t('energy.cost')} subtitle={cfg ? t('energy.costHint', { price: money(cfg.kwhPrice), h: num(cfg.hoursPerDay, 1, 0) }) : undefined}>
       <div className="text-[34px] leading-10 font-semibold tracking-[-0.02em]">
@@ -92,7 +102,7 @@ function CostCard({ e }: { e: EnergyData }) {
           [t('energy.perHour'), <SensorText key="h" value={p.costHour} format={(v) => money(v)} />],
           [t('energy.perDay'), day === null ? '—' : money(day)],
           [t('energy.perYear'), <SensorText key="a" value={p.costMonth} format={(v) => money((v * 365) / 30)} />],
-          [t('energy.kwhMonth'), w !== null && cfg ? `${num((w / 1000) * cfg.hoursPerDay * 30, 1)} kWh` : '—'],
+          [t('energy.kwhMonth'), day !== null && cfg ? `${num((day / cfg.kwhPrice) * 30, 1)} kWh` : '—'],
         ]}
       />
     </Card>
@@ -177,7 +187,7 @@ function SettingsCard({ battery, base, auto }: { battery: boolean; base: number;
       >
         <NumberInput label={t('energy.psuLabel')} value={c.psuEfficiency} min={50} max={100} unit="%" onCommit={(v) => void setConfig({ psuEfficiency: v })} />
       </SettingRow>
-      <SettingRow title={t('energy.base')} hint={t('energy.baseHint', { rest: battery ? t('energy.andScreen') : t('energy.andFans'), origin: auto ? t('energy.baseTypical') : t('energy.baseCustom') })}>
+      <SettingRow title={t('energy.base')} hint={[t('energy.baseHint', { rest: battery ? t('energy.andScreen') : t('energy.andFans'), origin: auto ? t('energy.baseTypical') : t('energy.baseCustom') }), !battery && t('energy.monitorOut')].filter(Boolean).join(' ')}>
         {!auto && (
           <Button size="sm" variant="ghost" onClick={() => void setConfig({ otherWatts: null })}>
             {t('energy.useTypical')}

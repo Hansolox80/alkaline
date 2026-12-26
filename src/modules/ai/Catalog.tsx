@@ -6,7 +6,7 @@ import { useApi } from '@/lib/ipc'
 import type { AiFit, AiTask } from '@/types/ai'
 import { linesFor } from './describe'
 import { kilo } from './format'
-import { AiTerm, FitCell } from './shared'
+import { FitCell, Params } from './shared'
 
 /** The fit in the words of someone choosing what to download. */
 export const IDEAL: Record<AiFit, { label: PlainKey; tone: BadgeTone }> = {
@@ -66,7 +66,7 @@ export function Catalog() {
                         </span>
                       </Td>
                       <Td right className="hidden text-mute xl:table-cell">
-                        {l.moe ? <AiTerm k="moe">{l.size}</AiTerm> : l.size}
+                        {l.billions === null ? '—' : <Params billions={l.billions} active={l.active} />}
                       </Td>
                       <Td right className="hidden text-mute xl:table-cell">
                         {l.context ? kilo(l.context) : '—'}

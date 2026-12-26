@@ -87,7 +87,7 @@ export function example(t: I18n['t'], term: TermId, f: Partial<Facts>): string |
     case 'offload':
       return a && a.now.onGpu > 0 ? t('ai.here.offload', { n: a.now.onGpu, total: a.now.layers }) : null
     case 'moe': {
-      const found = f.matrix?.flatMap((r) => (r.moe ? r.cells.filter((c) => c.plan.tokens).map((c) => ({ name: r.name, bytes: c.bytes, speed: c.plan.tokens! })) : []))[0]
+      const found = f.matrix?.flatMap((r) => (r.active ? r.cells.filter((c) => c.plan.tokens).map((c) => ({ name: r.name, bytes: c.bytes, speed: c.plan.tokens! })) : []))[0]
       return found ? t('ai.here.moe', { name: found.name, size: mem(found.bytes), speed: speedText(found.speed) }) : null
     }
     case 'spill':

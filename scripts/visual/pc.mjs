@@ -1,0 +1,199 @@
+// An example PC for the visual checks. The container and the CI have no sensors, and a screen full of "not reported" says
+// nothing about its layout. Only the test scripts read this file: the app never shows an example value.
+//
+// `patch(cmd, answer, args)` receives the answer of the real app and returns it with the values of the example.
+
+const GB = 1024 ** 3
+const on = (value) => ({ state: 'available', value })
+const none = { state: 'unsupported' }
+
+/** The two PCs that the checks use: a hybrid laptop on battery power and a desktop with everything reported. */
+export const PCS = {
+  laptop: {
+    cpu: 'Intel Core i7-12700H',
+    gpus: ['NVIDIA GeForce RTX 3060 Laptop GPU', 'Intel(R) Iris(R) Xe Graphics'],
+    ram: 15.71,
+    installed: 16,
+    battery: true,
+  },
+  desktop: {
+    cpu: 'AMD Ryzen 9 9950X3D 16-Core Processor',
+    gpus: ['NVIDIA GeForce RTX 5090'],
+    ram: 63.7,
+    installed: 64,
+    battery: false,
+  },
+}
+
+const wave = (t, a, b, period) => a + ((b - a) * (1 + Math.sin(t / period))) / 2
+
+function gpu(pc, name, i, t) {
+  const small = pc === PCS.laptop
+  const integrated = i > 0
+  const vram = integrated ? 0.125 : small ? 6 : 32
+  const w = integrated ? none : on(wave(t, small ? 20 : 90, small ? 85 : 520, 9000))
+  return {
+    id: `example-${i}`,
+    name,
+    vendor: name.startsWith('NVIDIA') ? 'nvidia' : name.startsWith('AMD') ? 'amd' : 'intel',
+    integrated,
+    asleep: false,
+    temp: integrated ? none : on(wave(t, 52, 71, 12000)),
+    hotspot: integrated ? none : on(wave(t, 60, 82, 12000)),
+    memTemp: integrated || small ? none : on(wave(t, 60, 84, 12000)),
+    load: on(wave(t, 12, integrated ? 30 : 97, 7000)),
+    memLoad: on(wave(t, 5, 60, 7000)),
+    videoLoad: on(0),
+    coreMhz: on(integrated ? 1150 : 1912),
+    memMhz: on(integrated ? 1600 : 7001),
+    powerW: w,
+    powerLimitW: integrated ? none : on(small ? 130 : 575),
+    voltage: integrated ? none : on(0.912),
+    fanPct: small ? none : on(43),
+    fanRpm: small ? none : on(1480),
+    vramUsed: on(wave(t, vram * 0.2, vram * 0.8, 15000) * GB),
+    vramTotal: on(vram * GB),
+    vramShared: on((integrated ? 1.1 : 0.2) * GB),
+    limits: integrated ? [] : ['power'],
+    limitsKnown: !integrated,
+    idle: false,
+  }
+}
+
+function snapshot(pc, real) {
+  const t = real.ts
+  const threads = pc === PCS.laptop ? 20 : 32
+  const gpus = pc.gpus.map((n, i) => gpu(pc, n, i, t))
+  const used = wave(t, 0.55, 0.78, 20000) * pc.ram * GB
+  return {
+    ...real,
+    cpu: {
+      ...real.cpu,
+      name: pc.cpu,
+      load: on(wave(t, 8, 64, 8000)),
+      cores: Array.from({ length: threads }, (_, i) => wave(t + i * 700, 3, 99, 5000)),
+      topCore: 3,
+      clockMhz: on(4588),
+      clockAvgMhz: on(3910),
+      coreClocks: Array.from({ length: threads }, (_, i) => 3100 + ((i * 137) % 1500)),
+      powerW: on(wave(t, 18, 88, 8000)),
+      temp: on(wave(t, 58, 93, 8000)),
+      tempSource: 'package',
+      limits: [],
+      limitsKnown: true,
+      perfLimit: on(100),
+      dpc: 0.3,
+      isr: 0.1,
+    },
+    gpus,
+    primaryGpu: 0,
+    ram: { used, total: pc.ram * GB, load: (used / (pc.ram * GB)) * 100, committed: used * 1.3, commitLimit: pc.ram * 1.6 * GB },
+    net: { down: on(12_400_000), up: on(1_830_000) },
+    disk: { down: on(182_000_000), up: on(24_500_000) },
+    diskActive: on(11),
+    power: power(pc, gpus[0].powerW.value, wave(t, 18, 88, 8000)),
+    batteryPercent: pc.battery ? 78 : null,
+    onAc: !pc.battery,
+    fps: { process: 'Cyberpunk2077.exe', pid: 4242, fps: 87.4, frametimeMs: 11.4, low1: 61.2, low01: 44.8 },
+    blackbox: { ...real.blackbox, recording: true, error: null, anomalies: 1 },
+  }
+}
+
+function power(pc, gpuW, cpuW) {
+  const base = pc.battery ? 0 : 45
+  const draw = pc.battery ? cpuW + gpuW + 19 : (cpuW + gpuW + base) / 0.9
+  const hour = (pc.battery ? draw / 0.9 : draw) / 1000
+  return {
+    measuredW: on(pc.battery ? draw : cpuW + gpuW),
+    source: pc.battery ? 'battery' : 'components',
+    drawW: on(draw),
+    missing: [],
+    costHour: on(hour * 0.85),
+    costMonth: on(hour * 0.85 * 8 * 30),
+  }
+}
+
+const patches = {
+  'app.live': (pc, r) => {
+    const snapshot_ = snapshot(pc, r.snapshot)
+    const last = snapshot_.ts
+    const points = Array.from({ length: 300 }, (_, i) => {
+      const ts = last - (299 - i) * 1000
+      return {
+        ts,
+        cpuTemp: wave(ts, 58, 93, 8000),
+        gpuTemp: wave(ts, 52, 71, 12000),
+        gpuHotspot: wave(ts, 60, 82, 12000),
+        cpuLoad: wave(ts, 8, 64, 8000),
+        gpuLoad: wave(ts, 12, 97, 7000),
+        ramLoad: wave(ts, 55, 78, 20000),
+        drawW: wave(ts, 60, 190, 8000),
+      }
+    })
+    return { snapshot: snapshot_, points }
+  },
+  'energy.status': (pc, r) => {
+    const s = snapshot(pc, { ...r, ts: Date.now(), cpu: {}, blackbox: {} })
+    return {
+      ...r,
+      hasBattery: pc.battery,
+      onAc: !pc.battery,
+      power: s.power,
+      components: [
+        { name: pc.cpu, watts: s.cpu.powerW },
+        { name: pc.gpus[0], watts: s.gpus[0].powerW },
+      ],
+      rails: pc.battery ? [] : [['+12V', 12.096], ['+5V', 5.04], ['+3.3V', 3.328]].map(([name, v]) => ({ name, volts: on(v) })),
+      batteries: pc.battery
+        ? [
+            {
+              name: 'DELL 70N2F95',
+              manufacturer: 'SMP',
+              chemistry: 'Li-ion',
+              designMwh: on(86000),
+              fullMwh: on(78432),
+              wearPct: on(8.8),
+              cycles: on(212),
+              currentMwh: on(61180),
+              voltageV: on(11.86),
+              rateW: on(-s.power.drawW.value),
+              charging: false,
+              onAc: false,
+            },
+          ]
+        : [],
+      baseWatts: pc.battery ? 14 : 45,
+      baseAuto: true,
+    }
+  },
+  'activity.memory': (pc, r) => {
+    const total = pc.ram * GB
+    const used = total * 0.74
+    return {
+      ...r,
+      total,
+      installed: pc.installed * GB,
+      used,
+      cached: total * 0.21,
+      committed: used * 1.34,
+      commitLimit: total * 1.6,
+      parts: { programs: used * 0.61, compressed: used * 0.05, graphics: used * 0.08, windows: used * 0.14, rest: used * 0.12 },
+      programs: [
+        ['chrome.exe', 'Google Chrome', 0.18, 41],
+        ['Cyberpunk2077.exe', 'Cyberpunk 2077 (C) 2020 by CD Projekt RED', 0.16, 1],
+        ['ollama.exe', 'Ollama', 0.11, 3],
+        ['Discord.exe', 'Discord', 0.05, 6],
+        ['Code.exe', 'Visual Studio Code', 0.04, 12],
+        ['explorer.exe', 'Windows Explorer', 0.02, 1],
+        ['steamwebhelper.exe', 'Steam Client WebHelper', 0.02, 7],
+        ['svchost.exe', 'Host Process for Windows Services', 0.02, 84],
+      ].map(([name, title, share, processes], i) => ({ name, title, memory: used * share, processes, system: i > 6 })),
+      others: 63,
+    }
+  },
+}
+
+export function patch(pc, cmd, answer, args) {
+  const p = patches[cmd]
+  return p ? p(pc, answer, args) : answer
+}

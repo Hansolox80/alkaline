@@ -60,6 +60,8 @@ pub struct AmdReading {
     pub core_mhz: Option<f64>,
     pub mem_mhz: Option<f64>,
     pub power_w: Option<f64>,
+    /// The power is only the one of the chip, without the memory and the circuits of the card.
+    pub chip_only: bool,
     pub voltage: Option<f64>,
     pub fan_rpm: Option<f64>,
     pub fan_pct: Option<f64>,
@@ -157,6 +159,7 @@ fn decode(s: &[[c_int; 2]; MAX_SENSORS]) -> AmdReading {
         mem_mhz: g(2),
         // Draw of the whole card when it exists; otherwise, the chip's.
         power_w: g(73).or_else(|| g(23)).or_else(|| g(30)),
+        chip_only: g(73).is_none(),
         voltage: g(21).map(|mv| mv / 1000.0),
         fan_rpm: g(14),
         fan_pct: g(15),
@@ -186,8 +189,12 @@ mod tests {
         assert_eq!(r.hotspot, Some(68.0));
         assert_eq!(r.mem_temp, None);
         assert_eq!(r.voltage, Some(1.05));
-        assert_eq!(r.power_w, Some(220.0));
+        assert_eq!((r.power_w, r.chip_only), (Some(220.0), false));
         assert_eq!(r.limit_thermal, Some(80.0));
         assert_eq!(r.limit_power, None);
+        // Older cards only measure the chip.
+        s[73] = [0, 0];
+        let r = decode(&s);
+        assert_eq!((r.power_w, r.chip_only), (Some(180.0), true));
     }
 }

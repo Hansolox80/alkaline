@@ -82,6 +82,9 @@ pub struct GpuLive {
     pub core_mhz: SensorValue,
     pub mem_mhz: SensorValue,
     pub power_w: SensorValue,
+    /// The driver only measures the chip, not the whole card.
+    #[serde(skip)]
+    pub chip_only: bool,
     pub power_limit_w: SensorValue,
     pub voltage: SensorValue,
     pub fan_pct: SensorValue,
@@ -144,6 +147,7 @@ impl GpuLive {
             core_mhz: fill.clone(),
             mem_mhz: fill.clone(),
             power_w: fill.clone(),
+            chip_only: false,
             power_limit_w: fill.clone(),
             voltage: fill.clone(),
             fan_pct: fill.clone(),
@@ -178,7 +182,8 @@ impl GpuLive {
         put("video", Key::gpu_video_engine, Kind::Load, self.video_load.clone());
         put("core", Key::gpu_core_clock, Kind::Clock, self.core_mhz.clone());
         put("mem", Key::gpu_memory_clock, Kind::Clock, self.mem_mhz.clone());
-        put("power", Key::gpu_board_power, Kind::Power, self.power_w.clone());
+        let power = if self.chip_only { Key::gpu_chip_power } else { Key::gpu_board_power };
+        put("power", power, Kind::Power, self.power_w.clone());
         put("limit", Key::gpu_power_limit, Kind::Power, self.power_limit_w.clone());
         put("volt", Key::gpu_core_voltage, Kind::Voltage, self.voltage.clone());
         put("fanpct", Key::gpu_fan, Kind::Control, self.fan_pct.clone());
@@ -558,6 +563,7 @@ fn fill_amd(g: &mut GpuLive, n: &Adl, i: usize) {
     g.core_mhz = v(r.core_mhz);
     g.mem_mhz = v(r.mem_mhz).or(g.mem_mhz.clone());
     g.power_w = v(r.power_w);
+    g.chip_only = r.chip_only;
     g.voltage = v(r.voltage);
     g.fan_rpm = v(r.fan_rpm).or(g.fan_rpm.clone());
     g.fan_pct = v(r.fan_pct);
@@ -634,10 +640,12 @@ fn is_integrated(v: Vendor, name: &str, dedicated: u64, pci: Option<(u32, u32, u
     }
     match v {
         Vendor::Nvidia => false,
-        Vendor::Intel => !name.contains("Arc") || pci.is_some_and(|p| p.0 == 0),
+        // The graphics inside an Intel processor are always on the first bus.
+        Vendor::Intel => pci.map_or(!name.contains("Arc"), |p| p.0 == 0),
         Vendor::Amd => {
             let n = name.trim_end();
-            n.ends_with("Graphics") && !n.contains(" RX ") && !n.contains(" Pro W") || dedicated < 600 << 20
+            let card = n.contains(" RX ") && !n.contains(" RX Vega ") || n.contains(" Pro W");
+            n.ends_with("Graphics") && !card || dedicated < 600 << 20
         }
         Vendor::Other => dedicated < 600 << 20,
     }
@@ -722,6 +730,11 @@ mod tests {
         assert!(is_integrated(Vendor::Intel, "Intel(R) Arc(TM) Graphics", 128 << 20, pci0, false));
         assert!(is_integrated(Vendor::Amd, "AMD Radeon(TM) Graphics", 512 << 20, pci1, false));
         assert!(!is_integrated(Vendor::Amd, "AMD Radeon RX 7800 XT", 16 << 30, pci1, false));
+        // The first Ryzen laptops carry the name of a card, and may have 2 GB of the RAM for themselves.
+        assert!(is_integrated(Vendor::Amd, "AMD Radeon(TM) RX Vega 10 Graphics", 2 << 30, pci1, false));
+        assert!(!is_integrated(Vendor::Amd, "Radeon RX Vega", 8 << 30, pci1, false));
+        // Intel's only card before Arc.
+        assert!(!is_integrated(Vendor::Intel, "Intel(R) Iris(R) Xe MAX Graphics", 4 << 30, pci1, false));
         assert!(!is_integrated(Vendor::Nvidia, "NVIDIA GeForce RTX 3060 Laptop GPU", 6 << 30, pci1, false));
     }
 

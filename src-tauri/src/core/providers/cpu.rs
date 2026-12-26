@@ -1,6 +1,7 @@
 //! CPU: load per core, effective clock, power draw (RAPL through Energy Meter) and ACPI thermal zones.
 
 use super::Limit;
+use crate::core::cpuinfo;
 use crate::core::pdh::{Counter, Query, Scratch};
 use crate::core::reg::{self, Hive};
 use crate::core::value::{SensorValue, WARMING_UP};
@@ -27,6 +28,9 @@ pub struct CpuLive {
     pub clock_mhz: SensorValue,
     pub clock_avg_mhz: SensorValue,
     pub core_clocks: Vec<f32>,
+    /// How fast the cores run, in % of the base clock of each one.
+    #[serde(skip)]
+    pub pace: Option<f32>,
     pub power_w: SensorValue,
     pub temp: SensorValue,
     pub temp_source: Option<Text>,
@@ -50,6 +54,7 @@ impl Default for CpuLive {
             clock_mhz: SensorValue::unavailable(WARMING_UP),
             clock_avg_mhz: SensorValue::unavailable(WARMING_UP),
             core_clocks: vec![],
+            pace: None,
             power_w: SensorValue::unavailable(WARMING_UP),
             temp: SensorValue::unavailable(WARMING_UP),
             temp_source: None,
@@ -134,6 +139,8 @@ pub fn usage(a: &Times, b: &Times) -> (f64, f64, f64) {
 
 pub struct CpuSampler {
     pub name: String,
+    /// Base clock of each logical processor, and the one that the registry gives for all of them.
+    own_mhz: Vec<u32>,
     base_mhz: f64,
     prev: Vec<Times>,
     now: Vec<Times>,
@@ -198,7 +205,8 @@ impl CpuSampler {
         read_times(&mut raw, &mut prev);
         Self {
             name: cpu_name(),
-            base_mhz: reg::read_u32(Hive::Hklm, CPU_KEY, "~MHz").unwrap_or(0) as f64,
+            own_mhz: cpuinfo::base_clocks(),
+            base_mhz: cpuinfo::registry_mhz().unwrap_or(0) as f64,
             prev,
             now: vec![],
             raw,
@@ -251,9 +259,11 @@ impl CpuSampler {
             c.clock_mhz = SensorValue::unavailable(msg::cpu_no_clock());
             c.clock_avg_mhz = c.clock_mhz.clone();
         } else {
-            let mhz = || self.clocks.iter().map(|(_, p)| p / 100.0 * self.base_mhz);
+            let mhz = || self.clocks.iter().map(|(core, p)| clock_of(*core, *p, &self.own_mhz, self.base_mhz));
+            let n = self.clocks.len() as f64;
             c.clock_mhz = SensorValue::of(mhz().fold(0.0, f64::max));
-            c.clock_avg_mhz = SensorValue::of(mhz().sum::<f64>() / self.clocks.len() as f64);
+            c.clock_avg_mhz = SensorValue::of(mhz().sum::<f64>() / n);
+            c.pace = Some((self.clocks.iter().map(|x| x.1).sum::<f64>() / n) as f32);
             c.core_clocks = mhz().map(|v| v as f32).collect();
         }
         q.each(self.energy, &mut self.scratch, |n, mw| {
@@ -310,6 +320,12 @@ pub fn clean_cpu_name(raw: &str) -> String {
     }
 }
 
+/// Clock of a core, from the counter that tells it in % of its base clock. On hybrid CPUs each kind of core has its own.
+fn clock_of((_, core): (u32, u32), percent: f64, own: &[u32], whole: f64) -> f64 {
+    let base = own.get(core as usize).filter(|mhz| **mhz > 0).map_or(whole, |mhz| f64::from(*mhz));
+    percent / 100.0 * base
+}
+
 /// "0,3" → group 0, core 3. The totals ("0,_Total", "_Total") aren't cores.
 fn core_of(name: &str) -> Option<(u32, u32)> {
     let (g, c) = name.split_once(',')?;
@@ -347,6 +363,18 @@ mod tests {
         assert_eq!(clean_cpu_name("AMD Ryzen 7 7800X3D 8-Core Processor            "), "AMD Ryzen 7 7800X3D");
         assert_eq!(clean_cpu_name("Intel(R) Core(TM) i7-14700K"), "Intel Core i7-14700K");
         assert_eq!(clean_cpu_name(""), "Unknown processor");
+    }
+
+    /// Core Ultra 7 155H: 12 threads of 1.4 GHz, 8 of 0.9 and 2 of 0.7. The registry says 2995 for all of them, and the fast ones
+    /// looked like 5.85 GHz on a chip that stops at 4.8.
+    #[test]
+    fn each_kind_of_core_has_its_own_base_clock() {
+        let own: Vec<u32> = [vec![1400; 12], vec![900; 8], vec![700; 2]].concat();
+        let mhz = |core, percent| clock_of((0, core), percent, &own, 2995.0).round();
+        assert_eq!((mhz(0, 343.0), mhz(12, 420.0), mhz(21, 100.0)), (4802.0, 3780.0, 700.0));
+        // Without the list, the clock of the registry is what there is.
+        assert_eq!(clock_of((0, 3), 200.0, &[], 2304.0), 4608.0);
+        assert_eq!(clock_of((1, 80), 100.0, &[2900; 64], 2900.0), 2900.0);
     }
 
     #[test]

@@ -8,7 +8,7 @@ import { api, errorText, useApi } from '@/lib/ipc'
 import { topHz } from '@/lib/monitor'
 import { persisted, useStore } from '@/lib/store'
 import { toast } from '@/lib/toast'
-import type { Config, Estimate, EstimateOptions, Genre, Quality, Resolution } from '@/types/ipc'
+import type { Config, Detected, Estimate, EstimateOptions, Genre, Quality, Resolution } from '@/types/ipc'
 
 const RESOLUTIONS: { value: Resolution; label: string }[] = [
   { value: '1080p', label: '1080p' },
@@ -77,12 +77,12 @@ function Content({ o }: { o: EstimateOptions }) {
           )}
         </div>
       </Card>
-      {ready ? <Games cpu={cpu ?? o.cpu.known!} gpu={gpu ?? o.gpu.known!} own={!gpu} /> : <Card><Empty icon={Microchip} title={t('estimate.pickModel')}>{t('estimate.pickModelHint')}</Empty></Card>}
+      {ready ? <Games cpu={cpu ?? o.cpu.known!} gpu={gpu ?? o.gpu.known!} own={{ cpu: !cpu, gpu: !gpu }} /> : <Card><Empty icon={Microchip} title={t('estimate.pickModel')}>{t('estimate.pickModelHint')}</Empty></Card>}
     </>
   )
 }
 
-function Hardware({ icon: Icon, label, mine, list, value, onChange }: { icon: typeof Cpu; label: string; mine: { name: string; known: string | null }; list: string[]; value: string | null; onChange: (v: string | null) => void }) {
+function Hardware({ icon: Icon, label, mine, list, value, onChange }: { icon: typeof Cpu; label: string; mine: Detected; list: string[]; value: string | null; onChange: (v: string | null) => void }) {
   const { t } = useI18n()
   return (
     <label className="block min-w-0">
@@ -102,6 +102,7 @@ function Hardware({ icon: Icon, label, mine, list, value, onChange }: { icon: ty
           </option>
         ))}
       </select>
+      {mine.loose && value === null && <span className="mt-1.5 block text-[12.5px] leading-snug text-mute">{t('estimate.looseMatch')}</span>}
     </label>
   )
 }
@@ -109,15 +110,15 @@ function Hardware({ icon: Icon, label, mine, list, value, onChange }: { icon: ty
 type Key = 'name' | 'fps'
 type Online = Record<string, { avg: number; low1: number | null } | 'busy'>
 
-function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: boolean }) {
+function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: { cpu: boolean; gpu: boolean } }) {
   const { t } = useI18n()
   const p = useStore(prefs)
   const c = useConfig()
   const set = (patch: Partial<typeof p>) => prefs.set((v) => ({ ...v, ...patch }))
   const [text, setText] = useState('')
   const [sort, setSort] = useState<Sort<Key>>({ key: 'fps', desc: true })
-  // Installed card: the backend uses its real video memory.
-  const q = useApi('estimate.table', { cpu, gpu: own ? null : gpu, resolution: p.resolution, quality: p.quality })
+  // Hardware of this PC: the backend uses the real video memory, and knows when the match is only approximate.
+  const q = useApi('estimate.table', { cpu: own.cpu ? null : cpu, gpu: own.gpu ? null : gpu, resolution: p.resolution, quality: p.quality })
   const monitors = useApi('peripherals.monitors')
   const primary = monitors.data?.find((m) => m.primary)
   const hz = primary ? topHz(primary) : 0
@@ -167,7 +168,7 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: boolean }) {
                       {t('common.game')}
                     </SortTh>
                     <SortTh k="fps" sort={sort} onSort={setSort} right>
-                      {t('estimate.average')}
+                      {t('estimate.likely')}
                     </SortTh>
                     <Th className="w-[34%]">{hz > 1 ? t('estimate.rangeHz', { hz: num(hz) }) : t('estimate.range60')}</Th>
                     <Th>{t('estimate.limiter')}</Th>
@@ -178,8 +179,8 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: boolean }) {
                   {rows.map((g) => (
                     <Tr key={g.id}>
                       <Td className="font-medium">{g.name}</Td>
-                      <Td right className={cn('text-[15px] font-semibold', g.fps < 30 ? 'text-crit' : g.fps < 60 && g.limit !== 'game' ? 'text-warn' : '')}>
-                        {num(g.fps)}
+                      <Td right className={cn('whitespace-nowrap font-semibold', g.fps < 30 ? 'text-crit' : g.fps < 60 && g.limit !== 'game' ? 'text-warn' : '')}>
+                        {g.low === g.high ? num(g.low) : t('estimate.rangeText', { low: num(g.low), high: num(g.high) })}
                       </Td>
                       <Td>
                         <Range g={g} scale={scale} mark={mark} />
@@ -217,19 +218,15 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: boolean }) {
 
 /** Solid track up to the likely minimum and translucent up to the maximum, with a mark at the monitor's refresh rate. */
 function Range({ g, scale, mark }: { g: Estimate; scale: number; mark: number }) {
-  const { t } = useI18n()
   const at = (v: number) => Math.min(100, (v / scale) * 100)
   const [a, b] = [at(g.low), at(g.high)]
   return (
-    <div className="flex items-center gap-3">
-      <div className="relative h-2.5 min-w-24 flex-1">
-        <div className="flex h-full overflow-hidden rounded-full border border-line-soft bg-track">
-          <span className="bg-fill" style={{ width: `${a}%` }} />
-          <span className="bg-fill/40" style={{ width: `${b - a}%` }} />
-        </div>
-        {mark < scale && <span className="absolute -inset-y-1 w-px bg-ink/70" style={{ left: `${at(mark)}%` }} />}
+    <div className="relative h-2.5 min-w-24">
+      <div className="flex h-full overflow-hidden rounded-full border border-line-soft bg-track">
+        <span className="bg-fill" style={{ width: `${a}%` }} />
+        <span className="bg-fill/40" style={{ width: `${b - a}%` }} />
       </div>
-      <span className="num w-20 shrink-0 text-right text-mute">{g.low === g.high ? num(g.low) : t('estimate.rangeText', { low: num(g.low), high: num(g.high) })}</span>
+      {mark < scale && <span className="absolute -inset-y-1 w-px bg-ink/70" style={{ left: `${at(mark)}%` }} />}
     </div>
   )
 }

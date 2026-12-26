@@ -7,9 +7,10 @@ import { fail } from '@/lib/fail'
 import { mem, num, pct, rate } from '@/lib/format'
 import { api, useApi, type Query } from '@/lib/ipc'
 import { persisted, useStore } from '@/lib/store'
-import type { AiAnswer, AiAxis, AiCache, AiGpu, AiHardware, AiMedia, AiPick, AiRow, Speed } from '@/types/ai'
-import { gbps, kilo, speedText } from './format'
-import { AiTerm, Field, FitBadge, FitCell, ModelSelect } from './shared'
+import type { AiAnswer, AiAxis, AiCache, AiGpu, AiHardware, AiMedia, AiPick, AiRow, Range, Speed } from '@/types/ai'
+import { kilo, million, speedText } from './format'
+import { needText, PARTS, segments, speedOf } from './needs'
+import { AiTerm, Field, FitBadge, FitCell, ModelSelect, Params } from './shared'
 
 export default function ReadinessPage() {
   const { t } = useI18n()
@@ -20,9 +21,9 @@ export default function ReadinessPage() {
       <Resolve q={hw} loading={t('ai.ready.reading')}>
         {(h) => (
           <>
-            <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+            <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
               <Score h={h} />
-              <Matrix />
+              <Matrix usable={h.usable} />
             </div>
             <Folds>
               <Fold id="calc" title={t('ai.calc.title')} hint={t('ai.calc.hint')} many>
@@ -51,15 +52,17 @@ function Score({ h }: { h: AiHardware }) {
   const { t } = useI18n()
   const g = main(h)
   const source = (s: Speed) => t(`ai.source.${s.source}`)
+  const speed = g?.speed ?? h.ram.speed
   const useful = USEFUL.filter((f) => h.cpu.features.includes(f))
-  const engines = [g?.compute && 'CUDA', h.vulkan && `Vulkan ${h.vulkan.split('.').slice(0, 2).join('.')}`].filter(Boolean).join(' · ')
+  // Every driver of NVIDIA brings CUDA. Which version of it, only a card that is awake says.
+  const engines = [g?.vendor === 'nvidia' && 'CUDA', h.vulkan && `Vulkan ${h.vulkan.split('.').slice(0, 2).join('.')}`].filter(Boolean).join(' · ')
   const values: Record<AiAxis, { value: string; tip?: string }> = {
     vram: { value: g ? mem(g.total) : t('ai.ready.noCard') },
-    bandwidth: g?.speed ? { value: gbps(g.speed.value), tip: source(g.speed) } : h.ram.speed ? { value: gbps(h.ram.speed.value), tip: source(h.ram.speed) } : { value: t('common.notReported') },
+    bandwidth: speed ? { value: speedOf(t, speed), tip: source(speed) } : { value: t('common.notReported') },
     ram: { value: t('ai.ready.ramFree', { free: mem(h.ram.free), total: mem(h.ram.total) }) },
     acceleration: { value: engines || t('ai.ready.onlyCpu'), ...(g?.compute && { tip: t('ai.ready.compute', { version: g.compute.join('.') }) }) },
     instructions: { value: useful.slice(0, 3).join(' · ') || t('ai.ready.none'), tip: useful.join(' · ') },
-    storage: h.drive?.speed ? { value: rate(h.drive.speed.value * 1e6), tip: source(h.drive.speed) } : { value: t('ai.ready.notMeasured') },
+    storage: h.drive?.speed ? { value: t('ai.speed.measured', { speed: rate(h.drive.speed.value * 1e6) }), tip: source(h.drive.speed) } : { value: t('ai.ready.notMeasured') },
   }
   return (
     <Card title={t('ai.ready.score')} info={t('ai.ready.scoreAbout')}>
@@ -97,7 +100,11 @@ function Cards({ h }: { h: AiHardware }) {
             </div>
             <div className="num mt-0.5 flex flex-wrap gap-x-4 text-[13px] text-mute">
               <span>{g.free === null ? mem(g.total) : t('ai.ready.ramFree', { free: mem(g.free), total: mem(g.total) })}</span>
-              {g.speed && <span data-tip={t(`ai.source.${g.speed.source}`)}>{gbps(g.speed.value)}</span>}
+              {g.speed && (
+                <span data-tip={t(`ai.source.${g.speed.source}`)} tabIndex={0}>
+                  {speedOf(t, g.speed)}
+                </span>
+              )}
               {g.link && g.link[3] > 0 && <span data-tip={t('ai.multi.linkTip', { gen: g.link[2], lanes: g.link[3] })}>{`PCIe ${g.link[0] || g.link[2]}.0 ×${g.link[1] || g.link[3]}`}</span>}
               {g.asleep && <span>{t('ai.multi.asleep')}</span>}
             </div>
@@ -120,7 +127,7 @@ function Cards({ h }: { h: AiHardware }) {
 }
 
 /** What this PC runs, by size of model. */
-function Matrix() {
+function Matrix({ usable }: { usable: number | null }) {
   const { t } = useI18n()
   const [kind, setKind] = useState<'text' | 'media'>('text')
   const q = useApi('ai.matrix')
@@ -142,7 +149,7 @@ function Matrix() {
         />
       }
     >
-      {kind === 'text' ? <Languages q={q} all={all} /> : <Resolve q={media}>{(m) => <Media m={m} />}</Resolve>}
+      {kind === 'text' ? <Languages q={q} all={all} usable={usable} /> : <Resolve q={media}>{(m) => <Media m={m} />}</Resolve>}
       {kind === 'text' && (q.data?.length ?? 0) > FEW && (
         <div className="mt-3 flex items-baseline justify-between gap-4 text-[13px] text-mute">
           <button type="button" className="hover:text-ink" aria-expanded={all} onClick={() => setAll(!all)}>
@@ -158,7 +165,7 @@ function Matrix() {
 /** Enough to know what this PC can do. */
 const FEW = 7
 
-function Languages({ q, all }: { q: Query<AiRow[]>; all: boolean }) {
+function Languages({ q, all, usable }: { q: Query<AiRow[]>; all: boolean; usable: number | null }) {
   const { t } = useI18n()
   return (
     <Resolve q={q}>
@@ -175,13 +182,15 @@ function Languages({ q, all }: { q: Query<AiRow[]>; all: boolean }) {
           <tbody>
             {(all ? rows : rows.slice(0, FEW)).map((r) => (
               <Tr key={r.id}>
-                <Td>{r.name}</Td>
+                <Td className="w-full max-w-0">
+                  <span className="block truncate">{r.name}</span>
+                </Td>
                 <Td right className="text-mute">
-                  {r.moe ? <AiTerm k="moe">{`${num(r.billions, 0)} B`}</AiTerm> : `${num(r.billions, r.billions < 10 ? 1 : 0, 0)} B`}
+                  <Params billions={r.billions} active={r.active} />
                 </Td>
                 {[0, 1].map((i) => {
                   const c = r.cells[i]
-                  return <Td key={i}>{c ? <FitCell plan={c.plan} tip={`${c.quant}, ${mem(c.bytes)}.`} /> : <span className="text-faint">—</span>}</Td>
+                  return <Td key={i}>{c ? <FitCell plan={c.plan} tip={needText(t, c, usable, r.summary)} /> : <span className="text-faint">—</span>}</Td>
                 })}
               </Tr>
             ))}
@@ -265,7 +274,7 @@ function Calculator({ refresh }: { refresh: () => Promise<void> }) {
   const a = pick && !q.error ? q.data : undefined
   return (
     <>
-      <Card title={t('ai.calc.title')} subtitle={t('ai.calc.about')}>
+      <Card subtitle={t('ai.calc.about')}>
         <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[320px_minmax(0,1fr)]">
           <Inputs c={c} a={a} />
           <div className="flex min-w-0 flex-col">
@@ -354,12 +363,26 @@ function Inputs({ c, a }: { c: Calc; a: AiAnswer | undefined }) {
   )
 }
 
-const PARTS = [
-  { id: 'weights', color: 'series-1' },
-  { id: 'cache', color: 'series-2' },
-  { id: 'work', color: 'series-3' },
-  { id: 'driver', color: 'series-4' },
-] as const
+/**
+ * A line across the bar with its label. The label leans to the middle as the line gets closer to an end, so it always
+ * touches the line and never leaves the bar, with any model and any card.
+ */
+function Mark({ at, label, below }: { at: number; label: string; below: boolean }) {
+  const x = Math.min(1, Math.max(0, at)) * 100
+  return (
+    <>
+      <span className={cn('absolute w-px bg-ink/70', below ? '-bottom-1.5 top-0' : '-top-1.5 bottom-0')} style={{ left: `${x}%` }} aria-hidden />
+      <span className={cn('num absolute inset-x-0 flex text-[12px] text-mute', below ? 'top-full mt-2' : 'bottom-full mb-2')}>
+        <span style={{ flex: `${x} 1 0` }} />
+        <span className="min-w-0 truncate">{label}</span>
+        <span style={{ flex: `${100 - x} 1 0` }} />
+      </span>
+    </>
+  )
+}
+
+/** From this size, the part of the model that stays in the RAM is worth a sentence. */
+const TABLE = 100 * 1024 ** 2
 
 /** Weights, conversation, working memory and driver, against the card. */
 function Needs({ a }: { a: AiAnswer }) {
@@ -367,16 +390,11 @@ function Needs({ a }: { a: AiAnswer }) {
   const card = a.vramTotal > 0
   const [total, free] = card ? [a.vramTotal, a.vramFree] : [a.ramTotal, a.ramFree]
   const scale = Math.max(a.need.total, total) * 1.02
-  const mark = (v: number, label: string, below: boolean) => (
-    <span className="absolute inset-y-0" style={{ left: `${(v / scale) * 100}%` }}>
-      <span className={cn('absolute w-px bg-ink/70', below ? '-bottom-1.5 top-0' : '-top-1.5 bottom-0')} />
-      <span className={cn('num absolute -translate-x-full pr-1.5 text-[12px] whitespace-nowrap text-mute', below ? 'top-full mt-0.5' : 'bottom-full mb-0.5')}>{label}</span>
-    </span>
-  )
+  const file = t(a.exact ? 'ai.calc.exactFile' : 'ai.calc.guessFile', { size: mem(a.bytes) })
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <Stat size="lg" label={t('ai.calc.needs', { name: a.name })} value={mem(a.need.total)} hint={a.exact ? t('ai.calc.exact') : t('ai.calc.guess')} />
+        <Stat size="lg" label={t('ai.calc.needs', { name: a.name })} value={mem(a.need.total)} hint={file} />
         <div className="flex flex-col items-end gap-1.5 text-right">
           <FitBadge fit={a.clean.fit} />
           {a.clean.tokens && <span className="num text-[13px] text-mute">{t('ai.common.about', { speed: speedText(a.clean.tokens) })}</span>}
@@ -384,12 +402,17 @@ function Needs({ a }: { a: AiAnswer }) {
       </div>
       <div className="relative mt-9 mb-8 h-7">
         <div className="flex h-full overflow-hidden rounded-md border border-line bg-track" role="img" aria-label={t('ai.calc.bar', { need: mem(a.need.total), total: mem(total) })}>
-          {PARTS.map((p) => (
-            <span key={p.id} className="h-full border-r border-canvas last:border-0" style={{ width: `${(a.need[p.id] / scale) * 100}%`, background: `var(--${p.color})` }} data-tip={`${t(`ai.need.${p.id}`)}: ${mem(a.need[p.id])}`} />
+          {segments(a.need).map((p) => (
+            <span
+              key={p.id}
+              className={cn('h-full border-r border-canvas last:border-0', p.id === 'lookup' && 'opacity-40')}
+              style={{ width: `${(p.bytes / scale) * 100}%`, background: `var(--${p.color})` }}
+              data-tip={`${t(`ai.need.${p.id}`)}: ${mem(p.bytes)}`}
+            />
           ))}
         </div>
-        {mark(total, card ? t('ai.calc.cardTotal', { size: mem(total) }) : t('ai.calc.ramTotal', { size: mem(total) }), false)}
-        {free < total * 0.98 && mark(free, t('ai.calc.freeNow', { size: mem(free) }), true)}
+        <Mark at={total / scale} label={t(card ? 'ai.calc.cardTotal' : 'ai.calc.ramTotal', { size: mem(total) })} below={false} />
+        {free < total * 0.98 && <Mark at={free / scale} label={t('ai.calc.freeNow', { size: mem(free) })} below />}
       </div>
       <dl className="grid gap-x-8 xl:grid-cols-2">
         {PARTS.map((p) => (
@@ -403,8 +426,15 @@ function Needs({ a }: { a: AiAnswer }) {
         ))}
       </dl>
       <p className="mt-4 text-[13px] text-mute">
-        {card && (a.longest ? t('ai.calc.longest', { n: kilo(a.longest) }) : t('ai.calc.tooBig'))} {a.model.context > 0 && t('ai.calc.trained', { n: kilo(a.model.context) })}
-        {card && a.open > 0 && ` ${t('ai.calc.open', { size: mem(a.open) })}`}
+        {[
+          card && (a.longest ? t('ai.calc.longest', { n: kilo(a.longest) }) : t('ai.calc.tooBig')),
+          a.model.context > 0 && t('ai.calc.trained', { n: kilo(a.model.context) }),
+          card && a.need.lookup > TABLE && t('ai.calc.table', { card: mem(a.need.card), ram: mem(a.need.lookup) }),
+          a.model.active > 0 && t('ai.calc.active', { active: million(a.model.active), total: million(a.model.params) }),
+          card && a.open > 0 && t('ai.calc.open', { size: mem(a.open) }),
+        ]
+          .filter(Boolean)
+          .join(' ')}
       </p>
     </div>
   )
@@ -446,7 +476,7 @@ function Formats({ a }: { a: AiAnswer }) {
           ))}
         </tbody>
       </Table>
-      <p className="mt-3 text-[12.5px] text-mute">{t('ai.quants.note')}</p>
+      <p className="mt-3 text-[12.5px] text-mute">{t(a.model.native ? 'ai.quants.native' : 'ai.quants.note')}</p>
     </Card>
   )
 }
@@ -456,7 +486,8 @@ function Layers({ a }: { a: AiAnswer }) {
   const { t } = useI18n()
   const [chosen, setChosen] = useState<number | null>(null)
   const layers = a.now.layers
-  const top = Math.max(1, ...a.curve.map((s) => s.tokens[1]))
+  const top = Math.max(1, ...a.curve.map((s) => s.tokens?.[1] ?? 0))
+  const about = (r: Range | null) => (r ? t('ai.common.about', { speed: speedText(r) }) : t('ai.layers.unknown'))
   const n = Math.min(chosen ?? a.now.onGpu, a.curve.length - 1)
   const at = a.curve[n]
   return (
@@ -466,12 +497,12 @@ function Layers({ a }: { a: AiAnswer }) {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-4">
-            <Stat label={t('ai.layers.now')} value={t('ai.layers.of', { n: a.now.onGpu, total: layers })} hint={a.now.tokens ? t('ai.common.about', { speed: speedText(a.now.tokens) }) : t('ai.fit.no')} />
-            <Stat label={t('ai.layers.clean')} value={t('ai.layers.of', { n: a.clean.onGpu, total: layers })} hint={a.clean.tokens ? t('ai.common.about', { speed: speedText(a.clean.tokens) }) : t('ai.fit.no')} />
+            <Stat label={t('ai.layers.now')} value={t('ai.layers.of', { n: a.now.onGpu, total: layers })} hint={a.now.fit === 'no' ? t('ai.fit.no') : about(a.now.tokens)} />
+            <Stat label={t('ai.layers.clean')} value={t('ai.layers.of', { n: a.clean.onGpu, total: layers })} hint={a.clean.fit === 'no' ? t('ai.fit.no') : about(a.clean.tokens)} />
           </div>
           <div className="mt-5 flex h-20 items-end gap-px" aria-hidden>
             {a.curve.map((s, i) => (
-              <span key={s.layers} className={cn('min-w-0 flex-1 rounded-t-[2px]', i === n ? 'bg-ink' : i <= a.now.onGpu ? 'bg-fill' : 'bg-pill')} style={{ height: `${Math.max(3, (s.tokens[1] / top) * 100)}%` }} />
+              <span key={s.layers} className={cn('min-w-0 flex-1 rounded-t-[2px]', i === n ? 'bg-ink' : i <= a.now.onGpu ? 'bg-fill' : 'bg-pill')} style={{ height: `${Math.max(3, ((s.tokens?.[1] ?? 0) / top) * 100)}%` }} />
             ))}
           </div>
           <div className="mt-2">
@@ -480,7 +511,7 @@ function Layers({ a }: { a: AiAnswer }) {
           <div className="num mt-3 flex flex-wrap items-center justify-between gap-3 text-[13px]">
             <span className="font-mono text-[12.5px]">{`--n-gpu-layers ${at.layers}`}</span>
             <span className="text-mute">{t('ai.layers.uses', { size: mem(at.vram) })}</span>
-            <span>{t('ai.common.about', { speed: speedText(at.tokens) })}</span>
+            <span>{about(at.tokens)}</span>
           </div>
           {a.now.cpuMoe > 0 && <p className="mt-3 text-[13px] text-mute">{t('ai.layers.moe', { n: a.now.cpuMoe })}</p>}
           {n > a.now.onGpu && <p className="mt-3 text-[13px] text-warn">{t('ai.layers.over')}</p>}

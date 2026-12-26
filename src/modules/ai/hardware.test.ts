@@ -39,7 +39,8 @@ describe('map of the cores', () => {
 
 describe('largest model', () => {
   const plan = (fit: AiFit) => ({ fit, onGpu: 0, layers: 32, cpuMoe: 0, share: 1, vram: 0, ram: 0, tokens: [20, 30] as [number, number] })
-  const row = (name: string, billions: number, ...fits: [string, AiFit][]): AiRow => ({ id: name, name, billions, moe: false, cells: fits.map(([quant, fit]) => ({ quant, bytes: 0, plan: plan(fit) })) })
+  const need = { weights: 0, lookup: 0, cache: 0, work: 0, driver: 0, total: 0, card: 0 }
+  const row = (name: string, billions: number, ...fits: [string, AiFit][]): AiRow => ({ id: name, name, billions, active: null, summary: false, cells: fits.map(([quant, fit]) => ({ quant, bytes: 0, need, plan: plan(fit) })) })
   const rows = [row('Four', 4, ['Q4_K_M', 'gpu'], ['Q8_0', 'gpu']), row('Nine', 9, ['Q4_K_M', 'gpu'], ['Q8_0', 'split']), row('Fourteen', 14, ['Q4_K_M', 'split'], ['Q8_0', 'split']), row('Seventy', 70, ['Q4_K_M', 'no'])]
 
   it('that stays whole on the card, in the best format that still does', () => {

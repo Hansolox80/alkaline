@@ -9,9 +9,11 @@ export interface Line {
   name: string
   hint: string
   about: string | null
-  size: string
+  /** Billions of parameters. `null` in the ones that aren't about text. */
+  billions: number | null
   context: number | null
-  moe: boolean
+  /** Billions that work on each token, in a mixture of experts. */
+  active: number | null
   fit: AiFit
   file: string
   speed: Range | null
@@ -25,9 +27,9 @@ const ofCard = (c: AiCard): Line => {
     name: c.name,
     hint: `${c.maker} · ${c.license}`,
     about: c.about,
-    size: `${num(c.billions, c.billions < 10 ? 1 : 0, 0)} B`,
+    billions: c.billions,
     context: c.context,
-    moe: c.moe,
+    active: c.active,
     fit: f.plan.fit,
     file: `${f.quant} · ${mem(f.bytes)}`,
     speed: f.plan.tokens,
@@ -37,7 +39,7 @@ const ofCard = (c: AiCard): Line => {
 
 const ofMedia = (m: { id: string; name: string; page: string; formats: AiMediaFormat[]; best: string | null }, hint: string): Line => {
   const f = m.formats.find((x) => x.id === m.best) ?? m.formats.at(-1)!
-  return { id: m.id, name: m.name, hint, about: null, size: '—', context: null, moe: false, fit: f.fit, file: `${f.id} · ${mem(f.bytes)}`, speed: null, page: m.page }
+  return { id: m.id, name: m.name, hint, about: null, billions: null, context: null, active: null, fit: f.fit, file: `${f.id} · ${mem(f.bytes)}`, speed: null, page: m.page }
 }
 
 const ORDER: AiFit[] = ['gpu', 'split', 'ram', 'no']

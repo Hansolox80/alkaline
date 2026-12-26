@@ -37,12 +37,13 @@ pub struct Target {
 }
 
 impl Target {
-    /// Size in a format, and whether it comes from a real file.
+    /// Size in a format, and whether it comes from a real file. A model released in 4 bits has only the files that exist.
     pub fn bytes(&self, quant: &str) -> Option<(f64, bool)> {
         if let Some((_, b)) = self.files.iter().find(|(q, _)| q.eq_ignore_ascii_case(quant)) {
             return Some((*b, true));
         }
-        llm::quant(quant).map(|q| (self.model.bytes(q), false))
+        let files = self.files.iter().map(|(q, b)| (q.as_str(), *b));
+        llm::quant(quant).filter(|_| !self.model.native).map(|q| (llm::estimate(self.model.params, files, q), false))
     }
 }
 
@@ -114,12 +115,13 @@ pub struct Args {
 #[serde(rename_all = "camelCase")]
 pub struct QuantRow {
     pub id: String,
+    /// Average bits per weight of this model in this format.
     pub bits: f64,
     /// Rise of the perplexity in the table of llama.cpp. `null` = without an official number.
     pub loss: Option<f64>,
     pub bytes: f64,
     pub exact: bool,
-    /// With the conversation and the working memory.
+    /// With the conversation, the working memory and the driver. It's never less than the file.
     pub total: u64,
     pub plan: Plan,
 }
@@ -129,7 +131,7 @@ pub struct QuantRow {
 pub struct Step {
     pub layers: u32,
     pub vram: u64,
-    pub tokens: (f64, f64),
+    pub tokens: Option<(f64, f64)>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -217,7 +219,7 @@ pub struct Answer {
 
 /// The longest conversation with which the model still fits entirely on the card, in steps of 1024 tokens.
 fn longest(m: &Model, bytes: f64, s: &Setup, room: Room) -> Option<u32> {
-    let fits = |k: u32| m.need(bytes, &Setup { context: k * 1024, ..*s }).total as f64 <= room.bytes;
+    let fits = |k: u32| m.need(bytes, &Setup { context: k * 1024, ..*s }).card as f64 <= room.bytes;
     let (mut low, mut high) = (0, (if m.context > 0 { m.context } else { 131_072 }) / 1024);
     while low < high {
         let mid = (low + high).div_ceil(2);
@@ -232,33 +234,29 @@ fn longest(m: &Model, bytes: f64, s: &Setup, room: Room) -> Option<u32> {
 
 pub fn answer(h: &Hardware, t: &Target, quant: Option<&str>, s: &Setup, pace: Pace) -> Res<Answer> {
     let m = &t.model;
+    // The format chosen for the last model may not exist in one that was released in 4 bits.
+    let quant = quant.filter(|q| !m.native || t.bytes(q).is_some());
     let quant = quant.or(t.files.first().map(|f| f.0.as_str())).unwrap_or("Q4_K_M");
     let (bytes, exact) = t.bytes(quant).ok_or_else(|| ApiError::invalid(msg::ai_unknown_quant(quant)))?;
-    let row = |id: &str, bits: f64, loss: Option<f64>, bytes: f64, exact: bool| QuantRow {
+    let row = |id: &str, loss: Option<f64>, bytes: f64, exact: bool| QuantRow {
         id: id.into(),
-        bits,
-        loss,
+        bits: if m.params > 0.0 { bytes * 8.0 / m.params } else { 0.0 },
+        // The table of losses was made with a model of 16 bits.
+        loss: loss.filter(|_| !m.native),
         bytes,
         exact,
         total: m.need(bytes, s).total,
         plan: llm::plan(m, bytes, s, h.room, h.ram_room()),
     };
-    let mut quants: Vec<QuantRow> = llm::QUANTS
-        .iter()
-        .map(|q| {
-            let (b, exact) = t.bytes(q.id).unwrap_or((m.bytes(q), false));
-            row(q.id, q.bits, q.loss, b, exact)
-        })
-        .collect();
+    let usual = llm::QUANTS.iter().filter_map(|q| t.bytes(q.id).map(|(b, exact)| row(q.id, q.loss, b, exact)));
     // Formats of the file that aren't in the usual list, such as MXFP4.
-    for (q, b) in t.files.iter().filter(|(q, _)| llm::quant(q).is_none()) {
-        quants.push(row(q, if m.params > 0.0 { b * 8.0 / m.params } else { 0.0 }, None, *b, true));
-    }
+    let others = t.files.iter().filter(|(q, _)| llm::quant(q).is_none()).map(|(q, b)| row(q, None, *b, true));
+    let mut quants: Vec<QuantRow> = usual.chain(others).collect();
     quants.sort_by(|a, b| b.bytes.total_cmp(&a.bytes));
     let curve = h.room.map_or(vec![], |room| {
         llm::curve(m, bytes, s, room, h.ram_room())
             .into_iter()
-            .filter_map(|p| Some(Step { layers: p.on_gpu, vram: p.vram, tokens: p.tokens? }))
+            .map(|p| Step { layers: p.on_gpu, vram: p.vram, tokens: p.tokens })
             .collect()
     });
     let now = llm::plan(m, bytes, s, h.room_now, h.ram_room_now());
@@ -325,7 +323,17 @@ const SIZES: [&str; 16] = [
 pub struct Cell {
     pub quant: String,
     pub bytes: f64,
+    /// Where the memory goes: two models of the same size can need very different amounts for the conversation.
+    pub need: Need,
     pub plan: Plan,
+}
+
+impl Cell {
+    /// With the usual conversation of 8K.
+    pub fn of(m: &Model, quant: &str, bytes: f64, gpu: Option<Room>, ram: Room) -> Self {
+        let s = Setup::default();
+        Self { quant: quant.into(), bytes, need: m.need(bytes, &s), plan: llm::plan(m, bytes, &s, gpu, ram) }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -335,27 +343,22 @@ pub struct Row {
     pub name: &'static str,
     /// Billions of parameters.
     pub billions: f64,
-    pub moe: bool,
+    /// Billions that work on each token. `null` = all of them.
+    pub active: Option<f64>,
+    /// Most layers keep a summary of the conversation instead of all of it.
+    pub summary: bool,
     pub cells: Vec<Cell>,
 }
 
 /// Every size against a card and a RAM.
 pub fn matrix(gpu: Option<Room>, ram: Room) -> Vec<Row> {
-    let s = Setup::default();
     let of = |e: &'static Entry| Row {
         id: e.id,
         name: e.name,
         billions: e.model.params / GB,
-        moe: e.model.is_moe(),
-        cells: e
-            .files
-            .iter()
-            .map(|(q, b)| Cell {
-                quant: q.to_string(),
-                bytes: *b as f64,
-                plan: llm::plan(&e.model, *b as f64, &s, gpu, ram),
-            })
-            .collect(),
+        active: e.active(),
+        summary: e.model.state > 0,
+        cells: e.cells(false, gpu, ram),
     };
     SIZES.iter().filter_map(|id| catalog::find(id)).map(of).collect()
 }
@@ -445,8 +448,99 @@ mod tests {
         assert_eq!(a.quants[0].id, "FP16");
         // Each layer on the card makes it faster.
         assert_eq!(a.curve.len(), 34);
-        assert!(a.curve.windows(2).all(|w| w[1].tokens.1 > w[0].tokens.1 && w[1].vram >= w[0].vram));
+        assert!(a.curve.windows(2).all(|w| w[1].tokens.unwrap().1 > w[0].tokens.unwrap().1 && w[1].vram >= w[0].vram));
         assert!(a.longest.is_some_and(|c| (4096..32_768).contains(&c)), "{:?}", a.longest);
+    }
+
+    /// Every model of the list, in every format and with every option of the calculator.
+    #[test]
+    fn the_numbers_of_a_model_always_add_up() {
+        let h = laptop();
+        for e in &catalog::MODELS {
+            let t = Target::from(e);
+            for context in [2048, 8192, 131_072] {
+                for (flash, cache) in [(false, Cache::F16), (true, Cache::F16), (true, Cache::Q8), (true, Cache::Q4)] {
+                    let s = Setup { context, batch: 512, cache, flash };
+                    let a = answer(&h, &t, None, &s, Pace::default()).unwrap();
+                    let n = a.need;
+                    assert_eq!(n.weights, a.bytes as u64, "{}", e.id);
+                    assert_eq!(n.total, n.weights + n.cache + n.work + n.driver, "{}", e.id);
+                    assert_eq!(n.card, n.total - n.lookup, "{}", e.id);
+                    let own = a.quants.iter().find(|q| q.id == a.quant).unwrap();
+                    assert_eq!((own.bytes, own.total), (a.bytes, n.total), "{}", e.id);
+                    for q in &a.quants {
+                        assert!(q.total as f64 > q.bytes, "{} {}: {} in use, {} of file", e.id, q.id, q.total, q.bytes);
+                    }
+                    // A format with more bits never makes a smaller file, and the bits shown are the ones of the file.
+                    let usual: Vec<f64> = a.quants.iter().filter_map(|q| Some(llm::quant(&q.id)?.bits)).collect();
+                    assert!(usual.windows(2).all(|w| w[0] > w[1]), "{}: {usual:?}", e.id);
+                    let size = |q: &QuantRow| q.bits * e.model.params / 8.0;
+                    assert!(a.quants.iter().all(|q| (size(q) / q.bytes - 1.0).abs() < 1e-9), "{}", e.id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_larger_model_of_the_same_family_never_fits_better() {
+        let families: [&[&str]; 5] = [
+            &["llama-3.2-1b", "llama-3.2-3b", "llama-3.1-8b", "llama-3.3-70b"],
+            &["qwen3.5-0.8b", "qwen3.5-4b", "qwen3.5-9b"],
+            &["ministral-3-8b", "ministral-3-14b", "devstral-small-2"],
+            &["granite-4.2-3b", "granite-4.2-8b"],
+            &["gpt-oss-20b", "gpt-oss-120b"],
+        ];
+        let rank = |p: &Plan| match p.fit {
+            Fit::Gpu => 3,
+            Fit::Split => 2,
+            Fit::Ram => 1,
+            Fit::No => 0,
+        };
+        for family in families {
+            for context in [2048, 8192, 32_768, 131_072] {
+                let s = Setup { context, ..Default::default() };
+                let all: Vec<_> = family.iter().map(|id| catalog::find(id).unwrap()).collect();
+                for gb in [0.0, 4.0, 5.65, 8.0, 12.0, 24.0, 96.0] {
+                    let gpu = (gb > 0.0).then_some(Room { bytes: gb * GB, gbps: 336.0 });
+                    let ram = Room { bytes: 28.0 * GB, gbps: 41.0 };
+                    for w in all.windows(2) {
+                        let of = |e: &Entry| {
+                            let b = e.files[0].1 as f64;
+                            (e.model.need(b, &s).total, rank(&llm::plan(&e.model, b, &s, gpu, ram)))
+                        };
+                        let (small, large) = (of(w[0]), of(w[1]));
+                        assert!(small.0 < large.0, "{} {}", w[0].id, w[1].id);
+                        assert!(small.1 >= large.1, "{} {} in {gb} GB, {context}", w[0].id, w[1].id);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Seen on the laptop: the 9B fits on the card and the 8B doesn't. Three of every four layers of Qwen3.5 keep a summary
+    /// of the conversation instead of all of it, so what it saves there is more than what its weights add.
+    #[test]
+    fn a_9b_can_fit_where_an_8b_does_not() {
+        let room = Some(Room { bytes: 5.996 * (1u64 << 30) as f64 * 0.96, gbps: 336.0 });
+        let of = |id: &str| {
+            let (e, s) = (catalog::find(id).unwrap(), Setup::default());
+            let b = e.files[0].1 as f64;
+            (e.model.need(b, &s), llm::plan(&e.model, b, &s, room, laptop().ram_room()))
+        };
+        let ((llama, split), (qwen, whole)) = (of("llama-3.1-8b"), of("qwen3.5-9b"));
+        assert_eq!((split.fit, whole.fit), (Fit::Split, Fit::Gpu));
+        assert!(qwen.weights > llama.weights && qwen.cache * 3 < llama.cache && qwen.card < llama.card);
+    }
+
+    #[test]
+    fn a_model_released_in_mxfp4_has_only_its_own_format() {
+        // Every file of gpt-oss 120B, from Q2_K to F16, has between 62.6 and 65.4 GB: the experts stay in MXFP4. There is no
+        // file with 234 GB, which is what 16 bits for each weight would give.
+        let a = ask("gpt-oss-120b", "FP16", Setup::default());
+        assert_eq!((a.quant.as_str(), a.bytes, a.exact), ("MXFP4", 63_387_346_208.0, true));
+        assert!(a.model.native && a.quants.len() == 1 && a.quants[0].loss.is_none());
+        let dense = ask("llama-3.1-8b", "FP16", Setup::default());
+        assert!(!dense.model.native && dense.quant == "FP16" && dense.quants.len() == llm::QUANTS.len());
     }
 
     #[test]

@@ -81,7 +81,7 @@ function Content({ s, g }: { s: GpuSheet; g: GpuLive | undefined }) {
     [t('gpu.windowsVersion'), s.driverPublic ? s.driverVersion : undefined],
     [t('common.date'), s.driverDateMs && driverDate(s.driverDateMs)],
     [<Term key="w" k="DWM/WDDM">WDDM</Term>, s.wddm],
-    ['DirectX', s.featureLevel],
+    ['DirectX', s.featureLevel === '12_2' ? '12 Ultimate (12_2)' : s.featureLevel],
   ]
   const board: Row[] = [
     [<Term key="p" k="PCIe" />, s.link && t('gpu.link', { gen: s.link.gen, width: s.link.width, maxGen: s.link.maxGen, maxWidth: s.link.maxWidth })],

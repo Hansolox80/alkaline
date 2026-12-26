@@ -249,6 +249,11 @@ impl Config {
             .unwrap_or_else(|| *AUTO.get_or_init(|| if super::smbios::read().is_portable { 14.0 } else { 45.0 }))
     }
 
+    /// What leaves the wall to deliver this inside the PC: the power supply, or the charger, loses a part.
+    pub fn at_wall(&self, delivered: f64) -> f64 {
+        delivered / (self.psu_efficiency / 100.0)
+    }
+
     pub fn load(paths: &Paths) -> Self {
         read_json::<Value>(&paths.settings.join("config.json")).map(Self::read).unwrap_or_default().sanitized()
     }

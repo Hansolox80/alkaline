@@ -3,7 +3,7 @@
 use crate::core::pdh::Query;
 use crate::core::procs::{self, Proc};
 use crate::core::sys::is_windows_process;
-use crate::core::win::{commit, file_info, memory as physical, process_path};
+use crate::core::win::{commit, file_info, installed_memory, memory as physical, process_path};
 use crate::core::{Ctx, Res};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -49,9 +49,14 @@ pub struct Parts {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Memory {
+    /// What Windows can use, and what is plugged into the motherboard. The hardware keeps the difference.
     total: u64,
+    installed: Option<u64>,
     used: u64,
+    /// Files and programs that Windows keeps at hand, as "Cached" in Task Manager. Almost all of it is also available.
+    cached: Option<u64>,
     committed: Option<u64>,
+    commit_limit: Option<u64>,
     parts: Parts,
     programs: Vec<Program>,
     /// Programs left out of the list.
@@ -86,20 +91,31 @@ fn divide(used: u64, programs: u64, compressed: u64, graphics: Option<u64>, wind
     Parts { programs, compressed, graphics, windows, rest }
 }
 
-/// Memory that Windows itself has in the RAM now. The pools count in only with the part that is really there.
-fn windows() -> Option<u64> {
-    let mut q = Query::new()?;
-    let parts = [
-        "Pool Nonpaged Bytes",
-        "Pool Paged Resident Bytes",
-        "System Cache Resident Bytes",
-        "System Code Resident Bytes",
-        "System Driver Resident Bytes",
-    ]
-    .map(|c| q.add(&format!(r"\Memory\{c}")));
+/// What Windows itself has in the RAM now. The pools count in only with the part that is really there.
+const WINDOWS: [&str; 5] = [
+    "Pool Nonpaged Bytes",
+    "Pool Paged Resident Bytes",
+    "System Cache Resident Bytes",
+    "System Code Resident Bytes",
+    "System Driver Resident Bytes",
+];
+/// What is ready to be used again, plus what still has to be written to the drive before that.
+const CACHED: [&str; 4] = [
+    "Standby Cache Normal Priority Bytes",
+    "Standby Cache Reserve Bytes",
+    "Standby Cache Core Bytes",
+    "Modified Page List Bytes",
+];
+
+/// Sums of counters of the memory, one for each group. `None` when Windows answers none of a group.
+fn counters<const N: usize>(groups: [&[&str]; N]) -> [Option<u64>; N] {
+    let Some(mut q) = Query::new() else { return [None; N] };
+    let ids = groups.map(|g| g.iter().map(|c| q.add(&format!(r"\Memory\{c}"))).collect::<Vec<_>>());
     q.collect();
-    let sum: f64 = parts.iter().filter_map(|c| q.value(*c)).sum();
-    (sum > 0.0).then_some(sum as u64)
+    ids.map(|g| {
+        let sum: f64 = g.iter().filter_map(|c| q.value(*c)).sum();
+        (sum > 0.0).then_some(sum as u64)
+    })
 }
 
 /// What the graphics cards borrow now. It comes from the last reading of the sensors.
@@ -138,8 +154,11 @@ pub fn status(ctx: &Arc<Ctx>, a: Args) -> Res<Memory> {
         p.system = is_windows_process(&p.name);
         p.title = title(p);
     }
-    let parts = divide(used, sum, compressed, graphics(ctx), windows());
-    Ok(Memory { total, used, committed: commit().map(|c| c.0), parts, programs, others })
+    let [windows, cached] = counters([&WINDOWS, &CACHED]);
+    let parts = divide(used, sum, compressed, graphics(ctx), windows);
+    let (committed, commit_limit) = commit().unzip();
+    let installed = installed_memory().filter(|i| *i >= total);
+    Ok(Memory { total, installed, used, cached, committed, commit_limit, parts, programs, others })
 }
 
 #[cfg(test)]
@@ -185,7 +204,10 @@ mod tests {
         let m = status(&ctx, Args { top: 2 }).unwrap();
         assert!(m.total > 0 && m.used <= m.total);
         assert!(m.programs.len() <= 2);
-        assert!(m.parts.windows != Some(0));
+        assert!(m.parts.windows != Some(0) && m.cached != Some(0));
+        assert!(m.cached.is_none_or(|c| c < m.total));
+        assert!(m.installed.is_none_or(|i| i >= m.total));
+        assert!(m.committed <= m.commit_limit);
         assert!(m.programs.iter().all(|p| p.processes > 0));
     }
 }

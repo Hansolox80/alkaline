@@ -24,9 +24,41 @@ pub fn smoothness(ms: &[f32]) -> Option<Smoothness> {
     Some(Smoothness { avg: fps(&v), low1: worst(100), low01: worst(1000) })
 }
 
+/// Whether the frames come out at a fixed pace, as when a limiter or V-Sync holds them: almost all of them take the same
+/// time. `None` with few frames.
+pub fn steady(ms: &[f32]) -> Option<bool> {
+    let mut v: Vec<f32> = ms.iter().copied().filter(|m| *m > 0.0).collect();
+    if v.len() < 12 {
+        return None;
+    }
+    let half = v.len() / 2;
+    let (_, &mut middle, _) = v.select_nth_unstable_by(half, f32::total_cmp);
+    let close = |m: &&f32| (**m - middle).abs() <= (middle * 0.08).max(0.4);
+    Some(v.iter().filter(close).count() * 10 >= v.len() * 9)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_limiter_gives_every_frame_the_same_time() {
+        assert_eq!(steady(&[16.6; 11]), None);
+        // V-Sync at 60 Hz, with one frame that missed its turn.
+        let mut v = [16.6f32; 60];
+        v[20] = 33.3;
+        for (i, m) in v.iter_mut().enumerate().skip(21) {
+            *m += [0.3, -0.4, 0.1][i % 3];
+        }
+        assert_eq!(steady(&v), Some(true));
+        // The processor takes longer for some frames than for others.
+        let v: Vec<f32> = (0..90).map(|i| 11.0 + (i % 7) as f32 * 0.8).collect();
+        assert_eq!(steady(&v), Some(false));
+        // Readings of zero don't count, and don't take the middle out of the list.
+        let mut v = vec![0.0; 40];
+        v.extend([8.3; 30]);
+        assert_eq!(steady(&v), Some(true));
+    }
 
     #[test]
     fn stutters_show_up_in_the_1_percent() {

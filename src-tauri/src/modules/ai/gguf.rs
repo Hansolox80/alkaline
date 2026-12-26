@@ -109,6 +109,9 @@ impl Tensor {
     }
 }
 
+/// Four bits with one scale for each 32 numbers. gpt-oss was the first model released in it.
+const MXFP4: u32 = 39;
+
 /// Formats of the numbers: name, numbers per block and bytes per block.
 pub fn kind(id: u32) -> Option<(&'static str, u64, u64)> {
     Some(match id {
@@ -143,7 +146,7 @@ pub fn kind(id: u32) -> Option<(&'static str, u64, u64)> {
         30 => ("BF16", 1, 2),
         34 => ("TQ1_0", 256, 54),
         35 => ("TQ2_0", 256, 66),
-        39 => ("MXFP4", 32, 17),
+        MXFP4 => ("MXFP4", 32, 17),
         40 => ("NVFP4", 64, 36),
         41 => ("Q1_0", 128, 18),
         42 => ("Q2_0", 64, 18),
@@ -518,14 +521,21 @@ pub fn model(all: &[Gguf]) -> Model {
     let total = size(&|_| true).max(1.0);
     // Without an output of its own, the model uses the table of the input again, and then it has to be on the card.
     let own_output = tensors().any(|t| t.name == "output.weight");
-    let lookup = size(&|n| n == "per_layer_token_embd.weight" || (own_output && n == "token_embd.weight"));
+    let table = |n: &str| n == "per_layer_token_embd.weight" || (own_output && n == "token_embd.weight");
+    let expert = |n: &str| n.contains("_exps.");
     let used = g.number("expert_used_count").unwrap_or(0);
+    let experts = if used > 0 { n("expert_count") } else { 0 };
+    let count = |f: &dyn Fn(&str) -> bool| tensors().filter(|t| f(&t.name)).map(|t| t.count()).sum::<u64>() as f64;
+    let params = count(&|_| true);
+    let in_experts = count(&expert);
+    let is_moe = experts > 0 && in_experts > 0.0;
+    let active = params - count(&table) - in_experts * (1.0 - (used as f64 / experts.max(1) as f64).min(1.0));
     let vocab = match g.values.get("tokenizer.ggml.tokens") {
         Some(Value::List(n, _)) => *n,
         _ => n("vocab_size"),
     };
     Model {
-        params: all.iter().map(Gguf::params).sum::<u64>() as f64,
+        params,
         layers: layers as u32,
         embd: embd as u32,
         heads: heads as u32,
@@ -535,10 +545,12 @@ pub fn model(all: &[Gguf]) -> Model {
         window_keys,
         window: if window_keys > 0 { window as u32 } else { 0 },
         state: summaries * summary * 4,
-        experts: if used > 0 { n("expert_count") as u32 } else { 0 },
+        experts: experts as u32,
         experts_used: used as u32,
-        expert_share: size(&|n| n.contains("_exps.")) / total,
-        lookup_share: lookup / total,
+        active: if is_moe { active } else { 0.0 },
+        expert_share: size(&expert) / total,
+        lookup_share: size(&table) / total,
+        native: is_moe && tensors().filter(|t| expert(&t.name)).all(|t| t.kind == MXFP4),
     }
 }
 
@@ -899,6 +911,20 @@ mod tests {
         let m = model(&[open(&sample::file(3, &values("gpt-oss"), &tensors)).unwrap()]);
         assert_eq!((m.keys, m.window_keys, m.window), (12 * 8 * 128, 12 * 8 * 128, 128));
         assert_eq!((m.experts, m.experts_used, m.expert_share, m.lookup_share), (32, 4, 0.5, 0.125));
+        // An eighth of the experts, the output and the rest, without the table that is only looked up.
+        assert_eq!((m.params, m.active, m.native), (32_768.0, 14_336.0, false));
+
+        // The experts of the real files are all in MXFP4, whatever the name of the file. One in another format is enough
+        // to know that somebody converted the model.
+        let kinds = |a: u32, b: u32| {
+            let experts: [(&str, &[u64], u32); 3] = [
+                ("token_embd.weight", &[64, 64], 1),
+                ("blk.0.ffn_up_exps.weight", &[64, 64, 4], a),
+                ("blk.1.ffn_up_exps.weight", &[64, 64, 4], b),
+            ];
+            model(&[open(&sample::file(3, &values("gpt-oss"), &experts)).unwrap()]).native
+        };
+        assert!(kinds(MXFP4, MXFP4) && !kinds(MXFP4, 12));
 
         // Gemma 4: a list of heads, a pattern of windows with other sizes and layers that reuse the memory of earlier ones.
         let values = [

@@ -400,7 +400,6 @@ function Recorder() {
 function EnergyCard() {
   const { t } = useI18n()
   const p = useReading((s) => s.power)
-  const cfg = useConfig()
   const battery = p?.source === 'battery'
   const missing = val(p?.costHour) !== null && !!p?.missing.length
   return (
@@ -410,8 +409,8 @@ function EnergyCard() {
       </div>
       <div className="num h-5 truncate text-[13px] leading-5 text-mute">{val(p?.costMonth) !== null && t('panel.perMonth', { v: money(val(p?.costMonth) ?? 0) })}</div>
       <div className="num mt-auto truncate text-[13px] leading-5 text-mute">
-        {t('panel.drawNow')} <SensorText value={p?.wallW} format={watts} />{' '}
-        {battery ? t('panel.byBattery') : missing ? <span data-tip={t('panel.missingTip', { list: p.missing.join(', ') })}>· {t('panel.partial')}</span> : cfg && t('panel.efficiency', { p: num(cfg.psuEfficiency) })}
+        {t('panel.drawNow')} <SensorText value={p?.drawW} format={watts} />{' '}
+        {battery ? t('panel.byBattery') : missing ? <span data-tip={t('panel.missingTip', { list: p.missing.join(', ') })}>· {t('panel.partial')}</span> : val(p?.drawW) !== null && t('panel.atWall')}
       </div>
     </Small>
   )

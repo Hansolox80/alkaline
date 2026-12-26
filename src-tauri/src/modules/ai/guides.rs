@@ -426,7 +426,7 @@ fn memory(f: &Facts) -> Vec<Step> {
     if f.is_on() {
         steps.push(ok(title, msg::ai_fix_size_open(&m.name)));
     } else {
-        let need = size(model.need(bytes, &s).total as f64);
+        let need = size(model.need(bytes, &s).card as f64);
         let plan = f.plan(m);
         steps.push(match f.h.room_now.map(|r| size(r.bytes)) {
             Some(card) => match plan.fit {
@@ -641,7 +641,7 @@ fn stuck(f: &Facts) -> Vec<Step> {
                 let (need, free) = (size(plan.ram as f64), size(f.h.ram.free));
                 steps.push(if plan.fit == Fit::No {
                     bad(title, msg::ai_fix_ram_bad(need, free), "ai.readiness")
-                } else if plan.ram == 0 {
+                } else if plan.fit == Fit::Gpu {
                     ok(title, msg::ai_fix_ram_none(free))
                 } else {
                     ok(title, msg::ai_fix_ram_ok(need, free))

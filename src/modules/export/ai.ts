@@ -2,6 +2,7 @@ import type { I18n } from '@/i18n'
 import { dateTime, num } from '@/lib/format'
 import { gbps, tokens } from '@/modules/ai/format'
 import { bound, engineOf } from '@/modules/ai/runs'
+import type { Speed } from '@/types/ai'
 import type { Report } from '@/types/ipc'
 import type { Block } from './data'
 
@@ -11,13 +12,14 @@ export function aiBlocks(t: I18n['t'], s: Report['ai']): Block[] {
   if ('error' in s) return [{ title, error: s.error }]
   const h = s.hardware
   const card = h.gpus.filter((g) => !g.integrated && g.speed).sort((a, b) => b.total - a.total)[0]
+  const speedOf = (s: Speed) => t(s.source === 'measured' ? 'export.measured' : 'export.theory', { speed: gbps(s.value) })
   const join = (all: (string | null | undefined | false)[]) => all.filter(Boolean).join(' · ') || null
   const out: Block[] = [
     {
       title,
       rows: [
         [t('export.aiScore'), t('export.aiOf', { n: num(h.score.total) })],
-        [t('export.aiMemory'), join([card?.speed && t('export.aiCard', { speed: gbps(card.speed.value) }), h.ram.speed && t('export.aiRam', { speed: gbps(h.ram.speed.value) })])],
+        [t('export.aiMemory'), join([card?.speed && t('export.aiCard', { speed: speedOf(card.speed) }), h.ram.speed && t('export.aiRam', { speed: speedOf(h.ram.speed) })])],
         [t('export.aiTech'), join([card?.compute && 'CUDA', h.vulkan && `Vulkan ${h.vulkan.split('.').slice(0, 2).join('.')}`, ['AVX-512', 'AVX2'].find((f) => h.cpu.features.includes(f))])],
         [t('export.aiThreads'), num(h.cpu.best)],
       ],

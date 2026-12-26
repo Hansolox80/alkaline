@@ -92,6 +92,9 @@ pub struct Attr {
     pub worst: u8,
     pub threshold: u8,
     pub raw: u64,
+    /// Going past the limit means a failure on its way. On the others, it means that the part passed the age it was made for.
+    #[serde(skip)]
+    pub foretells: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -556,6 +559,7 @@ pub fn parse_ata(d: &[u8], th: &[u8], model: &str, media: &str) -> Smart {
             worst: a[4],
             threshold: limit(a[0]).unwrap_or(0),
             raw: u64::from_le_bytes(raw),
+            foretells: a[1] & 1 != 0,
         });
     }
     if s.attrs.is_empty() {
@@ -563,6 +567,7 @@ pub fn parse_ata(d: &[u8], th: &[u8], model: &str, media: &str) -> Smart {
     }
     let attrs = s.attrs.clone();
     let get = |id: u8| attrs.iter().find(|a| a.id == id);
+    let maker = Maker::of(model, media, |id| get(id).is_some());
     let raw32 = |id: u8| get(id).map(|a| (a.raw & 0xFFFF_FFFF) as f64);
     let opt = |v: Option<f64>| SensorValue::from_opt(v, SensorValue::Unsupported);
     s.hours = opt(raw32(9));
@@ -574,27 +579,28 @@ pub fn parse_ata(d: &[u8], th: &[u8], model: &str, media: &str) -> Smart {
     let realloc = raw32(5).unwrap_or(0.0);
     s.errors = opt(raw32(198).or(raw32(187)));
     if media != "hdd" {
-        // Normalized value (100 = new). The order goes from the most specific attribute to the most generic one.
-        s.life_pct = opt([231, 202, 233, 177, 173]
-            .iter()
-            .find_map(|id| get(*id))
-            .map(|a| a.current as f64)
-            .filter(|v| (0.0..=100.0).contains(v)));
-        s.spare_pct = opt(get(232).or(get(170)).map(|a| a.current as f64).filter(|v| *v <= 100.0));
+        // Normalized value (100 = new).
+        let percent = |ids: &[u8]| {
+            opt(ids.iter().find_map(|id| get(*id)).map(|a| a.current as f64).filter(|v| (0.0..=100.0).contains(v)))
+        };
+        s.life_pct = percent(maker.life());
+        s.spare_pct = percent(if maker == Maker::Intel { &[232, 170] } else { &[232] });
     }
-    match (get(246), host_unit(model)) {
-        (Some(a), _) => s.written = SensorValue::of(a.raw as f64 * 512.0),
-        (None, Some(u)) => {
-            s.written = opt(get(241).map(|a| a.raw as f64 * u));
-            s.read = opt(get(242).map(|a| a.raw as f64 * u));
-        }
-        (None, None) => {
-            if let Some(a) = get(241) {
-                s.written = SensorValue::unavailable(msg::smart_unknown_unit(a.raw));
-            }
-        }
+    if let Some(unit) = maker.unit() {
+        let (written, read) = if maker == Maker::Micron { (246, 0) } else { (241, 242) };
+        s.written = opt(get(written).map(|a| a.raw as f64 * unit));
+        s.read = opt(get(read).map(|a| a.raw as f64 * unit));
+    } else if let Some(a) = get(241) {
+        s.written = SensorValue::unavailable(msg::smart_unknown_unit(a.raw));
     }
-    let failing = attrs.iter().any(|a| a.threshold > 0 && a.current > 0 && a.current <= a.threshold);
+    let past = |a: &&Attr| a.threshold > 0 && a.current > 0 && a.current <= a.threshold;
+    // The "value" of the temperature is 100 minus the °C: past its limit, the drive is hot, not broken.
+    let heat = |a: &&Attr| matches!(a.id, 190 | 194);
+    let failing = attrs.iter().filter(past).any(|a| a.foretells && !heat(&a));
+    let aged = attrs.iter().filter(past).any(|a| !a.foretells && !heat(&a));
+    let hot = attrs.iter().filter(past).any(|a| heat(&a));
+    // SSDs change worn blocks for spare ones as part of the job: the limit of the maker tells when they are too many.
+    let (pending, realloc) = if media == "hdd" { (pending, realloc) } else { (0.0, 0.0) };
     let life = s.life_pct.get().unwrap_or(100.0);
     let mut why = |c: bool, m: Text| {
         if c {
@@ -612,6 +618,8 @@ pub fn parse_ata(d: &[u8], th: &[u8], model: &str, media: &str) -> Smart {
         why(pending > 0.0, msg::smart_pending(num(pending, 0))),
         why(realloc > 0.0, msg::smart_reallocated(num(realloc, 0))),
         why(life > 0.0 && life < 20.0, msg::smart_worn()),
+        why(aged, msg::smart_aged()),
+        why(hot, msg::smart_temperature()),
     ]
     .contains(&true);
     s.status = if critical {
@@ -624,18 +632,62 @@ pub fn parse_ata(d: &[u8], th: &[u8], model: &str, media: &str) -> Smart {
     s
 }
 
-/// Size, in bytes, of each unit of counters 241/242. `None` when it isn't documented.
-fn host_unit(model: &str) -> Option<f64> {
-    let m = model.to_uppercase();
-    let has = |l: &[&str]| l.iter().any(|x| m.contains(x));
-    if has(&["SAMSUNG", "CRUCIAL", "MICRON", "TOSHIBA", "HITACHI", "HGST", "WDC WD", "ST"]) && !has(&["KINGSTON"]) {
-        Some(512.0)
-    } else if has(&["KINGSTON", "SANDISK", "WDS", "CORSAIR"]) {
-        Some(1_073_741_824.0)
-    } else if has(&["INTEL"]) {
-        Some(33_554_432.0)
-    } else {
-        None
+/// Who decided what the numbers of a SATA drive mean. The same attribute is the life that is left on one SSD and the gigabytes
+/// written on another. What each one uses is in the public database of smartmontools.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Maker {
+    /// Hard drives of any brand, which agree with each other.
+    Hdd,
+    Samsung,
+    Micron,
+    Intel,
+    SanDisk,
+    /// Controllers that many brands use.
+    SiliconMotion,
+    Phison,
+    Kingston,
+    Other,
+}
+
+impl Maker {
+    fn of(model: &str, media: &str, has: impl Fn(u8) -> bool) -> Self {
+        let m = model.trim().to_uppercase();
+        let begins = |l: &[&str]| l.iter().any(|x| m.starts_with(x));
+        let all = |l: &[u8]| l.iter().all(|id| has(*id));
+        match () {
+            _ if media == "hdd" => Self::Hdd,
+            // The controller comes first: the brands change it without changing their name.
+            _ if all(&[160, 161, 164]) => Self::SiliconMotion,
+            _ if all(&[168, 170, 218, 231]) => Self::Phison,
+            _ if begins(&["SAMSUNG", "MZ"]) => Self::Samsung,
+            _ if begins(&["CRUCIAL", "CT", "MICRON", "MTFD"]) => Self::Micron,
+            _ if begins(&["INTEL", "SOLIDIGM", "SSDSC"]) => Self::Intel,
+            _ if begins(&["SANDISK", "WDC", "WD", "WESTERN DIGITAL"]) => Self::SanDisk,
+            _ if begins(&["KINGSTON"]) => Self::Kingston,
+            _ => Self::Other,
+        }
+    }
+
+    /// Attributes whose value is the life that is left. Without one, saying nothing is better than an eternal 100%.
+    fn life(self) -> &'static [u8] {
+        match self {
+            Self::Samsung => &[177],
+            Self::Micron => &[202],
+            Self::Intel => &[233],
+            Self::SiliconMotion => &[169, 231],
+            Self::Phison | Self::Kingston | Self::Other => &[231],
+            Self::Hdd | Self::SanDisk => &[],
+        }
+    }
+
+    /// Size, in bytes, of each unit of what was written. `None` when it isn't known.
+    fn unit(self) -> Option<f64> {
+        match self {
+            Self::Hdd | Self::Samsung | Self::Micron => Some(512.0),
+            Self::SanDisk | Self::Phison | Self::Kingston => Some(1_073_741_824.0),
+            Self::Intel | Self::SiliconMotion => Some(33_554_432.0),
+            Self::Other => None,
+        }
     }
 }
 
@@ -705,6 +757,8 @@ mod tests {
         for (i, (id, cur, raw)) in attrs.iter().enumerate() {
             let o = 2 + i * 12;
             d[o] = *id;
+            // Drives mark the ones that foretell a failure, such as the reallocated sectors.
+            d[o + 1] = u8::from(matches!(id, 1 | 3 | 5 | 10));
             d[o + 3] = *cur;
             d[o + 4] = *cur;
             d[o + 5..o + 11].copy_from_slice(&raw.to_le_bytes()[..6]);
@@ -734,6 +788,71 @@ mod tests {
         th[2] = 5;
         th[3] = 36;
         assert_eq!(parse_ata(&d, &th, "ST1000", "hdd").status, Health::Critical);
+    }
+
+    /// The normalized value of the gigabytes written, or of a counter of errors, is 100 on the first and on the last day.
+    #[test]
+    fn a_counter_that_never_moves_is_not_the_life_of_the_ssd() {
+        let life = |model: &str, attrs: &[(u8, u8, u64)]| parse_ata(&ata(attrs), &[], model, "ssd").life_pct.get();
+        // WD Blue and SanDisk: 233 is what was written to the memory chips.
+        let wd = [(230, 1, 0x26_0014_0026), (233, 100, 9000), (241, 253, 7000)];
+        assert_eq!(life("WDC WDS500G2B0A-00SM50", &wd), None);
+        assert_eq!(life("SanDisk SSD PLUS 480GB", &wd), None);
+        // Samsung for servers: 202 is another thing, and the wear is in 177.
+        assert_eq!(life("SAMSUNG MZ7LH480HAHQ", &[(177, 88, 90), (202, 100, 0)]), Some(88.0));
+        // Silicon Motion, inside many brands: 177 stays at 100 and 169 tells the life.
+        let smi = [(160, 100, 0), (161, 100, 80), (164, 100, 900), (169, 71, 71), (177, 100, 0), (241, 100, 64)];
+        assert_eq!(life("ADATA SU800", &smi), Some(71.0));
+        assert_eq!(life("CT500MX500SSD1", &[(173, 97, 40), (202, 93, 7)]), Some(93.0));
+        assert_eq!(life("INTEL SSDSC2KW512G8", &[(170, 100, 0), (233, 96, 0)]), Some(96.0));
+        assert_eq!(life("KINGSTON SA400S37240G", &[(231, 64, 64), (233, 100, 5000)]), Some(64.0));
+        assert_eq!(life("Generic", &[(173, 100, 40), (177, 100, 0), (233, 100, 5000)]), None);
+    }
+
+    #[test]
+    fn the_total_written_uses_the_unit_of_who_made_the_drive() {
+        const TB: f64 = 1e12;
+        let tb = |model: &str, media, attrs: &[(u8, u8, u64)]| {
+            parse_ata(&ata(attrs), &[], model, media).written.get().map(|b| (b / TB * 100.0).round() / 100.0)
+        };
+        // "BURST" and "BIOSTAR" have an "ST" in the middle, which is how the models of Seagate begin.
+        let phison = [(168, 100, 0), (170, 100, 0), (218, 100, 0), (231, 95, 95), (241, 100, 12_000)];
+        assert_eq!(tb("Patriot Burst", "ssd", &phison), Some(12.88));
+        assert_eq!(tb("BIOSTAR S100", "ssd", &[(241, 100, 12_000)]), None);
+        // 246 only counts sectors on the ones of Micron.
+        assert_eq!(tb("CT500MX500SSD1", "ssd", &[(246, 100, 20_000_000_000)]), Some(10.24));
+        let smi = [(160, 100, 0), (161, 100, 80), (164, 100, 900), (241, 100, 300_000), (246, 100, 5)];
+        assert_eq!(tb("KINGSTON SKC600512G", "ssd", &smi), Some(10.07));
+        // Hard drives of any brand count sectors.
+        assert_eq!(tb("ST2000DM008-2FR102", "hdd", &[(241, 100, 20_000_000_000)]), Some(10.24));
+        assert_eq!(tb("TOSHIBA DT01ACA100", "hdd", &[(241, 100, 20_000_000_000)]), Some(10.24));
+        assert_eq!(tb("TOSHIBA THNSNK256GVN8", "ssd", &[(241, 100, 20_000)]), None);
+    }
+
+    /// A flag of the attribute tells a failure that is coming from a part that passed its age.
+    #[test]
+    fn heat_and_age_are_not_a_failure() {
+        let with = |id: u8, current: u8, threshold: u8, prefail: bool| {
+            let mut d = ata(&[(id, current, 0)]);
+            d[3] = u8::from(prefail);
+            let mut th = vec![0u8; 512];
+            (th[2], th[3]) = (id, threshold);
+            let s = parse_ata(&d, &th, "ST2000DM008", "hdd");
+            (s.status, s.reasons.first().cloned())
+        };
+        assert_eq!(with(5, 10, 36, true), (Health::Critical, Some(msg::smart_failing())));
+        assert_eq!(with(9, 1, 5, false), (Health::Warning, Some(msg::smart_aged())));
+        // A Seagate at 57 °C: 100 - 57 = 43, below the 45 of the limit.
+        assert_eq!(with(190, 43, 45, false), (Health::Warning, Some(msg::smart_temperature())));
+        assert_eq!(with(5, 100, 36, true), (Health::Healthy, None));
+    }
+
+    /// SSDs trade worn blocks for spare ones all the time, and the MX500 is known for a pending sector that comes and goes.
+    #[test]
+    fn replaced_blocks_of_an_ssd_are_not_an_alarm() {
+        let attrs = [(5, 100, 4), (197, 100, 1), (202, 95, 5)];
+        assert_eq!(parse_ata(&ata(&attrs), &[], "CT500MX500SSD1", "ssd").status, Health::Healthy);
+        assert_eq!(parse_ata(&ata(&attrs[..2]), &[], "WDC WD10EZEX", "hdd").status, Health::Warning);
     }
 
     #[test]

@@ -174,9 +174,11 @@ export interface GpuLive {
 }
 
 export interface Power {
+  /** Sum of the parts that have a meter. On battery, what the battery itself measures. */
   measuredW: SensorValue
   source: 'battery' | 'components'
-  wallW: SensorValue
+  /** On battery it's a measurement of the whole PC; plugged in, an estimate of the wall. */
+  drawW: SensorValue
   missing: string[]
   costHour: SensorValue
   costMonth: SensorValue
@@ -237,7 +239,7 @@ export interface Point {
   cpuLoad: number | null
   gpuLoad: number | null
   ramLoad: number
-  wallW: number | null
+  drawW: number | null
 }
 
 export interface ChangeEntry {
@@ -446,7 +448,9 @@ export interface SystemInfo {
     model: number
     stepping: number
     microcode: string | null
+    /** On hybrid CPUs, the one of the performance cores. */
     baseMhz: number | null
+    eBaseMhz: number | null
     topology: {
       packages: number
       cores: number
@@ -744,9 +748,13 @@ export interface MemoryProgram {
 }
 
 export interface MemoryUse {
+  /** What Windows can use. The hardware keeps the difference to `installed`. */
   total: number
+  installed: number | null
   used: number
+  cached: number | null
   committed: number | null
+  commitLimit: number | null
   /** They add up to `used`. */
   parts: { programs: number; compressed: number; graphics: number | null; windows: number | null; rest: number }
   programs: MemoryProgram[]
@@ -1122,10 +1130,18 @@ export type Resolution = '1080p' | '1440p' | '4k'
 export type Quality = 'low' | 'medium' | 'high' | 'ultra'
 export type Genre = 'competitive' | 'aaa' | 'open' | 'sim'
 
+export interface Detected {
+  /** As Windows shows it. */
+  name: string
+  /** Equivalent model in the local database; `null` when there is none. */
+  known: string | null
+  /** The name doesn't tell the exact model, so the ranges are wider. */
+  loose: boolean
+}
+
 export interface EstimateOptions {
-  /** `known` = equivalent model in the local database; `null` when there is none. */
-  cpu: { name: string; known: string | null }
-  gpu: { name: string; known: string | null }
+  cpu: Detected
+  gpu: Detected
   cpus: string[]
   gpus: string[]
 }
@@ -1134,6 +1150,7 @@ export interface Estimate {
   id: string
   name: string
   genre: Genre
+  /** Middle of the estimate, to order the list. The screen shows the range. */
   fps: number
   low: number
   high: number
@@ -1151,12 +1168,15 @@ export interface OverlayStatus {
   fps: Fps | null
 }
 
-export type Verdict = 'cpu' | 'gpu' | 'vram' | 'none' | 'unknown'
+/** `loading` = loading screen, menu or a program that barely draws. */
+export type Verdict = 'cpu' | 'gpu' | 'vram' | 'none' | 'loading' | 'unknown'
 
 export interface BottleneckNow {
   process: string | null
   fps: Fps | null
   fpsError: ApiError | null
+  /** Card that the reading is about: on a laptop with two, the one that is working. */
+  gpu: string | null
   /** Busiest thread of the program, in % of one core. */
   thread: number | null
   monitorHz: number | null
@@ -1192,6 +1212,8 @@ export interface BottleneckReport {
   id: number
   process: string
   seconds: number
+  /** Seconds of loading screens and menus, left out of the rest. */
+  skipped: number
   verdict: Verdict
   mixed: boolean
   title: string

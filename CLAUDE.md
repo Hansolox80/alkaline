@@ -66,6 +66,7 @@ sidecar/test/               the same program with a fake board, for `scripts/tes
 scripts/build-release.ps1   makes the portable, the installer and the checksums in `release/` (`-Check` runs every check first)
 scripts/licenses.mjs        gathers the licenses of everything that is distributed
 scripts/hw/                 validation scripts for the real PC, used by `drive.mjs`
+scripts/visual/             readings of two example PCs, to look at the screens where there are no sensors
 src-tauri/examples/frames.rs   test program with a known FPS, to check the meter
 ```
 
