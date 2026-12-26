@@ -449,13 +449,14 @@ What the screens say
 
 ### Last checks and packages
 
-- `scripts/build-release.ps1 -Check`: formatting, Clippy without warnings, 957 backend tests (12 more need a real PC or the internet), 263
+- `scripts/build-release.ps1 -Check`: formatting, Clippy without warnings, 957 backend tests (12 more need a real PC or the internet), 277
   interface tests, 7 of the sensors program with a fake board, and the two packages with their checksums.
 - On the Alienware, without Administrator, a build a few commits older: 953 backend tests, 60 screens in each language with nothing out of
   place, 111 commands as the contract says, no growth after repeating every reading, and Windows the same before and after (2,182 lines).
   What changed after it is the text of some counts, the tooltip after a click, the place of four things on the screen, and these files.
 - The visual audit on the final interface: every screen, six PCs, six sizes, two themes and two languages, and once more using every
-  control. The mouse and the keyboard went through every button.
+  control. The mouse and the keyboard went through every button. The pages of the phone, in six sizes, and the memory calculator, with 222
+  pairs of its controls, had nothing out of place either, and eight laps around the 60 screens left nothing behind.
 - The installer in Wine: it installs, installs over itself, opens in the right version and leaves the list of programs when removed. The
   portable, in a folder with accents and spaces: it opens in the Setup Wizard until it's finished or skipped, and never again by itself, and
   everything it writes is beside the program.

@@ -170,12 +170,20 @@ if (lists.length) {
     await go(tab)
     const first = await rows()
     if (first > FEW) problems.push(`${tab}: ${first} rows before anyone scrolls`)
-    // Down to the end, as with the wheel: the page, and the lists with a scroll of their own.
+    // Down to the end, as with the wheel: the lists with a scroll of their own, each one in front of the person, and the page.
     await page.run(async () => {
+      const wait = () => new Promise((r) => setTimeout(r, 60))
       for (let still = 0; still < 5; ) {
         const tall = document.querySelectorAll('main tr, main li').length
-        for (const el of document.querySelectorAll('main, main *')) if (el.scrollHeight > el.clientHeight + 8 && /auto|scroll/.test(getComputedStyle(el).overflowY)) el.scrollTop = el.scrollHeight
-        await new Promise((r) => setTimeout(r, 60))
+        for (const el of document.querySelectorAll('main *')) {
+          if (el.scrollHeight <= el.clientHeight + 8 || !/auto|scroll/.test(getComputedStyle(el).overflowY)) continue
+          el.scrollIntoView({ block: 'nearest' })
+          el.scrollTop = el.scrollHeight
+          await wait()
+        }
+        const main = document.querySelector('main')
+        main.scrollTop = main.scrollHeight
+        await wait()
         still = document.querySelectorAll('main tr, main li').length === tall ? still + 1 : 0
       }
     })
