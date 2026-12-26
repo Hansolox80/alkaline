@@ -2,8 +2,8 @@
 // of place: overlaps, cut texts, sideways scrolling, cards and buttons out of line, raw texts (the rules are in `measure.mjs`).
 //
 //   VITE_BRIDGE=1 npx vite build --outDir <folder> --emptyOutDir
-//   alkaline.exe --devbridge 7110
-//   node scripts/visual/audit.mjs <folder> --bridge 7110 [--only ai.readiness,hw] [--pc laptop,desktop,busy,user,bare]
+//   alkaline.exe --devbridge 7110        and, with ALKALINE_STANDARD=1, another copy of it: alkaline.exe --devbridge 7112
+//   node scripts/visual/audit.mjs <folder> --bridge 7110+7112 [--only ai.readiness,hw] [--pc laptop,desktop,busy,user,bare]
 //     [--lang en,pt-BR] [--size 1040x680,1360x816@1.25] [--theme dark,light] [--clicks] [--shots <folder>]
 //
 // The interface is the real one and the answers come from the real program, completed with the example PCs of `pc.mjs`
@@ -18,7 +18,7 @@ import { GIVES } from './clicks.mjs'
 import { NAMES } from './engines.mjs'
 import { findings, options, verdict } from './found.mjs'
 import { measure, tooltips } from './measure.mjs'
-import { boot, serve, settled as still, source, speak, unanswered } from './serve.mjs'
+import { boot, refused, serve, settled as still, source, speak, unanswered } from './serve.mjs'
 
 const words = process.argv.slice(2)
 const { option, list, sizes: window } = options(words)
@@ -230,18 +230,20 @@ async function walk(browser, [scale, windows], scenario, lang, scenes) {
         const e = next(`${button}:not([role="radio"], [role="tab"])`) ?? next('main :is(textarea, input[type="text"]:not([inputmode], label > svg + input), input[type="password"]):not(:disabled)') ?? next(button)
         if (!e) return null
         const said = name(e)
-        if (e.localName === 'button') e.click()
+        const field = e.localName !== 'button'
+        if (!field) e.click()
         else {
           const text = `Why does the fan of this PC speed up when nothing is open?${e.localName === 'textarea' ? `\n\nhttps://example.com/${'a-long-address-without-any-space/'.repeat(5)}` : ''}`
           Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, e.maxLength > 0 ? text.slice(0, e.maxLength) : text)
           e.dispatchEvent(new Event('input', { bubbles: true }))
         }
-        return said
+        return { said, field }
       }, [...known])
       if (!done) return
-      known.add(done)
-      await settled(120)
-      await look(`${tab} > ${done}`)
+      known.add(done.said)
+      // What depends on a text waits until the person stops typing.
+      await settled(done.field ? 450 : 120)
+      await look(`${tab} > ${done.said}`)
       await back(tab)
     }
   }
@@ -280,6 +282,7 @@ try {
   await Promise.all(browsers.map((b) => b.close()))
 }
 
+for (const [cmd, why] of refused) note(cmd, 'the audit itself', { rule: 'no example answer', text: `the program refused: ${why}` })
 for (const cmd of unanswered) note(cmd, 'the audit itself', { rule: 'no example answer', text: `write one in clicks.mjs: ${GIVES.get(cmd)}` })
 const problems = print()
 console.log('\nHeights of each kind of control, in px:')

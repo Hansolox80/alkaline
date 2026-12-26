@@ -104,8 +104,11 @@ function Endpoint({ e, own }: { e: AiEndpoint; own: boolean }) {
   const name = e.kind === 'other' ? (e.process ?? t('ai.ends.odd')) : e.kind === 'openai' ? (e.process ?? SERVERS.openai) : SERVERS[e.kind]
   return (
     <Tr>
-      <Td className="whitespace-nowrap">
-        {name} <span className="num ml-1 text-[13px] text-mute">{facts([own && t('ai.ends.own'), e.version])}</span>
+      <Td className="max-w-52">
+        <span className="flex items-baseline gap-2">
+          <span className="min-w-0 truncate">{name}</span>
+          <span className="num shrink-0 text-[13px] text-mute">{facts([own && t('ai.ends.own'), e.version])}</span>
+        </span>
       </Td>
       <Td>
         <span className="inline-flex items-center gap-1">
@@ -113,16 +116,18 @@ function Endpoint({ e, own }: { e: AiEndpoint; own: boolean }) {
           <IconButton icon={Copy} label={t('ai.server.copyUrl')} onClick={() => void copy(url, t('ai.common.copied'))} />
         </span>
       </Td>
-      <Td className="num whitespace-nowrap text-mute">{e.healthy ? (e.latency === null ? t('ai.server.ready') : wait(t, e.latency)) : <span data-tip={t('ai.ends.oddTip')}>{t('ai.ends.odd')}</span>}</Td>
+      <Td className="num whitespace-nowrap text-mute">{!e.healthy ? '—' : e.latency === null ? t('ai.server.ready') : wait(t, e.latency)}</Td>
       <Td className="w-full max-w-0">
         <span className={cn('num block truncate', !e.loaded.length && 'text-mute')}>
-          {e.loaded.length
-            ? list(e.loaded.map((l) => facts([l.name, l.vram ? t('ai.ends.vram', { size: mem(l.vram) }) : l.size && mem(l.size), l.context && t('ai.ends.context', { n: kilo(l.context) })])))
-            : !e.healthy
-              ? '—'
-              : e.models.length
-                ? t('ai.ends.models', { count: e.models.length })
-                : t('ai.ends.empty')}
+          {!e.healthy ? (
+            <span data-tip={t('ai.ends.oddTip')}>{t('ai.ends.odd')}</span>
+          ) : e.loaded.length ? (
+            list(e.loaded.map((l) => facts([l.name, l.vram ? t('ai.ends.vram', { size: mem(l.vram) }) : l.size && mem(l.size), l.context && t('ai.ends.context', { n: kilo(l.context) })])))
+          ) : e.models.length ? (
+            t('ai.ends.models', { count: e.models.length })
+          ) : (
+            t('ai.ends.empty')
+          )}
         </span>
       </Td>
     </Tr>

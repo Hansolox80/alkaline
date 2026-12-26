@@ -38,7 +38,7 @@ export function Sidebar() {
       </div>
 
       <nav aria-label={t('sidebar.sections')} className="flex min-h-0 flex-1 flex-col">
-        <div className={cn('flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto py-3', collapsed ? 'items-center' : 'px-2.5')}>
+        <div className={cn('flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto py-3', collapsed ? 'items-center [scrollbar-gutter:stable_both-edges]' : 'pl-2.5 [scrollbar-gutter:stable]')}>
           {PILLARS.slice(0, -1).map((p) => (
             <Section key={p.id} pillar={p} active={p.id === current.id} collapsed={collapsed} />
           ))}

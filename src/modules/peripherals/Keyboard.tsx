@@ -138,7 +138,7 @@ function View({ d, held, layout }: { d: KeysStatus; held: Held | undefined; layo
   return (
     <>
       <Card bodyClass="overflow-x-auto">
-        <div data-raw className="@container relative w-full min-w-[640px]" style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }} aria-label={t('keyboard.onScreen')}>
+        <div data-raw className="@container relative w-full min-w-[560px]" style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }} aria-label={t('keyboard.onScreen')}>
           {keys.map((k) => (
             <div
               key={k.code}
@@ -146,7 +146,7 @@ function View({ d, held, layout }: { d: KeysStatus; held: Held | undefined; layo
               className={cn(
                 'absolute flex flex-col justify-center overflow-hidden rounded-md border text-center leading-tight whitespace-nowrap transition-colors duration-75',
                 // Long names on single-width keys need smaller letters.
-                k.w <= 1 && k.label.length > 3 ? 'text-[clamp(8px,1.1cqw,12px)]' : 'text-[clamp(9px,1.35cqw,13px)]',
+                k.w <= 1 && k.label.length > 3 ? 'text-[clamp(7px,1.1cqw,12px)]' : 'text-[clamp(8px,1.35cqw,13px)]',
                 bad.has(k.code)
                   ? 'border-crit/60 bg-crit/15 text-crit'
                   : down.has(k.code)

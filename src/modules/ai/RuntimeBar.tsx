@@ -46,7 +46,8 @@ export function RuntimeBar({ memory = true, locked = false }: { memory?: boolean
         </h2>
         <Select
           label={t('ai.rt.label')}
-          className="w-60"
+          // As wide as the longest name of the list.
+          className="min-w-64"
           disabled={!all || busy || locked}
           value={all?.chosen ?? ''}
           onChange={(id) => {
@@ -189,14 +190,17 @@ function Connection({ r, onSave }: { r: AiRuntime; onSave: (args: { address?: st
         <Field label={t('ai.rt.key')} className="max-w-80 min-w-52 flex-1">
           <TextInput type="password" autoComplete="off" aria-label={t('ai.rt.key')} className="w-full" maxLength={400} placeholder={r.hasKey ? t('ai.rt.keySaved') : t('ai.rt.keyHint')} value={key ?? ''} onChange={(e) => setKey(e.target.value || null)} />
         </Field>
-        <Button type="submit" busy={busy}>
-          {changed ? t('ai.rt.saveTest') : t('ai.rt.test')}
-        </Button>
-        {r.hasKey && (
-          <Button variant="ghost" disabled={busy} onClick={() => void onSave({ key: '' })}>
-            {t('ai.rt.forget')}
+        {/* Together, so that the one without edges is never the first of a line. */}
+        <span className="flex gap-2">
+          <Button type="submit" busy={busy}>
+            {changed ? t('ai.rt.saveTest') : t('ai.rt.test')}
           </Button>
-        )}
+          {r.hasKey && (
+            <Button variant="ghost" disabled={busy} onClick={() => void onSave({ key: '' })}>
+              {t('ai.rt.forget')}
+            </Button>
+          )}
+        </span>
       </div>
       <p role="status" className={result && !result.ok ? 'mt-3 text-[13px] text-warn' : 'mt-3 text-[13px] text-mute'}>
         {!result ? t('ai.rt.addressHint') : result.ok ? t('ai.rt.works', { address: result.address ?? '', time: result.latency === null ? '—' : wait(t, result.latency), count: result.models }) : result.problem}

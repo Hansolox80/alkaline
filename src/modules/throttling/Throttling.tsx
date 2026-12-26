@@ -178,16 +178,20 @@ function History({ d }: { d: Data }) {
     ...(d.gpu?.spans ?? []).map((s) => ({ ...s, who: 'GPU' as const })),
   ]
   const names = [...new Set(lanes.map((l) => `${l.who}:${l.limit}`))]
+  const legend = <Legend series={series} format={(x) => `${num(x)} ${v.unit}`} />
   return (
     <Card
+      className="@container"
       title={t('blackbox.last15')}
       action={
         <>
-          <Legend series={series} format={(x) => `${num(x)} ${v.unit}`} />
+          <span className="@max-2xl:hidden">{legend}</span>
           <Segmented label={t('throttling.reading')} options={(Object.keys(VIEWS) as ViewId[]).map((k) => ({ value: k, label: t(VIEWS[k].label) }))} value={view} onChange={setView} />
         </>
       }
     >
+      {/* In a narrow window, the title needs its place. */}
+      <div className="mb-3 @2xl:hidden">{legend}</div>
       <LineChart times={d.series.ts} series={series} label={t('throttling.chart', { what: t(v.label) })} height={220} unit={v.unit} windowMs={WINDOW} />
       <h3 className="mt-5 mb-2 text-[13px] font-medium">{t('throttling.moments')}</h3>
       {names.length === 0 ? (

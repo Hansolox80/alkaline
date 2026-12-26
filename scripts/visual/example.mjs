@@ -784,6 +784,19 @@ export function answers(pc, lang, busy) {
       closed: [running('Spotify.exe', 'Spotify', 0.5, 5)],
       ram: { used: pc.ram * 0.74 * GB, total: pc.ram * GB },
     }),
+    // The drives of `pc.mjs`: the first two are SSDs.
+    // The longest of its choices, which few of the services come with.
+    'optimizer.services': (r) => ({ ...r, services: r.services.map((s, i) => (i === 1 ? { ...s, start: 'delayed', running: true } : s)) }),
+    'optimizer.trimJob': () => {
+      const run = (letter, step, started, ended, error = null) => ({ letter, step, started: started && now - started, ended: ended && now - ended, error })
+      return busy ? { running: true, runs: [run('C:', 'done', 74_000, 61_000), run('D:', 'running', 61_000, null)] } : { running: false, runs: laptop ? [run('C:', 'done', 74_000, 61_000), run('D:', 'failed', 61_000, 58_000, say('trim_failed', { code: 5 }))] : [] }
+    },
+    'overlay.status': (r) =>
+      busy
+        ? { on: true, fps: null, hotkeyTaken: true, fpsError: { code: 'requires_admin', message: say('error_admin', { what: say('fps_measuring') }) } }
+        : laptop
+          ? { ...r, on: true, fps: { process: 'Cyberpunk2077.exe', pid: 18_204, fps: 87.4, frametimeMs: 11.4, low1: 61.2, low01: 44.9 } }
+          : r,
     'optimizer.cards': (r) => r.map((c) => ({ ...c, name: laptop ? 'Wi-Fi' : 'Ethernet', model: lagDone.adapter, wifi: laptop })),
     'cleaner.status': (r) => (busy ? { ...r, running: true, phase: 'clean', current: say('clean_steam'), items: cleanItems, scanned: true } : { ...r, running: false, phase: 'scan', items: cleanItems, scanned: true }),
     'diskmap.volumes': () => volumes.filter((v) => v.kind === 'fixed'),

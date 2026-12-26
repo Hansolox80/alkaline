@@ -410,7 +410,7 @@ function Console({ s }: { s: RgbStatus }) {
               ))}
             </div>
           )}
-          <div className="selectable mt-4 max-h-72 overflow-auto rounded-lg border border-line bg-track p-3 font-mono text-[12px] leading-5">
+          <div className="selectable mt-4 max-h-72 overflow-auto rounded-lg border border-line bg-track py-3 pr-0.5 pl-3 font-mono text-[12px] leading-5 [scrollbar-gutter:stable]">
             {lines.length === 0 && <span className="text-mute">{t('rgb.noTalk')}</span>}
             {[...lines].reverse().map((l) => (
               <div key={l.seq}>

@@ -263,10 +263,10 @@ function CloseList({ chosen, apps, error, onChange }: { chosen: string[]; apps: 
       ) : !apps ? (
         <Loading />
       ) : (
-        <ul className="max-h-[220px] overflow-auto rounded-lg border border-line">
+        <ul className="max-h-[220px] overflow-auto rounded-lg border border-line [scrollbar-gutter:stable]">
           {rows.map((a) => (
             <li key={a.exe}>
-              <label className="flex items-center gap-3 border-b border-line-soft px-3 py-2 hover:bg-pill-hover">
+              <label className="flex items-center gap-3 border-b border-line-soft py-2 pr-0.5 pl-3 hover:bg-pill-hover">
                 <Checkbox label={a.title} checked={on(a.exe)} onChange={(v) => flip(a.exe, v)} />
                 <span className="min-w-0 flex-1 truncate" data-tip={a.path || undefined}>
                   {a.title} <span className="text-[12.5px] text-mute">{a.exe}</span>
@@ -275,7 +275,7 @@ function CloseList({ chosen, apps, error, onChange }: { chosen: string[]; apps: 
               </label>
             </li>
           ))}
-          {rows.length === 0 && <li className="px-3 py-4 text-center text-[13px] text-mute">{t('profiles.noApp')}</li>}
+          {rows.length === 0 && <li className="py-4 pr-0.5 pl-3 text-center text-[13px] text-mute">{t('profiles.noApp')}</li>}
         </ul>
       )}
     </section>

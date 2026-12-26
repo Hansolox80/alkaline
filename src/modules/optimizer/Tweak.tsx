@@ -83,7 +83,7 @@ function Control({ x, locked, busy, onSet }: { x: TweakRow; locked: boolean; bus
   const options = x.choices.map((c) => ({ value: c.id as TweakChoice | '', label: c.name }))
   return (
     <Select
-      className="w-52"
+      className="w-56"
       label={x.title}
       value={x.value ?? ''}
       disabled={busy || x.fixed}

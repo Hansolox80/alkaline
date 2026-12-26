@@ -37,6 +37,11 @@ unsafe fn token_info<T: Default>(class: TOKEN_INFORMATION_CLASS) -> Option<T> {
 }
 
 pub fn is_elevated() -> bool {
+    // The visual checks also look at the app as most people open it, and under Wine everybody is an administrator.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("ALKALINE_STANDARD").is_some() {
+        return false;
+    }
     unsafe { token_info::<TOKEN_ELEVATION>(TokenElevation) }.is_some_and(|e| e.TokenIsElevated != 0)
 }
 

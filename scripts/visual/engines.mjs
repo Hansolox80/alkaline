@@ -37,6 +37,8 @@ const ENGINES = {
   ollama: { active: 'ollama', rows: { ollama: on('0.40.26', LIBRARY, [open('qwen3.5:9b', 6.6, 4.3)], { starts: true }), lmstudio: closed } },
   /** Another PC of the network, with a key. */
   remote: { chosen: 'custom', rows: { custom: { ...on(null, SERVED, [], { hasKey: true }), ...elsewhere('workstation.example.lan:8000') }, jan: closed } },
+  /** The same kind of server, on this PC and chosen by alkaline: the longest name of the list. */
+  typed: { active: 'custom', rows: { custom: { ...on('b10240', SERVED.slice(0, 1), [open(SERVED[0].name, null, null, 131_072)]), typed: true, address: '127.0.0.1:8080' } } },
   /** Dozens of models, and several in the memory of more than one program. */
   many: { active: 'ollama', rows: { ollama: on('0.40.26', MANY, MANY.slice(0, 5).map((m, i) => open(m.name, 5.2 + i, i === 3 ? 0 : 5.2 + i))), lmstudio: on('0.4.21', STUDIO, [open(STUDIO[1].name, null, null)]), koboldcpp: on('1.112', [has('koboldcpp/Qwen3.5-9B-Q4_K_M')], []) } },
   /** The server of alkaline: before the first message, opening, open, opened by a message, and one that closed by itself. */
@@ -164,7 +166,9 @@ function programs(base, e, active, { say, laptop }) {
       const row = { ...x, ...(x.id === 'llama' && own()), ...e.rows[x.id] }
       return { ...row, help: help(say, row) }
     })
-  const PORTS = { ollama: 11_434, lmstudio: 1234, koboldcpp: 5001, llama: 9931 }
+  const PORTS = { ollama: 11_434, lmstudio: 1234, koboldcpp: 5001, llama: 9931, custom: 8080 }
+  /** A server that somebody typed is only known by the API that it speaks. */
+  const KINDS = { custom: 'openai' }
   const here = Object.entries({ llama: own(), ...e.rows }).filter(([, r]) => r.installed && !r.remote)
   const others = laptop
     ? {
@@ -179,7 +183,7 @@ function programs(base, e, active, { say, laptop }) {
   }
   const answering = (port, kind, process, more) => ({ port, kind, process, program: kind === 'other' ? null : kind, version: null, latency: 3.4, healthy: true, loaded: [], models: [], chats: false, queue: null, frees: false, ...more })
   const servers = [
-    ...here.filter(([, r]) => r.state === 'on').map(([id, r]) => answering(PORTS[id], id, id === 'llama' ? 'llama-server.exe' : `${id}.exe`, { version: r.version, loaded: r.loaded, models: r.models, chats: true, frees: r.frees && id !== 'llama' })),
+    ...here.filter(([, r]) => r.state === 'on').map(([id, r]) => answering(PORTS[id], KINDS[id] ?? id, id === 'llama' ? 'llama-server.exe' : KINDS[id] ? null : `${id}.exe`, { version: r.version, loaded: r.loaded, models: r.models, chats: true, frees: r.frees && id !== 'llama' })),
     ...(laptop
       ? [
           answering(8188, 'comfyui', 'python.exe', { version: '0.12.4', latency: 11.2, queue: [1, 3], frees: true }),
@@ -253,6 +257,19 @@ function library(files, { say, busy, laptop }) {
   }
   return {
     'ai.file': () => (busy ? moving : laptop ? compared : refused),
+    'ai.commands': (_, a) => {
+      const file = files.find((x) => x.path === a?.options?.model) ?? f
+      const l = { model: file.path, name: file.name, port: 9931, context: 8192, gpuLayers: laptop ? 27 : 37, layers: 37, cpuMoe: file.head?.experts ? 14 : 0, threads: 8, batchThreads: 16, cache: 'q8_0', flash: true, backend: 'cuda', label: 'CUDA 12.4', tag: 'b10240' }
+      const program = (exe) => `& 'C:\\Users\\José da Silva\\AppData\\Local\\alkaline\\llama\\${exe}'`
+      const common = `-m '${file.path}' -c 8192 -ngl ${l.gpuLayers}${l.cpuMoe ? ` -ncmoe ${l.cpuMoe}` : ''} -t 8 -tb 16 -fa on -ctk q8_0 -ctv q8_0`
+      return {
+        launch: l,
+        server: `${program('llama-server.exe')} ${common} --host 127.0.0.1 --port 9931`,
+        cli: `${program('llama-cli.exe')} ${common}`,
+        modelfile: `FROM "${file.path}"\nPARAMETER num_ctx 8192\nPARAMETER num_gpu ${l.gpuLayers}\nPARAMETER num_thread 8\nPARAMETER temperature 0.7\nPARAMETER top_p 0.95\nPARAMETER top_k 40\nPARAMETER min_p 0.05\nPARAMETER repeat_penalty 1.1\nSYSTEM \"\"\"Answer in short sentences, always in the language of the question.\"\"\"\n`,
+        ollama: `$env:OLLAMA_FLASH_ATTENTION = '1'\n$env:OLLAMA_KV_CACHE_TYPE = 'q8_0'\nollama create qwen3-8b-instruct-q4-k-m -f .\\Modelfile\nollama run qwen3-8b-instruct-q4-k-m`,
+      }
+    },
     'ai.inspect': (_, a) => {
       const file = files.find((x) => x.path === a?.path) ?? f
       return { info: header(file), parts: file.files.map((path) => ({ path, bytes: file.bytes / file.files.length, integrity: { state: 'ok' } })) }

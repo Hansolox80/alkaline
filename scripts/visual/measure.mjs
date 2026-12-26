@@ -46,10 +46,9 @@ export function measure(part) {
   const meet = (a, b) => ({ left: Math.max(a.left, b.left), right: Math.min(a.right, b.right), top: Math.max(a.top, b.top), bottom: Math.min(a.bottom, b.bottom) })
   const empty = (r) => r.right - r.left < 1 || r.bottom - r.top < 1
   const middle = (r) => (r.top + r.bottom) / 2
-  const sideBySide = (a, b) => {
-    const shared = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
-    return shared > 0.5 * Math.min(a.bottom - a.top, b.bottom - b.top) && (a.right <= b.left + 1 || b.right <= a.left + 1)
-  }
+  /** In the same line. */
+  const level = (a, b) => Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5 * Math.min(a.bottom - a.top, b.bottom - b.top)
+  const sideBySide = (a, b) => level(a, b) && (a.right <= b.left + 1 || b.right <= a.left + 1)
 
   const everything = [...root.querySelectorAll('*')].filter((el) => !el.closest('svg') || el.matches('svg'))
   const elements = everything.filter(seen)
@@ -76,7 +75,7 @@ export function measure(part) {
   }
 
   // Inside a sentence too: no line ends with the number and leaves the unit to the next one.
-  const UNIT = /(\d|[≈~]) (?=(?:[KMGTP]?i?B|[KMG]b)(?:\/s)?\b|[KMG]T\/s|[kMG]?Hz\b|[mk]?Wh?\b|m?V\b|m?A\b|°|µs\b|ms\b|min\b|FPS\b|RPM\b|tok\/s|\d)/g
+  const UNIT = /(\d) (?=(?:[KMGTP]?i?B|[KMG]b)(?:\/s)?\b|[KMG]T\/s|[kMG]?Hz\b|[mk]?Wh?\b|m?V\b|m?A\b|°|µs\b|ms\b|min\b|FPS\b|RPM\b|tok\/s)|([≈~]) (?=\d)/g
   const letter = document.createRange()
   const topOf = (node, i) => {
     letter.setStart(node, i)
@@ -85,7 +84,7 @@ export function measure(part) {
   }
   for (const node of nodes)
     for (const m of node.data.matchAll(UNIT)) {
-      const at = m.index + m[1].length
+      const at = m.index + 1
       if (topOf(node, at + 1) - topOf(node, at - 1) > 6) report('unit in the next line', `"${short(node.data.slice(Math.max(0, m.index - 12), at + 12).replace(/\s+/g, ' '))}"`)
     }
 
@@ -268,7 +267,8 @@ export function measure(part) {
   // The words of a sentence are as near as its spaces. The texts of different blocks need more than that.
   const paragraph = (el) => {
     let e = el
-    while (e.parentElement && /^(inline|contents)/.test(css(e).display)) e = e.parentElement
+    // What is inside of an inline box, such as a lock and its word, is part of the sentence too.
+    while (e.parentElement && (/^(inline|contents)/.test(css(e).display) || /^inline-/.test(css(e.parentElement).display))) e = e.parentElement
     return e
   }
   for (let i = 0; i < shown.length; i++) {
@@ -363,15 +363,18 @@ export function measure(part) {
       const [m, n] = [a, b].map((c) => (chipOf(a) === chipOf(b) || !chipOf(c) ? c.r : box(chipOf(c))).height)
       if (boxed.includes(a.kind) && boxed.includes(b.kind) && Math.abs(m - n) > 0.6) report('heights differ in the row', `${a.kind} ${name(a.el)} ${px(m)} px and ${b.kind} ${name(b.el)} ${px(n)} px`)
     }
-  // 10. The label of a control, in a single line, on the center of it.
+  // 10. The label of a control, in a single line, on the center of it. However tall the box around the line is.
   for (const c of lined)
     for (const t of shown) {
       if (c.el.contains(t.el) || !sideBySide(c.r, t.line)) continue
-      const gap = Math.max(c.r.left, t.line.left) - Math.min(c.r.right, t.line.right)
+      const around = surfaceOf(t.el)
+      const words = around && !around.contains(c.el) && box(around).height <= 60 ? box(around) : t.line
+      const gap = Math.max(c.r.left, words.left) - Math.min(c.r.right, words.right)
       const row = gap <= 32 && rowOf(c.el, t.el)
       if (!row || row.tagName === 'TR') continue
       const side = [...row.children].find((e) => e.contains(t.el))
-      if (side && box(side).height < 32 && Math.abs(middle(c.r) - middle(t.line)) > 2) report('off center in the row', `"${short(t.text)}" and ${c.kind} ${name(c.el)}: ${px(middle(t.line))} and ${px(middle(c.r))}`)
+      if (!side || (box(side).height >= 32 && shown.some((o) => side.contains(o.el) && !level(o.line, t.line)))) continue
+      if (Math.abs(middle(c.r) - middle(t.line)) > 2) report('off center in the row', `"${short(t.text)}" and ${c.kind} ${name(c.el)}: ${px(middle(t.line))} and ${px(middle(c.r))}`)
     }
 
   // 20. A button without edges shows only its text or its icon: that is what lines up with the end of the card, and not the
@@ -396,11 +399,6 @@ export function measure(part) {
   const free = (t) => !/center|right|end/.test(css(t.el).textAlign)
   /** The dot of a list and the color of a legend. */
   const mark = (el) => el.childElementCount === 0 && box(el).width <= 16 && box(el).height <= 16 && !el.innerText?.trim() && !el.matches('input, button, svg') && isSurface(el)
-  const pieces = [
-    ...shown.filter((t) => free(t) && !t.el.closest('pre, svg')).map((t) => ({ el: t.el, r: t.visible, label: `"${short(t.text)}"` })),
-    ...controls.filter((c) => !['text button', 'icon button', 'link', 'segment'].includes(c.kind)).map((c) => ({ el: c.el, r: c.visible, label: name(c.el), box: true })),
-    ...elements.filter((el) => (el.matches('svg.lucide, canvas, [role="progressbar"], [role="meter"]') || mark(el)) && !el.closest('button')).map((el) => ({ el, r: meet(box(el), clip(el.parentElement)), label: name(el), box: true })),
-  ].filter((p) => !empty(p.r))
   /** The card, or a part of one that has a margin of its own, such as what opens below a title. */
   const placeOf = (el) => {
     for (let e = el; e && e !== document.body; e = e.parentElement) {
@@ -409,16 +407,34 @@ export function measure(part) {
     }
     return null
   }
-  const byCard = Map.groupBy(pieces, (p) => placeOf(p.el.parentElement === null || !p.box ? p.el : p.el.parentElement))
+  /** Where it ends was chosen, and doesn't depend on how long the words of its line are, such as a badge after a name. */
+  const placed = (el) => {
+    const card = placeOf(el.parentElement)
+    for (let e = el; e !== card && e !== document.body; e = e.parentElement) {
+      const [s, p] = [css(e), css(e.parentElement)]
+      if (/right|end/.test(p.textAlign) || s.position === 'absolute' || p.display === 'grid') return true
+      const row = /flex/.test(p.display) && p.flexDirection.startsWith('row')
+      if (row && (/space-between|end/.test(p.justifyContent) || [...e.parentElement.children].some((o) => parseFloat(css(o).flexGrow) > 0))) return true
+      // As wide as what is around it, or as wide as its words.
+      const side = s.alignSelf === 'auto' ? p.alignItems : s.alignSelf
+      if (/flex/.test(p.display) ? row || !/normal|stretch/.test(side) : /^inline/.test(s.display)) return !row && /end/.test(side)
+    }
+    return true
+  }
+  const pieces = [
+    ...shown.filter((t) => free(t) && !t.el.closest('pre, svg')).map((t) => ({ el: t.el, r: t.visible, label: `"${short(t.text)}"` })),
+    ...controls.filter((c) => !['text button', 'icon button', 'link', 'segment'].includes(c.kind)).map((c) => ({ el: c.el, r: c.visible, label: name(c.el), own: true, box: placed(c.el) })),
+    ...elements.filter((el) => (el.matches('svg.lucide, canvas, [role="progressbar"], [role="meter"]') || mark(el)) && !el.closest('button')).map((el) => ({ el, r: meet(box(el), clip(el.parentElement)), label: name(el), own: true, box: true })),
+  ].filter((p) => !empty(p.r))
+  const byCard = Map.groupBy(pieces, (p) => placeOf(p.own ? p.el.parentElement : p.el))
   // What is at the end of its place: a number of the last column, for example.
   const ending = Map.groupBy(shown.filter((t) => /right|end/.test(css(t.el).textAlign) && !empty(t.visible)).map((t) => ({ el: t.el, r: t.visible, label: `"${short(t.text)}"`, box: true })), (p) => placeOf(p.el))
-  const framed = Map.groupBy(elements.filter((el) => isSurface(el) && box(el).width > 16 && !el.closest('table, button')), (el) => placeOf(el.parentElement))
+  const framed = Map.groupBy(elements.filter((el) => isSurface(el) && box(el).width > 16 && !el.closest('table, button') && placed(el)), (el) => placeOf(el.parentElement))
   for (const card of new Set([...byCard.keys(), ...framed.keys(), ...ending.keys()])) {
     if (!card || box(card).height < 56) continue
     const all = byCard.get(card) ?? []
     const s = css(card)
     const inside = { left: box(card).left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft), right: box(card).right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight) }
-    const level = (a, b) => Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5 * Math.min(a.bottom - a.top, b.bottom - b.top)
     const starts = all.filter((p) => !all.some((o) => o !== p && level(o.r, p.r) && o.r.left < p.r.left - 0.5))
     // The name of the program is larger than the list below it.
     const reach = card.matches('aside') ? 4 : 8
@@ -442,19 +458,34 @@ export function measure(part) {
   }
 
   // 41. The bar of a list that scrolls stays over the margin of its card: what is inside ends where the rest does, with it
-  // or without it.
+  // or without it. In a box of its own, the bar is part of the margin of the right side.
   for (const el of elements) {
     const s = css(el)
-    const card = surfaceOf(el.parentElement)
-    if (!/auto|scroll/.test(s.overflowY) || el === main || isSurface(el) || !card) continue
-    const edge = parseFloat(s.borderLeftWidth)
-    if (box(el).right > box(card).right + 0.5) report('bar outside its card', `${name(el)} goes to ${px(box(el).right)}, and ${name(card)} ends at ${px(box(card).right)}`)
-    if (el.scrollHeight <= el.clientHeight) continue
+    if (!/auto|scroll/.test(s.overflowY) || el === main) continue
+    const [card, around] = [surfaceOf(el.parentElement), el.parentElement]
+    const [edge, right] = [parseFloat(s.borderLeftWidth), parseFloat(s.paddingRight)]
+    if (card && !isSurface(el) && box(el).right > box(card).right + 0.5) report('bar outside its card', `${name(el)} goes to ${px(box(el).right)}, and ${name(card)} ends at ${px(box(card).right)}`)
     const bar = el.offsetWidth - el.clientWidth - edge - parseFloat(s.borderRightWidth)
-    const around = css(el.parentElement)
-    const end = box(el.parentElement).right - parseFloat(around.borderRightWidth) - parseFloat(around.paddingRight)
-    const here = box(el).left + edge + el.clientWidth - parseFloat(s.paddingRight)
-    if (bar > 0 && end - here > 0.75 && end - here < bar + 8) report('narrower because of its scrollbar', `${name(el)} ends at ${px(here)}, what is around it at ${px(end)}`)
+    if (el.scrollHeight <= el.clientHeight || bar <= 0) continue
+    // 43. Its room is there before the bar is, or what is inside moves when the list grows.
+    if (s.scrollbarGutter === 'auto') report('moves when its scrollbar appears', `${name(el)}, by ${px(bar)} px`)
+    const whole = card && box(el).left - box(card).left - parseFloat(css(card).borderLeftWidth) <= 1 && box(card).right - box(el).right - parseFloat(css(card).borderRightWidth) <= 1
+    if (isSurface(el) || whole) {
+      const both = s.scrollbarGutter.includes('both-edges')
+      // The margin of the rows counts as well.
+      const inner = (side) => {
+        let sum = 0
+        for (let e = el; e && box(e).width > el.clientWidth * 0.7; e = e.firstElementChild) sum += parseFloat(css(e)[side])
+        return sum
+      }
+      const [a, b] = [inner('paddingLeft') + (both ? bar / 2 : 0), inner('paddingRight') + (both ? bar / 2 : bar)]
+      if (Math.abs(a - b) > 0.75 && Math.abs(a - b) < bar + 4) report('narrower because of its scrollbar', `${name(el)} has ${px(a)} px on the left and ${px(b)} px on the right`)
+    } else if (card) {
+      const p = css(around)
+      const end = box(around).right - parseFloat(p.borderRightWidth) - parseFloat(p.paddingRight)
+      const here = box(el).left + edge + el.clientWidth - right
+      if (end - here > 0.75 && end - here < bar + 8) report('narrower because of its scrollbar', `${name(el)} ends at ${px(here)}, what is around it at ${px(end)}`)
+    }
   }
 
   /* ── Cards side by side ── */

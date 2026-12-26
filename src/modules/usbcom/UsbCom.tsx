@@ -170,7 +170,7 @@ function Content({ d, busy, onAct, onChange }: { d: UsbList; busy: boolean; onAc
             {!text && t('usbcom.noneHint')}
           </Empty>
         ) : (
-          <Table end={end}>
+          <Table end={end} className="@container">
             <thead>
               <tr>
                 <Th className="w-9">
@@ -178,7 +178,9 @@ function Content({ d, busy, onAct, onChange }: { d: UsbList; busy: boolean; onAc
                 </Th>
                 <Th>{t('common.device')}</Th>
                 <Th>{t('usbcom.ports')}</Th>
-                <Th right>{t('usbcom.lastSeen')}</Th>
+                <Th right className="@max-2xl:hidden">
+                  {t('usbcom.lastSeen')}
+                </Th>
                 <Th right>{t('common.state')}</Th>
               </tr>
             </thead>
@@ -210,12 +212,14 @@ function Row({ g, checked, onCheck }: { g: UsbGroup; checked: boolean; onCheck: 
             </div>
             <div className="truncate text-[12.5px] text-mute" data-tip={g.parts.map((p) => p.instanceId).join('\n')}>
               {facts([g.manufacturer, t('usbcom.parts', { n: g.parts.length })])}
+              {/* In a narrow window, without a column of its own. */}
+              {g.lastSeen !== null && <span className="@2xl:hidden">{` · ${ago(g.lastSeen)}`}</span>}
             </div>
           </div>
         </div>
       </Td>
       <Td className="num whitespace-nowrap">{g.ports.length ? g.ports.map((p) => `COM${p}`).join(', ') : <span className="text-mute">—</span>}</Td>
-      <Td right className="whitespace-nowrap text-mute">
+      <Td right className="whitespace-nowrap text-mute @max-2xl:hidden">
         {g.lastSeen ? ago(g.lastSeen) : '—'}
       </Td>
       <Td right>

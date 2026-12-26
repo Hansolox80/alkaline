@@ -153,27 +153,30 @@ function Trim() {
                 </tr>
               </thead>
               <tbody>
-                {d.drives.map((x) => (
-                  <Tr key={x.letter}>
-                    <Td>
-                      <Checkbox
-                        label={x.letter}
-                        checked={letters.includes(x.letter)}
-                        disabled={x.reason !== null || running}
-                        onChange={(on) => setChosen(on ? [...letters, x.letter] : letters.filter((l) => l !== x.letter))}
-                      />
-                    </Td>
-                    <Td className="whitespace-nowrap">
-                      <span className="font-medium">{x.letter}</span> <span className="text-mute">{facts([x.label, diskSize(x.total)])}</span>
-                    </Td>
-                    <Td grow className="text-mute">
-                      {x.reason ?? [t(`optimizer.media.${x.media}`), x.bus].filter(Boolean).join(' ')}
-                    </Td>
-                    <Td right className="num">
-                      <TrimState d={x} job={job.data} />
-                    </Td>
-                  </Tr>
-                ))}
+                {d.drives.map((x) => {
+                  const now = job.data?.runs.find((r) => r.letter === x.letter)
+                  return (
+                    <Tr key={x.letter}>
+                      <Td>
+                        <Checkbox
+                          label={x.letter}
+                          checked={letters.includes(x.letter)}
+                          disabled={x.reason !== null || running}
+                          onChange={(on) => setChosen(on ? [...letters, x.letter] : letters.filter((l) => l !== x.letter))}
+                        />
+                      </Td>
+                      <Td className="whitespace-nowrap">
+                        <span className="font-medium">{x.letter}</span> <span className="text-mute">{facts([x.label, diskSize(x.total)])}</span>
+                      </Td>
+                      <Td grow className={now?.error ? 'text-warn' : 'text-mute'}>
+                        {x.reason ?? now?.error ?? [t(`optimizer.media.${x.media}`), x.bus].filter(Boolean).join(' ')}
+                      </Td>
+                      <Td right className="num">
+                        <TrimState d={x} now={now} running={running} />
+                      </Td>
+                    </Tr>
+                  )
+                })}
               </tbody>
             </Table>
           </>
@@ -184,12 +187,11 @@ function Trim() {
 }
 
 /** While it works, the step; afterwards, how it went; and otherwise the last time that Windows recorded. */
-function TrimState({ d, job }: { d: TrimDrive; job: TrimJob | undefined }) {
+function TrimState({ d, now: r, running }: { d: TrimDrive; now: TrimJob['runs'][number] | undefined; running: boolean }) {
   const { t } = useI18n()
-  const r = job?.runs.find((x) => x.letter === d.letter)
-  if (r?.step === 'failed') return <span className="text-warn">{r.error}</span>
+  if (r?.step === 'failed') return <span className="text-warn">{t('optimizer.trim.failed')}</span>
   if (r?.step === 'done') return <>{t('optimizer.trim.done', { n: num(Math.max(1, ((r.ended ?? 0) - (r.started ?? 0)) / 1000), 0) })}</>
-  if (r && job?.running) return <>{t(r.step === 'running' ? 'optimizer.trim.running' : 'optimizer.trim.waiting')}</>
+  if (r && running) return <>{t(r.step === 'running' ? 'optimizer.trim.running' : 'optimizer.trim.waiting')}</>
   if (d.reason && d.last === null) return null
   return <>{d.last === null ? t('optimizer.trim.never') : dateTime(d.last)}</>
 }
@@ -391,7 +393,7 @@ function Services({ onChange }: Props) {
                   </div>
                   {s.changed && elevated && <Undo change={s.changed} disabled={busy} onUndo={change} />}
                   <Select
-                    className="w-52"
+                    className="w-56"
                     label={s.label}
                     value={s.start}
                     disabled={busy || !elevated}

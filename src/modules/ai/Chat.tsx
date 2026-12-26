@@ -113,7 +113,7 @@ function Turns({ turns, phase, reading, ready, open, onAgain, onIdea }: { turns:
   const end = useFollow<HTMLDivElement>(true, turns.length)
   if (!turns.length)
     return (
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-y-auto text-center">
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-y-auto text-center [scrollbar-gutter:stable_both-edges]">
         <div>
           <div className="font-medium">{t('ai.chat.empty')}</div>
           <div className="mt-1 text-[13px] text-mute">{t(open ? 'ai.chat.emptyReady' : 'ai.chat.emptyHint')}</div>

@@ -11,16 +11,17 @@ import { ask, EXAMPLES, patch, PCS } from './pc.mjs'
 export const source = (file) => readFileSync(fileURLToPath(new URL(`../../${file}`, import.meta.url)), 'utf8')
 
 /**
- * `user` = an ordinary account, without Administrator, with the sidebar collapsed. `bare` = a PC that reports nothing: what
- * the program itself answers on the machine of the tests. `crowded` = hundreds of sensors, games, programs and drivers.
+ * `desktop` has the sidebar collapsed. `user` = the same PC as most people open alkaline, without Administrator. `bare` = a
+ * PC that reports nothing: what the program itself answers on the machine of the tests. `crowded` = hundreds of sensors,
+ * games, programs and drivers.
  * Each one uses another AI program (see `engines.mjs`), and a name such as `laptop+off` chooses it.
  */
 const ALL = {
   laptop: { pc: PCS.laptop, engine: 'ollama' },
-  desktop: { pc: PCS.desktop, engine: 'remote' },
+  desktop: { pc: PCS.desktop, engine: 'remote', collapsed: true },
   busy: { pc: PCS.laptop, engine: 'loading', busy: true },
   crowded: { pc: PCS.desktop, engine: 'many', crowd: 400 },
-  user: { pc: PCS.desktop, engine: 'locked', elevated: false, collapsed: true },
+  user: { pc: PCS.desktop, engine: 'locked', elevated: false },
   bare: { pc: null, elevated: false },
 }
 export function scenarioOf(name) {
@@ -34,9 +35,11 @@ const TWINS = twins(QUESTIONS, EXAMPLES)
 const answers = new Map()
 /** Actions that would need an example answer. */
 export const unanswered = new Set()
+/** Questions that an example PC should answer, and the machine of the tests can't: the screen would show only the error. */
+export const refused = new Map()
 
 async function question(bridge, cmd, args, lang, hardware) {
-  const key = `${lang} ${cmd} ${JSON.stringify(args)} ${JSON.stringify(hardware)}`
+  const key = `${bridge} ${lang} ${cmd} ${JSON.stringify(args)} ${JSON.stringify(hardware)}`
   if (!answers.has(key))
     answers.set(
       key,
@@ -56,11 +59,14 @@ const group = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const merged = (old, now) => (group(old) && group(now) ? { ...old, ...Object.fromEntries(Object.entries(now).map(([k, v]) => [k, merged(old[k], v)])) } : now)
 
 /**
- * Serves the interface of the folder `ui`, answered by the program at the port `bridge`. `hardware` replaces the one of the
- * example PC in the sums of local AI.
+ * Serves the interface of the folder `ui`, answered by the program at the port `bridge`: `7110`, or `7110+7112` when there is
+ * another copy of it, open without Administrator, for the PCs of ordinary accounts. `hardware` replaces the one of the example
+ * PC in the sums of local AI.
  */
-export function serve(ui, bridge, scenario, lang, hardware) {
+export function serve(ui, bridges, scenario, lang, hardware) {
   const { pc, busy = false, crowd = 0, engine = null, elevated = true, collapsed = false } = scenarioOf(scenario)
+  const [full, ordinary = full] = String(bridges).split('+')
+  const bridge = elevated ? full : ordinary
   const state = { asked: 0, last: 0 }
   /** What the clicks changed in each status. */
   const changed = new Map()
@@ -86,7 +92,7 @@ export function serve(ui, bridge, scenario, lang, hardware) {
     const twin = TWINS.get(cmd)
     const asked = QUESTIONS.has(cmd) || cmd === 'app.info' ? cmd : twin
     let { ok, body } = asked ? await question(bridge, asked, twin ? null : pc ? ask(pc, cmd, args) : args, lang, hardware ?? pc?.ai) : { ok: true, body: null }
-    const example = patch(pc, twin ?? cmd, ok ? body : null, args, { lang, busy, crowd, engine })
+    const example = patch(pc, twin ?? cmd, ok ? body : null, args, { lang, busy, crowd, engine, elevated })
     if (example !== null) [ok, body] = [true, example]
     if (twin && body && !Array.isArray(body)) {
       const now = { ...changed.get(twin) }
@@ -94,6 +100,7 @@ export function serve(ui, bridge, scenario, lang, hardware) {
       changed.set(twin, now)
     }
     if (body && changed.has(twin ?? cmd)) body = { ...body, ...changed.get(twin ?? cmd) }
+    if (pc && !ok && (elevated || body.code !== 'requires_admin')) refused.set(cmd, body.message)
     if (ok && body === null && cmd !== 'app.setConfig' && !/\bnull$|^void$/.test(GIVES.get(cmd))) unanswered.add(cmd)
     if (cmd === 'app.info') {
       config ??= { ...body.config, language: lang, sidebarCollapsed: collapsed, onboarding_completed: true }
@@ -109,9 +116,11 @@ export function serve(ui, bridge, scenario, lang, hardware) {
 
 
 /** The program answers in its own language, so two languages can't be asked at the same time. */
-export async function speak(bridge, language) {
-  const r = await fetch(`http://127.0.0.1:${bridge}/api`, { method: 'POST', body: JSON.stringify({ cmd: 'app.setConfig', args: { language } }) })
-  if (!r.ok) throw new Error(`The program refused the language: ${await r.text()}`)
+export async function speak(bridges, language) {
+  for (const bridge of String(bridges).split('+')) {
+    const r = await fetch(`http://127.0.0.1:${bridge}/api`, { method: 'POST', body: JSON.stringify({ cmd: 'app.setConfig', args: { language } }) })
+    if (!r.ok) throw new Error(`The program refused the language: ${await r.text()}`)
+  }
 }
 
 /** What the program tells the interface when it opens, and the keys of the dictionary, to find one shown as it is. */

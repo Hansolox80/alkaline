@@ -1740,6 +1740,7 @@ export const ptBR: Dictionary = {
   'optimizer.trim.waiting': 'Na fila',
   'optimizer.trim.running': 'Otimizando',
   'optimizer.trim.done': 'Pronto em {n} s',
+  'optimizer.trim.failed': 'Não foi feita',
   'optimizer.media.ssd': 'SSD',
   'optimizer.media.hdd': 'HD',
   'optimizer.media.unknown': 'Desconhecido',

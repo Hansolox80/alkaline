@@ -1738,6 +1738,7 @@ export const en = {
   'optimizer.trim.waiting': 'Waiting',
   'optimizer.trim.running': 'Optimizing',
   'optimizer.trim.done': 'Done in {n} s',
+  'optimizer.trim.failed': 'Not done',
   'optimizer.media.ssd': 'SSD',
   'optimizer.media.hdd': 'Hard drive',
   'optimizer.media.unknown': 'Unknown',

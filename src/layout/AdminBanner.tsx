@@ -44,7 +44,7 @@ function Banner({ id, icon: Icon, action, children }: { id: string; icon: Lucide
   return (
     <div className="flush-end flex min-h-11 shrink-0 items-center gap-3 border-b border-line bg-chrome/60 px-8 text-[13px] text-mute">
       <Icon size={15} strokeWidth={1.7} className="shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1 py-1.5">{children}</span>
+      <span className="min-w-0 flex-1 py-1.5 text-balance">{children}</span>
       {action}
       <IconButton
         icon={X}

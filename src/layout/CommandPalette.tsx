@@ -164,11 +164,11 @@ function Palette() {
         />
         <kbd className="rounded-md border border-line px-1.5 py-px text-[11px] text-mute">Esc</kbd>
       </div>
-      <div ref={list} id="palette" role="listbox" className="max-h-[52vh] overflow-y-auto p-2">
+      <div ref={list} id="palette" role="listbox" className="max-h-[52vh] overflow-y-auto py-2 pl-2.5 [scrollbar-gutter:stable]">
         {!flat.length && <div className="px-3 py-8 text-center text-mute">{t('palette.nothing', { query })}</div>}
         {groups.map(({ g, items: gi }) => (
           <div key={g} role="group" aria-label={t(GROUPS[g])} className="mb-1">
-            <div className="px-3 pt-2 pb-1 text-[12px] text-mute">{t(GROUPS[g])}</div>
+            <div className="px-2.5 pt-2 pb-1 text-[12px] text-mute">{t(GROUPS[g])}</div>
             {gi.map((i) => {
               const n = flat.indexOf(i)
               return (
@@ -178,7 +178,7 @@ function Palette() {
                   aria-selected={n === index}
                   onPointerMove={() => setIndex(n)}
                   onClick={() => run(i)}
-                  className={cn('flex items-center gap-3 rounded-lg px-3 py-2', n === index && 'bg-pill')}
+                  className={cn('flex items-center gap-3 rounded-lg px-2.5 py-2', n === index && 'bg-pill')}
                 >
                   <i.icon size={16} strokeWidth={1.6} className="shrink-0 text-mute" aria-hidden />
                   <div className="min-w-0 flex-1">

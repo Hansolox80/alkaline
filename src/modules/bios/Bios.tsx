@@ -123,7 +123,8 @@ function Body({ d }: { d: BiosInfo }) {
 
 function Key({ d }: { d: BiosInfo }) {
   return (
-    <span className="inline-flex items-center gap-2">
+    // The key is taller than a line of text, and its row isn't taller than the others.
+    <span className="-my-1 inline-flex items-center gap-2">
       {d.key!.how && <span className="text-mute">{d.key!.how}</span>}
       <kbd className="rounded-md border border-line-strong bg-track px-2 py-0.5 font-sans text-[12.5px] leading-4 font-medium">{d.key!.key}</kbd>
     </span>

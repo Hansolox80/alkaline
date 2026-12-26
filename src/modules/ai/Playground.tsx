@@ -89,7 +89,7 @@ function Command({ name, about, text }: { name: string; about: string; text: str
   const { t } = useI18n()
   return (
     <div className="min-w-0">
-      <div className="mb-1.5 flex items-end justify-between gap-3">
+      <div className="flush-end mb-1.5 flex items-end justify-between gap-3">
         <div className="min-w-0">
           <div className="font-medium">{name}</div>
           <div className="text-[12.5px] text-mute">{about}</div>

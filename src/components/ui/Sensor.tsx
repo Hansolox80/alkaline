@@ -40,9 +40,10 @@ export function SensorText({ value, format, verbose, className }: Props) {
         type="button"
         onClick={() => void elevate()}
         data-tip={t('sensor.adminTip')}
-        className={cn('inline-flex items-center gap-1 text-mute hover:text-ink', className)}
+        // On the line of the words around it: with the lock as the first of the line, it would make the line taller.
+        className={cn('inline-flex items-baseline gap-1 text-mute hover:text-ink', className)}
       >
-        <Lock size={12} strokeWidth={2} aria-hidden />
+        <Lock size={12} strokeWidth={2} aria-hidden className="self-center" />
         <span className="text-[12.5px] font-normal">{verbose ? t('sensor.requiresAdminShort') : t('sensor.admin')}</span>
       </button>
     )

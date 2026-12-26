@@ -234,7 +234,7 @@ function Memory({ d }: { d: SystemInfo }) {
       {sticks.length === 0 ? (
         <Note>{t('system.noModules')}</Note>
       ) : (
-        <Table>
+        <Table className="@container">
           <thead>
             <tr>
               <Th>Slot</Th>
@@ -242,8 +242,12 @@ function Memory({ d }: { d: SystemInfo }) {
               <Th>{t('common.type')}</Th>
               <Th right>{t('system.speedNow')}</Th>
               <Th>{t('common.maker')}</Th>
-              <Th right>{t('common.voltage')}</Th>
-              <Th right>Ranks</Th>
+              <Th right className="@max-2xl:hidden">
+                {t('common.voltage')}
+              </Th>
+              <Th right className="@max-2xl:hidden">
+                Ranks
+              </Th>
             </tr>
           </thead>
           <tbody>
@@ -256,7 +260,11 @@ function Memory({ d }: { d: SystemInfo }) {
                 {s.size ? (
                   <>
                     <Td right>{mem(s.size, 0)}</Td>
-                    <Td>{join(s.kind, s.form) ?? '—'}</Td>
+                    <Td>
+                      {join(s.kind, s.form) ?? '—'}
+                      {/* In a narrow window, the last two columns come here. */}
+                      <div className="num text-[12px] whitespace-nowrap text-mute @2xl:hidden">{facts([s.voltage && `${num(s.voltage, 2)} V`, s.rank && `Ranks: ${s.rank}`])}</div>
+                    </Td>
                     <Td right>
                       {s.configured ? mts(s.configured) : '—'}
                       {s.speed && <div className="text-[12px] text-mute">{t('system.speedModule', { v: mts(s.speed) })}</div>}
@@ -265,8 +273,12 @@ function Memory({ d }: { d: SystemInfo }) {
                       {s.manufacturer ?? '—'}
                       {s.part && <div className="text-[12px] text-mute">{s.part}</div>}
                     </Td>
-                    <Td right>{s.voltage ? `${num(s.voltage, 2)} V` : '—'}</Td>
-                    <Td right>{s.rank ?? '—'}</Td>
+                    <Td right className="@max-2xl:hidden">
+                      {s.voltage ? `${num(s.voltage, 2)} V` : '—'}
+                    </Td>
+                    <Td right className="@max-2xl:hidden">
+                      {s.rank ?? '—'}
+                    </Td>
                   </>
                 ) : (
                   <Td colSpan={6} className="text-mute">

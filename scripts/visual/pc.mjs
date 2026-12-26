@@ -6,6 +6,7 @@
 import { clicked } from './clicks.mjs'
 import { engines } from './engines.mjs'
 import { answers } from './example.mjs'
+import { standard } from './standard.mjs'
 
 const GB = 1024 ** 3
 const on = (value) => ({ state: 'available', value })
@@ -314,9 +315,14 @@ export const EXAMPLES = new Set(Object.keys(all(PCS.laptop, 'ollama', 'en', fals
 
 /**
  * `busy` = in the middle of every test and every download. `crowd` = how many rows each long list has. `engine` = the AI
- * program in use, one of the names of `engines.mjs`.
+ * program in use, one of the names of `engines.mjs`. `elevated` = with the rights of an Administrator.
  */
-export function patch(pc, cmd, answer, args, { lang = 'en', busy = false, crowd = 0, engine = null } = {}) {
+export function patch(pc, cmd, answer, args, { elevated = true, ...how } = {}) {
+  const given = example(pc, cmd, answer, args, how)
+  return pc && !elevated ? standard(cmd, given, answer, how.lang) : given
+}
+
+function example(pc, cmd, answer, args, { lang = 'en', busy = false, crowd = 0, engine = null }) {
   const key = `${pc?.cpu}/${lang}/${busy}/${engine}`
   if (!ready.has(key)) ready.set(key, all(pc, engine, lang, busy))
   if (pc && patches[cmd]) return patches[cmd](pc, answer, args)
