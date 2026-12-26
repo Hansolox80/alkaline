@@ -160,7 +160,7 @@ mod tests {
         assert!(reg::read_str(Hive::Hkcu, RUN, name).is_some());
         let i = find(set(&ctx, SetArgs { id: i.id, on: true }).unwrap());
         assert!(i.enabled && !i.changed);
-        assert_eq!(ctx.rollback.active_count(), 0);
+        assert_eq!(ctx.rollback.active_count(None), 0);
         reg::delete_value(Hive::Hkcu, RUN, name).unwrap();
         assert_eq!(set(&ctx, SetArgs { id: "run|x".into(), on: true }).unwrap_err().code, "invalid");
     }

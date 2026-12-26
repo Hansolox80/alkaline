@@ -647,6 +647,21 @@ super::translation! {
     cause_overheat = "Superaquecimento: a proteção corta a energia sem tela azul";
     cause_freeze = "Travamento total causado por overclock instável";
 
+    change_none = "não definido";
+    change_empty = "vazio";
+    change_bytes = "{count} {count|byte|bytes}";
+    change_created = "Criada";
+    change_listed = "Na lista";
+    change_removed = "Removido";
+    change_default_limit = "O padrão da placa";
+    change_blocked = "Bloqueado";
+    change_not_allowed = "Sem permissão";
+    change_allowed = "Permitido na rede local";
+    change_in_plan = "{what}, plano {plan}";
+    change_plugged = "{value} (na tomada)";
+    change_battery = "{value} (na bateria)";
+    change_both = "{plugged} (na tomada), {battery} (na bateria)";
+
     chassis_desktop = "Desktop";
     chassis_tower = "Torre";
     chassis_laptop = "Notebook";
@@ -662,6 +677,14 @@ super::translation! {
     chroma_no_device = "Nenhum aparelho deste tipo está conectado.";
     chroma_effect = "O Chroma recusou o efeito (código {code}).";
     chroma_closed = "O serviço do Razer Chroma foi encerrado.";
+
+    choice_default = "Padrão do Windows";
+    choice_stable = "Estável";
+    choice_short = "Para jogos";
+    choice_even = "Turnos iguais";
+    choice_balanced = "Equilibrado";
+    choice_ultimate = "Desempenho Máximo";
+    choice_efficient = "Eficiente";
 
     class_bridge = "Ponte ou porta PCIe";
     class_audio = "Áudio";
@@ -699,6 +722,9 @@ super::translation! {
     com_failed = "Falha interna ao acessar o COM";
 
     command_crashed = "O comando falhou inesperadamente.";
+
+    compression_unknown = "O Windows não informou se a compressão de memória está ligada.";
+    compression_refused = "O Windows manteve a compressão de memória como estava.";
 
     config_save_failed = "Não foi possível salvar as configurações";
 
@@ -818,6 +844,16 @@ super::translation! {
     display_failed = "O Windows não aplicou o modo de vídeo (código {code})";
     display_built_in = "Tela integrada";
     display_rate = "{name} a {hz} Hz";
+
+    dns_automatic = "Automático";
+    dns_automatic_about = "Os servidores que o roteador informa, quase sempre os do seu provedor de internet.";
+    dns_title = "Servidores DNS";
+    dns_chosen = "DNS de {connection}: {servers}";
+    dns_cloudflare = "Não guarda o seu endereço e apaga os registros em até 25 horas.";
+    dns_google = "Guarda registros temporários com o seu endereço, em geral apagados em até 48 horas.";
+    dns_quad9 = "Não guarda o seu endereço e bloqueia sites conhecidos por golpes e vírus.";
+    dns_vpn = "A internet passa por {name}, que parece uma VPN e tem servidores próprios. Para escolher outros, desconecte antes.";
+    dns_unsupported = "Trocar os servidores de DNS exige o Windows 10 2004 ou mais novo.";
 
     drivers_asking = "Consultando a {site}";
     drivers_amd_retired = "A AMD não lança mais versões para esta placa. A última foi a 22.6.1, de 2022.";
@@ -1163,6 +1199,20 @@ super::translation! {
 
     net_offline = "Este PC está sem conexão de rede.";
     net = "Rede";
+    nic_turn_off = "Deixar o Windows desligar a placa";
+    nic_power = "O Windows pode desligar a placa para economizar energia, e a conexão leva um instante para voltar.";
+    nic_eee = "O link dorme entre um pacote e outro. Com alguns roteadores e switches, ele cai ou engasga.";
+    nic_green = "Ajusta a energia ao comprimento do cabo e ao tráfego.";
+    nic_saving = "A placa fica mais lenta quando há pouco tráfego.";
+    nic_ulp = "A placa quase desliga sem cabo, e pode levar alguns segundos para perceber quando ele volta.";
+    nic_suspend = "A placa dorme quando ninguém está usando a rede.";
+    nic_unplugged = "A placa dorme enquanto está sem cabo.";
+    nic_antennas = "Com pouco tráfego, a placa de Wi-Fi escuta com uma antena só.";
+    nic_asleep = "Só conta com o PC dormindo: a placa responde à rede sem acordá-lo. Não muda nada com o PC em uso.";
+    nic_no_option = "O driver desta placa não tem esta opção.";
+    nic_gone = "Esta placa de rede não está mais no PC.";
+    nic_title = "Economia de energia de {name}";
+    nic_title_off = "{name} sem economia de energia";
 
     newpc_pixels = "Pixels e cores da tela";
     newpc_pixels_why = "Pixels mortos e manchas costumam ter prazo curto para troca.";
@@ -1244,6 +1294,19 @@ super::translation! {
 
     plan_high = "Alto desempenho";
 
+    power_max_state = "Estado máximo do processador";
+    power_min_cores = "Núcleos que ficam acordados, no mínimo";
+    power_max_clock = "Clock máximo do processador";
+    power_boost = "Turbo do processador";
+    power_pcie = "Economia de energia do PCI Express";
+    power_usb = "Suspensão seletiva de USB";
+    power_no_limit = "Sem limite";
+    power_mhz = "{clock} MHz";
+    boost_aggressive = "Agressivo";
+    boost_efficient = "Eficiente";
+    boost_efficient_aggressive = "Eficiente agressivo";
+    pcie_moderate = "Economia moderada";
+    pcie_maximum = "Economia máxima";
     power_bad_guid = "GUID inválido: {s}";
 
     problem_1 = "Sem driver configurado";
@@ -1430,6 +1493,12 @@ super::translation! {
     rollback_task = "Tarefa agendada {path}";
     rollback_gpu = "Limite da {name}";
     rollback_firewall = "Firewall do Windows, entrada de {app}";
+    rollback_service = "Serviço {name}";
+    rollback_hibernation = "Hibernação";
+    rollback_compression = "Compressão de memória";
+    rollback_dns = "Servidores de DNS de {name}";
+    rollback_hotkeys = "Atalhos das Teclas de Aderência, Filtragem e Alternância";
+    rollback_adapter = "{option}, em {name}";
     rollback_blocked = "O histórico de restauração está bloqueado por outro programa, então nada foi alterado. Feche o alkaline e abra de novo.";
     rollback_not_saved = "Não foi possível gravar o histórico de restauração";
     rollback_not_found = "Alteração não encontrada no histórico";
@@ -1494,6 +1563,30 @@ super::translation! {
     serial_baud = "A {port} não aceita {baud} bauds";
     serial_unplugged = "A porta foi desconectada.";
     serial_timeout = "O aparelho não recebeu os dados a tempo.";
+
+    service_automatic = "Automático";
+    service_delayed = "Automático, com atraso";
+    service_manual = "Manual";
+    service_disabled = "Desativado";
+    service_missing = "Este Windows não tem o serviço {name}.";
+    service_title = "{name}: {start}";
+    service_has_printer = "Sem este serviço, nada imprime em {printers}.";
+    service_diagtrack = "Envia à Microsoft dados sobre o uso e as falhas do Windows. O Windows Update não depende dele.";
+    service_sysmain = "Deixa os programas que você mais usa prontos na memória livre. A Microsoft recomenda manter: só faz sentido desativar se ele ocupar a unidade ou o processador por muito tempo. A compressão de memória pode parar junto.";
+    service_wsearch = "Mantém o índice que deixa a busca do menu Iniciar e do Explorador de Arquivos rápida. Sem ele, a busca ainda funciona, mas demora mais e não acha o que está dentro dos arquivos.";
+    service_spooler = "Entrega os documentos à impressora. Sem ele nada imprime, nem em PDF pelo Microsoft Print to PDF.";
+    service_location = "Informa aos programas onde o PC está. O clima, os mapas e o fuso horário automático usam.";
+    service_maps = "Entrega aos programas os mapas baixados para usar sem internet.";
+    service_media = "Compartilha a biblioteca do antigo Windows Media Player com TVs e outros aparelhos da rede.";
+    service_links = "Mantém os atalhos funcionando quando o arquivo que eles abrem muda para outra unidade NTFS ou outro PC.";
+    service_fax = "Envia e recebe fax. Só para quem tem um modem de fax.";
+    service_insider = "Traz versões de teste do Windows. Só para quem está no programa Windows Insider.";
+    service_retail = "Roda a demonstração dos PCs expostos em lojas.";
+    service_wallet = "Guarda cartões e ingressos de programas que usam a antiga Carteira da Microsoft.";
+    service_xbox_sign_in = "Entra na conta do Xbox Live. O Game Pass, o app Xbox e os jogos da Microsoft Store precisam dele.";
+    service_xbox_saves = "Envia o progresso dos jogos do Xbox Live para a nuvem. Sem ele, o progresso não é salvo lá.";
+    service_xbox_network = "Conecta os jogadores nos jogos on-line que usam o Xbox Live.";
+    service_xbox_accessories = "Cuida dos controles e acessórios do Xbox. Mantenha se você usa algum.";
 
     setup_key_hp = "Em alguns modelos, aperte Esc primeiro e depois F10.";
     setup_key_lenovo = "Em alguns modelos, Fn + F2. Em ThinkPad, aperte Enter e depois F1.";
@@ -1591,10 +1684,17 @@ super::translation! {
     startup_refused = "O Windows não aceitou alterar esta tarefa.";
     startup_store = "Aplicativo da Microsoft Store";
     startup_on = "{name} inicia com o Windows";
+    standby_title = "Memória em espera";
+    trim_failed = "O Windows não otimizou a unidade (código {code}).";
+    trim_title = "TRIM dos SSDs";
+    trim_hard_drive = "O TRIM é só para SSDs. O Windows cuida dos HDs sozinho.";
+    trim_other_system = "Daqui só dá para otimizar volumes NTFS e ReFS. Este é {system}.";
+    trim_unknown = "O Windows não informa se este volume fica em um SSD.";
+    trim_no_drive = "Escolha pelo menos um SSD.";
     startup_off = "{name} não inicia com o Windows";
 
-    state_off = "Desativada";
-    state_on = "Ativo";
+    state_off = "Desativado";
+    state_on = "Ativado";
 
     step_disable_xmp = "Desative XMP ou EXPO na BIOS e use o PC por alguns dias";
     step_ram_test = "Rode o Teste de RAM do alkaline e, se houver erro, teste um módulo por vez";
@@ -1684,18 +1784,122 @@ super::translation! {
     tuning_held_profile = "O perfil do jogo aberto está controlando este limite. Feche o jogo antes.";
 
     tweak_high_performance = "Plano Alto Desempenho";
+    tweak_back = "{name}: de volta ao padrão do Windows";
+    tweak_chosen = "{name}: {choice}";
     tweak_game_mode = "Modo de Jogo";
-    tweak_game_dvr = "Captura da Game Bar desativada (Game DVR)";
-    tweak_hags = "Agendamento de GPU acelerado por hardware (HAGS)";
-    tweak_windowed = "Otimizações para jogos em janela";
-    tweak_mouse = "Aceleração do mouse desativada";
-    tweak_high_performance_about = "Mantém a CPU pronta para subir o clock sem atraso. Aumenta o consumo em repouso; em notebooks, use na tomada.";
     tweak_game_mode_about = "Prioriza o jogo em primeiro plano e adia tarefas do Windows Update durante a partida.";
+    tweak_game_mode_more = "O Windows vem com ele ligado. Desligue só se um jogo engasgar por causa dele.";
+    tweak_game_dvr = "Captura da Game Bar desativada (Game DVR)";
     tweak_game_dvr_about = "Desliga a gravação de jogos do Windows, que reserva GPU e disco. Win + Alt + R deixa de gravar.";
+    tweak_game_dvr_more = "O que custa quadros é a gravação contínua, \"Gravar o que aconteceu\". Com ela já desligada, há pouco a ganhar.";
+    tweak_hags = "Agendamento de GPU acelerado por hardware (HAGS)";
     tweak_hags_about = "Passa o agendamento da fila de quadros para a própria GPU. É requisito do DLSS Frame Generation.";
-    tweak_windowed_about = "Usa o modelo de apresentação moderno em jogos DirectX 10/11 em janela, com menos latência.";
-    tweak_mouse_about = "O cursor passa a seguir a distância real do movimento, sem variar com a velocidade.";
+    tweak_hags_more = "O FPS muda pouco, para mais ou para menos, conforme o jogo e o driver.";
     tweak_no_hags = "O driver ou a GPU não oferece HAGS neste PC.";
+    tweak_windowed = "Otimizações para jogos em janela";
+    tweak_windowed_about = "Usa o modelo de apresentação moderno em jogos DirectX 10/11 em janela, com menos latência.";
+    tweak_windowed_more = "O HDR automático e a taxa de atualização variável em janela dependem dele. Jogos em DirectX 12 e jogos em tela cheia exclusiva não mudam.";
+    tweak_windowed_unset = "Nenhuma escolha salva: o Windows decide.";
+    tweak_mpo = "Sobreposição de múltiplos planos (MPO)";
+    tweak_mpo_about = "O Windows dá a um jogo ou vídeo uma camada própria na tela. Com alguns drivers, isso causa piscadas, engasgos ou telas pretas rápidas.";
+    tweak_mpo_more = "Teste primeiro \"Estável\": mantém as camadas e impede o Windows de ligar e desligar elas quando o FPS cai. \"Desligado\" usa um valor que a Microsoft não documenta e que versões novas do Windows 11 podem ignorar. Sem piscadas, deixe no padrão: as camadas reduzem a latência e o consumo.";
+    tweak_mmcss = "Prioridade para jogos (MMCSS)";
+    tweak_mmcss_about = "Reserva menos CPU para tarefas de fundo e coloca na frente os jogos que usam o agendador multimídia do Windows.";
+    tweak_mmcss_more = "Só ganham os jogos que se registram nesse agendador. O que conta é a categoria e a reserva, de 20% para 10% da CPU: a Microsoft diz que o Windows não usa GPU Priority nem SFIO Priority, que são gravados junto.";
+    tweak_foreground = "Tempo de CPU da janela ativa";
+    tweak_foreground_about = "Como o Windows divide a CPU entre o programa da frente e os outros.";
+    tweak_foreground_more = "O padrão do Windows já favorece o programa da frente, com turnos curtos. \"Para jogos\" grava o mesmo comportamento de forma explícita e só faz diferença se outro programa tiver mudado. \"Turnos iguais\" serve para um PC que renderiza ou hospeda enquanto você usa algo leve.";
+    tweak_fso = "Otimizações de tela inteira desativadas";
+    tweak_fso_about = "Jogos antigos em DirectX 9 e 11 voltam para a tela cheia exclusiva.";
+    tweak_fso_more = "Jogos modernos já têm a mesma latência com as otimizações, e sem elas o Alt + Tab fica mais lento. A Microsoft só documenta a opção nas propriedades de cada jogo: estes valores valem para todos, e alguns jogos ignoram.";
+
+    tweak_plan = "Plano de energia";
+    tweak_plan_about = "O Alto Desempenho mantém a CPU pronta para subir o clock sem atraso. Gasta mais em repouso: em notebooks, use na tomada.";
+    tweak_plan_more = "O Windows esconde o Desempenho Máximo na maioria dos PCs: o alkaline faz uma cópia dele, e apaga a cópia quando você desfaz. Em CPUs recentes, a diferença para o Equilibrado costuma ser pequena em jogos.";
+    tweak_plan_other = "Em uso: {name}";
+    tweak_parking = "Todos os núcleos acordados (sem core parking)";
+    tweak_parking_about = "Na tomada, o Windows para de adormecer núcleos, e nenhum precisa acordar no meio de um quadro.";
+    tweak_parking_more = "O PC gasta mais e esquenta mais em repouso. Muitas CPUs recentes já vêm assim.";
+    tweak_parking_x3d = "Neste Ryzen, os jogos dependem do core parking para ficar nos núcleos com cache 3D.";
+    tweak_turbo = "Turbo da CPU";
+    tweak_turbo_about = "Limita até onde o clock sobe, para menos calor e ruído. É em notebooks que mais ajuda.";
+    tweak_turbo_more = "\"Eficiente\" para no meio do caminho entre o clock base e o turbo máximo: as últimas centenas de MHz são as que mais esquentam. Jogos que dependem da CPU perdem alguns quadros. \"Desligado\" fica no clock base: o mais frio, com perda bem maior. Quantos graus baixa depende do PC: compare no Teste de Estresse.";
+    tweak_turbo_cap = "Eficiente, nesta CPU: até {mhz} MHz";
+    tweak_turbo_held = "O plano de energia segura a CPU em {percent}%, o que já mantém o turbo desligado.";
+    tweak_turbo_other = "Há outro limite em uso: {mhz} MHz";
+    tweak_no_turbo = "Esta CPU não tem turbo, ou ele está desligado na BIOS.";
+    tweak_no_clock = "O clock base desta CPU é desconhecido, então não há um limite seguro para escolher.";
+    tweak_throttling = "Programas de fundo sem freio (Power Throttling)";
+    tweak_throttling_about = "O Windows para de baixar o clock do que não está na frente, como gravação, servidores e IA local.";
+    tweak_throttling_more = "Na bateria, o notebook dura menos. O Windows já não segura o que toca áudio.";
+    tweak_usb = "Suspensão seletiva de USB desativada";
+    tweak_usb_about = "Na tomada, os aparelhos USB parados continuam ligados. Resolve quedas de mouse, interface de áudio, controle e placas como o Arduino.";
+    tweak_usb_more = "Só vale no plano em uso, e o PC gasta um pouco mais.";
+    tweak_pcie = "Economia do PCI Express desativada (ASPM)";
+    tweak_pcie_about = "Na tomada, a conexão da placa de vídeo e dos SSDs NVMe não adormece.";
+    tweak_pcie_more = "Resolve travadas e quedas de placas e SSDs que acordam mal. Sem esse problema, não dá quadros e o PC gasta alguns watts a mais em repouso.";
+    tweak_already = "O Windows já funciona assim no plano em uso.";
+    tweak_no_setting = "Este Windows não oferece este ajuste.";
+    tweak_no_default = "O Windows não informou o que vem de fábrica aqui.";
+    tweak_no_choice = "Esta opção não tem essa escolha.";
+
+    tweak_fast_startup = "Inicialização Rápida desativada";
+    tweak_fast_startup_about = "Ligar o PC começa o Windows do zero. Resolve driver travado, tempo ligado que nunca zera e dual boot.";
+    tweak_fast_startup_more = "Vale a partir do próximo desligamento. Ligar pode levar alguns segundos a mais. Reiniciar já começa do zero, com ou sem isto.";
+    tweak_fast_startup_gone = "Já desativada: ela depende da hibernação, que está desligada.";
+    tweak_hibernation = "Hibernação desativada";
+    tweak_hibernation_about = "Apaga o hiberfil.sys e devolve o espaço dele. A Inicialização Rápida vai junto.";
+    tweak_hibernation_more = "Em um notebook, é a hibernação que salva o trabalho aberto quando a bateria acaba na suspensão. Desfazer cria o arquivo de novo.";
+    tweak_hibernation_frees = "Libera {size}";
+    tweak_no_hibernation = "O firmware deste PC não hiberna.";
+    tweak_ntfs = "Menos gravações do NTFS";
+    tweak_ntfs_about = "O Windows para de anotar quando cada arquivo foi lido e de criar os nomes curtos de programas antigos (8.3).";
+    tweak_ntfs_more = "A diferença aparece em pastas com milhares de arquivos. Alguns programas de backup usam a data da última leitura, e instaladores muito antigos precisam dos nomes curtos. Os arquivos que já existem ficam com os deles.";
+    tweak_compression = "Compressão de memória desativada";
+    tweak_compression_about = "Economiza um pouco de CPU em um PC com RAM sobrando. Sem ela, o que não cabe vai para o disco.";
+    tweak_compression_more = "Comprimir o que ninguém está usando é muito mais rápido do que mandar para o arquivo de paginação. Só vale testar a partir de 32 GB de RAM: com menos, o PC tende a ficar mais lento.";
+    tweak_compression_saves = "A compressão está economizando {size} agora.";
+    tweak_compression_admin = "Ela ocupa {size} agora. Quanto economiza só aparece no modo Administrador.";
+    tweak_compression_little = "Este PC tem {size} de RAM, e a compressão ajuda. Só dá para desligar a partir de 32 GB.";
+
+    tweak_nagle = "TCP sem espera (Nagle)";
+    tweak_nagle_about = "O Windows envia e confirma cada pacote pequeno na hora. Reduz o atraso de jogos e programas que usam TCP.";
+    tweak_nagle_more = "A maioria dos jogos online usa UDP, e neles nada muda. O TcpAckFrequency é documentado pela Microsoft; o TCPNoDelay por adaptador, não.";
+    tweak_adapters = "Vale para {names}";
+    tweak_no_network = "Nenhuma rede está conectada.";
+    tweak_net_limit = "Rede sem o freio de multimídia";
+    tweak_net_limit_about = "O Windows para de limitar os pacotes de rede enquanto toca áudio ou vídeo.";
+    tweak_net_limit_more = "O limite é de 10 pacotes por milissegundo, e só aparece em downloads rápidos com algo tocando. Ele existe para proteger o áudio: se o som estalar, volte ao padrão.";
+    tweak_delivery = "Atualizações sem compartilhamento P2P";
+    tweak_delivery_about = "O Windows Update para de enviar partes de atualizações para outros PCs, na sua rede e na internet.";
+    tweak_delivery_more = "As atualizações continuam chegando, direto da Microsoft. As Configurações vão dizer que uma organização gerencia esta opção: é esta política.";
+    tweak_delivery_unknown = "O Windows não conta a outros programas o que foi escolhido nas Configurações.";
+
+    tweak_mouse = "Aceleração do mouse desativada";
+    tweak_mouse_about = "O cursor passa a seguir a distância real do movimento, sem variar com a velocidade.";
+    tweak_mouse_more = "Bom para mirar: o mesmo movimento percorre sempre a mesma distância. Jogos que leem o mouse direto (raw input) já ignoram a aceleração.";
+    tweak_hotkeys = "Atalhos de acessibilidade desativados";
+    tweak_hotkeys_about = "Apertar Shift cinco vezes, ou segurar por 8 segundos, não tira mais você do jogo.";
+    tweak_hotkeys_more = "Só os atalhos das Teclas de Aderência, Filtragem e Alternância. Os recursos continuam nas Configurações, em Acessibilidade.";
+    tweak_ducking = "Volume não cai durante chamadas";
+    tweak_ducking_about = "O Windows para de baixar os outros sons em 80% quando uma chamada começa.";
+    tweak_ducking_more = "O mesmo que \"Não fazer nada\" na guia Comunicações do Som. O Discord e outros programas têm uma opção própria para isso.";
+
+    tweak_store_apps = "Apps da Loja sem segundo plano";
+    tweak_store_apps_about = "Apps da Microsoft Store param de usar RAM e CPU enquanto estão fechados.";
+    tweak_store_apps_more = "Alguns perdem os avisos na hora, como e-mail, alarmes e mensagens. Programas comuns não seguem isto: eles ficam em Inicialização.";
+    tweak_tips = "Dicas e anúncios desativados";
+    tweak_tips_about = "Sem sugestões no Iniciar, na tela de bloqueio, nas Configurações e nas notificações, e sem app instalado sozinho.";
+    tweak_tips_more = "Também desliga o ID de anúncios e as ofertas baseadas nos dados de diagnóstico. Seus apps e arquivos ficam como estão.";
+    tweak_telemetry = "Dados de diagnóstico no mínimo";
+    tweak_telemetry_about = "O Windows só envia à Microsoft os dados que ela exige.";
+    tweak_telemetry_more = "No Home e no Pro, os dados obrigatórios não podem ser desligados: só as edições para empresas e escolas permitem. O Windows Update continua funcionando. O programa Insider precisa dos dados opcionais.";
+    tweak_telemetry_chosen = "Já escolhido nas Configurações.";
+    tweak_web_search = "Iniciar sem resultados da web";
+    tweak_web_search_about = "A busca do Iniciar para de consultar o Bing e mostra só o que está no PC.";
+    tweak_web_search_more = "As pesquisas recentes do Explorador de Arquivos também deixam de aparecer.";
+    tweak_some = "{done} de {total} valores {done|já está|já estão} assim.";
+    tweak_other = "Há outro valor em uso: {value}";
     tweak_game_mode_name = "Modo de Jogo";
     tweak_dvr_name = "Gravação em segundo plano";
     tweak_hags_name = "HAGS";

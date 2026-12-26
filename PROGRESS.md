@@ -152,6 +152,97 @@ one with a test that repeats the mistake. What was right is listed at the end, w
   and a desktop, because the build container has no sensors. What depends on a real card, the level of Direct3D 12 and the page of the
   AMD drivers, still has to be seen on the test laptop.
 
+### Optimization: 28 settings, 7 tools and 4 profiles
+
+The tab had six tweaks. It now has the 35 items of the request, in six groups that stay closed until someone opens them, with a search, a
+filter (safe or advanced) and four quick profiles. Every state is read from Windows each time, never from the settings of alkaline. Every
+change goes through `core::rollback`, shows up in Restore with the value before and after, and is undone one by one or all at once.
+
+A profile opens the exact list of what it would write, line by line, before anything happens. The list is made of the same objects that are
+applied afterwards, and a test applies every choice from every state and compares: what was shown is what was written.
+
+| Setting | Level | What it changes | Counts | Source |
+|---|---|---|---|---|
+| Game Mode | Safe | `AutoGameModeEnabled`, `AllowAutoGameMode` | Now | |
+| Game Bar capture off | Safe | `GameDVR_Enabled`, `AppCaptureEnabled` | Now | |
+| GPU scheduling (HAGS) | Safe | `HwSchMode`, only where the driver offers it | Restart | |
+| Windowed games (flip model) | Safe | `SwapEffectUpgradeEnable` | Now | [Microsoft](https://support.microsoft.com/en-us/topic/3f006843-2c7e-4ed0-9a5e-f9389e535952) |
+| Multi-plane overlay (MPO) | Advanced | "Steady" = `OverlayMinFPS 0`; "Off" = `OverlayTestMode 5` | Restart | [Microsoft](https://learn.microsoft.com/en-us/windows/win32/dwm/registry-values), only the first |
+| Priority for games (MMCSS) | Safe | `SystemResponsiveness 10` and the `Games` task | Restart | [Microsoft](https://learn.microsoft.com/en-us/windows/win32/procthread/multimedia-class-scheduler-service) |
+| CPU time of the active window | Advanced | `Win32PrioritySeparation` 0x26 or 0x18 | Restart | [Microsoft](https://learn.microsoft.com/en-us/archive/blogs/embedded/master-your-quantum) |
+| Fullscreen optimizations off | Advanced | `GameDVR_FSEBehaviorMode 2`, `GameDVR_DXGIHonorFSEWindowsCompatible 1` | Now | [DirectX team](https://devblogs.microsoft.com/directx/demystifying-full-screen-optimizations), only the switch of each game |
+| Power plan | Safe | Balanced, High performance or the hidden Ultimate Performance | Now | |
+| All cores awake | Safe | `CPMINCORES` 100%, plugged in | Now | [Microsoft](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/options-for-core-parking-cpmincores) |
+| CPU turbo | Advanced | "Efficient" = clock limit (`PROCFREQMAX`); "Off" = `PERFBOOSTMODE 0` | Now | [Microsoft](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/options-for-perf-state-engine-maxfrequency) |
+| No brake on background programs | Safe | `PowerThrottlingOff 1` | Restart | [Winaero](https://winaero.com/disable-power-throttling) |
+| USB selective suspend off | Safe | The setting of the plan, plugged in | Now | |
+| PCI Express power saving off | Safe | `ASPM` off, plugged in | Now | [Microsoft](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/pci-express-settings-link-state-power-management) |
+| Fast Startup off | Safe | `HiberbootEnabled 0` | Next shutdown | |
+| Hibernation off | Advanced | `powercfg /hibernate off`, with the size of the file shown before | Now | [Eleven Forum](https://www.elevenforum.com/t/specify-hibernation-file-type-as-full-or-reduced-in-windows-11.1955) |
+| Fewer NTFS writes | Advanced | `NtfsDisableLastAccessUpdate`, `NtfsDisable8dot3NameCreation` | Restart | [Microsoft](https://learn.microsoft.com/windows-server/administration/windows-commands/fsutil-behavior) |
+| Memory compression off | Advanced | What `Disable-MMAgent -MemoryCompression` does | Restart | [Eleven Forum](https://www.elevenforum.com/t/enable-or-disable-memory-compression-in-windows-10-and-windows-11.3555/latest) |
+| TCP without waiting (Nagle) | Advanced | `TcpAckFrequency 1`, `TCPNoDelay 1` on the connection in use | Restart | [Microsoft](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/registry-entry-control-tcp-acknowledgment-behavior), only the first |
+| Network without the multimedia brake | Advanced | `NetworkThrottlingIndex 0xFFFFFFFF` | Restart | [Mark Russinovich](https://learn.microsoft.com/en-us/archive/blogs/markrussinovich/vista-multimedia-playback-and-network-throughput) |
+| Updates without P2P sharing | Safe | `DODownloadMode 0` (policy) | Now | [Microsoft](https://learn.microsoft.com/en-us/windows/deployment/do/waas-delivery-optimization-reference) |
+| Mouse acceleration off | Safe | Pointer settings of the account | Now | |
+| Accessibility shortcuts off | Safe | Only the shortcuts of Sticky, Filter and Toggle Keys | Now | |
+| No volume drop during calls | Safe | `UserDuckingPreference 3` | Sign-in | [Microsoft Q&A](https://learn.microsoft.com/en-us/answers/questions/286017/audio-ducking-stream-attenuation-setting-doesnt-ta) |
+| Store apps without background activity | Advanced | `GlobalUserDisabled 1`, `BackgroundAppGlobalToggle 0` | Sign-in | [Eleven Forum](https://www.elevenforum.com/t/enable-or-disable-background-apps-in-windows-11.923/latest) |
+| Tips and ads off | Safe | 16 switches of suggestions (`ContentDeliveryManager` and others) | Sign-in | [Eleven Forum](https://elevenforum.com/t/disable-ads-in-windows-11.8004/) |
+| Minimum diagnostic data | Safe | `AllowTelemetry`, at the lowest level that the edition accepts | Now | [Microsoft](https://learn.microsoft.com/windows/client-management/mdm/policy-csp-system) |
+| No web results in Start | Safe | `BingSearchEnabled 0`, `DisableSearchBoxSuggestions 1` | Sign-in | [Eleven Forum](https://www.elevenforum.com/t/enable-or-disable-bing-web-suggested-search-results-in-windows-search-on-windows-11.5309/latest) |
+
+The tools: standby memory with how much there is before and after, TRIM of the SSDs with the last date that Windows recorded, DNS servers
+(Cloudflare, Google, Quad9, or back to automatic) with a measurement of the answer times, power saving of the network cards with only what
+each driver really has, the timer of Windows, memory integrity, and 16 optional services with what stops working in each one.
+
+**Where the facts differ from what is usually said.** The texts of the app say this too:
+- *Efficient turbo.* The boost modes other than "Disabled" change nothing measurable on current processors
+  ([measurements](https://techonramen.com/g-helper-cpu-boost/)). What works is a clock limit, so "Efficient" stops halfway between the base
+  clock and the highest turbo. How many degrees it lowers depends on the PC, and no number is promised.
+- *`Win32PrioritySeparation` 0x26* is what the default value of Windows already does. It only makes a difference where another program had
+  changed it.
+- *MMCSS.* Microsoft says that `GPU Priority` and `SFIO Priority` aren't used. What counts is the category and the 10% reserve, and only for
+  games that register with that scheduler.
+- *MPO.* The famous `OverlayTestMode` isn't documented and is said to be ignored by newer versions
+  ([report](https://github.com/RedDot-3ND7355/MPO-GPU-FIX/issues/26)). The app offers first the value that Microsoft documents.
+- *Nagle.* Most online games use UDP, where nothing changes.
+- *Standby memory and compression.* Windows hands standby memory over by itself, so emptying it rarely helps. Without compression, a PC with
+  16 GB writes far more to the page file ([test](https://www.tweaktown.com/guides/11644/i-turned-off-memory-compression-on-my-pc-and-the-numbers-told-a-different-story/index.html)),
+  so the setting is only offered from 32 GB up.
+- *Timer.* Since Windows 10 2004 each program only sets its own
+  ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/timeapi/nf-timeapi-timebeginperiod)): the panel informs, and there is no button.
+- *`*PMARPOffload`* only counts while the PC sleeps, and is marked like that.
+- *SysMain.* Microsoft [recommends keeping it](https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/optimize/services). It's in the
+  list with that said. Security, update and startup services never are, and the Print Spooler can't be disabled with a real printer.
+- *Memory integrity* is only shown, with a link to Windows Security: alkaline doesn't lower the security of the PC.
+
+**Undoing is exact**
+- An optimization that writes several values is one item: either everything goes in or nothing does, and one click takes everything out.
+- Undoing also takes away the Registry keys that alkaline had to make, when nothing else was put in them, and gives back byte for byte a
+  value that was written in an unusual way. Choosing again what was there before is the same as undoing.
+- What another program changed meanwhile shows in Restore, on the line of that value.
+
+**Bugs found on the way**, each one with a test:
+- One fix of the audit counted as three changes, and one optimization with two values counted twice in the assistant and in the Eco Mode.
+- Undoing left empty Registry keys behind. Found by comparing the whole Registry before and after, with the real program.
+- When Windows doesn't say which power plan is active, the app assumed Balanced, and would have written there.
+- Memory compression showed how it was when Windows started instead of how it is configured.
+- `shutdown.exe` ran without its full path, and a power plan of the person could show up as a GUID.
+- A missing `Win32PrioritySeparation` appeared as "another value", when it's how Windows works by default.
+- The start of a service was always written again as "delayed" or "not delayed", which made a value that the service didn't have.
+- With a long list, the option of the restore point was below the part of the dialog that scrolls, out of sight.
+- Memory integrity fell back to what the Registry says was chosen, which isn't what is running.
+
+**Validated**
+- The tests use a Windows in memory (`core::pretend`): Registry, power plans, services, hibernation, network cards. A change that isn't in it
+  is refused, so a test can't reach the Windows of who runs it.
+- With the real executable under Wine, on a prefix prepared as an ordinary PC: each setting that Wine has was applied and undone, and the
+  whole Registry was exported before and after. The values written are the ones of the preview, and nothing was left behind. The same with
+  the four profiles over each other, services and a network card, undone by "Restore all".
+- Not seen on a real Windows yet: power plan settings, hibernation, memory compression, TRIM, standby memory, DNS and the accessibility
+  shortcuts, which Wine doesn't have. `scripts/hw/admin.mjs --allow-changes` turns each one on and off and compares, when the owner allows it.
+
 ### Third internal build
 
 What the owner asked for after using the first internal build. The second one had the same, and the laptop of the tests found two things in

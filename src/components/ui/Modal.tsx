@@ -7,12 +7,15 @@ export function Modal({
   title,
   onClose,
   children,
+  below,
   footer,
   width = 440,
 }: {
   title: ReactNode
   onClose: () => void
   children: ReactNode
+  /** Under what scrolls, always in sight. */
+  below?: ReactNode
   footer?: ReactNode
   width?: number
 }) {
@@ -39,6 +42,7 @@ export function Modal({
       <div className="flex max-h-[86vh] flex-col p-5">
         <h2 className="text-[16px] font-semibold">{title}</h2>
         <div className="-mx-1 mt-2 min-h-0 overflow-auto px-1 text-[13.5px] text-mute">{children}</div>
+        {below && <div className="mt-4 text-[13.5px] text-mute">{below}</div>}
         {footer && <div className="mt-5 flex justify-end gap-2">{footer}</div>}
       </div>
     </dialog>

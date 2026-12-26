@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Sender};
 use std::time::Duration;
-use windows::core::{BSTR, PCWSTR};
+use windows::core::{Interface, BSTR, PCWSTR};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoInitializeSecurity, CoSetProxyBlanket, CoUninitialize, CLSCTX_INPROC_SERVER,
     COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_IMPERSONATE,
@@ -58,6 +58,7 @@ impl RowExt for Row {
 pub enum Arg {
     U32(u32),
     Str(String),
+    Bool(bool),
 }
 
 type Job = Box<dyn FnOnce(&mut Session) + Send>;
@@ -238,6 +239,7 @@ impl Session {
                         let var = match v {
                             Arg::U32(n) => VARIANT::from(*n as i32),
                             Arg::Str(s) => VARIANT::from(BSTR::from(s.as_str())),
+                            Arg::Bool(b) => VARIANT::from(*b),
                         };
                         inst.Put(PCWSTR(name.as_ptr()), 0, &var, 0)?;
                     }
@@ -304,6 +306,11 @@ unsafe fn variant_to_json(v: &VARIANT) -> Value {
         VT_UI8 => u.ullVal.into(),
         VT_R4 => (u.fltVal as f64).into(),
         VT_R8 => u.dblVal.into(),
+        // An object inside another one.
+        VT_UNKNOWN => {
+            let inside = u.punkVal.as_ref().and_then(|p| p.cast::<IWbemClassObject>().ok());
+            inside.and_then(|o| object_to_row(&o).ok()).map_or(Value::Null, Value::Object)
+        }
         _ => Value::Null,
     }
 }

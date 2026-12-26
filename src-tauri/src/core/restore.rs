@@ -124,7 +124,7 @@ mod tests {
         let frequency = || reg::read_u32(Hive::Hklm, KEY, FREQUENCY);
         let before = frequency();
         assert!(create(&ctx, "test").is_err());
-        assert_eq!(ctx.rollback.active_count(), 0);
+        assert_eq!(ctx.rollback.active_count(None), 0);
         assert_eq!(frequency(), before);
     }
 }

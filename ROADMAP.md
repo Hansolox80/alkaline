@@ -77,6 +77,12 @@ Everything below is in `1.1.0-beta.1`, a beta (Reagent channel).
 - [x] Setup Wizard in six steps, with the components
 - [x] Dashboard on the phone with the look of the app: RAM, storage, power, the game in focus and the local AI server
 
+### Optimization
+- [x] 28 reversible settings in six groups: graphics, processor, memory and storage, network, input and audio, privacy
+- [x] Standby memory, TRIM, DNS servers, power saving of the network cards, Windows timer, memory integrity and optional services
+- [x] Four quick profiles that show every value before changing anything
+- [x] Restore with the value before and after of each change
+
 ### Local AI pillar
 **Readiness & Calculators**
 - [x] (1) AI readiness score, axis by axis

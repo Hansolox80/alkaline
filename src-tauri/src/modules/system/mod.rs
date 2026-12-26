@@ -214,8 +214,8 @@ fn device_guard(wmi: &Wmi) -> (Option<bool>, Option<bool>) {
             return (vbs, hvci);
         }
     }
-    let k = r"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity";
-    (None, reg::read_u32(Hive::Hklm, k, "Enabled").map(|v| v == 1))
+    // The Registry only says what was chosen, which isn't always what is running.
+    (None, None)
 }
 
 fn nics() -> Vec<Nic> {

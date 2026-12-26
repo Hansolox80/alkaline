@@ -180,11 +180,27 @@ routes! {
     "bios.restart" => bios::restart,
 
     "optimizer.status" => optimizer::status,
+    "optimizer.preview" => optimizer::preview,
     "optimizer.set" => optimizer::set,
     "optimizer.undo" => optimizer::undo,
-    "optimizer.apps" => optimizer::list,
-    "optimizer.close" => optimizer::close,
-    "optimizer.reopen" => optimizer::reopen,
+    "optimizer.undoAll" => optimizer::undo_all,
+    "optimizer.memory" => optimizer::memory::status,
+    "optimizer.emptyStandby" => optimizer::memory::empty,
+    "optimizer.drives" => optimizer::drives::status,
+    "optimizer.trim" => optimizer::drives::trim,
+    "optimizer.trimJob" => optimizer::drives::job,
+    "optimizer.dns" => optimizer::network::dns_status,
+    "optimizer.setDns" => optimizer::network::set_dns,
+    "optimizer.testDns" => optimizer::network::test_dns,
+    "optimizer.flushDns" => optimizer::network::flush_dns,
+    "optimizer.cards" => optimizer::network::cards,
+    "optimizer.setCard" => optimizer::network::set_card,
+    "optimizer.timer" => optimizer::timer,
+    "optimizer.services" => optimizer::services::status,
+    "optimizer.setService" => optimizer::services::set,
+    "optimizer.apps" => optimizer::programs::list,
+    "optimizer.close" => optimizer::programs::close,
+    "optimizer.reopen" => optimizer::programs::reopen,
     "startup.list" => startup::list,
     "startup.set" => startup::set,
     "usbcom.list" => usbcom::list,
@@ -334,7 +350,7 @@ mod tests {
     /// Every read command has to answer without a panic on a PC without any sensor (Wine).
     #[test]
     fn reads_answer_without_hardware() {
-        const READS: [&str; 22] = [
+        const READS: [&str; 28] = [
             "ai.settings",
             "ai.hardware",
             "ai.matrix",
@@ -357,6 +373,12 @@ mod tests {
             "ai.share",
             "ai.savings",
             "ai.media",
+            "optimizer.memory",
+            "optimizer.drives",
+            "optimizer.trimJob",
+            "optimizer.dns",
+            "optimizer.timer",
+            "optimizer.services",
         ];
         let ctx = Ctx::new(Paths::at(temp_dir("routes")));
         for cmd in COMMANDS.iter().filter(|c| {

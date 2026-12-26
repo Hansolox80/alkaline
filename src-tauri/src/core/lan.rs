@@ -141,6 +141,7 @@ mod tests {
             gateway: router.then(|| "192.168.0.1".parse().unwrap()),
             mac: None,
             link_bps: 0,
+            guid: String::new(),
         }
     }
 

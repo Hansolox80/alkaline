@@ -35,15 +35,29 @@ export default async function run({ api, go, shot, usage, sleep, log, save, fail
   log('plans', profiles?.plans.map((p) => p.name))
 
   // Optimizer
-  const rows = (await read('optimizer.status')) ?? []
-  for (const r of rows) log('tweak', r.id, '| on', r.on, r.reason ?? '', r.pending ? '| waiting for a restart' : '')
-  const pick = ['windowed_optimizations', 'disable_game_dvr', 'game_mode'].map((id) => rows.find((r) => r.id === id)).find((r) => r?.on === false && !r.needsAdmin)
+  const optimizer = await read('optimizer.status')
+  const rows = optimizer?.tweaks ?? []
+  for (const r of rows) log('tweak', r.id, '|', r.value, r.fixed ? '| cannot change' : '', r.note ?? '', r.pending ? '| waiting for a restart' : '')
+  for (const p of optimizer?.profiles ?? []) {
+    log('profile', p.id, '| left to change', p.left)
+    for (const i of (await read('optimizer.preview', { items: p.items })) ?? []) {
+      if (i.lines.length || i.reason) log('  ', i.id, i.value, i.reason ?? i.lines.map((l) => `${l.what}: ${l.before} -> ${l.after}`).join(', '))
+    }
+  }
+  log('standby memory', await read('optimizer.memory'))
+  log('TRIM', await read('optimizer.drives'))
+  const dns = await read('optimizer.dns')
+  log('DNS', dns?.connection, '|', dns?.choice, dns?.servers, dns?.reason ?? '')
+  for (const c of (await read('optimizer.cards')) ?? []) log('network card', c.name, `(${c.model})`, c.savings.map((s) => `${s.id} ${s.on ? 'on' : 'off'}`))
+  log('timer', await read('optimizer.timer'))
+  for (const s of (await read('optimizer.services'))?.services ?? []) log('service', s.name, '|', s.start, s.running ? '| running' : '', s.keep ?? '')
+  const pick = ['windowed_optimizations', 'disable_game_dvr', 'fullscreen_optimizations'].map((id) => rows.find((r) => r.id === id)).find((r) => r?.value === 'off' && !r.fixed && !r.needsAdmin)
   if (pick && changes(pick.id)) {
     const keys = ['HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences', 'HKCU\\System\\GameConfigStore', 'HKCU\\Software\\Microsoft\\GameBar', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR']
     const state = () => keys.map((k) => reg('query', k)).join('\n')
     const before = state()
-    log('turn on', pick.id, await api('optimizer.set', { tweaks: [pick.id], on: true }))
-    if ((await read('optimizer.status'))?.find((r) => r.id === pick.id)?.on !== true) fail(`${pick.id} did not turn on`)
+    log('turn on', pick.id, await api('optimizer.set', { items: [{ id: pick.id, value: 'on' }] }))
+    if ((await read('optimizer.status'))?.tweaks.find((r) => r.id === pick.id)?.value !== 'on') fail(`${pick.id} did not turn on`)
     log('undo', await api('optimizer.undo', { tweak: pick.id }))
     if (state() !== before) fail(`the Registry did not go back to the original:\n${before}\n---\n${state()}`)
     else log('Registry identical to the original after undoing')

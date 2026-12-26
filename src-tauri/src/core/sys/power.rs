@@ -1,7 +1,9 @@
 use crate::core::cpuinfo;
 use crate::core::error::{ApiError, Res};
+#[cfg(test)]
+use crate::core::pretend;
 use crate::core::win::{from_wide, system_dll};
-use crate::i18n::msg;
+use crate::i18n::{msg, Key, Text};
 use serde::Serialize;
 use windows::core::GUID;
 use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
@@ -17,6 +19,24 @@ pub const PROC_MAX_STATE: &str = "bc5038f7-23e0-4960-96da-33abaf5935ec";
 /// Maximum processor state. On hybrid CPUs each class of core has its own; the missing ones give an error when read.
 pub const PROC_MAX_STATES: [&str; 3] =
     [PROC_MAX_STATE, "bc5038f7-23e0-4960-96da-33abaf5935ed", "bc5038f7-23e0-4960-96da-33abaf5935ee"];
+
+/// Processor boost: 0 turns the turbo off, 2 is what Windows uses.
+pub const PROC_BOOST: &str = "be337238-0d82-4146-a960-4f3749d470c7";
+/// Highest clock, in MHz; 0 is no limit. On hybrid CPUs the second one is for the performance cores.
+pub const PROC_MAX_CLOCKS: [&str; 2] = ["75b0ae3f-bce0-45a7-8c89-c9611c25e100", "75b0ae3f-bce0-45a7-8c89-c9611c25e101"];
+/// How many cores stay awake at least, in %. On hybrid CPUs the second one is for the performance cores.
+pub const PROC_MIN_CORES: [&str; 2] = ["0cc5b647-c1df-4637-891a-dec35c318583", "0cc5b647-c1df-4637-891a-dec35c318584"];
+
+pub const SUB_USB: &str = "2a737441-1930-4402-8d77-b2bebba308a3";
+/// Selective suspend: 0 off, 1 on.
+pub const USB_SUSPEND: &str = "48e6b7a6-50f5-4782-a5d4-53bb8f07e226";
+pub const SUB_PCIE: &str = "501a4d13-42af-4429-9fd1-a8218c268e20";
+/// Link State Power Management: 0 off, 1 moderate, 2 maximum savings.
+pub const PCIE_ASPM: &str = "ee12f906-d277-404b-b6da-e5fa1a576df5";
+
+const NO_SUBGROUP: &str = "fea3413e-7e05-4911-9a71-700331f1c294";
+/// Kind of a plan: 0 power saver, 1 high performance, 2 balanced.
+const PERSONALITY: &str = "245d8541-3943-4422-b025-13a784f679b7";
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Scheme {
@@ -40,6 +60,11 @@ pub fn fmt_guid(g: &GUID) -> String {
 }
 
 pub fn active() -> Res<String> {
+    #[cfg(test)]
+    if let Some(guid) = pretend::get::<String>("power:active") {
+        // Empty = a Windows that doesn't say.
+        return parse_guid(&guid).map(|_| guid);
+    }
     unsafe {
         let mut p: *mut GUID = std::ptr::null_mut();
         PowerGetActiveScheme(None, &mut p).ok()?;
@@ -49,13 +74,30 @@ pub fn active() -> Res<String> {
     }
 }
 
+/// Switches to a plan. The copy that alkaline makes of a hidden template only starts to exist here.
 pub fn set_active(guid: &str) -> Res<()> {
     let g = parse_guid(guid)?;
+    let template = COPIED.into_iter().find(|t| copy_of(t).is_ok_and(|c| c == guid));
+    #[cfg(test)]
+    {
+        let plans = pretend::get::<Vec<String>>("power:plans").unwrap_or_default();
+        if template.is_some() && !plans.iter().any(|p| p == guid) {
+            pretend::put("power:plans", &[plans, vec![guid.to_string()]].concat());
+        }
+        if pretend::put("power:active", &guid) {
+            return Ok(());
+        }
+    }
+    if let Some(t) = template.filter(|_| !list().iter().any(|s| s.guid == guid)) {
+        let (src, mut own) = (parse_guid(t)?, g);
+        let mut dest: *mut GUID = &mut own;
+        unsafe { PowerDuplicateScheme(None, &src, &mut dest).ok()? };
+    }
     unsafe { PowerSetActiveScheme(None, Some(&g)).ok()? };
     Ok(())
 }
 
-fn friendly_name(g: &GUID) -> String {
+fn friendly_name(g: &GUID) -> Option<String> {
     unsafe {
         let mut size = 0u32;
         let _ = PowerReadFriendlyName(None, Some(g), None, None, None, &mut size);
@@ -63,14 +105,18 @@ fn friendly_name(g: &GUID) -> String {
         if size == 0
             || PowerReadFriendlyName(None, Some(g), None, None, Some(buf.as_mut_ptr() as *mut _), &mut size).is_err()
         {
-            return fmt_guid(g);
+            return None;
         }
-        from_wide(&buf)
+        Some(from_wide(&buf)).filter(|name| !name.is_empty())
     }
 }
 
 pub fn list() -> Vec<Scheme> {
     let cur = active().unwrap_or_default();
+    #[cfg(test)]
+    if let Some(plans) = pretend::get::<Vec<String>>("power:plans") {
+        return plans.into_iter().map(|guid| Scheme { name: guid.clone(), active: guid == cur, guid }).collect();
+    }
     let mut out = vec![];
     for i in 0..64 {
         let mut g = GUID::zeroed();
@@ -81,7 +127,7 @@ pub fn list() -> Vec<Scheme> {
             break;
         }
         let guid = fmt_guid(&g);
-        out.push(Scheme { name: friendly_name(&g), active: guid == cur, guid });
+        out.push(Scheme { name: friendly_name(&g).unwrap_or_else(|| guid.clone()), active: guid == cur, guid });
     }
     out
 }
@@ -94,22 +140,36 @@ pub fn copy_of(template: &str) -> Res<String> {
     Ok(fmt_guid(&g))
 }
 
-/// Makes sure that the plan exists; on some PCs High Performance comes hidden and has to be duplicated from the
-/// template.
-pub fn ensure_scheme(template: &str) -> Res<String> {
-    let copy = copy_of(template)?;
-    if let Some(s) = list().into_iter().find(|s| s.guid == template || s.guid == copy) {
-        return Ok(s.guid);
-    }
-    let (src, mut own) = (parse_guid(template)?, parse_guid(&copy)?);
-    let mut dest: *mut GUID = &mut own;
-    unsafe { PowerDuplicateScheme(None, &src, &mut dest).ok()? };
-    Ok(copy)
+/// Templates of Windows that some PCs hide, and that alkaline copies when they are chosen.
+const COPIED: [&str; 2] = [HIGH_PERFORMANCE, ULTIMATE];
+
+/// The plan that stands for a template: the template itself or, on the PCs that hide it, the copy that `set_active` makes.
+pub fn plan_of(template: &str) -> Res<String> {
+    Ok(if list().iter().any(|s| s.guid == template) { template.to_string() } else { copy_of(template)? })
 }
 
-/// Deletes a copy created by `ensure_scheme`. Any other plan stays as it is.
+/// The name of a plan as Windows shows it, also of a copy that doesn't exist yet. Where Windows doesn't even have the
+/// template, the name is the one that alkaline gives to the choice.
+pub fn name_of(guid: &str) -> Text {
+    let template = COPIED.into_iter().find(|t| copy_of(t).is_ok_and(|c| c == guid)).unwrap_or(guid);
+    let windows = [guid, template].iter().find_map(|g| friendly_name(&parse_guid(g).ok()?));
+    windows.map(Text::plain).unwrap_or_else(|| match template {
+        HIGH_PERFORMANCE => Key::plan_high.into(),
+        ULTIMATE => Key::choice_ultimate.into(),
+        BALANCED => Key::choice_balanced.into(),
+        _ => Text::plain(guid),
+    })
+}
+
+/// Deletes a copy created by `set_active`. Any other plan stays as it is.
 pub fn drop_copy(guid: &str) {
-    if [HIGH_PERFORMANCE, ULTIMATE].iter().any(|t| copy_of(t).is_ok_and(|c| c == guid)) {
+    if COPIED.iter().any(|t| copy_of(t).is_ok_and(|c| c == guid)) {
+        #[cfg(test)]
+        if let Some(plans) = pretend::get::<Vec<String>>("power:plans") {
+            pretend::put("power:plans", &plans.into_iter().filter(|p| p != guid).collect::<Vec<_>>());
+            pretend::forget(&format!("power:{guid}:"));
+            return;
+        }
         if let Ok(g) = parse_guid(guid) {
             unsafe {
                 let _ = PowerDeleteScheme(None, &g);
@@ -131,6 +191,10 @@ pub fn cpu_cap(scheme: &str) -> Option<(u32, u32)> {
 
 /// (plugged in, battery)
 pub fn read_setting(scheme: &str, sub: &str, setting: &str) -> Res<(u32, u32)> {
+    #[cfg(test)]
+    if let Some(v) = pretend::get(&format!("power:{scheme}:{setting}")) {
+        return Ok(v);
+    }
     let (s, g, k) = (parse_guid(scheme)?, parse_guid(sub)?, parse_guid(setting)?);
     let (mut ac, mut dc) = (0, 0);
     unsafe {
@@ -141,7 +205,32 @@ pub fn read_setting(scheme: &str, sub: &str, setting: &str) -> Res<(u32, u32)> {
     Ok((ac, dc))
 }
 
+/// What the setting has from the factory in a plan of this kind: (plugged in, battery). `None` when Windows doesn't tell.
+pub fn default_setting(scheme: &str, sub: &str, setting: &str) -> Option<(u32, u32)> {
+    #[cfg(test)]
+    if let Some(v) = pretend::get(&format!("power:default:{setting}")) {
+        return v;
+    }
+    // The factory values go by the kind of the plan, and the copies have the one of the plan that they came from.
+    let kind = match read_setting(scheme, NO_SUBGROUP, PERSONALITY) {
+        Ok((0, _)) => POWER_SAVER,
+        Ok((1, _)) => HIGH_PERFORMANCE,
+        _ => BALANCED,
+    };
+    let (p, g, k) = (parse_guid(kind).ok()?, parse_guid(sub).ok()?, parse_guid(setting).ok()?);
+    let (mut ac, mut dc) = (0, 0);
+    unsafe {
+        let r = PowerReadACDefaultIndex(None, &p, Some(&g), &k, &mut ac)
+            | PowerReadDCDefaultIndex(None, &p, Some(&g), &k, &mut dc);
+        (r == 0).then_some((ac, dc))
+    }
+}
+
 pub fn write_setting(scheme: &str, sub: &str, setting: &str, ac: u32, dc: u32) -> Res<()> {
+    #[cfg(test)]
+    if pretend::put(&format!("power:{scheme}:{setting}"), &(ac, dc)) {
+        return Ok(());
+    }
     let (s, g, k) = (parse_guid(scheme)?, parse_guid(sub)?, parse_guid(setting)?);
     unsafe {
         PowerWriteACValueIndex(None, &s, Some(&g), Some(&k), ac).ok()?;
@@ -211,6 +300,15 @@ pub fn status() -> PowerStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_known_plan_shows_up_as_an_identifier() {
+        let copies = COPIED.map(|t| copy_of(t).unwrap());
+        for plan in [BALANCED, HIGH_PERFORMANCE, ULTIMATE, &copies[0], &copies[1]] {
+            let name = name_of(plan).to_string();
+            assert!(!name.is_empty() && parse_guid(&name).is_err(), "{plan}: {name}");
+        }
+    }
 
     #[test]
     fn guid_there_and_back() {

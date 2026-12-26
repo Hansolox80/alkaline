@@ -45,6 +45,8 @@ pub mod netmon;
 pub mod outcome;
 pub mod paths;
 pub mod pdh;
+#[cfg(test)]
+pub mod pretend;
 pub mod procs;
 pub mod providers;
 pub mod recycle;

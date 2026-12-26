@@ -274,11 +274,22 @@ async function trip(name, state, on, off) {
 
 async function changes() {
   log('\n== Windows tweaks')
-  const hags = (await read('optimizer.status'))?.find((r) => r.id === 'hags')
-  log('HAGS:', hags)
-  const key = () => run('reg', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers', '/v', 'HwSchMode'])
-  if (hags && !hags.reason) await trip('HAGS', key, ['optimizer.set', { tweaks: ['hags'], on: !hags.on }], ['optimizer.undo', { tweak: 'hags' }])
-  const power = () => `${run('powercfg', ['/qh', 'SCHEME_CURRENT', 'SUB_PROCESSOR'])}\n${smi()}`
+  const power = () => `${run('powercfg', ['/getactivescheme'])}\n${run('powercfg', ['/qh', 'SCHEME_CURRENT'])}\n${smi()}`
+  for (const r of (await read('optimizer.status'))?.tweaks ?? []) {
+    const other = r.choices.find((c) => c.id !== r.value)
+    // Turning hibernation off deletes a file of several GB and writes it again.
+    if (r.fixed || r.changed || r.id === 'hibernation' || !other) continue
+    const items = [{ id: r.id, value: other.id }]
+    const [plan] = (await read('optimizer.preview', { items })) ?? []
+    if (!plan?.lines.length) continue
+    log(r.id, plan.lines.map((l) => `${l.what}: ${l.before} -> ${l.after}`))
+    // Asked to Windows itself, not to the app.
+    const keys = plan.lines.filter((l) => l.place).map((l) => ['query', l.place, '/v', l.what])
+    const state = () => (keys.length ? keys.map((k) => run('reg', k)).join('\n') : [power(), ...['Mouse', 'Accessibility'].map((k) => run('reg', ['query', `HKCU\\Control Panel\\${k}`, '/s']))].join('\n'))
+    // Memory compression only changes when Windows restarts, and only WMI knows what was chosen.
+    if (r.id === 'memory_compression') continue
+    await trip(r.id, state, ['optimizer.set', { items }], ['optimizer.undo', { tweak: r.id }])
+  }
   await trip('Eco Mode', power, ['eco.set', { on: true, level: 'light' }], ['eco.set', { on: false }])
 }
 

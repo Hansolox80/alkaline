@@ -211,12 +211,13 @@ fn undo(ctx: &Ctx) -> Res<()> {
 fn apply(ctx: &Ctx, level: Level) -> Res<Store> {
     let plan = power::active()?;
     let max = level.cpu();
-    let mut s = Store::default();
-    for setting in PROC_MAX_STATES {
-        let Ok((ac, dc)) = power::read_setting(&plan, SUB_PROCESSOR, setting) else { continue };
-        let c = Change::power_setting(&plan, SUB_PROCESSOR, setting, (ac.min(max), dc.min(max)))?;
-        s.entries.extend(ctx.rollback.apply(MODULE, msg::eco_cpu(max), c)?);
-    }
+    let limits = PROC_MAX_STATES.into_iter().filter_map(|setting| {
+        let (ac, dc) = power::read_setting(&plan, SUB_PROCESSOR, setting).ok()?;
+        Some(Change::power_setting(&plan, SUB_PROCESSOR, setting, (ac.min(max), dc.min(max))))
+    });
+    let limits = limits.collect::<Res<_>>()?;
+    let entries = ctx.rollback.apply_many(MODULE, msg::eco_cpu(max), limits, false)?;
+    let mut s = Store { entries, ..Default::default() };
     s.plan = plan;
     if ctx.elevated {
         limit_gpus(ctx, level, &mut s);
@@ -281,6 +282,26 @@ fn needs_gpu(ctx: &Ctx, s: &Store) -> bool {
 mod tests {
     use super::*;
     use crate::core::paths::{temp_dir, Paths};
+    use crate::core::pretend;
+    use crate::core::sys::power::BALANCED;
+    use crate::core::sys::tweaks::factory_windows;
+
+    #[test]
+    fn the_limit_of_every_kind_of_core_is_one_line_in_the_history() {
+        let _windows = factory_windows();
+        // On battery this plan is already below the limit, and it stays there.
+        for s in PROC_MAX_STATES {
+            pretend::put(&format!("power:{BALANCED}:{s}"), &(100u32, 60u32));
+        }
+        let ctx = Ctx::with_rights(Paths::at(temp_dir("eco-lines")), false);
+        turn(&ctx, Some(Level::Quiet)).unwrap();
+        assert_eq!(power::cpu_cap(BALANCED), Some((80, 60)));
+        assert!(is_on(&ctx) && ctx.rollback.active_count(Some(MODULE)) == 1);
+        turn(&ctx, Some(Level::Minimum)).unwrap();
+        assert_eq!((power::cpu_cap(BALANCED), ctx.rollback.active_count(Some(MODULE))), (Some((50, 50)), 1));
+        turn(&ctx, None).unwrap();
+        assert_eq!((power::cpu_cap(BALANCED), is_on(&ctx)), (Some((100, 60)), false));
+    }
 
     #[test]
     fn levels_get_stronger_in_order() {

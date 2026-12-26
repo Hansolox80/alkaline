@@ -47,7 +47,7 @@ pub fn info(ctx: &Arc<Ctx>, _: ()) -> Res<Info> {
         started_ms: ctx.started_ms,
         webview: tauri::webview_version().ok(),
         config: ctx.config(),
-        active_changes: ctx.rollback.active_count(),
+        active_changes: ctx.rollback.active_count(None),
         error_log: errlog::existing(&ctx.paths.root).map(|p| p.to_string_lossy().into_owned()),
         lost_history: ctx.rollback.lost().map(|p| p.to_string_lossy().into_owned()),
     })
@@ -253,6 +253,7 @@ fn is_safe_target(t: &str) -> bool {
         "ncpa.cpl",
         "SystemPropertiesProtection.exe",
         "shell:RecycleBinFolder",
+        "windowsdefender://coreisolation",
     ];
     let clean = !t.chars().any(|c| c.is_control() || matches!(c, '"' | '\'' | '<' | '>' | '|' | '^' | '`'));
     clean
@@ -307,7 +308,7 @@ pub struct RevertArgs {
 }
 
 pub fn revert(ctx: &Arc<Ctx>, a: RevertArgs) -> Res<()> {
-    ctx.rollback.revert(a.id)
+    ctx.rollback.revert_group(a.id)
 }
 
 #[derive(Serialize)]
@@ -397,12 +398,23 @@ mod tests {
 
     #[test]
     fn opens_only_safe_targets() {
-        for ok in ["https://www.nvidia.com/pt-br/drivers/", "ms-settings:display", "devmgmt.msc"] {
+        for ok in [
+            "https://www.nvidia.com/pt-br/drivers/",
+            "ms-settings:display",
+            "devmgmt.msc",
+            "windowsdefender://coreisolation",
+        ] {
             assert!(is_safe_target(ok), "{ok}");
         }
-        for bad in
-            ["cmd.exe", "file:///C:/x", "http://x.com", r"C:\Windows\notepad.exe", "https://x\" & calc", "javascript:1"]
-        {
+        for bad in [
+            "cmd.exe",
+            "file:///C:/x",
+            "http://x.com",
+            r"C:\Windows\notepad.exe",
+            "https://x\" & calc",
+            "javascript:1",
+            "windowsdefender://x",
+        ] {
             assert!(!is_safe_target(bad), "{bad}");
         }
     }

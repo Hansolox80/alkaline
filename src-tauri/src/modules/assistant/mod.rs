@@ -120,7 +120,7 @@ pub fn status(ctx: &Arc<Ctx>, a: Args) -> Res<Status> {
     }));
     steps.push(thermal(&stress::history(ctx, ())?));
     steps.sort_by_key(|s| s.group as u8);
-    Ok(Status { steps, notebook: power::status().has_battery, changes: ctx.rollback.active_of(MODULE).len() })
+    Ok(Status { steps, notebook: power::status().has_battery, changes: ctx.rollback.active_count(Some(MODULE)) })
 }
 
 /// Only the findings that are part of setting up a new PC.
@@ -352,6 +352,17 @@ mod tests {
         prep.rollback.revert_all(None);
         assert_eq!(t.is_on().unwrap(), before);
         assert!(apply(&ctx, ApplyArgs { targets: vec!["display:x".into()] }).is_err());
+    }
+
+    #[test]
+    fn a_tweak_counts_once_whatever_the_number_of_values() {
+        let _windows = tweaks::factory_windows();
+        let ctx = Ctx::with_rights(Paths::at(temp_dir("assistant3")), true);
+        let targets = ["tweak:disable_game_dvr", "tweak:disable_mouse_accel"].map(String::from).to_vec();
+        assert_eq!(apply(&ctx, ApplyArgs { targets }).unwrap().changed, 2);
+        assert_eq!(status(&ctx, Args::default()).unwrap().changes, 2);
+        assert_eq!(undo(&ctx, ()).unwrap(), 2);
+        assert_eq!(status(&ctx, Args::default()).unwrap().changes, 0);
     }
 
     #[test]

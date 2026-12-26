@@ -2,7 +2,7 @@
 
 use crate::core::error::{ApiError, Res};
 use crate::core::reg::{self, Hive};
-use crate::core::win::run_hidden;
+use crate::core::win::{run_hidden, system_exe};
 use crate::i18n::{msg, Key};
 use std::time::Duration;
 
@@ -28,7 +28,7 @@ pub fn restart_to_setup() -> Res<()> {
     if is_uefi() == Some(false) {
         return Err(ApiError::unsupported(msg::firmware_legacy()));
     }
-    run_hidden("shutdown.exe", &["/r", "/fw", "/t", "3"], Duration::from_secs(10))
+    run_hidden(&system_exe("shutdown.exe"), &["/r", "/fw", "/t", "3"], Duration::from_secs(10))
         .map(|_| ())
         .map_err(|e| e.context(Key::firmware_refused))
 }

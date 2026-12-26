@@ -26,6 +26,15 @@ impl Hive {
             Hive::Hkcr => HKEY_CLASSES_ROOT,
         }
     }
+
+    /// As people write it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Hive::Hkcu => "HKCU",
+            Hive::Hklm => "HKLM",
+            Hive::Hkcr => "HKCR",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -70,6 +79,14 @@ impl RegValue {
             ),
             (REG_BINARY, _) => Self::Binary(data.to_vec()),
             _ => Self::Other(kind, data.to_vec()),
+        }
+    }
+
+    /// What programs understand from a value that is kept byte for byte.
+    pub fn meaning(&self) -> Self {
+        match self {
+            Self::Other(kind, data) => Self::decode(*kind, data),
+            v => v.clone(),
         }
     }
 
@@ -121,8 +138,74 @@ pub fn exists(hive: Hive, path: &str) -> bool {
     matches!(open(hive, path, KEY_READ), Ok(Some(_)))
 }
 
+/// The first part of `path` that doesn't exist: the key that writing in it would create, with the ones below.
+pub fn missing(hive: Hive, path: &str) -> Option<String> {
+    // Outside of `HKCU` the tests create nothing.
+    #[cfg(test)]
+    if hive != Hive::Hkcu {
+        return None;
+    }
+    let ends = path.match_indices('\\').map(|(i, _)| i).chain([path.len()]);
+    ends.map(|i| &path[..i]).find(|p| matches!(open(hive, p, KEY_READ), Ok(None))).map(Into::into)
+}
+
+/// Removes `path` and the keys above it, up to `top`, while there is nothing inside.
+pub fn remove_empty(hive: Hive, path: &str, top: &str) {
+    #[cfg(test)]
+    if hive != Hive::Hkcu {
+        return;
+    }
+    let mut p = path;
+    while p.len() >= top.len() && is_empty(hive, p) {
+        let key = wide(p);
+        if unsafe { RegDeleteKeyExW(hive.root(), PCWSTR(key.as_ptr()), KEY_WOW64_64KEY.0, None) } != ERROR_SUCCESS {
+            return;
+        }
+        let Some((above, _)) = p.rsplit_once('\\') else { return };
+        p = above;
+    }
+}
+
+fn is_empty(hive: Hive, path: &str) -> bool {
+    let Ok(Some(key)) = open(hive, path, KEY_READ) else { return false };
+    let (mut keys, mut values) = (0, 0);
+    let r = unsafe {
+        RegQueryInfoKeyW(
+            key.0,
+            None,
+            None,
+            None,
+            Some(&mut keys),
+            None,
+            None,
+            Some(&mut values),
+            None,
+            None,
+            None,
+            None,
+        )
+    };
+    r == ERROR_SUCCESS && keys == 0 && values == 0
+}
+
+/// Outside of `HKCU`, which has a key of its own, what the tests write stays in memory.
+#[cfg(test)]
+fn pretended(hive: Hive, path: &str, name: &str) -> Option<String> {
+    (hive != Hive::Hkcu).then(|| format!(r"reg:{hive:?}\{path}\{name}"))
+}
+
 /// `Ok(None)` when the key or the value doesn't exist.
 pub fn read(hive: Hive, path: &str, name: &str) -> Res<Option<RegValue>> {
+    Ok(read_exact(hive, path, name)?.map(|v| v.meaning()))
+}
+
+/// To give back later: a value that `write` would leave different by some byte, such as a text without the zero at the
+/// end, comes as `Other`.
+pub fn read_exact(hive: Hive, path: &str, name: &str) -> Res<Option<RegValue>> {
+    #[cfg(test)]
+    if let Some(v) = pretended(hive, path, name).and_then(|k| super::pretend::get(&k)) {
+        return Ok(v);
+    }
     let Some(key) = open(hive, path, KEY_QUERY_VALUE)? else {
         return Ok(None);
     };
@@ -135,7 +218,12 @@ pub fn read(hive: Hive, path: &str, name: &str) -> Res<Option<RegValue>> {
             RegQueryValueExW(key.0, PCWSTR(n.as_ptr()), None, Some(&mut kind), Some(buf.as_mut_ptr()), Some(&mut len))
         };
         match r {
-            ERROR_SUCCESS => return Ok(Some(RegValue::decode(kind.0, &buf[..len as usize]))),
+            ERROR_SUCCESS => {
+                let raw = &buf[..len as usize];
+                let v = RegValue::decode(kind.0, raw);
+                let same = v.encode() == (kind.0, raw.to_vec());
+                return Ok(Some(if same { v } else { RegValue::Other(kind.0, raw.to_vec()) }));
+            }
             ERROR_MORE_DATA => buf.resize((len as usize).max(buf.len() * 2), 0),
             ERROR_FILE_NOT_FOUND => return Ok(None),
             e => return Err(windows::core::Error::from(e).into()),
@@ -152,6 +240,10 @@ pub fn read_str(hive: Hive, path: &str, name: &str) -> Option<String> {
 }
 
 pub fn write(hive: Hive, path: &str, name: &str, value: &RegValue) -> Res<()> {
+    #[cfg(test)]
+    if pretended(hive, path, name).is_some_and(|k| super::pretend::put(&k, &Some(value))) {
+        return Ok(());
+    }
     let p = wide(path);
     let n = wide(name);
     let (kind, data) = value.encode();
@@ -177,6 +269,10 @@ pub fn write(hive: Hive, path: &str, name: &str, value: &RegValue) -> Res<()> {
 
 /// Removing a value that doesn't exist is not an error.
 pub fn delete_value(hive: Hive, path: &str, name: &str) -> Res<()> {
+    #[cfg(test)]
+    if pretended(hive, path, name).is_some_and(|k| super::pretend::put(&k, &None::<RegValue>)) {
+        return Ok(());
+    }
     let Some(key) = open(hive, path, KEY_SET_VALUE)? else {
         return Ok(());
     };
@@ -188,6 +284,16 @@ pub fn delete_value(hive: Hive, path: &str, name: &str) -> Res<()> {
 }
 
 pub fn subkeys(hive: Hive, path: &str) -> Vec<String> {
+    #[cfg(test)]
+    {
+        // A key that a test wrote has only what the test wrote. The names come in lower case.
+        let all = pretended(hive, path, "").map(|k| super::pretend::under(&k)).unwrap_or_default();
+        let mut made: Vec<String> = all.iter().filter_map(|k| k.split_once('\\')).map(|(k, _)| k.into()).collect();
+        made.dedup();
+        if !made.is_empty() {
+            return made;
+        }
+    }
     let Ok(Some(key)) = open(hive, path, KEY_ENUMERATE_SUB_KEYS) else {
         return vec![];
     };
@@ -206,6 +312,15 @@ pub fn subkeys(hive: Hive, path: &str) -> Vec<String> {
 }
 
 pub fn values(hive: Hive, path: &str) -> Vec<(String, RegValue)> {
+    #[cfg(test)]
+    {
+        let all = pretended(hive, path, "").map(|k| super::pretend::under(&k)).unwrap_or_default();
+        let one = |n: &String| Some((n.clone(), read(hive, path, n).ok()??));
+        let made: Vec<_> = all.iter().filter(|k| !k.contains('\\')).filter_map(one).collect();
+        if !made.is_empty() {
+            return made;
+        }
+    }
     let Ok(Some(key)) = open(hive, path, KEY_QUERY_VALUE) else {
         return vec![];
     };
@@ -285,6 +400,24 @@ mod tests {
         let real = unsafe { RegGetValueW(HKEY_CURRENT_USER, path, name, RRF_RT_ANY, None, None, None) };
         assert_eq!(real, ERROR_FILE_NOT_FOUND);
         delete_value(Hive::Hkcu, RUN, "alkaline-isolated").unwrap();
+    }
+
+    #[test]
+    fn the_tests_never_touch_the_settings_of_the_pc() {
+        const KEY: &str = r"SOFTWARE\alkaline-isolated";
+        write(Hive::Hklm, KEY, "x", &RegValue::Dword(1)).unwrap();
+        assert_eq!(read_u32(Hive::Hklm, KEY, "x"), Some(1));
+        assert!(!exists(Hive::Hklm, KEY), "the key was created for real");
+        delete_value(Hive::Hklm, KEY, "x").unwrap();
+        assert_eq!(read(Hive::Hklm, KEY, "x").unwrap(), None);
+        // A value that Windows does have can be hidden, and comes back when the test forgets it.
+        const CPU: &str = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0";
+        let real = read(Hive::Hklm, CPU, "VendorIdentifier").unwrap();
+        assert!(real.is_some());
+        delete_value(Hive::Hklm, CPU, "VendorIdentifier").unwrap();
+        assert_eq!(read(Hive::Hklm, CPU, "VendorIdentifier").unwrap(), None);
+        super::super::pretend::forget(&format!(r"reg:Hklm\{CPU}"));
+        assert_eq!(read(Hive::Hklm, CPU, "VendorIdentifier").unwrap(), real);
     }
 
     #[test]

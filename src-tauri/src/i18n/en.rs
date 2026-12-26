@@ -647,6 +647,21 @@ super::messages! {
     cause_overheat() = "Overheating: the protection cuts the power without a blue screen";
     cause_freeze() = "Complete freeze caused by an unstable overclock";
 
+    change_none() = "not set";
+    change_empty() = "empty";
+    change_bytes(count) = "{count} {count|byte|bytes}";
+    change_created() = "Created";
+    change_listed() = "Listed";
+    change_removed() = "Removed";
+    change_default_limit() = "The card's default";
+    change_blocked() = "Blocked";
+    change_not_allowed() = "Not allowed";
+    change_allowed() = "Allowed on the local network";
+    change_in_plan(what, plan) = "{what}, plan {plan}";
+    change_plugged(value) = "{value} (plugged in)";
+    change_battery(value) = "{value} (on battery)";
+    change_both(plugged, battery) = "{plugged} (plugged in), {battery} (on battery)";
+
     chassis_desktop() = "Desktop";
     chassis_tower() = "Tower";
     chassis_laptop() = "Laptop";
@@ -662,6 +677,14 @@ super::messages! {
     chroma_no_device() = "No device of this type is connected.";
     chroma_effect(code) = "Chroma refused the effect (code {code}).";
     chroma_closed() = "The Razer Chroma service was closed.";
+
+    choice_default() = "Windows default";
+    choice_stable() = "Steady";
+    choice_short() = "For games";
+    choice_even() = "Equal turns";
+    choice_balanced() = "Balanced";
+    choice_ultimate() = "Ultimate Performance";
+    choice_efficient() = "Efficient";
 
     class_bridge() = "PCIe bridge or port";
     class_audio() = "Audio";
@@ -699,6 +722,9 @@ super::messages! {
     com_failed() = "Internal failure while accessing COM";
 
     command_crashed() = "The command failed unexpectedly.";
+
+    compression_unknown() = "Windows didn't say whether memory compression is on.";
+    compression_refused() = "Windows kept memory compression as it was.";
 
     config_save_failed() = "Couldn't save the settings";
 
@@ -818,6 +844,16 @@ super::messages! {
     display_failed(code) = "Windows didn't apply the display mode (code {code})";
     display_built_in() = "Built-in display";
     display_rate(name, hz) = "{name} at {hz} Hz";
+
+    dns_automatic() = "Automatic";
+    dns_automatic_about() = "The servers that the router gives, usually the ones of your internet provider.";
+    dns_title() = "DNS servers";
+    dns_chosen(connection, servers) = "DNS of {connection}: {servers}";
+    dns_cloudflare() = "Doesn't keep your address, and deletes its records within 25 hours.";
+    dns_google() = "Keeps temporary records with your address, usually deleted within 48 hours.";
+    dns_quad9() = "Doesn't keep your address, and blocks sites known for scams and viruses.";
+    dns_vpn(name) = "The internet goes through {name}, which looks like a VPN and has its own servers. To choose others, disconnect it first.";
+    dns_unsupported() = "Changing the DNS servers needs Windows 10 2004 or newer.";
 
     drivers_asking(site) = "Asking {site}";
     drivers_amd_retired() = "AMD no longer releases versions for this card. The last one was 22.6.1, from 2022.";
@@ -1163,6 +1199,20 @@ super::messages! {
 
     net_offline() = "This PC has no network connection.";
     net() = "Network";
+    nic_turn_off() = "Let Windows turn the card off";
+    nic_power() = "Windows may turn the card off to save power, and the connection takes a moment to come back.";
+    nic_eee() = "The link sleeps between one packet and the next. With some routers and switches, it drops or stutters.";
+    nic_green() = "Adjusts the power to the length of the cable and to the traffic.";
+    nic_saving() = "The card slows down when there is little traffic.";
+    nic_ulp() = "The card goes almost off without a cable, and may take a few seconds to notice when it's plugged back in.";
+    nic_suspend() = "The card sleeps when nobody is using the network.";
+    nic_unplugged() = "The card sleeps while there is no cable.";
+    nic_antennas() = "With little traffic, the Wi-Fi card listens with a single antenna.";
+    nic_asleep() = "Only counts while the PC sleeps: the card answers the network without waking it. It changes nothing while you use the PC.";
+    nic_no_option() = "The driver of this card doesn't have this option.";
+    nic_gone() = "This network card is no longer in the PC.";
+    nic_title(name) = "Power saving of {name}";
+    nic_title_off(name) = "{name} without power saving";
 
     newpc_pixels() = "Pixels and colors of the display";
     newpc_pixels_why() = "Dead pixels and stains usually have a short window for replacement.";
@@ -1244,6 +1294,19 @@ super::messages! {
 
     plan_high() = "High performance";
 
+    power_max_state() = "Maximum processor state";
+    power_min_cores() = "Cores that stay awake, at least";
+    power_max_clock() = "Maximum processor clock";
+    power_boost() = "Processor turbo";
+    power_pcie() = "PCI Express link power saving";
+    power_usb() = "USB selective suspend";
+    power_no_limit() = "No limit";
+    power_mhz(clock) = "{clock} MHz";
+    boost_aggressive() = "Aggressive";
+    boost_efficient() = "Efficient";
+    boost_efficient_aggressive() = "Efficient aggressive";
+    pcie_moderate() = "Moderate savings";
+    pcie_maximum() = "Maximum savings";
     power_bad_guid(s) = "Invalid GUID: {s}";
 
     problem_1() = "No driver configured";
@@ -1430,6 +1493,12 @@ super::messages! {
     rollback_task(path) = "Scheduled task {path}";
     rollback_gpu(name) = "Limit of the {name}";
     rollback_firewall(app) = "Windows Firewall, incoming access for {app}";
+    rollback_service(name) = "Service {name}";
+    rollback_hibernation() = "Hibernation";
+    rollback_compression() = "Memory compression";
+    rollback_dns(name) = "DNS servers of {name}";
+    rollback_hotkeys() = "Shortcuts of Sticky, Filter and Toggle Keys";
+    rollback_adapter(option, name) = "{option}, on {name}";
     rollback_blocked() = "Another program is holding the restore history, so nothing was changed. Close alkaline and open it again.";
     rollback_not_saved() = "Couldn't save the restore history";
     rollback_not_found() = "Change not found in the history";
@@ -1494,6 +1563,30 @@ super::messages! {
     serial_baud(port, baud) = "{port} doesn't accept {baud} baud";
     serial_unplugged() = "The port was disconnected.";
     serial_timeout() = "The device didn't receive the data in time.";
+
+    service_automatic() = "Automatic";
+    service_delayed() = "Automatic, delayed";
+    service_manual() = "Manual";
+    service_disabled() = "Disabled";
+    service_missing(name) = "This Windows doesn't have the service {name}.";
+    service_title(name, start) = "{name}: {start}";
+    service_has_printer(printers) = "Without this service nothing prints on {printers}.";
+    service_diagtrack() = "Sends data about the use and the failures of Windows to Microsoft. Windows Update doesn't need it.";
+    service_sysmain() = "Leaves the programs that you use the most ready in the free memory. Microsoft advises keeping it: it only makes sense to disable it if it's using the drive or the processor for a long time. The memory compression may stop with it.";
+    service_wsearch() = "Keeps the index that makes the search of the Start menu and of File Explorer fast. Without it, searching still works, but takes longer and misses what is inside the files.";
+    service_spooler() = "Hands documents to the printer. Without it nothing prints, not even to PDF with Microsoft Print to PDF.";
+    service_location() = "Tells programs where the PC is. The weather, maps and the automatic time zone use it.";
+    service_maps() = "Gives programs the maps that were downloaded to use without internet.";
+    service_media() = "Shares the library of the old Windows Media Player with TVs and other devices of the network.";
+    service_links() = "Keeps shortcuts working when the file that they open moves to another NTFS drive or PC.";
+    service_fax() = "Sends and receives faxes. Only for those with a fax modem.";
+    service_insider() = "Brings test versions of Windows. Only for those in the Windows Insider program.";
+    service_retail() = "Runs the demonstration of PCs on display in stores.";
+    service_wallet() = "Keeps cards and tickets for programs that use the old Microsoft Wallet.";
+    service_xbox_sign_in() = "Signs in to Xbox Live. Game Pass, the Xbox app and the Microsoft Store games need it.";
+    service_xbox_saves() = "Sends the progress of Xbox Live games to the cloud. Without it, the progress isn't saved there.";
+    service_xbox_network() = "Connects the players in online games that use Xbox Live.";
+    service_xbox_accessories() = "Takes care of Xbox controllers and accessories. Keep it if you use one.";
 
     setup_key_hp() = "On some models, press Esc first and then F10.";
     setup_key_lenovo() = "On some models, Fn + F2. On a ThinkPad, press Enter and then F1.";
@@ -1591,6 +1684,13 @@ super::messages! {
     startup_refused() = "Windows didn't accept the change to this task.";
     startup_store() = "Microsoft Store app";
     startup_on(name) = "{name} starts with Windows";
+    standby_title() = "Standby memory";
+    trim_failed(code) = "Windows didn't optimize the drive (code {code}).";
+    trim_title() = "TRIM of the SSDs";
+    trim_hard_drive() = "TRIM is only for SSDs. Windows takes care of hard drives by itself.";
+    trim_other_system(system) = "Only NTFS and ReFS volumes can be optimized from here. This one is {system}.";
+    trim_unknown() = "Windows doesn't say if this volume is on an SSD.";
+    trim_no_drive() = "Choose at least one SSD.";
     startup_off(name) = "{name} doesn't start with Windows";
 
     state_off() = "Off";
@@ -1684,18 +1784,122 @@ super::messages! {
     tuning_held_profile() = "The profile of the open game is controlling this limit. Close the game first.";
 
     tweak_high_performance() = "High Performance plan";
+    tweak_back(name) = "{name}: back to the Windows default";
+    tweak_chosen(name, choice) = "{name}: {choice}";
     tweak_game_mode() = "Game Mode";
-    tweak_game_dvr() = "Game Bar capture off (Game DVR)";
-    tweak_hags() = "Hardware-accelerated GPU scheduling (HAGS)";
-    tweak_windowed() = "Optimizations for windowed games";
-    tweak_mouse() = "Mouse acceleration off";
-    tweak_high_performance_about() = "Keeps the CPU ready to raise its clock without delay. Increases the power draw at idle; on laptops, use it plugged in.";
     tweak_game_mode_about() = "Gives priority to the game in the foreground and holds back Windows Update tasks while you play.";
+    tweak_game_mode_more() = "Windows comes with it on. Turn it off only if a game stutters because of it.";
+    tweak_game_dvr() = "Game Bar capture off (Game DVR)";
     tweak_game_dvr_about() = "Turns off Windows' game recording, which reserves GPU and disk. Win + Alt + R no longer records.";
+    tweak_game_dvr_more() = "What costs frames is the continuous recording, \"Record what happened\". When it's already off, there is little to gain.";
+    tweak_hags() = "Hardware-accelerated GPU scheduling (HAGS)";
     tweak_hags_about() = "Hands the scheduling of the frame queue over to the GPU itself. DLSS Frame Generation requires it.";
-    tweak_windowed_about() = "Uses the modern presentation model in windowed DirectX 10/11 games, with less latency.";
-    tweak_mouse_about() = "The cursor follows the real distance of the movement, no matter how fast you move.";
+    tweak_hags_more() = "Frame rates change little, up or down, depending on the game and on the driver.";
     tweak_no_hags() = "The driver or the GPU doesn't offer HAGS on this PC.";
+    tweak_windowed() = "Optimizations for windowed games";
+    tweak_windowed_about() = "Uses the modern presentation model in windowed DirectX 10/11 games, with less latency.";
+    tweak_windowed_more() = "Auto HDR and variable refresh rate in a window depend on it. DirectX 12 games and games in exclusive full screen don't change.";
+    tweak_windowed_unset() = "No choice saved: Windows decides.";
+    tweak_mpo() = "Multi-plane overlay (MPO)";
+    tweak_mpo_about() = "Windows gives a game or video a layer of its own on the screen. With some drivers, that causes flicker, stutter or black flashes.";
+    tweak_mpo_more() = "Try \"Steady\" first: it keeps the layers and stops Windows from turning them on and off when the frame rate drops. \"Off\" uses a value that Microsoft doesn't document and that newer versions of Windows 11 may ignore. Without flicker, leave the default: the layers lower latency and power use.";
+    tweak_mmcss() = "Priority for games (MMCSS)";
+    tweak_mmcss_about() = "Reserves less of the CPU for background tasks and puts first the games that use the multimedia scheduler of Windows.";
+    tweak_mmcss_more() = "Only games that register with that scheduler gain from it. What counts is the category and the reserve, from 20% to 10% of the CPU: Microsoft says that Windows doesn't use GPU Priority and SFIO Priority, which are written along.";
+    tweak_foreground() = "CPU time of the active window";
+    tweak_foreground_about() = "How Windows divides the CPU between the program in front and the others.";
+    tweak_foreground_more() = "The Windows default already favors the program in front, with short turns. \"For games\" writes the same behavior explicitly and only makes a difference when another program changed it. \"Equal turns\" suits a PC that renders or serves while you use something light.";
+    tweak_fso() = "Fullscreen optimizations off";
+    tweak_fso_about() = "Old DirectX 9 and 11 games go back to exclusive full screen.";
+    tweak_fso_more() = "Modern games already have the same latency with the optimizations, and without them Alt + Tab gets slower. Microsoft only documents the switch in the properties of each game: these values apply to all of them, and some games ignore them.";
+
+    tweak_plan() = "Power plan";
+    tweak_plan_about() = "High Performance keeps the CPU ready to raise its clock without delay. It uses more power when idle: on a laptop, use it plugged in.";
+    tweak_plan_more() = "Windows hides Ultimate Performance on most PCs: alkaline makes a copy of it, and deletes the copy when you undo. On recent CPUs, the difference to Balanced is usually small in games.";
+    tweak_plan_other(name) = "In use: {name}";
+    tweak_parking() = "All cores awake (core parking off)";
+    tweak_parking_about() = "Plugged in, Windows stops putting cores to sleep, so none has to wake up in the middle of a frame.";
+    tweak_parking_more() = "The PC uses more power and gets warmer when idle. Many recent CPUs already come this way.";
+    tweak_parking_x3d() = "On this Ryzen, games depend on core parking to stay on the cores with 3D cache.";
+    tweak_turbo() = "CPU turbo";
+    tweak_turbo_about() = "Limits how high the clock goes, for less heat and noise. It helps laptops the most.";
+    tweak_turbo_more() = "\"Efficient\" stops halfway between the base clock and the highest turbo: the last few hundred MHz are the ones that heat the most. Games that depend on the CPU lose some frames. \"Off\" stays at the base clock: the coolest, with a much bigger loss. How many degrees it lowers depends on the PC: compare in Stress Test.";
+    tweak_turbo_cap(mhz) = "Efficient, on this CPU: up to {mhz} MHz";
+    tweak_turbo_held(percent) = "The power plan holds the CPU at {percent}%, which already keeps the turbo off.";
+    tweak_turbo_other(mhz) = "Another limit is in use: {mhz} MHz";
+    tweak_no_turbo() = "This CPU has no turbo, or it's off in the BIOS.";
+    tweak_no_clock() = "The base clock of this CPU is unknown, so there is no safe limit to choose.";
+    tweak_throttling() = "No brake on background programs (Power Throttling)";
+    tweak_throttling_about() = "Windows stops lowering the clock of what isn't in front, such as recording, servers and local AI.";
+    tweak_throttling_more() = "On battery, a laptop lasts less. Windows already doesn't hold back what plays audio.";
+    tweak_usb() = "USB selective suspend off";
+    tweak_usb_about() = "Plugged in, idle USB devices stay on. Fixes dropouts of mice, audio interfaces, controllers and boards such as Arduino.";
+    tweak_usb_more() = "Only counts in the plan in use, and the PC uses a little more power.";
+    tweak_pcie() = "PCI Express power saving off (ASPM)";
+    tweak_pcie_about() = "Plugged in, the connection of the graphics card and of NVMe drives doesn't go to sleep.";
+    tweak_pcie_more() = "Fixes freezes and dropouts of cards and drives that wake up badly. Without that problem, it gives no frames and the PC uses a few more watts when idle.";
+    tweak_already() = "Windows already works like this in the plan in use.";
+    tweak_no_setting() = "This Windows doesn't offer this setting.";
+    tweak_no_default() = "Windows didn't tell what it has from the factory here.";
+    tweak_no_choice() = "This option doesn't have that choice.";
+
+    tweak_fast_startup() = "Fast Startup off";
+    tweak_fast_startup_about() = "Turning the PC on starts Windows from scratch. Fixes stuck drivers, uptime that never resets and dual boot.";
+    tweak_fast_startup_more() = "Counts from the next shutdown on. Turning on may take a few more seconds. Restart already starts from scratch, with or without this.";
+    tweak_fast_startup_gone() = "Already off: it depends on hibernation, which is off.";
+    tweak_hibernation() = "Hibernation off";
+    tweak_hibernation_about() = "Deletes hiberfil.sys and gives its space back. Fast Startup goes along with it.";
+    tweak_hibernation_more() = "On a laptop, hibernation is what saves the open work when the battery runs out in sleep. Undoing creates the file again.";
+    tweak_hibernation_frees(size) = "Frees {size}";
+    tweak_no_hibernation() = "The firmware of this PC doesn't hibernate.";
+    tweak_ntfs() = "Fewer NTFS writes";
+    tweak_ntfs_about() = "Windows stops recording when each file was last read, and creating the short names of old programs (8.3).";
+    tweak_ntfs_more() = "The difference shows in folders with thousands of files. Some backup programs use the date of the last read, and very old installers need the short names. The files that already exist keep theirs.";
+    tweak_compression() = "Memory compression off";
+    tweak_compression_about() = "Saves a little CPU on a PC with RAM to spare. Without it, what doesn't fit goes to the drive.";
+    tweak_compression_more() = "Compressing what nobody is using is much faster than sending it to the page file. Only worth trying from 32 GB of RAM up: with less, the PC tends to get slower.";
+    tweak_compression_saves(size) = "Compression is saving {size} right now.";
+    tweak_compression_admin(size) = "It takes {size} now. How much it saves only shows in Administrator mode.";
+    tweak_compression_little(size) = "This PC has {size} of RAM, and compression helps. It can only be turned off from 32 GB up.";
+
+    tweak_nagle() = "TCP without waiting (Nagle)";
+    tweak_nagle_about() = "Windows sends and confirms each small packet right away. Lowers the delay of games and programs that use TCP.";
+    tweak_nagle_more() = "Most online games use UDP, and nothing changes in them. TcpAckFrequency is documented by Microsoft; TCPNoDelay for each adapter isn't.";
+    tweak_adapters(names) = "Applies to {names}";
+    tweak_no_network() = "No network is connected.";
+    tweak_net_limit() = "Network without the multimedia brake";
+    tweak_net_limit_about() = "Windows stops limiting the network packets while audio or video plays.";
+    tweak_net_limit_more() = "The limit is 10 packets per millisecond, and only shows up in fast downloads with something playing. It exists to protect the audio: if the sound crackles, turn it back on.";
+    tweak_delivery() = "Updates without P2P sharing";
+    tweak_delivery_about() = "Windows Update stops sending pieces of updates to other PCs, on your network and on the internet.";
+    tweak_delivery_more() = "Updates keep coming, straight from Microsoft. Settings will say that an organization manages this option: it's this policy.";
+    tweak_delivery_unknown() = "Windows doesn't tell other programs what was chosen in Settings.";
+
+    tweak_mouse() = "Mouse acceleration off";
+    tweak_mouse_about() = "The cursor follows the real distance of the movement, no matter how fast you move.";
+    tweak_mouse_more() = "Good for aiming: the same movement always covers the same distance. Games that read the mouse directly (raw input) already ignore the acceleration.";
+    tweak_hotkeys() = "Accessibility shortcuts off";
+    tweak_hotkeys_about() = "Pressing Shift five times, or holding it for 8 seconds, no longer takes you out of the game.";
+    tweak_hotkeys_more() = "Only the shortcuts of Sticky, Filter and Toggle Keys. The features themselves stay in Settings, under Accessibility.";
+    tweak_ducking() = "No volume drop during calls";
+    tweak_ducking_about() = "Windows stops lowering the other sounds by 80% when a call starts.";
+    tweak_ducking_more() = "The same as \"Do nothing\" in the Communications tab of Sound. Discord and other programs have an option of their own for this.";
+
+    tweak_store_apps() = "Store apps without background activity";
+    tweak_store_apps_about() = "Apps from the Microsoft Store stop using RAM and CPU while closed.";
+    tweak_store_apps_more() = "Some lose their live alerts, such as mail, alarms and messages. Ordinary programs don't follow this: they are in Startup.";
+    tweak_tips() = "Tips and ads off";
+    tweak_tips_about() = "No suggestions in Start, on the lock screen, in Settings and in notifications, and no app installed by itself.";
+    tweak_tips_more() = "Also turns off the advertising ID and the offers based on diagnostic data. Your apps and files stay as they are.";
+    tweak_telemetry() = "Minimum diagnostic data";
+    tweak_telemetry_about() = "Windows only sends Microsoft the data that it requires.";
+    tweak_telemetry_more() = "On Home and Pro, the required data can't be turned off: only the editions for companies and schools allow it. Windows Update keeps working. The Insider program needs the optional data.";
+    tweak_telemetry_chosen() = "Already chosen in Settings.";
+    tweak_web_search() = "No web results in Start";
+    tweak_web_search_about() = "The search in Start stops asking Bing and only shows what is on the PC.";
+    tweak_web_search_more() = "The recent searches of File Explorer stop showing up too.";
+    tweak_some(done, total) = "{done} of {total} values {done|is|are} already like this.";
+    tweak_other(value) = "Another value is in use: {value}";
     tweak_game_mode_name() = "Game Mode";
     tweak_dvr_name() = "Background recording";
     tweak_hags_name() = "HAGS";

@@ -182,19 +182,19 @@ pub fn apply_fix(ctx: &Arc<Ctx>, module: &str, target: &str) -> Res<Fixed> {
         }
         "power" if arg == "cpu_max" => {
             let plan = power::active()?;
-            let mut changed = 0;
-            for (setting, values) in at_full(|s| power::read_setting(&plan, SUB_PROCESSOR, s).ok()) {
-                let c = Change::power_setting(&plan, SUB_PROCESSOR, setting, values)?;
-                changed += ctx.rollback.apply(module, msg::audit_cpu_full(), c)?.is_some() as usize;
-            }
-            Fixed { changed, needs_reboot: false }
+            let set = |(setting, values)| Change::power_setting(&plan, SUB_PROCESSOR, setting, values);
+            let full = at_full(|s| power::read_setting(&plan, SUB_PROCESSOR, s).ok());
+            let changes = full.into_iter().map(set).collect::<Res<_>>()?;
+            let ids = ctx.rollback.apply_many(module, msg::audit_cpu_full(), changes, false)?;
+            Fixed { changed: !ids.is_empty() as usize, needs_reboot: false }
         }
         "tweak" => {
             let t: Tweak = serde_json::from_value(arg.into()).map_err(|_| bad())?;
             if t.needs_admin() {
                 ctx.require_admin(msg::audit_this_tweak())?;
             }
-            Fixed { changed: t.set(&ctx.rollback, module, true)?, needs_reboot: t.needs_reboot() }
+            let changed = t.set(&ctx.rollback, module, true)? > 0;
+            Fixed { changed: changed as usize, needs_reboot: t.needs_reboot() }
         }
         _ => return Err(bad()),
     };
@@ -216,6 +216,29 @@ pub fn forget() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::paths::{temp_dir, Paths};
+    use crate::core::pretend;
+    use crate::core::sys::power::BALANCED;
+    use crate::core::sys::tweaks::factory_windows;
+
+    #[test]
+    fn a_fix_counts_once_even_when_it_writes_several_values() {
+        let _windows = factory_windows();
+        for s in PROC_MAX_STATES {
+            pretend::put(&format!("power:{BALANCED}:{s}"), &(99u32, 100u32));
+        }
+        let ctx = Ctx::with_rights(Paths::at(temp_dir("audit-fix")), true);
+        let mut lines = 0;
+        for target in ["power:cpu_max", "tweak:disable_game_dvr"] {
+            lines += 1;
+            assert_eq!(apply_fix(&ctx, "audit", target).unwrap().changed, 1, "{target}");
+            assert_eq!(ctx.rollback.active_count(None), lines, "{target}");
+            assert_eq!(apply_fix(&ctx, "audit", target).unwrap().changed, 0, "{target}: nothing left to fix");
+        }
+        assert_eq!(power::cpu_cap(BALANCED), Some((100, 100)));
+        assert_eq!(ctx.rollback.revert_all(Some("audit")), (2, vec![]));
+        assert_eq!(power::cpu_cap(BALANCED), Some((99, 100)));
+    }
 
     #[test]
     fn the_score_adds_weights_and_is_never_negative() {

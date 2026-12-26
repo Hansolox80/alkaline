@@ -52,7 +52,7 @@ Get-FileHash .\alkaline-*-setup.exe
 | **Games & Bottleneck** | FPS estimate, bottleneck detector, overlay without injection, a profile for each game, game library with save folders |
 | **Performance & Stress** | CPU and GPU stress with thermal cutoff, RAM test, six benchmarks, before-and-after snapshots, GPU limit, fan curves, Eco Mode, BIOS Guide |
 | **Network & Peripherals** | Where the lag comes from, bufferbloat, bandwidth by program, ping, devices on your network, tests for monitor, mouse, keyboard, controller and audio |
-| **Tools & Optimization** | Reversible Windows tweaks, cleaner, disk map, startup programs, drivers, phantom USB and COM devices, RGB, dashboard on your phone |
+| **Tools & Optimization** | 28 reversible Windows settings with quick profiles, cleaner, disk map, startup programs, drivers, phantom USB and COM devices, RGB, dashboard on your phone |
 | **Local AI** | Which models your PC can run and how fast, a GGUF inspector, a one-click llama.cpp server, real benchmarks, an offline chat, and guides |
 
 Press `Ctrl + K` to jump to any of them. [ROADMAP.md](ROADMAP.md) lists every feature.

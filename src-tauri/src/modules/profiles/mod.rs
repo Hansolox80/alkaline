@@ -175,7 +175,7 @@ fn begin(ctx: &Arc<Ctx>, p: &Profile) {
     let _ = with(ctx, |s| s.active = Some(a.clone()));
     if let Some(plan) = &p.power {
         let title = msg::profile_plan_title(&p.name);
-        let r = power::ensure_scheme(plan)
+        let r = power::plan_of(plan)
             .and_then(|g| Change::power_scheme(&g))
             .and_then(|c| ctx.rollback.apply(MODULE, &title, c));
         match r {
@@ -467,7 +467,7 @@ mod tests {
         let mut p = s.profiles[0].clone();
         p.enabled = false;
         let s = save(&ctx, p.clone()).unwrap();
-        assert!(s.active.is_none() && ctx.rollback.active_count() == 0);
+        assert!(s.active.is_none() && ctx.rollback.active_count(None) == 0);
         let last = s.log[0].text.to_string();
         assert!(last.contains("previous power plan restored"), "{last}");
         tick(&ctx);

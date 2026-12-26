@@ -1,5 +1,6 @@
 import { History, ShieldPlus, Undo2 } from 'lucide-react'
 import { useState } from 'react'
+import { Diff } from '@/components/Diff'
 import { Badge, Button, Card, Empty, Note, Page, Resolve, ask } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { loadApp, openExternal, useApp } from '@/lib/app'
@@ -105,32 +106,35 @@ export default function Changes() {
             <Card title={active.length ? t('restore.active', { n: active.length }) : t('restore.noneActive')}>
               <ul>
                 {list.map((c) => (
-                  <li key={c.id} className="flex items-center gap-4 border-b border-line-soft py-3 last:border-0 last:pb-0">
-                    <div className="min-w-0 flex-1">
-                      <div className="font-medium">{c.title}</div>
-                      <div className="num truncate text-[13px] text-mute" data-tip={c.target}>
-                        {MODULES[c.module] ? t(MODULES[c.module]!) : 'alkaline'} · {dateTime(c.ts)}
+                  <li key={c.id} className="border-b border-line-soft py-3 last:border-0 last:pb-0">
+                    <div className="flex items-center gap-4">
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium">{c.title}</div>
+                        <div className="num truncate text-[13px] text-mute">
+                          {MODULES[c.module] ? t(MODULES[c.module]!) : 'alkaline'} · {dateTime(c.ts)}
+                        </div>
                       </div>
+                      {c.status === 'reverted' ? (
+                        <Badge>{t('restore.undone', { when: c.revertedTs ? t('restore.on', { when: dateTime(c.revertedTs) }) : '' })}</Badge>
+                      ) : (
+                        <>
+                          {c.status === 'pending' && (
+                            <Badge tone="warn" tip={t('restore.incompleteTip')}>
+                              {t('restore.incomplete')}
+                            </Badge>
+                          )}
+                          {c.drifted && (
+                            <Badge tone="warn" tip={t('restore.driftedTip')}>
+                              {t('restore.drifted')}
+                            </Badge>
+                          )}
+                          <Button size="sm" icon={Undo2} busy={busy === c.id} disabled={busy !== null} onClick={() => void revert(c)}>
+                            {t('restore.undo')}
+                          </Button>
+                        </>
+                      )}
                     </div>
-                    {c.status === 'reverted' ? (
-                      <Badge>{t('restore.undone', { when: c.revertedTs ? t('restore.on', { when: dateTime(c.revertedTs) }) : '' })}</Badge>
-                    ) : (
-                      <>
-                        {c.status === 'pending' && (
-                          <Badge tone="warn" tip={t('restore.incompleteTip')}>
-                            {t('restore.incomplete')}
-                          </Badge>
-                        )}
-                        {c.drifted && (
-                          <Badge tone="warn" tip={t('restore.driftedTip')}>
-                            {t('restore.drifted')}
-                          </Badge>
-                        )}
-                        <Button size="sm" icon={Undo2} busy={busy === c.id} disabled={busy !== null} onClick={() => void revert(c)}>
-                          {t('restore.undo')}
-                        </Button>
-                      </>
-                    )}
+                    {c.status !== 'reverted' && <Diff lines={c.lines} most={3} className="mt-1.5 max-w-xl" />}
                   </li>
                 ))}
               </ul>

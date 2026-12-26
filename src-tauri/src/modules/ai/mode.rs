@@ -142,7 +142,7 @@ pub fn set(ctx: &Arc<Ctx>, a: Args) -> Res<Status> {
         Mode::Dedicated => {
             if a.power {
                 let title = msg::ai_mode_plan();
-                let plan = power::ensure_scheme(power::HIGH_PERFORMANCE)?;
+                let plan = power::plan_of(power::HIGH_PERFORMANCE)?;
                 s.entries.extend(ctx.rollback.apply(MODULE, title, Change::power_scheme(&plan)?)?);
             }
             // From here on, nothing stops the mode: what fails is told.

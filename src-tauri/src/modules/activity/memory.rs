@@ -1,8 +1,9 @@
 //! "What is using my RAM?": the programs, from the largest down, and the parts that belong to no program.
 
-use crate::core::pdh::Query;
+use crate::core::pdh;
 use crate::core::procs::{self, Proc};
 use crate::core::sys::is_windows_process;
+use crate::core::sys::standby::STANDBY;
 use crate::core::win::{commit, file_info, installed_memory, memory as physical, process_path};
 use crate::core::{Ctx, Res};
 use parking_lot::Mutex;
@@ -100,23 +101,7 @@ const WINDOWS: [&str; 5] = [
     "System Driver Resident Bytes",
 ];
 /// What is ready to be used again, plus what still has to be written to the drive before that.
-const CACHED: [&str; 4] = [
-    "Standby Cache Normal Priority Bytes",
-    "Standby Cache Reserve Bytes",
-    "Standby Cache Core Bytes",
-    "Modified Page List Bytes",
-];
-
-/// Sums of counters of the memory, one for each group. `None` when Windows answers none of a group.
-fn counters<const N: usize>(groups: [&[&str]; N]) -> [Option<u64>; N] {
-    let Some(mut q) = Query::new() else { return [None; N] };
-    let ids = groups.map(|g| g.iter().map(|c| q.add(&format!(r"\Memory\{c}"))).collect::<Vec<_>>());
-    q.collect();
-    ids.map(|g| {
-        let sum: f64 = g.iter().filter_map(|c| q.value(*c)).sum();
-        (sum > 0.0).then_some(sum as u64)
-    })
-}
+const CACHED: [&str; 4] = [STANDBY[0], STANDBY[1], STANDBY[2], "Modified Page List Bytes"];
 
 /// What the graphics cards borrow now. It comes from the last reading of the sensors.
 fn graphics(ctx: &Ctx) -> Option<u64> {
@@ -154,7 +139,7 @@ pub fn status(ctx: &Arc<Ctx>, a: Args) -> Res<Memory> {
         p.system = is_windows_process(&p.name);
         p.title = title(p);
     }
-    let [windows, cached] = counters([&WINDOWS, &CACHED]);
+    let [windows, cached] = pdh::sums("Memory", [&WINDOWS, &CACHED]);
     let parts = divide(used, sum, compressed, graphics(ctx), windows);
     let (committed, commit_limit) = commit().unzip();
     let installed = installed_memory().filter(|i| *i >= total);

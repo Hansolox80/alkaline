@@ -141,7 +141,7 @@ Write-Host "       sensor sources: $(Ask 'sensors.providers --warm 6')"
 
 Write-Host '== Changes that the removal has to undo'
 Write-Host "       $(Ask 'app.setAutostart {\"mode\":\"normal\"}')"
-Write-Host "       $(Ask 'optimizer.set {\"tweaks\":[\"disable_game_dvr\"],\"on\":true}')"
+Write-Host "       $(Ask 'optimizer.set {\"items\":[{\"id\":\"disable_game_dvr\",\"value\":\"on\"}]}')"
 Check 'the app wrote the startup entry' ((Values 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run') -match 'alkaline')
 
 if (-not $Quiet) {

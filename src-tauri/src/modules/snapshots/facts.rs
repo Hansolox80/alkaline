@@ -189,11 +189,16 @@ pub fn hardware(ctx: &Arc<Ctx>) -> Vec<Fact> {
             if ac { Key::fact_outlet } else { Key::kind_battery },
         ));
     }
-    for t in tweaks::ALL.into_iter().filter(|t| *t != tweaks::Tweak::HighPerformance) {
-        if let Ok(on) = t.is_on() {
-            let id = serde_json::to_value(t).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
-            out.push(Fact::text(Settings, format!("tweak.{id}"), t.title(), if on { Key::yes } else { Key::no }));
-        }
+    // The power plan already came above, with its name.
+    for t in tweaks::ALL.into_iter().filter(|t| *t != tweaks::Tweak::PowerPlan) {
+        let Ok(now) = t.read() else { continue };
+        let value: Text = match now.choice {
+            Some(c) if t.choices().len() > 2 => c.name().into(),
+            Some(c) => Text::from(if c == tweaks::Choice::On { Key::yes } else { Key::no }),
+            None => now.note.unwrap_or_default(),
+        };
+        let id = serde_json::to_value(t).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+        out.push(Fact::text(Settings, format!("tweak.{id}"), t.title(), value));
     }
     for (i, g) in gpus.iter().enumerate().filter(|(_, g)| !g.integrated) {
         if let Some(v) = g.rebar {

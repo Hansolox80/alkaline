@@ -34,7 +34,7 @@ src-tauri/src/
                      hwwatch (WHEA errors), frames (live image), frametimes (1% low), sys/* (Windows),
                      fps (ETW meter), hud (native panels: overlay and mini-widget), scan (parallel folder scan),
                      wipe (cleaning that spares files in use), store (names of Store apps), autostart,
-                     gpuctl (GPU limit in watts or clock), tweaks (reversible Windows tweaks), folders, fmt,
+                     gpuctl (GPU limit in watts or clock), sys/tweaks (the reversible optimizations), folders, fmt,
                      audio (output volume), ip (connections and ports), httpd (local HTTP and WebSocket), serial (COM ports),
                      host (native thread: hotkeys, sleep, light windows), recycle (Recycle Bin without losing a file),
                      download + signature + unzip (files from the internet: resumed, checked, extracted),
@@ -42,7 +42,7 @@ src-tauri/src/
                      ai_programs (the AI programs of this PC: where they are, what is open), secret (a key kept by Windows, DPAPI),
                      runtime (builds of llama.cpp), llm (memory and speed of a model, pure math),
                      lan + web (address, QR code, firewall and the shared look of the pages opened on a phone),
-                     heap (counts memory requests, only in tests)
+                     heap (counts memory requests, only in tests), pretend (a Windows in memory, only in tests)
   modules/<module>/  one directory per feature; they don't import each other, only `core`
                      (documented exception: aggregating modules `overview`, `export`, `snapshots`, `profiles`, `assistant`,
                      `ai` and `remote`)
@@ -184,6 +184,15 @@ and codenames: [VERSIONING.md](VERSIONING.md).
 - **PawnIO**: without this signed driver, no user program reads MSRs (temperature of each Intel/AMD core). The app says so.
 - **FPS**: only with Admin (ETW session `alkaline-fps`). `core::fps::watch` renews the lease; without requests for 4 s the session closes.
 - **Hidden High Performance plan**: `power::ensure_scheme` makes a copy with a fixed GUID of alkaline; the rollback deletes it.
+- **Optimizations** (`core::sys::tweaks`): the state is always read from Windows, never from `config.json`. What one optimization writes
+  goes in one group (`Rollback::apply_many`), so it counts once and comes out whole. The preview shows the lines of the same `Change`
+  objects that are applied. A choice that makes no sense on this PC comes `fixed`, with the reason, and is refused.
+- **Undoing is exact**: a `Change::Registry` keeps the value byte for byte (`reg::read_exact`) and the first key that it had to make
+  (`made`), which goes away with the last value. Every new kind of `Change` needs `line()` (what, before, after) and `holds()`.
+- **The settings of a power plan** are read and written only in the plan that Windows says is active. Without an answer, nothing is assumed.
+  Of the turbo modes, only "Disabled" changes something on current processors: the "Efficient" choice is a clock limit.
+- **Services**: only the ones of `optimizer::services::KNOWN`. `ChangeServiceConfig2W` creates a value even to say "not delayed", so it is
+  called only when that changes.
 - **Static C runtime** (`+crt-static`): the person doesn't need the VC++ Redistributable.
 - **Fans**: the one who writes speeds is `fans::engine`. A sibling process (`--fan-guard <folder>`) gives automatic control back if
   the app crashes. On Alienware the WMI only accepts a boost added to the firmware curve (`control: 'boost'`).
@@ -233,7 +242,9 @@ and codenames: [VERSIONING.md](VERSIONING.md).
 - **Tests on the person's PC**: wait for the condition with `core::until`, never for a fixed time, and compare Windows with what was there
   before, not with an assumed value. A test doesn't close the person's programs or move the cursor (`core::hud` has its own for tests).
   In tests, `Hive::Hkcu` is a key only of the process, in memory (`core::reg`): stopping halfway changes no setting.
-  `core::rollback` refuses, in tests, any change that isn't in that key: undoing a failed one also writes to Windows.
+  Everything else that the optimizations read and write (other hives, power plans, services, hibernation, network cards) comes from
+  `core::pretend`, a Windows in memory: `tweaks::factory_windows()` puts there how Windows comes, and holds the lock of those tests.
+  `core::rollback` refuses, in tests, any change that isn't in one of the two: undoing a failed one also writes to Windows.
   In `scripts/hw/`, whatever changes Windows is behind `--allow-changes`, even if undone right after, and takes the person's go-ahead.
 - **An expired deadline proves nothing**: a busy PC answers late. The OpenRGB version, for example, comes from the order of the answers:
   it asks for the version and the count, and only an old server answers the second one directly.

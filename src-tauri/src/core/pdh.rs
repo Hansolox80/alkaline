@@ -89,6 +89,17 @@ impl Query {
     }
 }
 
+/// Sums of counters of one object, one for each group. `None` when Windows answers none of a group.
+pub fn sums<const N: usize>(object: &str, groups: [&[&str]; N]) -> [Option<u64>; N] {
+    let Some(mut q) = Query::new() else { return [None; N] };
+    let ids = groups.map(|g| g.iter().map(|c| q.add(&format!(r"\{object}\{c}"))).collect::<Vec<_>>());
+    q.collect();
+    ids.map(|g| {
+        let sum: f64 = g.iter().filter_map(|c| q.value(*c)).sum();
+        (sum > 0.0).then_some(sum as u64)
+    })
+}
+
 /// Memory that [`Query::each`] uses again at each reading.
 #[derive(Default)]
 pub struct Scratch {

@@ -9,11 +9,16 @@ use std::time::Duration;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::NetworkManagement::IpHelper::*;
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN, SOCKADDR_INET, SOCKET_ADDRESS};
+use windows::Win32::Networking::WinSock::{
+    AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_IN, SOCKADDR_IN6, SOCKADDR_INET, SOCKET_ADDRESS,
+};
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Adapter {
+    /// Identifier of the adapter in the Registry, `{…}`.
+    #[serde(skip)]
+    pub guid: String,
     pub name: String,
     pub description: String,
     /// "wifi", "ethernet", "mobile", "vpn" or "other"
@@ -36,52 +41,100 @@ unsafe fn ipv4(a: &SOCKET_ADDRESS) -> Option<Ipv4Addr> {
         .then(|| Ipv4Addr::from((*(a.lpSockaddr as *const SOCKADDR_IN)).sin_addr.S_un.S_addr.to_ne_bytes()))
 }
 
-/// Connected adapters with IPv4, except loopback.
-pub fn adapters() -> Vec<Adapter> {
+unsafe fn ip_of(a: &SOCKET_ADDRESS) -> Option<IpAddr> {
+    if let Some(v4) = ipv4(a) {
+        return Some(v4.into());
+    }
+    let s = a.lpSockaddr.as_ref()?;
+    (s.sa_family == AF_INET6)
+        .then(|| IpAddr::V6(std::net::Ipv6Addr::from((*(a.lpSockaddr as *const SOCKADDR_IN6)).sin6_addr.u.Byte)))
+}
+
+/// Goes through what Windows knows about each connected adapter, except loopback.
+fn each_adapter(family: u32, flags: GET_ADAPTERS_ADDRESSES_FLAGS, mut f: impl FnMut(&IP_ADAPTER_ADDRESSES_LH)) {
     let mut size = 32 << 10;
     let mut buf: Vec<u64> = vec![];
-    let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
-    let mut out = vec![];
     unsafe {
         loop {
             buf.resize((size as usize).div_ceil(8), 0);
             let first = buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH;
-            match GetAdaptersAddresses(AF_INET.0 as u32, flags, None, Some(first), &mut size) {
+            match GetAdaptersAddresses(family, flags, None, Some(first), &mut size) {
                 0 => break,
                 // ERROR_BUFFER_OVERFLOW
                 111 => continue,
-                _ => return out,
+                _ => return,
             }
         }
         let mut p = buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
         while let Some(a) = p.as_ref() {
             p = a.Next;
-            if a.OperStatus != IfOperStatusUp || a.IfType == 24 {
-                continue;
+            if a.OperStatus == IfOperStatusUp && a.IfType != 24 {
+                f(a);
             }
-            let Some(u) = a.FirstUnicastAddress.as_ref() else { continue };
-            let Some(ip) = ipv4(&u.Address) else { continue };
-            let mac = &a.PhysicalAddress[..(a.PhysicalAddressLength as usize).min(8)];
-            out.push(Adapter {
-                name: pwstr(a.FriendlyName),
-                description: pwstr(a.Description),
-                kind: match a.IfType {
-                    6 => "ethernet",
-                    71 => "wifi",
-                    243 | 244 => "mobile",
-                    23 | 53 | 131 => "vpn",
-                    _ => "other",
-                },
-                index: a.Anonymous1.Anonymous.IfIndex,
-                ip,
-                prefix: u.OnLinkPrefixLength,
-                gateway: a.FirstGatewayAddress.as_ref().and_then(|g| ipv4(&g.Address)),
-                mac: (mac.len() == 6).then(|| fmt_mac(mac)),
-                link_bps: if a.ReceiveLinkSpeed == u64::MAX { 0 } else { a.ReceiveLinkSpeed },
-            });
         }
     }
+}
+
+/// Connected adapters with IPv4, except loopback.
+pub fn adapters() -> Vec<Adapter> {
+    let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    let mut out = vec![];
+    each_adapter(AF_INET.0 as u32, flags, |a| unsafe {
+        let Some(u) = a.FirstUnicastAddress.as_ref() else { return };
+        let Some(ip) = ipv4(&u.Address) else { return };
+        let mac = &a.PhysicalAddress[..(a.PhysicalAddressLength as usize).min(8)];
+        out.push(Adapter {
+            guid: a.AdapterName.to_string().unwrap_or_default(),
+            name: pwstr(a.FriendlyName),
+            description: pwstr(a.Description),
+            kind: match a.IfType {
+                6 => "ethernet",
+                71 => "wifi",
+                243 | 244 => "mobile",
+                23 | 53 | 131 => "vpn",
+                _ => "other",
+            },
+            index: a.Anonymous1.Anonymous.IfIndex,
+            ip,
+            prefix: u.OnLinkPrefixLength,
+            gateway: a.FirstGatewayAddress.as_ref().and_then(|g| ipv4(&g.Address)),
+            mac: (mac.len() == 6).then(|| fmt_mac(mac)),
+            link_bps: if a.ReceiveLinkSpeed == u64::MAX { 0 } else { a.ReceiveLinkSpeed },
+        });
+    });
     out
+}
+
+/// How an adapter finds names.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Names {
+    /// Servers in use, in order, whether the router or the person chose them.
+    pub servers: Vec<IpAddr>,
+    /// The adapter also uses IPv6.
+    pub v6: bool,
+}
+
+/// `adapter` is its identifier, `{…}`.
+pub fn names_of(adapter: &str) -> Names {
+    let flags = GAA_FLAG_SKIP_UNICAST | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
+    let mut out = Names::default();
+    each_adapter(AF_UNSPEC.0 as u32, flags, |a| unsafe {
+        if !a.AdapterName.to_string().is_ok_and(|n| n.eq_ignore_ascii_case(adapter)) {
+            return;
+        }
+        out.v6 = a.Ipv6IfIndex != 0;
+        let mut p = a.FirstDnsServerAddress;
+        while let Some(d) = p.as_ref() {
+            p = d.Next;
+            out.servers.extend(ip_of(&d.Address).filter(|ip| !is_placeholder(ip)));
+        }
+    });
+    out
+}
+
+/// Windows fills in these addresses, where nobody answers, while there is no IPv6 server.
+fn is_placeholder(ip: &IpAddr) -> bool {
+    matches!(ip, IpAddr::V6(v) if v.segments()[..4] == [0xFEC0, 0, 0, 0xFFFF])
 }
 
 /// Adapter that Windows uses to reach the internet.
@@ -222,6 +275,34 @@ fn dns_name(name: &str) -> Vec<u8> {
     }
     v.push(0);
     v
+}
+
+/// Time that a DNS server takes to answer where `name` is, in ms. `None` when it doesn't answer in time, or refuses.
+pub fn dns_time(server: SocketAddr, name: &str, timeout: Duration) -> Option<f64> {
+    let id = (qpc() as u16).to_be_bytes();
+    // One question, asking the server to do the whole search.
+    let mut q = vec![id[0], id[1], 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    q.extend(dns_name(name));
+    // Address (A), class IN.
+    q.extend([0, 1, 0, 1]);
+    let any: IpAddr =
+        if server.is_ipv4() { Ipv4Addr::UNSPECIFIED.into() } else { std::net::Ipv6Addr::UNSPECIFIED.into() };
+    let s = UdpSocket::bind((any, 0)).ok()?;
+    s.connect(server).ok()?;
+    let start = std::time::Instant::now();
+    s.send(&q).ok()?;
+    let mut buf = [0u8; 1500];
+    loop {
+        let left = timeout.checked_sub(start.elapsed()).filter(|d| !d.is_zero())?;
+        s.set_read_timeout(Some(left)).ok()?;
+        let n = s.recv(&mut buf).ok()?;
+        let ms = start.elapsed().as_secs_f64() * 1000.0;
+        // Anything else is not the answer to this question.
+        if n >= 12 && buf[..2] == id && buf[2] & 0x80 != 0 {
+            // Found, or known not to exist.
+            return matches!(buf[3] & 0x0F, 0 | 3).then_some(ms);
+        }
+    }
 }
 
 /// Reads a DNS name with compression pointers. Returns the name and where it ends.
@@ -452,6 +533,45 @@ pub fn is_listening(port: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A DNS server that answers with `reply(question)`.
+    fn name_server(reply: impl Fn(&[u8]) -> Vec<Vec<u8>> + Send + 'static) -> SocketAddr {
+        let s = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let at = s.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 512];
+            let (n, from) = s.recv_from(&mut buf).unwrap();
+            for r in reply(&buf[..n]) {
+                s.send_to(&r, from).unwrap();
+            }
+        });
+        at
+    }
+
+    #[test]
+    fn times_the_answer_of_a_name_server() {
+        let answer = |q: &[u8], code: u8| [&q[..2], &[0x81, 0x80 | code], &q[4..]].concat();
+        let ask = |s| dns_time(s, "www.example.com", Duration::from_millis(400));
+        // The question goes out whole, and a loose packet before the answer doesn't count.
+        let good = name_server(move |q| {
+            assert!(q.ends_with(b"\x03www\x07example\x03com\0\0\x01\0\x01"));
+            let mut other = answer(q, 0);
+            other[0] ^= 0xFF;
+            vec![other, answer(q, 0)]
+        });
+        assert!(ask(good).is_some_and(|ms| ms > 0.0 && ms < 400.0));
+        assert!(ask(name_server(move |q| vec![answer(q, 3)])).is_some(), "a name that doesn't exist is an answer");
+        assert_eq!(ask(name_server(move |q| vec![answer(q, 5)])), None, "refused");
+        assert_eq!(ask(name_server(|_| vec![])), None, "nobody answered");
+    }
+
+    #[test]
+    fn the_servers_that_windows_makes_up_are_left_out() {
+        assert!(is_placeholder(&"fec0:0:0:ffff::1".parse().unwrap()));
+        assert!(!is_placeholder(&"2606:4700:4700::1111".parse().unwrap()));
+        assert!(!is_placeholder(&"1.1.1.1".parse().unwrap()));
+        assert_eq!(names_of("{00000000-0000-0000-0000-00000000dead}"), Names::default());
+    }
 
     #[test]
     fn a_port_with_a_server() {

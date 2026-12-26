@@ -113,6 +113,18 @@ function power(pc, gpuW, cpuW) {
   }
 }
 
+/** Settings that only a real PC has, as Windows brings them. */
+const EXAMPLE = {
+  hags: { value: 'on' },
+  power_plan: { value: 'balanced' },
+  core_parking: { value: 'off' },
+  turbo: { value: 'default' },
+  usb_suspend: { value: 'off' },
+  pcie_savings: { value: 'off' },
+  memory_compression: { value: 'off' },
+}
+const missing = (x) => x.fixed && x.value === null && x.id in EXAMPLE
+
 const patches = {
   'app.live': (pc, r) => {
     const snapshot_ = snapshot(pc, r.snapshot)
@@ -166,6 +178,36 @@ const patches = {
       baseAuto: true,
     }
   },
+  'optimizer.status': (pc, r) => {
+    const tweaks = r.tweaks.map((x) => (missing(x) ? { ...x, ...EXAMPLE[x.id], fixed: false, note: null } : x))
+    const row = (id) => tweaks.find((x) => x.id === id)
+    const profiles = r.profiles.map((p) => ({ ...p, left: p.items.filter((i) => !row(i.id).fixed && row(i.id).value !== i.value).length }))
+    return { ...r, tweaks, profiles }
+  },
+  'optimizer.preview': (pc, r) =>
+    r.map((x) => {
+      const e = EXAMPLE[x.id]
+      if (!e || !x.reason) return x
+      return { ...x, reason: null, lines: e.value === x.value ? [] : [{ what: x.title, place: null, before: '1', after: '0' }] }
+    }),
+  'optimizer.memory': (pc) => ({ now: { standby: pc.ram * 0.19 * GB, free: pc.ram * 0.07 * GB }, total: pc.ram * GB }),
+  'optimizer.drives': (pc, r) => {
+    const day = 86_400_000
+    const drive = (letter, label, total, bus, media, last) => ({ letter, label, total: total * 1e9, model: '', bus, media, reason: null, last })
+    return {
+      drives: [
+        drive('C:', 'Windows', 999.4, 'NVMe', 'ssd', Date.now() - 3 * day),
+        drive('D:', 'Games', 2000.3, 'SATA', 'ssd', Date.now() - 11 * day),
+        // The reason comes from the app, in the language of the screen.
+        { ...drive('E:', 'Backup', 4000.7, 'USB', 'hdd', null), reason: r.drives.find((d) => d.reason)?.reason ?? null },
+      ],
+      weekly: true,
+      automatic: true,
+    }
+  },
+  'optimizer.dns': (pc, r) => ({ ...r, connection: pc.battery ? 'Wi-Fi' : 'Ethernet', servers: ['192.168.0.1'], reason: null }),
+  'optimizer.testDns': (pc, r) => r.map((x, i) => ({ ...x, ms: [18.2, 9.4, 14.7, 22.9][i] ?? 30, lost: i === 3 ? 1 : 0 })),
+  'optimizer.timer': () => ({ now: 0.5, coarsest: 15.625, finest: 0.5, held: true }),
   'activity.memory': (pc, r) => {
     const total = pc.ram * GB
     const used = total * 0.74

@@ -242,17 +242,27 @@ export interface Point {
   drawW: number | null
 }
 
+/** Something that alkaline changes in Windows, in words. */
+export interface ChangeLine {
+  what: string
+  /** Where it is: the key of a Registry value. */
+  place: string | null
+  before: string
+  after: string
+}
+
+/** What was changed at once. Undoing it undoes every line. */
 export interface ChangeEntry {
   id: number
   ts: number
   module: string
   title: string
-  target: string
   status: 'pending' | 'applied' | 'reverted'
   revertedTs: number | null
   needsReboot: boolean
   /** Windows has another value now: something outside alkaline changed it afterwards. */
   drifted: boolean
+  lines: (ChangeLine & { drifted: boolean })[]
 }
 
 /* ───────────── Overview ───────────── */
@@ -1267,21 +1277,191 @@ export interface Freed {
   keptBytes: number
 }
 
-export type TweakId = 'high_performance' | 'game_mode' | 'disable_game_dvr' | 'hags' | 'windowed_optimizations' | 'disable_mouse_accel'
+export type TweakId =
+  | 'game_mode'
+  | 'disable_game_dvr'
+  | 'hags'
+  | 'windowed_optimizations'
+  | 'mpo'
+  | 'games_priority'
+  | 'foreground'
+  | 'fullscreen_optimizations'
+  | 'power_plan'
+  | 'core_parking'
+  | 'turbo'
+  | 'power_throttling'
+  | 'usb_suspend'
+  | 'pcie_savings'
+  | 'fast_startup'
+  | 'hibernation'
+  | 'ntfs_metadata'
+  | 'memory_compression'
+  | 'nagle'
+  | 'network_throttling'
+  | 'delivery_optimization'
+  | 'disable_mouse_accel'
+  | 'accessibility_shortcuts'
+  | 'audio_ducking'
+  | 'background_apps'
+  | 'suggestions'
+  | 'telemetry'
+  | 'web_search'
+
+export type TweakGroup = 'graphics' | 'processor' | 'memory' | 'network' | 'input' | 'privacy'
+export type TweakChoice = 'off' | 'on' | 'default' | 'stable' | 'short' | 'even' | 'balanced' | 'high' | 'ultimate' | 'efficient'
+/** When Windows starts using a new choice. */
+export type TweakStarts = 'now' | 'sign_in' | 'restart'
+
+export interface TweakItem {
+  id: TweakId
+  value: TweakChoice
+}
 
 export interface TweakRow {
   id: TweakId
+  group: TweakGroup
+  level: 'safe' | 'advanced'
   title: string
   detail: string
-  /** `null` when there is no way to know; `reason` says why. */
-  on: boolean | null
-  reason: string | null
+  /** When it helps and what it costs. */
+  more: string
+  /** Names of what it changes in Windows. */
+  writes: string[]
+  /** The first one is how Windows comes. */
+  choices: { id: TweakChoice; name: string }[]
+  /** `null`: something else is in use, or this PC doesn't have the setting. `note` says which. */
+  value: TweakChoice | null
+  note: string | null
+  /** There is nothing to choose on this PC, and `note` says why. */
+  fixed: boolean
   needsAdmin: boolean
-  needsReboot: boolean
+  starts: TweakStarts
   /** Already chosen, waiting for Windows to restart. */
   pending: boolean
-  /** When alkaline changed this setting, if it can still be undone. */
+  /** When alkaline changed it, if it can still be undone. */
   changed: number | null
+}
+
+export type TweakProfileId = 'competitive' | 'daily' | 'cool' | 'private'
+
+export interface TweakProfile {
+  id: TweakProfileId
+  items: TweakItem[]
+  /** How many still aren't like this, among the ones that this PC has. */
+  left: number
+}
+
+export interface OptimizerStatus {
+  tweaks: TweakRow[]
+  profiles: TweakProfile[]
+  /** How many changes "Restore all" would undo. */
+  changes: number
+}
+
+/** What choosing `value` would change. */
+export interface TweakPlanned extends TweakItem {
+  title: string
+  /** Name of the choice. */
+  name: string
+  /** Empty when it's already like this, or when `reason` says why it can't be. */
+  lines: ChangeLine[]
+  reason: string | null
+  needsAdmin: boolean
+  starts: TweakStarts
+}
+
+export interface MemoryLists {
+  /** Given right away to whoever asks for memory. */
+  standby: number
+  free: number
+}
+
+export interface TrimDrive {
+  letter: string
+  label: string
+  total: number
+  model: string
+  bus: string
+  media: 'ssd' | 'hdd' | 'unknown'
+  /** Why it stays out. */
+  reason: string | null
+  /** When it was optimized for the last time, by Windows or from here. */
+  last: number | null
+}
+
+export interface TrimJob {
+  running: boolean
+  crashed?: boolean
+  runs: { letter: string; step: 'waiting' | 'running' | 'done' | 'failed'; started: number | null; ended: number | null; error: string | null }[]
+}
+
+/** A change that can still be undone: `app.revert` takes its number. */
+export interface Undoable {
+  id: number
+  ts: number
+}
+
+export type DnsChoice = 'automatic' | 'cloudflare' | 'google' | 'quad9' | 'other'
+
+export interface DnsStatus {
+  /** Name of the connection that reaches the internet. */
+  connection: string | null
+  choice: DnsChoice
+  /** Servers in use now, in order. */
+  servers: string[]
+  options: { id: DnsChoice; name: string; about: string; servers: string[] }[]
+  /** Why it can't be changed here. */
+  reason: string | null
+  changed: Undoable | null
+}
+
+export interface DnsTiming {
+  /** `null` is the server that is in use now. */
+  id: DnsChoice | null
+  server: string
+  /** Median of the answers. `null` when it didn't answer. */
+  ms: number | null
+  lost: number
+  asked: number
+}
+
+export interface NetworkCard {
+  id: string
+  name: string
+  model: string
+  wifi: boolean
+  connected: boolean
+  savings: {
+    id: string
+    name: string
+    about: string
+    on: boolean
+    /** Only counts while the PC sleeps. */
+    asleep: boolean
+  }[]
+}
+
+/** Resolution of the Windows timer, in ms. */
+export interface SystemTimer {
+  now: number
+  coarsest: number
+  finest: number
+  /** Some program is holding a finer timer. */
+  held: boolean
+}
+
+export type ServiceStart = 'automatic' | 'delayed' | 'manual' | 'disabled'
+
+export interface OptionalService {
+  name: string
+  /** In the language of Windows. */
+  label: string
+  about: string
+  start: ServiceStart
+  running: boolean
+  changed: Undoable | null
+  /** Why it shouldn't be disabled on this PC. */
+  keep: string | null
 }
 
 export interface BackgroundApps {
@@ -1995,9 +2175,25 @@ export interface Commands {
   'fans.identify': { args: { id: string }; res: null }
   'bios.info': { args: void; res: BiosInfo }
   'bios.restart': { args: void; res: null }
-  'optimizer.status': { args: void; res: TweakRow[] }
-  'optimizer.set': { args: { tweaks: TweakId[]; on: boolean }; res: { changed: number; needsReboot: boolean; failed: { title: string; message: string }[] } }
+  'optimizer.status': { args: void; res: OptimizerStatus }
+  'optimizer.preview': { args: { items: TweakItem[] }; res: TweakPlanned[] }
+  'optimizer.set': { args: { items: TweakItem[] }; res: { changed: number; needsReboot: boolean; failed: { title: string; message: string }[] } }
   'optimizer.undo': { args: { tweak: TweakId }; res: number }
+  'optimizer.undoAll': { args: void; res: { count: number; errors: string[] } }
+  'optimizer.memory': { args: void; res: { now: MemoryLists | null; total: number } }
+  'optimizer.emptyStandby': { args: void; res: { before: MemoryLists | null; after: MemoryLists | null } }
+  'optimizer.drives': { args: void; res: { drives: TrimDrive[]; weekly: boolean | null; automatic: boolean } }
+  'optimizer.trim': { args: { letters: string[] }; res: null }
+  'optimizer.trimJob': { args: void; res: TrimJob }
+  'optimizer.dns': { args: void; res: DnsStatus }
+  'optimizer.setDns': { args: { choice: DnsChoice }; res: null }
+  'optimizer.testDns': { args: void; res: DnsTiming[] }
+  'optimizer.flushDns': { args: void; res: null }
+  'optimizer.cards': { args: void; res: NetworkCard[] }
+  'optimizer.setCard': { args: { card: string; options: string[]; saving: boolean }; res: null }
+  'optimizer.timer': { args: void; res: SystemTimer | null }
+  'optimizer.services': { args: void; res: { services: OptionalService[]; choices: { id: ServiceStart; name: string }[] } }
+  'optimizer.setService': { args: { name: string; start: ServiceStart }; res: null }
   'optimizer.apps': { args: void; res: BackgroundApps }
   'optimizer.close': { args: { apps: string[] }; res: { closed: string[]; kept: string[]; freed: number } }
   'optimizer.reopen': { args: { apps: string[] }; res: string[] }

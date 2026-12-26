@@ -194,6 +194,32 @@ pub fn registry_mhz() -> Option<u32> {
     reg::read_u32(Hive::Hklm, CPU_KEY, "~MHz")
 }
 
+/// The CPU raises its clock above the base by itself: Turbo Boost on Intel, Core Performance Boost on AMD. Off in the BIOS
+/// counts as not having it.
+pub fn has_turbo() -> bool {
+    use std::arch::x86_64::__cpuid;
+    let (intel, amd) = (__cpuid(0).eax >= 6, __cpuid(0x8000_0000).eax >= 0x8000_0007);
+    (intel && __cpuid(6).eax & (1 << 1) != 0) || (amd && __cpuid(0x8000_0007).edx & (1 << 9) != 0)
+}
+
+/// Highest clock of a single core with the turbo. Intel CPUs declare it, and on the others the firmware does.
+pub fn turbo_mhz(base: u32) -> Option<u32> {
+    use std::arch::x86_64::__cpuid;
+    let declared = std::thread::spawn(|| {
+        // On hybrid CPUs each type of core answers for itself.
+        let (group, bit) = best_cpu();
+        super::load::pin(group, bit);
+        (__cpuid(0).eax >= 0x16).then(|| __cpuid(0x16).ebx & 0xFFFF)
+    });
+    let own = declared.join().ok().flatten();
+    own.and_then(|m| plausible(base, m)).or_else(|| plausible(base, super::smbios::read().cpu_max_mhz?))
+}
+
+/// The firmware of some boards has there the highest clock that the socket takes, such as 8300 MHz.
+fn plausible(base: u32, turbo: u32) -> Option<u32> {
+    (turbo > base && turbo <= base.saturating_mul(5).min(6500)).then_some(turbo)
+}
+
 pub fn read() -> CpuInfo {
     use std::arch::x86_64::__cpuid;
     let l0 = __cpuid(0);
@@ -246,6 +272,16 @@ fn signature(eax: u32) -> (u32, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_turbo_is_above_the_base_or_unknown() {
+        assert_eq!(plausible(2300, 4600), Some(4600));
+        assert_eq!(plausible(1100, 4700), Some(4700));
+        assert_eq!([plausible(3600, 3600), plausible(3600, 0), plausible(3600, 8300)], [None; 3]);
+        if let Some(base) = base_mhz() {
+            assert!(turbo_mhz(base).is_none_or(|t| t > base));
+        }
+    }
 
     #[test]
     fn cpuid_signature() {

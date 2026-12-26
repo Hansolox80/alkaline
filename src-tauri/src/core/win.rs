@@ -181,6 +181,13 @@ pub fn decode_oem(bytes: &[u8]) -> String {
     }
 }
 
+/// A tool of Windows by its full path. By the name alone, a file with the same name next to alkaline would run instead of
+/// it, and with the same permissions.
+pub fn system_exe(name: &str) -> String {
+    let dir = super::folders::windows().unwrap_or_else(|| r"C:\Windows".into());
+    dir.join("System32").join(name).to_string_lossy().into_owned()
+}
+
 /// Runs a Windows utility without opening a console window, with a time limit.
 pub fn run_hidden(program: &str, args: &[&str], timeout: Duration) -> Res<String> {
     let (code, said) = run_code(program, args, timeout)?;

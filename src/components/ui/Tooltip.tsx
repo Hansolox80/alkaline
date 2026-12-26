@@ -85,7 +85,7 @@ export function TooltipHost() {
       ref={box}
       role="tooltip"
       style={{ left: pos.x, top: pos.y }}
-      className="animate-fade pointer-events-none fixed z-[90] max-w-72 rounded-lg border border-line-strong bg-raised px-3 py-2 text-[12.5px] leading-snug text-ink shadow-pop"
+      className="animate-fade pointer-events-none fixed z-[90] max-w-80 rounded-lg whitespace-pre-line border border-line-strong bg-raised px-3 py-2 text-[12.5px] leading-snug text-ink shadow-pop"
     >
       {tip.text}
     </div>,

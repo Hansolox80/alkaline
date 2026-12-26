@@ -32,7 +32,7 @@ To use the same settings and histories as an installed alkaline, delete the file
 when this folder can't be written, such as on a CD.
 
 TO REMOVE IT
-1. In Tools & Optimization > Restore, use "Restore Original State" if you want to undo the changes made to Windows.
+1. In Tools & Optimization > Restore, use "Restore original state" if you want to undo the changes made to Windows.
 2. If you turned it on, turn off "Open with Windows" in Settings > Permissions & Startup.
 3. Exit from the icon next to the clock, and delete this folder and the three above.
 
