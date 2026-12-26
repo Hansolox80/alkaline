@@ -202,6 +202,8 @@ pub mod example {
     pub const WIRED: &str = "{AAAAAAAA-0000-0000-0000-000000000001}";
     pub const WIFI: &str = "{AAAAAAAA-0000-0000-0000-000000000002}";
 
+    /// The keys have numbers that no PC gets to. What a test doesn't write is read from the real Registry, where the
+    /// first ones belong to the cards of whoever runs it.
     pub fn plug() {
         let sz = |s: &str| RegValue::Sz(s.into());
         let write = |key: &str, name: &str, v: &RegValue| {
@@ -217,8 +219,8 @@ pub mod example {
             connected: wifi,
         };
         pretend::put("nic:cards", &[card(WIFI, "Wi-Fi", true), card(WIRED, "Ethernet", false)]);
-        write("0001", "NetCfgInstanceId", &sz(&WIRED.to_lowercase()));
-        write("0007", "NetCfgInstanceId", &sz(WIFI));
+        write("9001", "NetCfgInstanceId", &sz(&WIRED.to_lowercase()));
+        write("9007", "NetCfgInstanceId", &sz(WIFI));
         let option = |key: &str, name: &str, desc: &str, default: &str, all: &[(&str, &str)]| {
             let params = format!(r"{key}\Ndi\Params\{name}");
             write(&params, "ParamDesc", &sz(desc));
@@ -228,22 +230,22 @@ pub mod example {
             }
         };
         let both = [("0", "Disabled"), ("1", "Enabled")];
-        option("0001", "*EEE", "Energy-Efficient Ethernet", "1", &both);
-        write("0001", "*EEE", &sz("0"));
-        option("0001", "EnableGreenEthernet", "@oem7.inf,%green%;Green Ethernet", "1", &both);
-        option("0001", "*PMARPOffload", "ARP Offload", "1", &both);
-        write("0001", "*PMARPOffload", &sz("1"));
+        option("9001", "*EEE", "Energy-Efficient Ethernet", "1", &both);
+        write("9001", "*EEE", &sz("0"));
+        option("9001", "EnableGreenEthernet", "@oem7.inf,%green%;Green Ethernet", "1", &both);
+        option("9001", "*PMARPOffload", "ARP Offload", "1", &both);
+        write("9001", "*PMARPOffload", &sz("1"));
         // It can't be turned off in this driver.
-        option("0001", "PowerSavingMode", "Power Saving Mode", "1", &both[1..]);
+        option("9001", "PowerSavingMode", "Power Saving Mode", "1", &both[1..]);
         let modes = [("0", "Auto SMPS"), ("1", "Dynamic SMPS"), ("3", "No SMPS")];
-        option("0007", "MIMOPowerSaveMode", "MIMO Power Save Mode", "0", &modes);
-        write("0007", "MIMOPowerSaveMode", &sz("0"));
+        option("9007", "MIMOPowerSaveMode", "MIMO Power Save Mode", "0", &modes);
+        write("9007", "MIMOPowerSaveMode", &sz("0"));
     }
 
     /// The driver was installed again: the key has another number.
     pub fn reinstall() {
-        pretend::forget(&format!(r"reg:hklm\{CLASS}\0007"));
-        let key = format!(r"{CLASS}\0012");
+        pretend::forget(&format!(r"reg:hklm\{CLASS}\9007"));
+        let key = format!(r"{CLASS}\9012");
         reg::write(Hive::Hklm, &key, "NetCfgInstanceId", &RegValue::Sz(WIFI.into())).unwrap();
         reg::write(Hive::Hklm, &key, "MIMOPowerSaveMode", &RegValue::Sz("3".into())).unwrap();
     }

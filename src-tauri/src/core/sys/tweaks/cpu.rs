@@ -55,7 +55,7 @@ fn factory(plan: &str, sub: &str, setting: &str) -> Res<(u32, u32)> {
 
 /// Settings of the processor that this Windows has: on hybrid CPUs, one for each type of core.
 fn present(plan: &str, all: &[&'static str]) -> Vec<(&'static str, (u32, u32))> {
-    all.iter().filter_map(|s| Some((*s, power::read_setting(plan, SUB_PROCESSOR, s).ok()?))).collect()
+    all.iter().filter_map(|s| Some((*s, power::upcoming_setting(plan, SUB_PROCESSOR, s).ok()?))).collect()
 }
 
 /* ───────────── What a device saves when idle ───────────── */
@@ -79,7 +79,7 @@ pub fn plugged(t: Tweak) -> Res<Reading> {
 
 pub fn plugged_change(t: Tweak, plan: &str, on: bool) -> Res<Change> {
     let (sub, setting) = place(t);
-    let battery = power::read_setting(plan, sub, setting)?.1;
+    let battery = power::upcoming_setting(plan, sub, setting).map_err(|_| missing())?.1;
     let ac = if on { 0 } else { factory(plan, sub, setting)?.0 };
     Change::power_setting(plan, sub, setting, (ac, battery))
 }
@@ -173,7 +173,7 @@ pub fn turbo_changes(plan: &str, to: Choice) -> Res<Vec<Change>> {
         Choice::Efficient => efficient().ok_or_else(|| ApiError::unsupported(msg::tweak_no_clock()))?,
         _ => 0,
     };
-    let boost = match (to, power::read_setting(plan, SUB_PROCESSOR, PROC_BOOST).map_err(|_| missing())?) {
+    let boost = match (to, power::upcoming_setting(plan, SUB_PROCESSOR, PROC_BOOST).map_err(|_| missing())?) {
         (Choice::Off, _) => (0, 0),
         // A turbo that is on stays in the mode that it has.
         (Choice::Efficient, now) if now.0 != 0 => now,

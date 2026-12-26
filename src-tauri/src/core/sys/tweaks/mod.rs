@@ -627,7 +627,6 @@ fn reset_windows() {
     put("turbo:efficient", &3400);
     put("power:active", &BALANCED);
     put("power:plans", &[BALANCED]);
-    let copies = [HIGH_PERFORMANCE, ULTIMATE].map(|t| copy_of(t).unwrap());
     let factory = [
         (PROC_BOOST, (2, 2)),
         (PROC_MAX_CLOCKS[0], (0, 0)),
@@ -642,7 +641,8 @@ fn reset_windows() {
     ];
     for (setting, value) in factory {
         put(&format!("power:default:{setting}"), &Some(value));
-        for plan in [BALANCED, &copies[0], &copies[1]] {
+        // Windows hides the other two and still reads them. Their copies only exist when they are turned on.
+        for plan in [BALANCED, HIGH_PERFORMANCE, ULTIMATE] {
             put(&format!("power:{plan}:{setting}"), &value);
         }
     }

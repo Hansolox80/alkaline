@@ -77,7 +77,7 @@ pub fn active() -> Res<String> {
 /// Switches to a plan. The copy that alkaline makes of a hidden template only starts to exist here.
 pub fn set_active(guid: &str) -> Res<()> {
     let g = parse_guid(guid)?;
-    let template = COPIED.into_iter().find(|t| copy_of(t).is_ok_and(|c| c == guid));
+    let template = template_of(guid);
     #[cfg(test)]
     {
         let plans = pretend::get::<Vec<String>>("power:plans").unwrap_or_default();
@@ -85,8 +85,12 @@ pub fn set_active(guid: &str) -> Res<()> {
         if !there && template.is_none() {
             return Err(windows::core::Error::from(windows::Win32::Foundation::ERROR_FILE_NOT_FOUND).into());
         }
-        if !there {
+        if let (false, Some(t)) = (there, template) {
             pretend::put("power:plans", &[plans, vec![guid.to_string()]].concat());
+            for setting in pretend::under(&format!("power:{t}:")) {
+                let value: Option<(u32, u32)> = pretend::get(&format!("power:{t}:{setting}"));
+                pretend::put(&format!("power:{guid}:{setting}"), &value);
+            }
         }
         if pretend::put("power:active", &guid) {
             return Ok(());
@@ -147,6 +151,11 @@ pub fn copy_of(template: &str) -> Res<String> {
 /// Templates of Windows that some PCs hide, and that alkaline copies when they are chosen.
 const COPIED: [&str; 2] = [HIGH_PERFORMANCE, ULTIMATE];
 
+/// The template of a copy that `set_active` makes. `None` for any other plan.
+fn template_of(guid: &str) -> Option<&'static str> {
+    COPIED.into_iter().find(|t| copy_of(t).is_ok_and(|c| c == guid))
+}
+
 /// The plan that stands for a template: the template itself or, on the PCs that hide it, the copy that `set_active` makes.
 pub fn plan_of(template: &str) -> Res<String> {
     Ok(if list().iter().any(|s| s.guid == template) { template.to_string() } else { copy_of(template)? })
@@ -155,7 +164,7 @@ pub fn plan_of(template: &str) -> Res<String> {
 /// The name of a plan as Windows shows it, also of a copy that doesn't exist yet. Where Windows doesn't even have the
 /// template, the name is the one that alkaline gives to the choice.
 pub fn name_of(guid: &str) -> Text {
-    let template = COPIED.into_iter().find(|t| copy_of(t).is_ok_and(|c| c == guid)).unwrap_or(guid);
+    let template = template_of(guid).unwrap_or(guid);
     let windows = [guid, template].iter().find_map(|g| friendly_name(&parse_guid(g).ok()?));
     windows.map(Text::plain).unwrap_or_else(|| match template {
         HIGH_PERFORMANCE => Key::plan_high.into(),
@@ -167,7 +176,7 @@ pub fn name_of(guid: &str) -> Text {
 
 /// Deletes a copy created by `set_active`. Any other plan stays as it is.
 pub fn drop_copy(guid: &str) {
-    if COPIED.iter().any(|t| copy_of(t).is_ok_and(|c| c == guid)) {
+    if template_of(guid).is_some() {
         #[cfg(test)]
         if let Some(plans) = pretend::get::<Vec<String>>("power:plans") {
             pretend::put("power:plans", &plans.into_iter().filter(|p| p != guid).collect::<Vec<_>>());
@@ -198,8 +207,13 @@ pub fn cpu_cap(scheme: &str) -> Option<(u32, u32)> {
 /// (plugged in, battery)
 pub fn read_setting(scheme: &str, sub: &str, setting: &str) -> Res<(u32, u32)> {
     #[cfg(test)]
-    if let Some(v) = pretend::get(&format!("power:{scheme}:{setting}")) {
-        return Ok(v);
+    {
+        if let Some(v) = pretend::get(&format!("power:{scheme}:{setting}")) {
+            return Ok(v);
+        }
+        if pretend::get::<Vec<String>>("power:plans").is_some() {
+            return Err(windows::core::Error::from(windows::Win32::Foundation::ERROR_FILE_NOT_FOUND).into());
+        }
     }
     let (s, g, k) = (parse_guid(scheme)?, parse_guid(sub)?, parse_guid(setting)?);
     let (mut ac, mut dc) = (0, 0);
@@ -211,6 +225,15 @@ pub fn read_setting(scheme: &str, sub: &str, setting: &str) -> Res<(u32, u32)> {
     Ok((ac, dc))
 }
 
+/// The same, of the plan that a change will write to. A copy that doesn't exist yet comes with what its template has, and
+/// Windows reads a template even where it hides it.
+pub fn upcoming_setting(scheme: &str, sub: &str, setting: &str) -> Res<(u32, u32)> {
+    read_setting(scheme, sub, setting).or_else(|e| match template_of(scheme) {
+        Some(t) => read_setting(t, sub, setting),
+        None => Err(e),
+    })
+}
+
 /// What the setting has from the factory in a plan of this kind: (plugged in, battery). `None` when Windows doesn't tell.
 pub fn default_setting(scheme: &str, sub: &str, setting: &str) -> Option<(u32, u32)> {
     #[cfg(test)]
@@ -218,7 +241,7 @@ pub fn default_setting(scheme: &str, sub: &str, setting: &str) -> Option<(u32, u
         return v;
     }
     // The factory values go by the kind of the plan, and the copies have the one of the plan that they came from.
-    let kind = match read_setting(scheme, NO_SUBGROUP, PERSONALITY) {
+    let kind = match upcoming_setting(scheme, NO_SUBGROUP, PERSONALITY) {
         Ok((0, _)) => POWER_SAVER,
         Ok((1, _)) => HIGH_PERFORMANCE,
         _ => BALANCED,

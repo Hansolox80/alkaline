@@ -144,7 +144,7 @@ impl Change {
             scheme: scheme.into(),
             subgroup: subgroup.into(),
             setting: setting.into(),
-            before: power::read_setting(scheme, subgroup, setting)?,
+            before: power::upcoming_setting(scheme, subgroup, setting)?,
             after,
         })
     }

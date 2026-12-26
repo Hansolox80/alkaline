@@ -292,8 +292,12 @@ mod tests {
     fn what_was_promised_is_what_happens() {
         let _windows = tweaks::factory_windows();
         let ctx = admin("opt-preview");
+        // The settings of a plan come before the plan, which this Windows hides: it only exists after it is turned on.
         let all = [
             (Tweak::UsbSuspend, Choice::On),
+            (Tweak::PcieSavings, Choice::On),
+            (Tweak::CoreParking, Choice::On),
+            (Tweak::Turbo, Choice::Efficient),
             (Tweak::PowerPlan, Choice::High),
             (Tweak::GameMode, Choice::On),
             (Tweak::Mpo, Choice::Stable),
@@ -304,20 +308,21 @@ mod tests {
         let of = |t| plan.iter().find(|p| p.id == t).unwrap();
         assert!(of(Tweak::GameMode).lines.is_empty() && of(Tweak::GameMode).reason.is_none(), "already like this");
         assert!(of(Tweak::Nagle).reason.is_some(), "it doesn't have that choice");
+        assert_eq!(plan.iter().filter(|p| p.lines.is_empty()).count(), 2, "only those two: {plan:?}");
         assert_eq!(value(&ctx, Tweak::PowerPlan), Some(Choice::Balanced), "looking changes nothing");
         let r = set(&ctx, items(&all)).unwrap();
-        assert_eq!((r.changed, r.needs_reboot, r.failed.len()), (3, true, 1));
+        assert_eq!((r.changed, r.needs_reboot, r.failed.len()), (6, true, 1));
         let mut done: Vec<Line> = vec![];
         for g in ctx.rollback.compared().into_iter().rev() {
             done.extend(g.lines.into_iter().map(|l| l.line));
         }
         assert_eq!(done, plan.into_iter().flat_map(|p| p.lines).collect::<Vec<_>>());
-        // The USB setting went to the plan that was turned on along with it.
+        // The other settings went to the plan that was turned on along with them.
         let high = copy_of(HIGH_PERFORMANCE).unwrap();
         assert!(ctx.rollback.list().iter().any(|e| e.change.target().to_string().contains(&high)));
-        assert_eq!(status(&ctx, ()).unwrap().changes, 3);
+        assert_eq!(status(&ctx, ()).unwrap().changes, 6);
         let back = undo_all(&ctx, ()).unwrap();
-        assert_eq!((back.count, back.errors.len()), (3, 0));
+        assert_eq!((back.count, back.errors.len()), (6, 0));
         assert_eq!(value(&ctx, Tweak::PowerPlan), Some(Choice::Balanced));
         assert_eq!(crate::core::sys::power::active().unwrap(), BALANCED);
     }
