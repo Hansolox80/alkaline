@@ -847,6 +847,8 @@ mod tests {
         assert_eq!(threads(0, 0), (1, 1));
     }
 
+    // The example PCs are only in a debug build.
+    #[cfg(debug_assertions)]
     #[test]
     fn an_example_pc_goes_through_the_same_sums() {
         let ctx = Ctx::new(crate::core::paths::Paths::at(crate::core::paths::temp_dir("ai-example")));

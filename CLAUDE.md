@@ -101,6 +101,9 @@ and codenames: [VERSIONING.md](VERSIONING.md).
   its `base` doesn't match, the page asks again. In a browser (development) it asks every second.
 - A component takes only its slice: `useReading((s) => …)` for a value, `useLive((l) => …)` for the store, `LiveText` for a number
   inside a text. `kept` (`lib/patch.ts`) keeps the old object where nothing changed, so memoized components don't draw again.
+  The points of a chart come from `usePoints`, which hands over only what the width of the chart can show.
+- `News.alone` says that nobody has touched the PC for a minute and no heavy test is running. The numbers go on at the same pace;
+  what is expensive follows `useCalm` (drawing a chart) or `usePace` (asking for the list of programs).
 - The running state of each module lives in a `static` of the module itself. Shared state lives in `Ctx`.
 - The second command, `frame(source)`, returns an image in bytes (width, height, RGBA): `bench` (benchmarks) or `overlay` (preview).
 - A new read command also goes into `scripts/contract-steps.json`, used to check the contract on real hardware.
@@ -145,14 +148,19 @@ and codenames: [VERSIONING.md](VERSIONING.md).
 - Cards: `rounded-xl`, 1px border, `p-5`/`p-6`.
 - Controls are 36 px tall (`md`), or 28 px (`sm`) beside small text. What is side by side has the same height and the same middle.
 - Cards side by side end together: a grid of cards has no `items-start`, and a column with several of them is a `Column`.
+- A button without a background (`bare`) at the edge of a card has its text on the margin of the card: `flush-left`/`flush-right` on
+  the button, `flush-end` on the row.
 - Numbers side by side go in `Stats`. In a table, a name that can be long is `Td grow`, a second line is `sub` (an empty one keeps the
   height of the row), and advice about a row goes below the table (`Advice`). Every row has the same height.
 - The names of the dashed lines of a chart go in its `Legend` (`refs`), never over the curves.
 - Text cut for lack of room is `truncate`, and the tooltip shows the rest. An explanation is `data-tip`, never `title`.
+- A number never leaves its unit, nor a fact its words, at the end of a line: `format.ts` and `t()` join them with U+00A0, `facts()` joins
+  a list with " · ", and `fmt::together` does it in the backend. `plain()` gives back common spaces for searches, copies and files.
 - The window has from 1040×680 points up, and less on a small screen with a large scale: 1366×768 at 150% leaves 910×464.
 - No continuous animation while the window is idle: every redrawn frame costs CPU. Hidden, everything stops; without the focus,
   the charts draw every 5 s (`lib/window.ts`), because alkaline may be on a second monitor.
-- Charts: our own Canvas 2D (`LineChart`). No chart libraries.
+- Charts: our own Canvas 2D (`LineChart`). No chart libraries. The canvas has exactly the pixels of its place on the screen, and thin
+  lines sit on whole ones (`crisp`): at 125% and 150%, one pixel more or less makes the browser stretch the picture at every frame.
 
 ## Conventions
 
@@ -190,12 +198,16 @@ and codenames: [VERSIONING.md](VERSIONING.md).
 - **SMBIOS** uses 0 and 0xFFFF for "unknown"; size 0x7FFF means an extended field.
 - **Sidecar**: lives inside a Job Object with `KILL_ON_JOB_CLOSE`; when it loses stdin it gives the fans back to automatic.
   It sends only codes and data: the texts are written by the app. Orders come before readings: a slow board would leave a fan without them.
+  LibreHardwareMonitor waits 10 ms for the bus of the board and then drops the order without telling, so every order, and the closing,
+  runs inside `Buses`, which takes the same bus first. The library also ignores the same speed twice: a refused fan goes back to automatic.
 - **PawnIO**: without this signed driver, no user program reads MSRs (temperature of each Intel/AMD core). The app says so.
 - **FPS**: only with Admin (ETW session `alkaline-fps`). `core::fps::watch` renews the lease; without requests for 4 s the session closes.
 - **Hidden High Performance plan**: `power::ensure_scheme` makes a copy with a fixed GUID of alkaline; the rollback deletes it.
 - **Optimizations** (`core::sys::tweaks`): the state is always read from Windows, never from `config.json`. What one optimization writes
   goes in one group (`Rollback::apply_many`), so it counts once and comes out whole. The preview shows the lines of the same `Change`
   objects that are applied. A choice that makes no sense on this PC comes `fixed`, with the reason, and is refused.
+- **The Restore screen says what happened**: `Shown::add` joins the equal lines that Windows keeps in two places, and one of the settings
+  that share a value (`DX_LIST`) appears alone. "Back to the Windows default" is only for what the person really put back.
 - **Undoing is exact**: a `Change::Registry` keeps the value byte for byte (`reg::read_exact`) and the first key that it had to make
   (`made`), which goes away with the last value. Every new kind of `Change` needs `line()` (what, before, after) and `holds()`.
 - **The settings of a power plan** are read and written only in the plan that Windows says is active. Without an answer, nothing is assumed.
@@ -253,6 +265,7 @@ and codenames: [VERSIONING.md](VERSIONING.md).
   In tests, `Hive::Hkcu` is a key only of the process, in memory (`core::reg`): stopping halfway changes no setting.
   Everything else that the optimizations read and write (other hives, power plans, services, hibernation, network cards) comes from
   `core::pretend`, a Windows in memory: `tweaks::factory_windows()` puts there how Windows comes, and holds the lock of those tests.
+  `pretend::stop` stands in front of every call that changes Windows, and a test reads the sources to check that none is missing.
   `core::rollback` refuses, in tests, any change that isn't in one of the two: undoing a failed one also writes to Windows.
   In `scripts/hw/`, whatever changes Windows is behind `--allow-changes`, even if undone right after, and takes the person's go-ahead.
 - **An expired deadline proves nothing**: a busy PC answers late. The OpenRGB version, for example, comes from the order of the answers:
@@ -289,7 +302,9 @@ node scripts/visual/audit.mjs <ui> --bridge 7110
 ```
 It has to end with "nothing out of place". `--only`, `--pc`, `--lang`, `--size` and `--theme` narrow it, `--clicks` also presses everything
 and `--shots` keeps the pictures. `calculator.mjs` walks the memory calculator, `phone.mjs` the pages of the phone, and `check.mjs` proves
-that every rule still sees its problem: a new rule starts there. The program answers in one language at a time, so two walks in different
+that every rule still sees its problem: a new rule starts there. `--size 1360x816@1.25` opens a browser at the scale of a laptop, and
+the PC `crowded` has long names and hundreds of rows. `leaks.mjs` walks every screen several times and counts nodes, handlers, timers and
+JavaScript memory. The program answers in one language at a time, so two walks in different
 languages need two bridges. In a debug build the bridge also takes `pc`, the hardware of an example PC for the sums of local AI.
 
 Leaks: `cargo test --lib -- --ignored --nocapture reads_do_not_leak` repeats every reading and counts handles, threads and

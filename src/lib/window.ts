@@ -27,6 +27,11 @@ export const alone = createStore(false)
  */
 export const BACKGROUND_MS = 5000
 
+/** How often to ask for what Windows takes longer to answer, like the list of programs: rarely with nobody at the PC. */
+export const pace = (every: number, left: boolean): number => (left ? every * 6 : every)
+
+export const usePace = (every: number): number => pace(every, useStore(alone))
+
 interface Held<T> {
   value: T
   at: number

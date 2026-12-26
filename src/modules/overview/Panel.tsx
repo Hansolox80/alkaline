@@ -7,6 +7,7 @@ import { useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import { programName, ramChannels, ramModel, ramSlots, ramStatus } from '@/lib/ram'
 import { primaryGpu, useLive, usePoints, useReading, val } from '@/lib/telemetry'
+import { usePace } from '@/lib/window'
 import type { CpuLive, GpuLive, Limit, Point, SensorValue, SystemInfo } from '@/types/ipc'
 import { AuditCard } from './AuditCard'
 
@@ -293,7 +294,7 @@ const ROWS = 4
 /** What is using the RAM: the question that a full bar leaves open. */
 function MemoryCard() {
   const { t } = useI18n()
-  const q = useApi('activity.memory', { top: ROWS }, { every: 5000 })
+  const q = useApi('activity.memory', { top: ROWS }, { every: usePace(5000) })
   const rows = q.data?.programs ?? []
   return (
     <Small title={t('memory.who')} tab="hw.memory" action={t('memory.all')}>

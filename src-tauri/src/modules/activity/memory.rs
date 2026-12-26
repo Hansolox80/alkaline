@@ -220,4 +220,14 @@ mod tests {
         assert!(m.committed <= m.commit_limit);
         assert!(m.programs.iter().all(|p| p.processes > 0));
     }
+
+    #[test]
+    #[ignore = "prints the numbers of this PC"]
+    fn what_the_list_costs() {
+        use crate::core::heap::cost;
+        let ctx = Ctx::new(crate::core::paths::Paths::at(crate::core::paths::temp_dir("activity-cost")));
+        cost("programs using the memory", || drop(status(&ctx, Args { top: 5 })));
+        cost("  processes", || drop(procs::list(false)));
+        cost("  counters", || _ = pdh::sums("Memory", [&WINDOWS, &CACHED]));
+    }
 }
