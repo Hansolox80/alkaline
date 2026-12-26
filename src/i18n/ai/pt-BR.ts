@@ -957,7 +957,7 @@ export const aiPtBR: AiDictionary = {
   'ai.ends.models': '{count} {count|modelo|modelos} na lista',
   'ai.ends.vram': '{size} na placa',
   'ai.ends.context': 'contexto de {n}',
-  'ai.ends.own': 'Servidor do alkaline',
+  'ai.ends.own': 'no alkaline',
   'ai.ends.more': 'Outras portas para olhar',
   'ai.ends.moreHint': 'Para servidores que você abriu com outro número.',
   'ai.ends.add': 'Adicionar',

@@ -956,7 +956,7 @@ export const aiEn = {
   'ai.ends.models': '{count} {count|model|models} in the list',
   'ai.ends.vram': '{size} on the card',
   'ai.ends.context': 'context of {n}',
-  'ai.ends.own': 'Server of alkaline',
+  'ai.ends.own': 'in alkaline',
   'ai.ends.more': 'Other ports to look at',
   'ai.ends.moreHint': 'For servers that you opened with another number.',
   'ai.ends.add': 'Add',
