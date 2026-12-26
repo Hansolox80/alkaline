@@ -1,6 +1,6 @@
 import { Camera, Lock, Mic } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Badge, Button, Card, Empty, Loading, Meter, Note, Page, Resolve, SearchInput, Segmented } from '@/components/ui'
+import { Badge, Button, Card, Empty, Loading, Meter, Note, Page, Resolve, SearchInput, Segmented, useGrowing } from '@/components/ui'
 import { labeled, t, useI18n, type PlainKey } from '@/i18n'
 import { ago, dateTime, fold, mem, num, pct, rate } from '@/lib/format'
 import { useApp } from '@/lib/app'
@@ -56,27 +56,31 @@ export function AppList({ d, by, limit = 12, query = '' }: { d: ActivityStatus; 
       .sort((a, b) => m.value(b) - m.value(a))
       .slice(0, limit)
   }, [d, m, by, limit, query])
+  const [most, end] = useGrowing(rows.length)
   const top = by === 'cpu' || by === 'gpu' ? 100 : by === 'memory' ? total : (rows[0] && m.value(rows[0])) || 1
   if (!d.ready && by !== 'memory') return <Loading text={t('usage.measuring')} />
   if (!rows.length) return <Empty title={t('usage.nobody')} />
   return (
-    <ul className="flex flex-col">
-      {rows.map((a) => (
-        <li key={a.name} className="grid grid-cols-[minmax(0,1fr)_minmax(80px,220px)_110px] h-[60px] items-center gap-5 border-b border-line-soft last:border-0">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="truncate font-medium">{a.title ?? a.name}</span>
-              {a.system && <Badge tip={t('usage.systemTip')}>Windows</Badge>}
+    <>
+      <ul className="flex flex-col">
+        {rows.slice(0, most).map((a) => (
+          <li key={a.name} className="grid grid-cols-[minmax(0,1fr)_minmax(80px,220px)_110px] h-[60px] items-center gap-5 border-b border-line-soft last:border-0">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="truncate font-medium">{a.title ?? a.name}</span>
+                {a.system && <Badge tip={t('usage.systemTip')}>Windows</Badge>}
+              </div>
+              <div className="num truncate text-[12.5px] text-mute">
+                {[a.title ? a.name : null, a.pids.length > 1 ? t('usage.processes', { n: num(a.pids.length) }) : null, m.detail(a)].filter(Boolean).join(' · ')}
+              </div>
             </div>
-            <div className="num truncate text-[12.5px] text-mute">
-              {[a.title ? a.name : null, a.pids.length > 1 ? t('usage.processes', { n: num(a.pids.length) }) : null, m.detail(a)].filter(Boolean).join(' · ')}
-            </div>
-          </div>
-          <Meter value={m.value(a)} max={top} label={a.name} />
-          <span className="num text-right font-medium">{m.text(a)}</span>
-        </li>
-      ))}
-    </ul>
+            <Meter value={m.value(a)} max={top} label={a.name} />
+            <span className="num text-right font-medium">{m.text(a)}</span>
+          </li>
+        ))}
+      </ul>
+      {end}
+    </>
   )
 }
 
@@ -131,8 +135,8 @@ export default function Usage() {
                   <AdminNote denied={t(NET_DENIED)}>{t('usage.netAdmin')}</AdminNote>
                 </div>
               )}
-              <AppList d={d} by={by} limit={all ? 200 : 12} query={text} />
-              <Button size="sm" variant="ghost" className="mt-2 self-start" onClick={() => setAll((v) => !v)}>
+              <AppList d={d} by={by} limit={all ? d.apps.length : 12} query={text} />
+              <Button size="sm" variant="ghost" className="mt-2 self-start" aria-expanded={all} onClick={() => setAll((v) => !v)}>
                 {all ? t('usage.showTop') : t('usage.showAll')}
               </Button>
             </>

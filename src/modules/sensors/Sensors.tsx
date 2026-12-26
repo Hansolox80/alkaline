@@ -17,6 +17,7 @@ import {
   Td,
   Tr,
   cn,
+  useGrowing,
   type BadgeTone,
   type Sort,
 } from '@/components/ui'
@@ -76,6 +77,20 @@ export function sensorNum(r: { kind: SensorKind; unit: string }, v: number | nul
 }
 
 type Key = 'name' | 'kind' | 'value' | 'min' | 'max'
+/** Rows below the name of their hardware, or all together (`null`) when they are sorted. */
+interface Group {
+  hw: string | null
+  rows: SensorRow[]
+}
+
+function firsts(groups: Group[], most: number): Group[] {
+  let left = most
+  return groups.flatMap(({ hw, rows }) => {
+    const some = rows.slice(0, left)
+    left -= some.length
+    return some.length ? [{ hw, rows: some }] : []
+  })
+}
 
 const cur = (r: SensorRow) => (r.value.state === 'available' ? r.value.value : null)
 
@@ -101,7 +116,7 @@ export default function Sensors() {
 
   useEffect(() => intentStore.set(null), [])
 
-  const groups = useMemo(() => {
+  const groups = useMemo((): Group[] => {
     const f = fold(find)
     const rows = (q.data ?? []).filter((r) => matches(r.kind, filter) && fold(`${r.name} ${r.hw} ${t(KIND[r.kind])}`).includes(f))
     if (sort) return [{ hw: null, rows: [...rows].sort((a, b) => compare(a, b, sort)) }]
@@ -116,6 +131,7 @@ export default function Sensors() {
 
   const picked = q.data?.find((r) => r.id === selected)
   const total = groups.reduce((n, g) => n + g.rows.length, 0)
+  const [most, end] = useGrowing(total)
   const head = { sort, onSort: setSort }
 
   return (
@@ -148,7 +164,7 @@ export default function Sensors() {
             total === 0 ? (
               <Empty title={t('sensors.none')}>{t('sensors.noneHint')}</Empty>
             ) : (
-              <Table>
+              <Table end={end}>
                 <thead>
                   <tr>
                     <SortTh k="name" {...head}>
@@ -168,7 +184,7 @@ export default function Sensors() {
                     </SortTh>
                   </tr>
                 </thead>
-                {groups.map((g) => (
+                {firsts(groups, most).map((g) => (
                   <tbody key={g.hw ?? 'all'}>
                     {g.hw && (
                       <tr>

@@ -1,6 +1,6 @@
 import { CalendarClock, FolderOpen, Rocket, Store, Undo2, type LucideIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Badge, Card, cn, Empty, IconButton, Note, Page, Resolve, SearchInput, Segmented, Stat, Stats, Table, Td, Th, Toggle, Tr } from '@/components/ui'
+import { Badge, Card, cn, Empty, IconButton, Note, Page, Resolve, SearchInput, Segmented, Stat, Stats, Table, Td, Th, Toggle, Tr, useGrowing } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
 import { fail } from '@/lib/fail'
 import { byName, date, duration, fold, num, size } from '@/lib/format'
@@ -60,6 +60,7 @@ function Content({ first, onChange }: { first: StartupList; onChange: () => Prom
   }
   const heavy = on.filter((i) => i.impact?.level === 'high').length
   const missing = on.filter((i) => i.missing).length
+  const [most, end] = useGrowing(rows.length)
   return (
     <>
       <Card>
@@ -87,7 +88,7 @@ function Content({ first, onChange }: { first: StartupList; onChange: () => Prom
         {rows.length === 0 ? (
           <Empty icon={Rocket} title={d.items.length ? t('startup.noMatch') : t('startup.none')} />
         ) : (
-          <Table>
+          <Table end={end}>
             <thead>
               <tr>
                 <Th>{t('common.program')}</Th>
@@ -97,7 +98,7 @@ function Content({ first, onChange }: { first: StartupList; onChange: () => Prom
               </tr>
             </thead>
             <tbody>
-              {rows.map((i) => (
+              {rows.slice(0, most).map((i) => (
                 <Row key={i.id} i={i} busy={busy !== null} onSet={(v) => void set(i, v)} />
               ))}
             </tbody>

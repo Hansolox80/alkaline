@@ -12,12 +12,13 @@ export const source = (file) => readFileSync(fileURLToPath(new URL(`../../${file
 
 /**
  * `user` = an ordinary account, without Administrator, with the sidebar collapsed. `bare` = a PC that reports nothing: what
- * the program itself answers on the machine of the tests.
+ * the program itself answers on the machine of the tests. `crowded` = hundreds of sensors, games, programs and drivers.
  */
 export const SCENARIOS = {
   laptop: { pc: PCS.laptop },
   desktop: { pc: PCS.desktop },
   busy: { pc: PCS.laptop, busy: true },
+  crowded: { pc: PCS.desktop, crowd: 400 },
   user: { pc: PCS.desktop, elevated: false, collapsed: true },
   bare: { pc: null, elevated: false },
 }
@@ -53,7 +54,7 @@ const merged = (old, now) => (group(old) && group(now) ? { ...old, ...Object.fro
  * example PC in the sums of local AI.
  */
 export function serve(ui, bridge, scenario, lang, hardware) {
-  const { pc, busy = false, elevated = true, collapsed = false } = SCENARIOS[scenario]
+  const { pc, busy = false, crowd = 0, elevated = true, collapsed = false } = SCENARIOS[scenario]
   const state = { asked: 0, last: 0 }
   /** What the clicks changed in each status. */
   const changed = new Map()
@@ -79,7 +80,7 @@ export function serve(ui, bridge, scenario, lang, hardware) {
     const twin = TWINS.get(cmd)
     const asked = QUESTIONS.has(cmd) || cmd === 'app.info' ? cmd : twin
     let { ok, body } = asked ? await question(bridge, asked, twin ? null : pc ? ask(pc, cmd, args) : args, lang, hardware ?? pc?.ai) : { ok: true, body: null }
-    const example = patch(pc, twin ?? cmd, ok ? body : null, args, { lang, busy })
+    const example = patch(pc, twin ?? cmd, ok ? body : null, args, { lang, busy, crowd })
     if (example !== null) [ok, body] = [true, example]
     if (twin && body && !Array.isArray(body)) {
       const now = { ...changed.get(twin) }

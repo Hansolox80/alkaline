@@ -273,10 +273,28 @@ export const ask = (pc, cmd, args) => (cmd === 'estimate.table' ? { ...args, cpu
 
 const ready = new Map()
 
-/** `busy` = in the middle of every test and every download. */
-export function patch(pc, cmd, answer, args, { lang = 'en', busy = false } = {}) {
+/** Where the rows of each list that can be long are. */
+const LONG = { 'sensors.list': null, 'library.list': null, 'app.changes': null, 'startup.list': 'items', 'drivers.info': 'packages', 'usbcom.list': 'groups', 'activity.status': 'apps', 'crashes.list': 'items', 'network.scanStatus': 'hosts' }
+
+/** The same rows again and again, each one with a name of its own, until there are `n`. */
+function crowded(cmd, answer, n) {
+  const list = LONG[cmd]
+  const rows = list ? answer[list] : answer
+  const row = (_, i) => {
+    const like = rows[i % rows.length]
+    const own = { id: typeof like.id === 'number' ? i + 1 : `${cmd}-${i}`, ip: `10.0.${i >> 8}.${i & 255}` }
+    for (const k of ['name', 'title']) if (like[k]) own[k] = `${i + 1} ${like[k]}`
+    return { ...like, ...own }
+  }
+  const many = rows.length ? Array.from({ length: n }, row) : rows
+  return list ? { ...answer, [list]: many } : many
+}
+
+/** `busy` = in the middle of every test and every download. `crowd` = how many rows each long list has. */
+export function patch(pc, cmd, answer, args, { lang = 'en', busy = false, crowd = 0 } = {}) {
   const key = `${pc?.cpu}/${lang}/${busy}`
   if (!ready.has(key)) ready.set(key, pc ? { ...clicked(pc), ...answers(pc, lang, busy) } : clicked({ ram: 16 }))
   if (pc && patches[cmd]) return patches[cmd](pc, answer, args)
-  return ready.get(key)[cmd]?.(answer, args) ?? answer
+  const given = ready.get(key)[cmd]?.(answer, args) ?? answer
+  return crowd && cmd in LONG ? crowded(cmd, given, crowd) : given
 }

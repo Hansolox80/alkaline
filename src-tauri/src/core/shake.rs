@@ -30,10 +30,17 @@ fn survives(what: impl Fn() -> String, read: impl FnOnce()) {
     }
 }
 
-/// Cuts the sample at each position, writes extreme numbers over each one, and mixes several damages.
+/// Cuts the sample at each position, writes numbers that a reader doesn't expect over each one (sizes too small for what
+/// comes inside, and enormous ones), and mixes several damages.
 pub fn bytes(good: &[u8], read: impl Fn(&[u8])) {
-    const EXTREMES: [(usize, u64); 9] = [
+    const EXTREMES: [(usize, u64); 15] = [
         (1, 0),
+        (1, 1),
+        (1, 2),
+        (1, 4),
+        (1, 8),
+        (1, 9),
+        (1, 12),
         (1, 0x7F),
         (1, u64::MAX),
         (2, u64::MAX),

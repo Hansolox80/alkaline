@@ -2,10 +2,12 @@ import { Fragment, type HTMLAttributes, type ReactNode, type TdHTMLAttributes, t
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { cn } from './cn'
 
-export function Table({ children, className }: { children: ReactNode; className?: string }) {
+/** `end` = what `useGrowing` gives for a list of hundreds. */
+export function Table({ children, className, end }: { children: ReactNode; className?: string; end?: ReactNode }) {
   return (
     <div className={cn('min-w-0 overflow-auto', className)}>
       <table className="w-full border-separate border-spacing-0 text-[13px] leading-5">{children}</table>
+      {end}
     </div>
   )
 }
@@ -15,7 +17,7 @@ export function Th({ className, right, ...rest }: { right?: boolean } & ThHTMLAt
     <th
       scope="col"
       className={cn(
-        'sticky top-0 z-10 border-b border-line bg-(--card-bottom) px-3 py-2 text-[12px] font-medium whitespace-nowrap text-mute first:pl-1 last:pr-1',
+        'table-head sticky top-0 z-10 border-b border-line px-3 py-2 text-[12px] font-medium whitespace-nowrap text-mute first:pl-1 last:pr-1',
         right ? 'text-right' : 'text-left',
         className,
       )}

@@ -385,7 +385,7 @@ fn relocate(
             std::fs::remove_file(from).map_err(|_| ApiError::new(msg::ai_move_left(from.display().to_string())))?;
         }
     }
-    tidy(&item.path);
+    tidy(ctx, &item.path);
     let _ = settings::update(ctx, |s| {
         if !s.folders.iter().any(|f| folder.starts_with(f)) {
             s.folders.push(folder.clone());
@@ -427,11 +427,13 @@ fn copy(from: &Path, to: &Path, mut on: impl FnMut(u64) -> bool) -> Res<Option<S
     hash.finish().map(Some)
 }
 
-/// Removes the folders that became empty, up to two levels: "owner\repository" in LM Studio.
-fn tidy(gone: &Path) {
+/// Removes the folders that became empty, up to two levels: "owner\repository" in LM Studio. The one that the person or a
+/// program chose for the models stays.
+fn tidy(ctx: &Ctx, gone: &Path) {
+    let roots = models::roots(ctx);
     for d in gone.ancestors().skip(1).take(2) {
         // It only works for empty folders.
-        if std::fs::remove_dir(d).is_err() {
+        if roots.iter().any(|r| r.starts_with(d)) || std::fs::remove_dir(d).is_err() {
             break;
         }
     }
@@ -505,7 +507,7 @@ fn delete_with(ctx: &Arc<Ctx>, a: Delete, ollama: impl Fn() -> Option<u16>) -> R
                 for l in links {
                     let _ = std::fs::remove_file(l);
                 }
-                tidy(&path);
+                tidy(ctx, &path);
                 out.bytes += bytes;
                 out.paths.push(path);
             }
@@ -836,6 +838,23 @@ mod tests {
         server::sample::has_open(&kept);
         let d = delete(&ctx, Delete { paths: vec![kept.clone()], forever: true, names: vec![] }).unwrap();
         assert_eq!((d.paths.len(), d.failed.len(), kept.exists()), (0, 1, true));
+    }
+
+    #[test]
+    fn a_folder_that_the_person_chose_stays_even_empty() {
+        let _one = ALONE.lock();
+        let dir = temp_dir("ai-tidy");
+        let ctx = Ctx::new(Paths::at(temp_dir("ai-tidy-data")));
+        settings::update(&ctx, |s| s.folders = vec![dir.clone()]).unwrap();
+        let files = [dir.join(r"someone\Tiny-GGUF\b.gguf"), dir.join("a.gguf")];
+        for f in &files {
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, sample::small()).unwrap();
+        }
+        found(&dir, Source::Custom);
+        let d = delete(&ctx, Delete { paths: files.to_vec(), forever: true, names: vec![] }).unwrap();
+        assert_eq!((d.paths.len(), d.failed.len()), (2, 0));
+        assert!(dir.is_dir() && std::fs::read_dir(&dir).unwrap().next().is_none(), "only what was inside goes");
     }
 
     /// A folder of Ollama and a stand-in for its server, which deletes names and the files that nobody else uses.

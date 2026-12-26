@@ -1,6 +1,6 @@
 import { CloudDownload, Cpu, Microchip } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
-import { Badge, Button, Card, cn, Empty, IconButton, Page, Resolve, SearchInput, Segmented, Select, SettingRow, SortTh, Table, Td, TextInput, Th, Tr, type Sort } from '@/components/ui'
+import { Badge, Button, Card, cn, Empty, IconButton, Page, Resolve, SearchInput, Segmented, Select, SettingRow, SortTh, Table, Td, TextInput, Th, Tr, useGrowing, type Sort } from '@/components/ui'
 import { labeled, useI18n, type PlainKey } from '@/i18n'
 import { setConfig, useConfig } from '@/lib/app'
 import { byName, fold, num } from '@/lib/format'
@@ -129,6 +129,8 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: { cpu: boolea
     return l.sort((a, b) => dir * (sort.key === 'fps' ? a.fps - b.fps || byName(b.name, a.name) : byName(a.name, b.name)))
   }, [q.data, text, p.genre, sort])
 
+  const [most, end] = useGrowing(rows.length)
+
   // The widest range in the list takes up the whole track, without letting a very light game squeeze the others.
   const mark = hz > 1 ? hz : 60
   const scale = Math.max(mark, Math.min(mark * 3, Math.max(0, ...rows.map((g) => g.high))))
@@ -161,7 +163,7 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: { cpu: boolea
             rows.length === 0 ? (
               <Empty title={t('estimate.none')}>{t('estimate.noneHint')}</Empty>
             ) : (
-              <Table>
+              <Table end={end}>
                 <thead>
                   <tr>
                     <SortTh k="name" sort={sort} onSort={setSort}>
@@ -176,7 +178,7 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: { cpu: boolea
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((g) => (
+                  {rows.slice(0, most).map((g) => (
                     <Tr key={g.id}>
                       <Td grow className="font-medium">
                         {g.name}

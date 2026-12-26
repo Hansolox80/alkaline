@@ -1,7 +1,7 @@
 import { History, ShieldPlus, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import { Diff } from '@/components/Diff'
-import { Badge, Button, Card, Empty, Note, Page, Resolve, ask } from '@/components/ui'
+import { Badge, Button, Card, Empty, Note, Page, Resolve, ask, useGrowing } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { loadApp, openExternal, useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
@@ -36,6 +36,7 @@ export default function Changes() {
   const lost = useApp()?.lostHistory
   const [busy, setBusy] = useState<number | 'all' | null>(null)
   const list = q.data ?? []
+  const [most, end] = useGrowing(list.length)
   const active = list.filter((c) => c.status !== 'reverted')
 
   const after = async () => {
@@ -105,7 +106,7 @@ export default function Changes() {
           ) : (
             <Card title={active.length ? t('restore.active', { n: active.length }) : t('restore.noneActive')}>
               <ul>
-                {list.map((c) => (
+                {list.slice(0, most).map((c) => (
                   <li key={c.id} className="border-b border-line-soft py-3 last:border-0 last:pb-0">
                     <div className="flex items-center gap-4">
                       <div className="min-w-0 flex-1">
@@ -138,6 +139,7 @@ export default function Changes() {
                   </li>
                 ))}
               </ul>
+              {end}
             </Card>
           )
         }

@@ -331,6 +331,11 @@ fn places(ctx: &Ctx) -> Vec<Place> {
         .collect()
 }
 
+/// The folders where the models are looked for.
+pub fn roots(ctx: &Ctx) -> Vec<PathBuf> {
+    places(ctx).into_iter().map(|p| p.root).collect()
+}
+
 fn real(root: &Path) -> Option<PathBuf> {
     let p = std::fs::canonicalize(root).ok().filter(|p| p.is_dir())?;
     let s = p.to_string_lossy();
@@ -401,8 +406,9 @@ impl Manifest {
 /// Every name that Ollama knows, and whether all of them could be read.
 fn manifests(root: &Path) -> (Vec<Manifest>, bool) {
     let blobs = root.join("blobs");
-    let (mut all, mut good) = (vec![], true);
-    // Since the end of 2026 there are two trees. The second one points to manifests among the files themselves.
+    let (mut all, mut good) = (Vec::<Manifest>::new(), true);
+    // Since the end of 2026 there are two trees, and most names are in both. The lists of the new one point to manifests
+    // among the files themselves.
     for tree in ["manifests-v2", "manifests"] {
         let base = root.join(tree);
         let mut found = vec![];
@@ -438,7 +444,15 @@ fn manifests(root: &Path) -> (Vec<Manifest>, bool) {
                 let wanted = ["model", "projector", "adapter", "draft"].contains(&kind);
                 Some((hex(layer["digest"].as_str().filter(|_| wanted)?)?, kind == "model"))
             });
-            all.push(Manifest { tag, files: files.collect(), used });
+            let files: Vec<_> = files.collect();
+            match all.iter_mut().find(|m| m.tag == tag) {
+                Some(m) => {
+                    m.used.extend(used);
+                    let new: Vec<_> = files.into_iter().filter(|f| !m.has(&f.0)).collect();
+                    m.files.extend(new);
+                }
+                None => all.push(Manifest { tag, files, used }),
+            }
         }
     }
     (all, good)
@@ -1027,6 +1041,20 @@ mod tests {
         assert!(tags.contains(&name_of(&file(&a))));
         assert_eq!(name_of(&orphan), orphan.file_name().unwrap().to_string_lossy());
         assert_eq!(name_of(&root.join(r"Tiny-GGUF\model.gguf")), "Tiny-GGUF (model)");
+    }
+
+    /// The Ollama of the end of 2026 writes each name in the two trees.
+    #[test]
+    fn a_name_in_both_trees_is_one_name() {
+        let root = temp_dir("ai-ollama-twice");
+        let data = model(1);
+        let h = sha(&data);
+        let file = write(&root.join("blobs").join(format!("sha256-{h}")), &data);
+        let layer = format!(r#"{{"mediaType":"application/vnd.ollama.image.model","digest":"sha256:{h}"}}"#);
+        let manifest = format!(r#"{{"layers":[{layer}]}}"#);
+        write(&root.join(r"manifests\registry.ollama.ai\library\tiny\1b"), manifest.as_bytes());
+        write(&root.join(r"manifests-v2\ollama.com\library\tiny\1b"), manifest.as_bytes());
+        assert_eq!(tags(&file), ["tiny:1b"]);
     }
 
     #[test]

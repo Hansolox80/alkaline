@@ -183,6 +183,26 @@
     var(--shadow);
 }
 
+/* The header of a table covers its card only while rows pass below it. At rest, one color over the card shows as a strip. */
+@utility table-head {
+  background: var(--card-bottom);
+  @supports (container-type: scroll-state) {
+    container-type: scroll-state;
+    background: none;
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+    }
+    @container scroll-state(stuck: top) {
+      &::before {
+        background: var(--card-bottom);
+      }
+    }
+  }
+}
+
 @keyframes enter {
   from {
     opacity: 0;

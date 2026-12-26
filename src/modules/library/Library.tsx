@@ -1,6 +1,6 @@
 import { FolderOpen, Gamepad2, Play, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { ask, Badge, Button, Card, Checkbox, cn, Empty, IconButton, Note, Page, Resolve, SearchInput, Select, SortTh, Stat, Table, Td, Tr, type Sort } from '@/components/ui'
+import { ask, Badge, Button, Card, Checkbox, cn, Empty, IconButton, Note, Page, Resolve, SearchInput, Select, SortTh, Stat, Table, Td, Tr, useGrowing, type Sort } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { ago, byName, fold, num, size } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
@@ -62,6 +62,7 @@ export default function LibraryPage() {
   }, [q.data, sizes.data, store, text, sort])
   const game = list.find((g) => g.id === chosen) ?? null
   const total = rows.reduce((t, g) => t + (bytes(g) ?? 0), 0)
+  const [most, end] = useGrowing(rows.length)
 
   const measure = async (force: boolean) => {
     await api('library.measure', { force }).catch(() => undefined)
@@ -92,7 +93,7 @@ export default function LibraryPage() {
                   <SearchInput className="w-56" value={text} onChange={setText} placeholder={t('estimate.search')} />
                   {stores.length > 1 && <Select className="w-44" label={t('library.store')} value={store} onChange={setStore} options={[{ value: 'all' as const, label: t('library.allStores') }, ...stores.map((s) => ({ value: s, label: STORES[s] }))]} />}
                 </div>
-                <Table className="max-h-[calc(100vh-330px)] min-h-[260px]">
+                <Table className="max-h-[calc(100vh-330px)] min-h-[260px]" end={end}>
                   <thead>
                     <tr>
                       <SortTh k="name" sort={sort} onSort={setSort}>
@@ -107,7 +108,7 @@ export default function LibraryPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((g) => (
+                    {rows.slice(0, most).map((g) => (
                       <Tr key={g.id} selected={g.id === chosen} onClick={() => setChosen(g.id)}>
                         <Td className="w-full max-w-0">
                           <button type="button" className="block w-full truncate text-left font-medium" onClick={() => setChosen(g.id)}>

@@ -6,6 +6,7 @@
 use super::engine::{self, Engine, Launch};
 use super::mode;
 use super::runs::Missing;
+use super::savings;
 use super::settings::{self, Guard, Totals};
 use super::vram::Meter;
 use crate::core::fmt::temp;
@@ -239,6 +240,8 @@ pub fn close() {
     TURN.fetch_add(1, Ordering::SeqCst);
     let thread = THREAD.lock().take();
     if let Some(t) = thread {
+        // It may be resting until its next look.
+        t.thread().unpark();
         let _ = t.join();
     }
     let mut s = STATE.lock();
@@ -339,7 +342,7 @@ fn follow(ctx: &Arc<Ctx>, engine: &Engine, turn: u64, idle: Option<(f64, &'stati
         let rest = if seen || busy.elapsed() < Duration::from_secs(10) { EVERY } else { QUIET };
         let until = Instant::now() + rest;
         while mine() && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::park_timeout(until - Instant::now());
         }
     };
     // What was written since the last reading still counts.
@@ -478,7 +481,7 @@ impl Watch {
 
     /// Returns whether it answered someone since the last time.
     fn tick(&mut self, ctx: &Arc<Ctx>, engine: &Engine) -> bool {
-        let hours = self.began.elapsed().as_secs_f64() / 3600.0;
+        let hours = savings::hours(self.began.elapsed());
         self.began = Instant::now();
         let port = engine.launch.port;
         let get = |path: &str| local::get(port, path, Duration::from_millis(1500)).ok().filter(|r| r.0 == 200);
@@ -487,7 +490,7 @@ impl Watch {
         let now = get("/metrics").map_or(self.last, |(_, t)| metrics(&t));
         let snap = ctx.hub.latest();
         let worked = busy || now != self.last;
-        let wh = self.energy.add(worked, watts(&snap), hours);
+        let wh = hours.and_then(|hours| self.energy.add(worked, watts(&snap), hours));
         let new = (now.tokens - self.last.tokens).max(0.0);
         let seconds = (now.seconds - self.last.seconds).max(0.0);
         // The one being written now or, when an answer ends, its average.

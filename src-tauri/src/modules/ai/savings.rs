@@ -101,6 +101,11 @@ impl Rest {
     }
 }
 
+/// Time between two readings of the draw, in hours. `None` = the PC slept in between, and nobody was answering then.
+pub fn hours(took: Duration) -> Option<f64> {
+    (took < Duration::from_secs(30)).then_some(took.as_secs_f64() / 3600.0)
+}
+
 /// Does the work while another thread adds up the draw. `None` = without a sensor.
 fn follow<T>(
     rest: Option<Rest>,
@@ -116,9 +121,9 @@ fn follow<T>(
             let (mut spent, mut last) = (None, Instant::now());
             loop {
                 let over = end.recv_timeout(every) != Err(mpsc::RecvTimeoutError::Timeout);
-                let hours = last.elapsed().as_secs_f64() / 3600.0;
+                let hours = hours(last.elapsed());
                 last = Instant::now();
-                if let Some((w, _, missing)) = read().filter(|d| d.1 == rest.source) {
+                if let Some(((w, _, missing), hours)) = read().filter(|d| d.1 == rest.source).zip(hours) {
                     let s: &mut Spent = spent.get_or_insert(Spent { wh: 0.0, missing });
                     s.wh += (w - rest.watts).max(0.0) * hours;
                     s.missing = s.missing.or(missing);
@@ -191,6 +196,13 @@ mod tests {
         assert_eq!(follow(None, every, read, || 1), (1, None));
         *draw.lock() = (15.0, "battery", Missing::default());
         assert_eq!(follow(rest, every, read, || 1), (1, None));
+    }
+
+    /// With the lid closed in the middle of an answer, the next reading is of the next morning.
+    #[test]
+    fn a_night_asleep_is_not_on_the_bill_of_the_answer() {
+        assert_eq!(hours(Duration::from_secs(9)), Some(0.0025));
+        assert_eq!(hours(Duration::from_secs(8 * 3600)), None);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import { Bluetooth, Camera, Gamepad2, HardDrive, Headphones, Mouse, Network, Printer, RefreshCw, Smartphone, Trash2, Undo2, Unlink, Usb, Cable, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { ask, Badge, Button, Card, Checkbox, cn, Empty, Meter, Note, Page, Resolve, SearchInput, Segmented, Stat, Stats, Table, Td, Th, Tr } from '@/components/ui'
+import { ask, Badge, Button, Card, Checkbox, cn, Empty, Meter, Note, Page, Resolve, SearchInput, Segmented, Stat, Stats, Table, Td, Th, Tr, useGrowing } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
@@ -92,6 +92,7 @@ function Content({ d, busy, onAct, onChange }: { d: UsbList; busy: boolean; onAc
   const stuck = d.ports.filter((p) => p.state === 'stuck')
   const chosen = absent.filter((g) => picked.has(g.id))
   const rows = d.groups.filter((g) => (scope === 'all' || !g.present) && fold(`${g.name} ${g.manufacturer ?? ''} ${g.ports.map((p) => `COM${p}`).join(' ')}`).includes(fold(text.trim())))
+  const [most, end] = useGrowing(rows.length)
   const selectable = rows.filter((g) => !g.present)
   const all = selectable.length > 0 && selectable.every((g) => picked.has(g.id))
   const toggle = (ids: string[], on: boolean) =>
@@ -169,7 +170,7 @@ function Content({ d, busy, onAct, onChange }: { d: UsbList; busy: boolean; onAc
             {!text && t('usbcom.noneHint')}
           </Empty>
         ) : (
-          <Table>
+          <Table end={end}>
             <thead>
               <tr>
                 <Th className="w-9">
@@ -182,7 +183,7 @@ function Content({ d, busy, onAct, onChange }: { d: UsbList; busy: boolean; onAc
               </tr>
             </thead>
             <tbody>
-              {rows.map((g) => (
+              {rows.slice(0, most).map((g) => (
                 <Row key={g.id} g={g} checked={picked.has(g.id)} onCheck={(on) => toggle([g.id], on)} />
               ))}
             </tbody>

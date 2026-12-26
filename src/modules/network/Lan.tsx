@@ -1,6 +1,6 @@
 import { Laptop, MonitorSmartphone, Play, Router, Square } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Badge, Button, Card, cn, Empty, Meter, Note, Page, Resolve, SearchInput, Table, Td, Th, Tr } from '@/components/ui'
+import { Badge, Button, Card, cn, Empty, Meter, Note, Page, Resolve, SearchInput, Table, Td, Th, Tr, useGrowing } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { fold } from '@/lib/format'
 import { useJob } from '@/lib/job'
@@ -43,6 +43,7 @@ function View({ d }: { d: ScanStatus }) {
     const f = fold(text)
     return d.hosts.filter((h) => !f || fold(`${h.ip} ${h.name ?? ''} ${h.mac ?? ''}`).includes(f))
   }, [d.hosts, text])
+  const [most, end] = useGrowing(rows.length)
   if (!d.running && !d.hosts.length) {
     return (
       <Card>
@@ -65,7 +66,7 @@ function View({ d }: { d: ScanStatus }) {
         subtitle={d.running ? undefined : t('lan.network', { range: d.range ?? '' })}
         action={<SearchInput value={text} onChange={setText} placeholder={t('lan.filter')} className="w-52" />}
       >
-        <Table>
+        <Table end={end}>
           <thead>
             <tr>
               <Th>{t('lan.device')}</Th>
@@ -75,7 +76,7 @@ function View({ d }: { d: ScanStatus }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((h) => {
+            {rows.slice(0, most).map((h) => {
               const r = ROLE[h.role]
               return (
                 <Tr key={h.ip}>

@@ -153,10 +153,9 @@ pub fn hardware(ctx: &Arc<Ctx>) -> Vec<Fact> {
             out.push(Fact::text(Versions, format!("gpu.{i}.vbios"), msg::fact_vbios(short_gpu(&g.name)), v.clone()));
         }
     }
-    for class in [GUID_DEVCLASS_NET, GUID_DEVCLASS_MEDIA] {
-        let list = devices::instance_ids(None, Some(&class), true);
-        out.extend(list.iter().filter_map(|id| devices::describe(id)).filter_map(|d| driver(&d)));
-    }
+    let class = |c| devices::instance_ids(None, Some(&c), true);
+    let devices = [GUID_DEVCLASS_NET, GUID_DEVCLASS_MEDIA].into_iter().flat_map(class);
+    out.extend(drivers(devices.filter_map(|id| devices::describe(&id))));
 
     if let Some(v) = m.configured {
         out.push(Fact::value(Settings, "ram.speed", Key::fact_ram_speed, v as f64, "MT/s").better(Better::Higher));
@@ -227,6 +226,17 @@ fn short_gpu(name: &str) -> String {
     } else {
         v.join(" ")
     }
+}
+
+/// Two equal devices use the same driver, and the comparison finds each line by its id.
+fn drivers(list: impl Iterator<Item = Device>) -> Vec<Fact> {
+    let mut out: Vec<Fact> = vec![];
+    for f in list.filter_map(|d| driver(&d)) {
+        if out.iter().all(|x| x.id != f.id) {
+            out.push(f);
+        }
+    }
+    out
 }
 
 /// Only devices from makers: Windows' generic ones change together with Windows itself.
@@ -415,9 +425,8 @@ mod tests {
         assert_eq!(short_gpu("NVIDIA GPU"), "NVIDIA GPU");
     }
 
-    #[test]
-    fn a_generic_driver_stays_out() {
-        let d = |id: &str, maker: &str| Device {
+    fn d(id: &str, maker: &str) -> Device {
+        Device {
             instance_id: id.into(),
             name: "Board".into(),
             class: String::new(),
@@ -427,7 +436,18 @@ mod tests {
             driver_version: Some("1.2".into()),
             driver_date_ms: None,
             last_arrival_ms: None,
-        };
+        }
+    }
+
+    #[test]
+    fn two_equal_devices_are_one_line() {
+        let two = [r"PCI\VEN_8086&DEV_1533\1", r"PCI\VEN_8086&DEV_1533\2", r"PCI\VEN_8086&DEV_15F3\3"];
+        let ids: Vec<String> = drivers(two.iter().map(|id| d(id, "Intel"))).into_iter().map(|f| f.id).collect();
+        assert_eq!(ids, ["driver.PCI.VEN_8086&DEV_1533", "driver.PCI.VEN_8086&DEV_15F3"]);
+    }
+
+    #[test]
+    fn a_generic_driver_stays_out() {
         let f = driver(&d(r"PCI\VEN_8086&DEV_2725&SUBSYS_0024&REV_1A\4&1a", "Intel")).unwrap();
         assert_eq!(f.id, "driver.PCI.VEN_8086&DEV_2725&SUBSYS_0024&REV_1A");
         assert!(driver(&d(r"ROOT\KDNIC\0000", "Microsoft")).is_none());

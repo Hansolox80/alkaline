@@ -21,6 +21,7 @@ export {
 } from './Controls'
 export { DeltaText } from './Delta'
 export { Donut } from './Donut'
+export { useGrowing } from './Growing'
 export { KV, type Row } from './KV'
 export { Legend, LineChart, type ChartRef, type ChartSeries } from './LineChart'
 export { Logo } from './Logo'

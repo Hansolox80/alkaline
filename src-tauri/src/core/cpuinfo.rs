@@ -67,24 +67,31 @@ pub fn topology() -> Topology {
 
 /// Size of the L1 data, L2 and L3 caches that serve a logical processor.
 pub fn caches_of(group: u16, bit: u8) -> [u64; 3] {
-    let b = relations();
+    parse_caches(&relations(), group, bit)
+}
+
+fn parse_caches(b: &[u8], group: u16, bit: u8) -> [u64; 3] {
     let mut out = [0; 3];
-    let mut o = 0;
-    while let (Some(kind), Some(size)) = (read_pod::<u32>(&b, o), read_pod::<u32>(&b, o + 4)) {
-        if size < 8 || o + size as usize > b.len() {
-            break;
+    // RelationCache; type 1 is the instruction cache.
+    for r in records(b).filter(|(kind, r)| *kind == 2 && read_pod::<u32>(r, 16) != Some(1)).map(|(_, r)| r) {
+        let (mask, g) = (read_pod::<u64>(r, 40).unwrap_or(0), read_pod::<u16>(r, 48).unwrap_or(0));
+        let level = read_pod::<u8>(r, 8).and_then(|level| out.get_mut(level.checked_sub(1)? as usize));
+        if let Some(size) = level.filter(|_| g == group && mask & (1 << bit) != 0) {
+            *size = read_pod::<u32>(r, 12).unwrap_or(0) as u64;
         }
-        let r = &b[o..o + size as usize];
-        // RelationCache; type 1 is the instruction cache.
-        if kind == 2 && (1..=3).contains(&r[8]) && read_pod::<u32>(r, 16) != Some(1) {
-            let (mask, g) = (read_pod::<u64>(r, 40).unwrap_or(0), read_pod::<u16>(r, 48).unwrap_or(0));
-            if g == group && mask & (1 << bit) != 0 {
-                out[r[8] as usize - 1] = read_pod::<u32>(r, 12).unwrap_or(0) as u64;
-            }
-        }
-        o += size as usize;
     }
     out
+}
+
+/// Walks through SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX: what each record is about, and its bytes.
+fn records(b: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
+    let mut o = 0;
+    std::iter::from_fn(move || {
+        let (kind, size) = (read_pod::<u32>(b, o)?, read_pod::<u32>(b, o + 4)? as usize);
+        let r = b.get(o..o + size).filter(|r| r.len() >= 8)?;
+        o += size;
+        Some((kind, r))
+    })
 }
 
 /// Logical processor where the single-thread tests run: of the fastest type and away from the first one, which handles
@@ -98,16 +105,11 @@ pub fn best_cpu() -> (u16, u8) {
     all.get(i).copied().unwrap_or((0, 0))
 }
 
-/// Walks through SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX.
 fn parse_topology(b: &[u8]) -> Topology {
     let mut t = Topology::default();
     let mut classes: Vec<(u8, u64, u16)> = vec![];
-    let mut o = 0;
-    while let (Some(kind), Some(size)) = (read_pod::<u32>(b, o), read_pod::<u32>(b, o + 4)) {
-        if size < 8 || o + size as usize > b.len() {
-            break;
-        }
-        let r = &b[o..o + size as usize];
+    for (kind, r) in records(b) {
+        let byte = |at: usize| r.get(at).copied().unwrap_or(0);
         match kind {
             // RelationProcessorCore: Flags, EfficiencyClass, 20 reserved, GroupCount, GROUP_AFFINITY[]
             0 => {
@@ -115,12 +117,12 @@ fn parse_topology(b: &[u8]) -> Topology {
                 let mask = read_pod::<u64>(r, 32).unwrap_or(0);
                 let group = read_pod::<u16>(r, 40).unwrap_or(0);
                 t.threads += mask.count_ones();
-                classes.push((r[9], mask, group));
+                classes.push((byte(9), mask, group));
             }
             // RelationCache: Level, Associativity, LineSize, CacheSize, Type
             2 => {
                 let size = read_pod::<u32>(r, 12).unwrap_or(0) as u64;
-                match (r[8], read_pod::<u32>(r, 16).unwrap_or(0)) {
+                match (byte(8), read_pod::<u32>(r, 16).unwrap_or(0)) {
                     (1, 1) => t.l1i += size,
                     (1, _) => t.l1d += size,
                     (2, _) => t.l2 += size,
@@ -131,7 +133,6 @@ fn parse_topology(b: &[u8]) -> Topology {
             3 => t.packages += 1,
             _ => {}
         }
-        o += size as usize;
     }
     t.class_of = vec![0; t.threads as usize];
     for (class, mask, group) in &classes {
@@ -308,10 +309,16 @@ mod tests {
             r[32..40].copy_from_slice(&mask.to_le_bytes());
             r
         };
-        let b = [core(1, 0b11), core(0, 0b100), core(0, 0b1000)].concat();
+        let mut cache = vec![0u8; 52];
+        for (at, value) in [(0, 2), (4, 52), (8, 2), (12, 2 << 20), (40, 0b11)] {
+            cache[at..at + 4].copy_from_slice(&u32::to_le_bytes(value));
+        }
+        let b = [core(1, 0b11), core(0, 0b100), core(0, 0b1000), cache].concat();
         shake::bytes(&b, |b| drop(parse_topology(b)));
+        shake::bytes(&b, |b| assert!(parse_caches(b, 0, 1)[0] < u64::MAX));
+        assert_eq!((parse_caches(&b, 0, 1), parse_caches(&b, 0, 2)), ([0, 2 << 20, 0], [0; 3]));
         let t = parse_topology(&b);
-        assert_eq!((t.cores, t.threads, t.p_cores, t.e_cores), (3, 4, 1, 2));
+        assert_eq!((t.cores, t.threads, t.p_cores, t.e_cores, t.l2), (3, 4, 1, 2, 2 << 20));
         assert_eq!(t.class_of, vec![1, 1, 0, 0]);
     }
 

@@ -1,6 +1,6 @@
 import { ArrowUpRight, Check, CircuitBoard, Copy, Gpu, RefreshCw, Settings2, TriangleAlert } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { Badge, Button, Card, cn, Empty, IconButton, KV, Meter, Note, Page, Resolve, SearchInput, Table, Td, Th, Toggle, Tr } from '@/components/ui'
+import { Badge, Button, Card, cn, Empty, IconButton, KV, Meter, Note, Page, Resolve, SearchInput, Table, Td, Th, Toggle, Tr, useGrowing } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { copy } from '@/lib/copy'
 import { openExternal } from '@/lib/app'
@@ -303,6 +303,7 @@ function Packages({ list }: { list: DriverPackage[] }) {
   const [text, setText] = useState('')
   const want = fold(text)
   const rows = list.filter((p) => !want || fold(`${p.name} ${p.kind} ${p.provider}`).includes(want))
+  const [most, end] = useGrowing(rows.length)
   return (
     <Card
       title={t('drivers.others')}
@@ -312,7 +313,7 @@ function Packages({ list }: { list: DriverPackage[] }) {
       {rows.length === 0 ? (
         <Empty title={text ? t('drivers.noMatch') : t('drivers.noOthers')}>{!text && t('drivers.onlyWindows')}</Empty>
       ) : (
-        <Table className={cn(rows.length > 12 && 'max-h-[460px]')}>
+        <Table className={cn(rows.length > 12 && 'max-h-[460px]')} end={end}>
           <thead>
             <tr>
               <Th>{t('common.device')}</Th>
@@ -323,7 +324,7 @@ function Packages({ list }: { list: DriverPackage[] }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((p, i) => (
+            {rows.slice(0, most).map((p, i) => (
               <Tr key={i}>
                 <Td grow sub={p.provider + (p.devices > 1 ? t('drivers.serves', { n: p.devices }) : '')}>
                   {p.name}

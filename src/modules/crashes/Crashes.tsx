@@ -1,6 +1,6 @@
 import { ChevronDown, Copy, FileSearch, Lock, ShieldCheck } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Advice, Badge, Button, Card, Empty, KV, Note, Page, Resolve, Segmented, SeverityIcon, Table, Td, Term, Th, Tr, cn } from '@/components/ui'
+import { Advice, Badge, Button, Card, Empty, KV, Note, Page, Resolve, Segmented, SeverityIcon, Table, Td, Term, Th, Tr, cn, useGrowing } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
 import { copy } from '@/lib/copy'
 import { ago, dateTime, num } from '@/lib/format'
@@ -34,6 +34,7 @@ function Report({ d }: { d: CrashReport }) {
   const [open, setOpen] = useState<string | null>(d.items[0]?.id ?? null)
   const count = useMemo(() => Object.fromEntries(ORDER.map((k) => [k, d.items.filter((i) => i.kind === k).length])) as Record<CrashItem['kind'], number>, [d])
   const shown = kind === 'all' ? d.items : d.items.filter((i) => i.kind === kind)
+  const [most, end] = useGrowing(shown.length)
   return (
     <>
       {d.dumps === 'requires_admin' && (
@@ -71,11 +72,12 @@ function Report({ d }: { d: CrashReport }) {
           </Empty>
         ) : (
           <ul className="flex flex-col">
-            {shown.map((i) => (
+            {shown.slice(0, most).map((i) => (
               <Item key={i.id} i={i} open={open === i.id} onToggle={() => setOpen(open === i.id ? null : i.id)} />
             ))}
           </ul>
         )}
+        {end}
       </Card>
       <Apps apps={d.apps} />
     </>
