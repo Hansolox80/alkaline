@@ -355,6 +355,7 @@ Programs and devices
 - Deleting the last model of a folder also took away the folder that the person chose. A model that Ollama keeps in two trees came twice.
 - A command, or the name hidden by the anonymous mode, was cut in the wrong place with letters that change size, such as "İ".
 - A loose executable said "Installed", and a warning about a moved folder came up when only another copy opened with Windows.
+- A test run with a data folder of its own changed the last options that the person had chosen in the screens of their alkaline.
 
 What the screens say
 - At 125% and 150%, a chart had one pixel more or less than its place, so the browser stretched it at every reading: blur, and work for the
@@ -401,7 +402,6 @@ no name.
 - The third one only in the build container: the same tests, and the Overview at 1360×836, which needs 732 points and has 732. The two
   corrections were not run on the laptop yet.
 - Not tried with real copies of the eleven new programs, nor the button that frees memory: only with test servers that answer like them.
-- The pictures of the README are still of the first internal build.
 
 ### First internal build
 

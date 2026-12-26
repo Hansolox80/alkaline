@@ -155,8 +155,10 @@ Everything below is in `1.1.0-beta.1`, a beta (Reagent channel).
 
 ### Under the hood
 - [x] Bug hunt in the whole project (list in [PROGRESS.md](PROGRESS.md))
+- [x] Every number, formula and state checked against its source, with a test for each correction
+- [x] Visual audit that measures every screen against 40 rules, on six example PCs, in five window sizes, both themes and both languages
 - [x] Live data sent by the backend, only with what changed
-- [x] A third of the memory requests per reading
+- [x] Less memory and processor, open and in the tray (table in [PROGRESS.md](PROGRESS.md))
 
 ## Next
 - [ ] `1.1.0` in the Base channel, after the beta has been used on more PCs
