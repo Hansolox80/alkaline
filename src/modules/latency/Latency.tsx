@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import { Advice, Badge, Button, Card, Empty, Legend, LineChart, Note, Page, Resolve, Stat, Stats, Table, Td, Term, Th, Tr, type BadgeTone, type ChartSeries } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { useApp } from '@/lib/app'
-import { duration, num, pct } from '@/lib/format'
+import { duration, facts, num, pct } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
 import { toast } from '@/lib/toast'
@@ -51,6 +51,8 @@ export default function Latency() {
 function View({ d }: { d: LatencyStatus }) {
   const { t } = useI18n()
   const l = LEVEL[d.level]
+  /** Before the first instant there is nothing to tell, and "0 µs" would look like a result. */
+  const seen = (text: string) => (d.elapsedMs > 0 ? text : '—')
   const elevated = useApp()?.elevated
   const series = useMemo<ChartSeries[]>(
     () =>
@@ -73,15 +75,15 @@ function View({ d }: { d: LatencyStatus }) {
         <Stats className="grid-cols-2 lg:grid-cols-4">
           {d.detailed ? (
             <>
-              <Stat label={t('latency.maxDpc')} value={us(d.maxDpcUs ?? 0)} />
-              <Stat label={t('latency.maxIsr')} value={us(d.maxIsrUs ?? 0)} />
-              <Stat label={t('latency.over1ms')} value={num(d.over1ms ?? 0)} hint={t('latency.over1msHint')} />
-              <Stat label={t('latency.cpuTime')} value={pct(d.dpcPct + d.isrPct, 1)} hint={t('latency.cpuTimeHint')} />
+              <Stat label={t('latency.maxDpc')} value={seen(us(d.maxDpcUs ?? 0))} />
+              <Stat label={t('latency.maxIsr')} value={seen(us(d.maxIsrUs ?? 0))} />
+              <Stat label={t('latency.over1ms')} value={seen(num(d.over1ms ?? 0))} hint={t('latency.over1msHint')} />
+              <Stat label={t('latency.cpuTime')} value={seen(pct(d.dpcPct + d.isrPct, 1))} hint={t('latency.cpuTimeHint')} />
             </>
           ) : (
             <>
-              <Stat label={t('latency.maxWake')} value={us(d.maxWakeUs)} hint={t('latency.maxWakeHint')} />
-              <Stat label={t('latency.cpuTime')} value={pct(d.dpcPct + d.isrPct, 1)} hint={t('latency.cpuTimeHint')} />
+              <Stat label={t('latency.maxWake')} value={seen(us(d.maxWakeUs))} hint={t('latency.maxWakeHint')} />
+              <Stat label={t('latency.cpuTime')} value={seen(pct(d.dpcPct + d.isrPct, 1))} hint={t('latency.cpuTimeHint')} />
             </>
           )}
         </Stats>
@@ -131,7 +133,7 @@ function View({ d }: { d: LatencyStatus }) {
                   {d.drivers.map((x) => (
                     <Tr key={x.name}>
                       <Td className="selectable font-medium">{x.name}</Td>
-                      <Td grow>{[x.description, x.company].filter(Boolean).join(' · ') || <span className="text-mute">{t('common.noDescription')}</span>}</Td>
+                      <Td grow>{facts([x.description, x.company]) || <span className="text-mute">{t('common.noDescription')}</span>}</Td>
                       <Td right className={x.maxUs >= 2000 ? 'text-crit' : x.maxUs >= 1000 ? 'text-warn' : undefined}>
                         {us(x.maxUs)}
                       </Td>

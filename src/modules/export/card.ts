@@ -1,5 +1,5 @@
 import { t } from '@/i18n'
-import { mem, num } from '@/lib/format'
+import { facts, mem, mts, num } from '@/lib/format'
 import { refreshRate } from '@/lib/monitor'
 import { TONES, type PosterContent } from '@/lib/poster'
 import { scoreLabel } from '@/modules/overview/audit'
@@ -21,17 +21,17 @@ export function cardOf(r: Report): PosterContent {
   const none = t('common.notReported')
   const cells: PosterContent['cells'] = [
     [t('system.cpu'), s?.cpu.name ?? none, chip ? t('export.cpuLine', { cores: chip.cores, threads: chip.threads, l3: mem(chip.l3) }) : ''],
-    [t('nav.hw.gpu.title'), gpu?.name ?? none, gpu ? [gpu.vramBytes ? `${mem(gpu.vramBytes)} ${gpu.vramType ?? ''}` : t('export.sharedMemory'), gpu.driverPublic && `driver ${gpu.driverPublic}`].filter(Boolean).join(' · ') : ''],
+    [t('nav.hw.gpu.title'), gpu?.name ?? none, gpu ? facts([gpu.vramBytes ? `${mem(gpu.vramBytes)} ${gpu.vramType ?? ''}` : t('export.sharedMemory'), gpu.driverPublic && `driver ${gpu.driverPublic}`]) : ''],
     [
       t('gpu.memory'),
       s ? `${mem(s.memory.installed || s.memory.total, 0)} ${s.memory.kind ?? ''}`.trim() : none,
-      s ? [s.memory.configured && `${num(s.memory.configured)} MT/s`, s.memory.channels === 1 ? t('system.single') : s.memory.channels === 2 ? t('system.dual') : null].filter(Boolean).join(' · ') : '',
+      s ? facts([s.memory.configured && mts(s.memory.configured), s.memory.channels === 1 ? t('system.single') : s.memory.channels === 2 ? t('system.dual') : null]) : '',
     ],
     [t('export.board'), s ? (fullName(brandOf(s.smbios.boardMaker), s.smbios.boardProduct) ?? none) : none, s?.smbios.biosVersion ? `BIOS ${s.smbios.biosVersion}` : ''],
     [
       t('panel.storage'),
       main?.disk.model ?? none,
-      main ? [busLabel(main.disk), main.smart.lifePct.state === 'available' && t('disks.lifeLabel', { p: num(main.smart.lifePct.value) }), disks.length > 1 && `+${disks.length - 1}`].filter(Boolean).join(' · ') : '',
+      main ? facts([busLabel(main.disk), main.smart.lifePct.state === 'available' && t('disks.lifeLabel', { p: num(main.smart.lifePct.value) }), disks.length > 1 && `+${disks.length - 1}`]) : '',
     ],
     ['Monitor', screen ? t('export.screenLine', { w: screen.current.width, h: screen.current.height, hz: refreshRate(screen) }) : none, screen?.name ?? ''],
   ]

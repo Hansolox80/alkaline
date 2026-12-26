@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ask, Badge, Button, cn, ErrorNote, IconButton, Loading, Meter, Note, type BadgeTone } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { openExternal, useApp } from '@/lib/app'
-import { ended, names, speed, stateOf, summary, taskOf } from '@/lib/components'
+import { ended, names, speed, summary, taskOf } from '@/lib/components'
 import { copy } from '@/lib/copy'
 import { fail } from '@/lib/fail'
 import { duration, list, rate, size } from '@/lib/format'
@@ -12,10 +12,9 @@ import { useJob } from '@/lib/job'
 import { toast } from '@/lib/toast'
 import type { Component, ComponentId, ComponentTask } from '@/types/ipc'
 
-const STATE: Record<ReturnType<typeof stateOf>, { label: PlainKey; tone: BadgeTone }> = {
+const STATE: Record<Component['state'], { label: PlainKey; tone: BadgeTone }> = {
   installed: { label: 'comp.state.installed', tone: 'ok' },
   missing: { label: 'comp.state.missing', tone: 'neutral' },
-  optional: { label: 'comp.state.optional', tone: 'neutral' },
   outdated: { label: 'comp.state.outdated', tone: 'warn' },
   restart: { label: 'comp.state.restart', tone: 'warn' },
   blocked: { label: 'comp.state.blocked', tone: 'neutral' },
@@ -143,7 +142,7 @@ function Item({ item: i, task, locked, onInstall, onChanged }: ItemProps) {
   const running = task && !ended(task)
   const waiting = task?.step === 'queued'
   const done = task?.step === 'done'
-  const state = STATE[done ? 'installed' : stateOf(i)]
+  const state = STATE[done ? 'installed' : i.state]
   const build = i.builds?.[0]
 
   const remove = async () => {

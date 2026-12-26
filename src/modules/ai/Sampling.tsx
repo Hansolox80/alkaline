@@ -71,7 +71,7 @@ export function SamplingPanel({ saved, className }: { saved: AiSampling; classNa
           />
           <TextArea aria-label={t('ai.sample.system')} rows={5} maxLength={8000} value={s.system} onChange={(e) => setS({ ...s, system: e.target.value })} onBlur={() => s.system !== saved.system && save({})} />
         </div>
-        <Button size="sm" variant="ghost" icon={RotateCcw} className="self-start" onClick={() => save(DEFAULTS)}>
+        <Button size="sm" variant="ghost" icon={RotateCcw} className="flush-left self-start" onClick={() => save(DEFAULTS)}>
           {t('ai.sample.reset')}
         </Button>
       </div>

@@ -1,6 +1,6 @@
 import { t, type PlainKey } from '@/i18n'
 import type { SystemInfo } from '@/types/ipc'
-import { mem } from './format'
+import { facts, mem, mts } from './format'
 
 type Source = Pick<SystemInfo, 'smbios' | 'memory'>
 
@@ -16,7 +16,7 @@ export function ramModel({ smbios, memory }: Source): string {
         .map(([size, n]) => (n > 1 ? `${n}×${mem(size, 0)}` : mem(size, 0)))
         .join(' + ')
     : mem(memory.installed || memory.total, 0)
-  return [[kit, memory.kind].filter(Boolean).join(' '), memory.configured && `${memory.configured} MT/s`].filter(Boolean).join(' · ')
+  return facts([[kit, memory.kind].filter(Boolean).join(' '), memory.configured && mts(memory.configured)])
 }
 
 export function ramChannels({ memory }: Source): string | null {

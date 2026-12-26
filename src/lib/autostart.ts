@@ -8,10 +8,9 @@ export function useAutostart() {
   const q = useApi('app.autostart')
   const [busy, setBusy] = useState(false)
   const mode = q.data?.mode ?? 'off'
-  /** The app changed folders, and Windows no longer finds it. */
-  const moved = q.data?.moved ?? false
+  const other = q.data?.other ?? null
   const set = async (next: Autostart['mode']) => {
-    if (next === mode && !moved) return
+    if (next === mode && !other) return
     setBusy(true)
     try {
       await api('app.setAutostart', { mode: next })
@@ -21,5 +20,5 @@ export function useAutostart() {
     await q.refresh()
     setBusy(false)
   }
-  return { mode, on: mode !== 'off', moved, busy, set }
+  return { mode, on: mode !== 'off', other, busy, set }
 }

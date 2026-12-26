@@ -74,7 +74,7 @@ function Groups({ s, refresh }: { s: AiScan; refresh: () => Promise<void> }) {
                 {g.paths.map((p) => {
                   const f = s.items.find((i) => i.path === p)
                   return (
-                    <li key={p} className="flex items-center gap-3 text-[13px]">
+                    <li key={p} className="flush-end flex items-center gap-3 text-[13px]">
                       <span className="min-w-0 flex-1 truncate" data-tip={p}>
                         {f && <span className="mr-2 text-mute">{sourceName(t, f.source)}</span>}
                         {f?.name ?? fileName(p)}

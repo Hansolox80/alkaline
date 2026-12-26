@@ -2,7 +2,7 @@ import { Power } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Button, Card, ErrorNote, KV, Loading, Meter, Page } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { gb, mem, num } from '@/lib/format'
+import { facts, gb, mem, num } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import { programName } from '@/lib/ram'
@@ -49,7 +49,7 @@ function Programs({ m }: { m: MemoryUse }) {
             <div className="flex min-w-0 flex-1 items-baseline gap-2">
               <span className="truncate">{programName(p)}</span>
               <span className="num shrink-0 text-[12.5px] text-faint">
-                {[p.system && 'Windows', p.processes > 1 && t('memory.processes', { n: p.processes })].filter(Boolean).join(' · ')}
+                {facts([p.system && 'Windows', p.processes > 1 && t('memory.processes', { n: p.processes })])}
               </span>
             </div>
             <span className="w-20 shrink-0 min-[1340px]:w-32">

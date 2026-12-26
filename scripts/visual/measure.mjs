@@ -56,11 +56,13 @@ export function measure(part) {
 
   /* ── Texts ── */
   const texts = []
+  const nodes = []
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   for (let node; (node = walker.nextNode()); ) {
     const text = node.data.replace(/\s+/g, ' ').trim()
     const el = node.parentElement
     if (!text || el.closest('option, script, style, title, .sr-only') || !seen(el)) continue
+    nodes.push(node)
     const r = document.createRange()
     r.selectNodeContents(node)
     // 0. A number away from its unit.
@@ -71,6 +73,29 @@ export function measure(part) {
       // The space that a text itself brings is already in its box.
       texts.push({ el, text, line, visible, hidden: empty(visible), spaced: /^\s|\s$/.test(node.data) && css(el).whiteSpace.startsWith('pre') })
     }
+  }
+
+  // Inside a sentence too: no line ends with the number and leaves the unit to the next one.
+  const UNIT = /(\d|[≈~]) (?=(?:[KMGTP]?i?B|[KMG]b)(?:\/s)?\b|[KMG]T\/s|[kMG]?Hz\b|[mk]?Wh?\b|m?V\b|m?A\b|°|µs\b|ms\b|min\b|FPS\b|RPM\b|tok\/s|\d)/g
+  const letter = document.createRange()
+  const topOf = (node, i) => {
+    letter.setStart(node, i)
+    letter.setEnd(node, i + 1)
+    return letter.getBoundingClientRect().top
+  }
+  for (const node of nodes)
+    for (const m of node.data.matchAll(UNIT)) {
+      const at = m.index + m[1].length
+      if (topOf(node, at + 1) - topOf(node, at - 1) > 6) report('unit in the next line', `"${short(node.data.slice(Math.max(0, m.index - 12), at + 12).replace(/\s+/g, ' '))}"`)
+    }
+
+  // And no sentence leaves its last word alone in a line.
+  for (const node of nodes) {
+    const el = node.parentElement
+    const text = node.data.replace(/\s+$/, '')
+    const from = text.lastIndexOf(' ') + 1
+    if (el.lastChild !== node || text.split(' ').length < 6 || text.length - from > 12 || box(el).width < 200 || /^inline/.test(css(el).display) || el.closest('pre, .font-mono')) continue
+    if (topOf(node, from) - topOf(node, from - 2) > 6) report('last word alone', `"…${text.slice(-40)}"`)
   }
 
   const clear = (color) => color === 'transparent' || /[,/]\s*0\)$/.test(color)
@@ -150,6 +175,17 @@ export function measure(part) {
     const twin = all && brief.slice(i + 1).find((b) => all.contains(b) && b.className === el.className && b.innerText.trim() !== el.innerText.trim() && kept(b) === kept(el))
     if (twin) report('cut too short', `"${words(el)}" and "${words(twin)}" look the same: "${kept(el)}…"`)
   })
+  // What a list shows as chosen is cut inside it, where nothing else can measure it.
+  const ruler = document.createElement('canvas').getContext('2d')
+  for (const el of elements.filter((el) => el.matches('select'))) {
+    const s = css(el)
+    ruler.font = s.font
+    const text = el.selectedOptions[0]?.text ?? ''
+    // The arrow that Windows draws takes its own room.
+    const arrow = s.appearance === 'none' ? 0 : 18
+    const [wide, room] = [ruler.measureText(text).width, el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - arrow]
+    if (wide > room + 1 && text.length < 32) report('choice cut', `"${text}": ${px(room)} px of ${px(wide)}`)
+  }
   // The keyboard would take the whole interface up, and no wheel brings it back. A page whose `main` doesn't scroll by itself,
   // such as the one of the phone, scrolls as a whole.
   const sheet = document.scrollingElement
@@ -323,6 +359,23 @@ export function measure(part) {
       if (side && box(side).height < 32 && Math.abs(middle(c.r) - middle(t.line)) > 2) report('off center in the row', `"${short(t.text)}" and ${c.kind} ${name(c.el)}: ${px(middle(t.line))} and ${px(middle(c.r))}`)
     }
 
+  // 20. A button without edges shows only its text or its icon: that is what lines up with the end of the card, and not the
+  // invisible box around it. One that stays pressed shows the box.
+  const inkOf = (c) => {
+    const all = [...texts.filter((t) => c.el.contains(t.el)).map((t) => t.line), ...[...c.el.querySelectorAll('svg')].map(box)]
+    return { left: Math.min(...all.map((r) => r.left)), right: Math.max(...all.map((r) => r.right)) }
+  }
+  for (const c of controls) {
+    if (!['text button', 'icon button'].includes(c.kind) || c.el.matches('[aria-pressed]') || c.el.closest('td, th, header:not(main header)')) continue
+    const card = surfaceOf(c.el.parentElement)
+    if (!card) continue
+    const [r, s, ink] = [box(card), css(card), inkOf(c)]
+    const left = r.left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft)
+    const right = r.right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight)
+    if (Math.abs(c.r.left - left) <= 2 && ink.left - left > 3 && c.r.width < r.width / 2) report('button out of line', `${name(c.el)} starts ${px(ink.left - left)} px after the content of its card`)
+    if (Math.abs(c.r.right - right) <= 2 && right - ink.right > 3 && c.r.width < r.width / 2) report('button out of line', `${name(c.el)} ends ${px(right - ink.right)} px before the content of its card`)
+  }
+
   /* ── Cards side by side ── */
   const block = (el) => isSurface(el) && box(el).height >= 56 && box(el).width >= 80 && !el.matches('table, thead, tbody, tr, td, th, main, canvas, input, textarea')
   const extent = (el) => {
@@ -370,6 +423,60 @@ export function measure(part) {
       if (Math.abs(l - left) > 1 || Math.abs(r - right) > 1) report('off the edges of the page', `"${words(child)}" ${px(l)}–${px(r)}, the page ${px(left)}–${px(right)}`)
     }
   }
+
+  // 21. Equal blocks side by side start their first text in the same line. A `button` centers what it holds, whatever the
+  // height of its neighbor. The labels of numbers that share a line end together instead.
+  const first = (el) => shown.find((t) => el.contains(t.el))
+  const atEnd = (el, top) => el !== top && (css(el).alignSelf.endsWith('end') || atEnd(el.parentElement, top))
+  for (const el of elements) {
+    if (!/grid|flex/.test(css(el).display) || el.children.length < 2) continue
+    const same = [...el.children].filter(seen)
+    for (let i = 1; i < same.length; i++) {
+      const [a, b] = [same[i - 1], same[i]]
+      if (a.tagName !== b.tagName || a.className !== b.className || !sideBySide(box(a), box(b)) || Math.abs(box(a).top - box(b).top) > 0.6) continue
+      const [p, q] = [first(a), first(b)]
+      if (p && q && css(p.el).fontSize === css(q.el).fontSize && !atEnd(p.el, a) && Math.abs(p.line.top - q.line.top) > 0.6) report('first lines out of line', `"${short(p.text)}" at ${px(p.line.top)} and "${short(q.text)}" at ${px(q.line.top)}`)
+    }
+  }
+  // 22. The rows of a list with the same lines have the same height. A line that begins with a badge is taller than one of words.
+  const linesOf = (el) => {
+    const all = shown.filter((t) => el.contains(t.el)).map((t) => ({ y: middle(t.line), x: t.line.left, badge: Boolean(t.el.closest('span.rounded-full.inline-flex')) }))
+    const lines = []
+    for (const t of all.sort((a, b) => a.y - b.y)) {
+      const last = lines.at(-1)
+      if (!last || t.y - last.y > 9) lines.push(t)
+      else if (t.x < last.x) Object.assign(last, { x: t.x, badge: t.badge })
+    }
+    const inside = [...el.querySelectorAll('*')]
+    const bars = inside.filter((e) => e.matches('[role="progressbar"], [role="meter"]'))
+    const boxes = inside.filter((e) => box(e).height > 40 && isSurface(e))
+    return `${lines.map((l) => (l.badge ? 'badges' : 'words'))} ${bars.length} ${boxes.length}`
+  }
+  for (const el of elements.filter((e) => e.matches('ul, ol, dl') || (e.children.length > 2 && !e.matches('tbody, tr, svg, main')))) {
+    const rows = [...el.children].filter((c) => seen(c) && c.tagName === el.lastElementChild.tagName && c.className === el.children[Math.min(1, el.children.length - 1)].className)
+    if (rows.length < 3 || rows.some((r, i) => block(r) || (i && sideBySide(box(rows[i - 1]), box(r))))) continue
+    const known = new Map()
+    // The first and the last ones leave out the space that would touch the edges of the card.
+    for (const row of rows.slice(1, -1)) {
+      const lines = linesOf(row)
+      const h = box(row).height
+      const other = known.get(lines)
+      if (other === undefined) known.set(lines, { h, row })
+      else if (Math.abs(other.h - h) > 1 && Math.abs(other.h - h) < 14) {
+        report('uneven rows in a list', `"${words(row)}" ${px(h)} px and "${words(other.row)}" ${px(other.h)} px`)
+        break
+      }
+    }
+  }
+
+  // 23. A headline number stays with the words around it: far from them, nobody knows what it is about. Beside a bigger number,
+  // whose bottom it shares, a small one is up to 10 px below its label.
+  for (const el of elements.filter((e) => parseFloat(css(e).fontSize) >= 20 && !e.matches('h1, h2, h3') && /\d|—/.test(e.innerText)))
+    for (const other of [el.previousElementSibling, el.nextElementSibling]) {
+      if (!other || !seen(other) || !other.innerText.trim() || parseFloat(css(other).fontSize) > 15 || Math.abs(box(other).left - box(el).left) > 1) continue
+      const away = Math.max(box(other).top - box(el).bottom, box(el).top - box(other).bottom)
+      if (away > 12.5) report('number away from its words', `"${words(el)}" ${px(away)} px from "${words(other)}"`)
+    }
 
   // 15. The rows of a table have the same height.
   for (const body of elements.filter((el) => el.matches('tbody'))) {

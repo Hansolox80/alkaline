@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from 'react'
 import { Badge, cn, NumberInput, Segmented, Select, type BadgeTone } from '@/components/ui'
 import { useI18n, type I18n, type PlainKey } from '@/i18n'
 import { fail } from '@/lib/fail'
-import { num, size } from '@/lib/format'
+import { facts, num, size } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { useJob, type Job } from '@/lib/job'
 import { createStore, useStore } from '@/lib/store'
@@ -176,7 +176,7 @@ export function ModelSelect({ value, onChange, label, disabled, className }: { v
       options={[
         ...(value ? [] : [{ value: '', label: scan.running ? t('ai.common.searching') : t('ai.common.chooseModel') }]),
         ...(known ? [] : [{ value: value!, label: scan.running && hashed(value!) ? t('ai.common.searching') : fileName(value!) }]),
-        ...list.map((f) => ({ value: f.path, label: [f.name, f.head?.quant, size(f.bytes)].filter(Boolean).join(' · ') })),
+        ...list.map((f) => ({ value: f.path, label: facts([f.name, f.head?.quant, size(f.bytes)]) })),
         { value: OTHER, label: t('ai.common.otherFile') },
       ]}
     />

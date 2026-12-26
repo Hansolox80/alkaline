@@ -18,6 +18,7 @@ function shown(m: Measure): [value: number, digits: number] {
 }
 
 function write(value: number, digits: number, unit: string): [value: string, unit: string] {
+  if (unit === 'MT/s') return [String(Math.round(value)), unit]
   const n = num(value, digits)
   if (unit === '×' || unit === '%') return [n + unit, '']
   return [n, unit === '°C' ? tempUnit() : unit]

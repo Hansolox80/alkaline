@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { cn, Select } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { fail } from '@/lib/fail'
-import { size } from '@/lib/format'
+import { facts, size } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import type { AiRuntime, AiServer } from '@/types/ai'
 import { firstOf, idOf, listed, sameTarget, setRuntimes, speaker, useRuntime, useRuntimes, type Target } from './runtimes'
@@ -37,7 +37,7 @@ export function useTargets(everybody = false): Targets {
   const scan = useModels(files)
   const mine = (files ? (scan.data?.items ?? []) : []).filter(canChat).map((f) => ({
     value: idOf({ file: f.path }),
-    label: [f.name, f.head?.quant && !f.name.includes(f.head.quant) ? f.head.quant : null, size(f.bytes)].filter(Boolean).join(' · '),
+    label: facts([f.name, f.head?.quant && !f.name.includes(f.head.quant) ? f.head.quant : null, size(f.bytes)]),
     group: t('ai.to.files'),
     target: { file: f.path },
     name: f.name,

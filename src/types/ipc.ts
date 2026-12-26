@@ -109,6 +109,8 @@ export interface AppInfo {
   adminAccount: boolean | null
   /** The app runs under someone else's account (`app`), not the account of the person using the PC (`person`). */
   otherAccount: { app: string; person: string } | null
+  /** How this copy came to the PC. `loose` = an executable by itself. */
+  package: 'installed' | 'portable' | 'loose'
   /** Folder of the settings and, inside it, of the histories. */
   dataDir: string
   /** In the portable copy, where what undoes the changes in this Windows stays. `null` = in the same folder. */
@@ -1913,8 +1915,8 @@ export interface AssistantStatus {
 
 export interface Autostart {
   mode: 'off' | 'normal' | 'full'
-  /** The portable version changed folders. */
-  moved: boolean
+  /** Windows opens another executable: a copy that is still there, or the old place of a portable one that changed folders. */
+  other: { path: string; exists: boolean } | null
 }
 
 /* ───────────── Command table ───────────── */

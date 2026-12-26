@@ -4,6 +4,7 @@ import { ask, Button, Empty, Fold, Folds, Page, Resolve, SearchInput, Segmented 
 import { useI18n } from '@/i18n'
 import { loadApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
+import { facts } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { toast } from '@/lib/toast'
 import type { OptimizerStatus } from '@/types/ipc'
@@ -83,7 +84,7 @@ function Groups({ d, onChange }: { d: OptimizerStatus; onChange: () => Promise<v
                 key={s.group}
                 id={`optimizer-${s.group}`}
                 title={t(`optimizer.group.${s.group}`)}
-                hint={hint.join(' · ')}
+                hint={facts(hint)}
                 pinned={looking}
                 many
               >

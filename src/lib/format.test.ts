@@ -1,16 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { loadLang } from '@/i18n'
-import { gb, ago, apart, bits, clock, driverDate, duration, fold, isoDate, list, mem, money, num, size, stamp, temp, tempShort, timer } from './format'
+import { gb, ago, apart, bits, clock, driverDate, duration, facts, fold, isoDate, list, mem, money, mts, num, plain, size, stamp, temp, tempShort, timer } from './format'
 import { gap, metricText } from './measure'
 import { applyUnits, celsius } from './units'
 
-// Intl puts a no-break space between "R$" and the number.
-const plain = (s: string) => s.replace(/\u00a0/g, ' ')
 const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime()
 
 afterEach(async () => {
   await loadLang('en')
   applyUnits({ temp: 'c', currency: 'USD' })
+})
+
+it('facts share a line, without the ones that nobody knows', () => {
+  expect(facts(['NVIDIA', null, false, '', 'Ampere (GA106)', '6 GB GDDR6'])).toBe('NVIDIA · Ampere (GA106) · 6\u00a0GB GDDR6')
+  expect(facts([undefined])).toBe('')
 })
 
 describe('in English', () => {
@@ -31,6 +34,9 @@ describe('in English', () => {
   it('clocks and time', () => {
     expect(clock(5200)).toBe('5.20 GHz')
     expect(clock(800)).toBe('800 MHz')
+    // It's part of the name of the memory: "DDR4-3200".
+    expect(mts(3200)).toBe('3200 MT/s')
+    expect(metricText({ value: 3200, unit: 'MT/s' })).toBe('3200 MT/s')
     expect(duration(90_061_000)).toBe('1 d 1 h')
     expect(timer(125)).toBe('02:05')
     expect(isoDate('2025-08-20')).toBe('Aug 20, 2025')
@@ -73,13 +79,13 @@ describe('in Portuguese', () => {
 describe('temperature units', () => {
   it('shows °C as it came', () => {
     expect(temp(72.4)).toBe('72 °C')
-    expect(apart(10, 20)).toBe('10 to 20 °C')
+    expect(plain(apart(10, 20))).toBe('10 to 20 °C')
   })
   it('converts readings to °F with the offset and differences without it', () => {
     applyUnits({ temp: 'f', currency: 'USD' })
     expect(temp(100)).toBe('212 °F')
     expect(tempShort(0)).toBe('32°F')
-    expect(apart(10, 20)).toBe('18 to 36 °F')
+    expect(plain(apart(10, 20))).toBe('18 to 36 °F')
     expect(metricText({ value: 50, unit: '°C' })).toBe('122.0 °F')
     expect(gap(80, 90, '°C')).toBe('−18.0 °F')
     expect(celsius(212)).toBeCloseTo(100, 9)
@@ -99,4 +105,10 @@ describe('difference between two numbers', () => {
 
 it('searches ignore accents and case', () => {
   expect(fold('Visão Geral')).toBe('visao geral')
+  // Whoever searches types a common space.
+  expect(fold('16\u00a0GB livres')).toBe('16 gb livres')
+})
+
+it('texts for other programs have only common spaces', () => {
+  expect(plain('72\u00a0°C at 3:00\u202fPM')).toBe('72 °C at 3:00 PM')
 })

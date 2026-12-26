@@ -128,7 +128,7 @@ function Item({ i, checked, disabled, onChange }: { i: CleanItem; checked: boole
   const idle = !canClean(i)
   const path = i.paths[0]
   return (
-    <li className={cn('flex items-center gap-4 border-b border-line-soft py-3 first:pt-0 last:border-0 last:pb-0', idle && 'text-mute')}>
+    <li className={cn('flush-end flex items-center gap-4 border-b border-line-soft py-3 first:pt-0 last:border-0 last:pb-0', idle && 'text-mute')}>
       <Checkbox label={i.title} checked={checked} disabled={disabled || idle} onChange={onChange} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">

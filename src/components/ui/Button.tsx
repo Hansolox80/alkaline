@@ -39,6 +39,7 @@ export function Button({
       className={cn(
         'boxed inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border font-medium whitespace-nowrap transition-[background,border-color,opacity] duration-150 disabled:opacity-45',
         size === 'sm' ? 'h-7 px-2.5 text-[12.5px]' : 'h-9 px-3.5 text-[13.5px]',
+        variant === 'ghost' && (size === 'sm' ? 'bare [--bare:11px]' : 'bare [--bare:15px]'),
         styles[variant],
         className,
       )}
@@ -64,8 +65,8 @@ export function IconButton({
       aria-label={label}
       data-tip={label}
       className={cn(
-        'boxed inline-flex shrink-0 items-center justify-center rounded-lg text-mute transition-colors hover:bg-pill-hover hover:text-ink disabled:opacity-45',
-        { xs: 'size-6', sm: 'size-7', md: 'size-9' }[size],
+        'boxed bare inline-flex shrink-0 items-center justify-center rounded-lg text-mute transition-colors hover:bg-pill-hover hover:text-ink disabled:opacity-45',
+        { xs: 'size-6 [--bare:5.5px]', sm: 'size-7 [--bare:6.5px]', md: 'size-9 [--bare:10px]' }[size],
         className,
       )}
       {...rest}

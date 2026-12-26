@@ -2,6 +2,7 @@
 
 use crate::core::pdh;
 use crate::core::procs::{self, Proc};
+use crate::core::providers::gpu::GpuLive;
 use crate::core::sys::is_windows_process;
 use crate::core::sys::standby::STANDBY;
 use crate::core::win::{commit, file_info, installed_memory, memory as physical, process_path};
@@ -104,12 +105,11 @@ const WINDOWS: [&str; 5] = [
 /// What is ready to be used again, plus what still has to be written to the drive before that.
 const CACHED: [&str; 4] = [STANDBY[0], STANDBY[1], STANDBY[2], "Modified Page List Bytes"];
 
-/// What the graphics cards borrow now. It comes from the last reading of the sensors.
-fn graphics(ctx: &Ctx) -> Option<u64> {
-    let last = ctx.hub.latest();
-    let mut known = last.gpus.iter().filter_map(|g| g.vram_shared.get()).peekable();
+/// What the graphics cards borrow now, the integrated ones included.
+fn graphics(cards: &[GpuLive]) -> Option<u64> {
+    let mut known = cards.iter().filter_map(|g| g.borrowed).peekable();
     known.peek()?;
-    Some(known.sum::<f64>() as u64)
+    Some(known.sum())
 }
 
 /// The name that the program at `path` gives itself, which costs a file: it's read once.
@@ -142,7 +142,7 @@ pub fn status(ctx: &Arc<Ctx>, a: Args) -> Res<Memory> {
         p.title = process_path(p.pid).and_then(|path| title(&path, |f| file_info(f).description));
     }
     let [windows, cached] = pdh::sums("Memory", [&WINDOWS, &CACHED]);
-    let parts = divide(used, sum, compressed, graphics(ctx), windows);
+    let parts = divide(used, sum, compressed, graphics(&ctx.hub.latest().gpus), windows);
     let (committed, commit_limit) = commit().unzip();
     let installed = installed_memory().filter(|i| *i >= total);
     Ok(Memory { total, installed, used, cached, committed, commit_limit, parts, programs, others })
@@ -196,6 +196,16 @@ mod tests {
         // Without an answer from Windows, no part is made up.
         let p = divide(1000, 600, 100, None, None);
         assert_eq!((p.graphics, p.windows, p.rest), (None, None, 300));
+    }
+
+    /// On a notebook with two cards, the windows live in what the integrated one borrows.
+    #[test]
+    fn every_card_that_borrows_memory_counts() {
+        let card = |integrated, borrowed| GpuLive { integrated, borrowed, ..GpuLive::for_test() };
+        assert_eq!(graphics(&[card(false, Some(256)), card(true, Some(2048))]), Some(2304));
+        // The dedicated one is asleep.
+        assert_eq!(graphics(&[card(false, None), card(true, Some(2048))]), Some(2048));
+        assert_eq!(graphics(&[card(false, None)]), None);
     }
 
     #[test]

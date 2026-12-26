@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Energy, SensorValue } from '@/types/ipc'
-import { breakdown } from './breakdown'
+import { breakdown, written } from './breakdown'
 
 const w = (value: number): SensorValue => ({ state: 'available', value })
 const none: SensorValue = { state: 'unsupported' }
@@ -35,6 +35,12 @@ describe('where the watts go', () => {
     expect(battery).toEqual([86, 50, 20])
     const plugged = shown(energy({ draw: w(100.4), measured: w(40.8), parts: [w(20.4), w(20.4)], base: 45 }))
     expect(plugged.reduce((a, b) => a + b)).toBe(100)
+  })
+
+  it('gives no decimals to what is only the rest of whole numbers', () => {
+    const texts = (e: Parameters<typeof breakdown>[0]) => breakdown(e).map((p) => written(p.kind, p.watts.state === 'available' ? p.watts.value : 0))
+    expect(texts(energy({ draw: w(49.3), measured: w(37), parts: [w(33), w(4)], base: 8 }))).toEqual(['33 W', '4.0 W', '~8 W', '~4 W'])
+    expect(texts(energy({ source: 'battery', draw: w(21), measured: w(21), parts: [w(12.2), w(5.2)] }))).toEqual(['12 W', '5.2 W', '3.8 W'])
   })
 
   it('makes up no part when nothing was measured', () => {

@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { Advice, Badge, Button, Card, Empty, KV, Note, Page, Resolve, Segmented, SeverityIcon, Table, Td, Term, Th, Tr, cn, useGrowing } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
 import { copy } from '@/lib/copy'
-import { ago, dateTime, num } from '@/lib/format'
+import { ago, dateTime, facts, num } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { elevate, go } from '@/lib/nav'
 import type { AppCrash, CrashItem, CrashReport } from '@/types/ipc'
@@ -105,7 +105,7 @@ function Item({ i, open, onToggle }: { i: CrashItem; open: boolean; onToggle: ()
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{i.title}</span>
           <span className="num block truncate text-[12.5px] text-mute">
-            {[i.code, i.name, i.driver].filter(Boolean).join(' · ')}
+            {facts([i.code, i.name, i.driver])}
           </span>
         </span>
         {i.count > 1 && <Badge>{t('crashes.records', { n: i.count })}</Badge>}
@@ -115,8 +115,9 @@ function Item({ i, open, onToggle }: { i: CrashItem; open: boolean; onToggle: ()
         </span>
         <ChevronDown size={16} className={cn('shrink-0 text-mute transition-transform', open && 'rotate-180')} aria-hidden />
       </button>
+      {/* The details start under the title: 17 px of the icon and 12 of the gap. */}
       {open && (
-        <div className="animate-enter pb-5 pl-8">
+        <div className="animate-enter pb-5 pl-[29px]">
           <p className="selectable max-w-3xl text-mute">{i.what}</p>
           <div className="mt-4 grid gap-x-10 gap-y-4 lg:grid-cols-2">
             <List title={t('crashes.causes')} items={i.causes} />
@@ -203,7 +204,7 @@ function Apps({ apps }: { apps: AppCrash[] }) {
           <Advice items={advice} />
           {apps.length > shown.length && (
             <div className="mt-3">
-              <Button size="sm" variant="ghost" onClick={() => setAll(true)}>
+              <Button size="sm" variant="ghost" className="flush-left" onClick={() => setAll(true)}>
                 {t('crashes.showAll', { n: num(apps.length) })}
               </Button>
             </div>

@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { Button, Card, cn, Empty, Meter, Resolve, SearchInput, Segmented, Toggle } from '@/components/ui'
 import { t, useI18n } from '@/i18n'
 import { fail } from '@/lib/fail'
-import { fold, mem, num, pct } from '@/lib/format'
+import { facts, fold, mem, num, pct } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { toast } from '@/lib/toast'
 import type { BackgroundApps, RunningApp } from '@/types/ipc'
@@ -112,7 +112,7 @@ function Programs({ d, all, text, onChange }: { d: BackgroundApps; all: boolean;
                 {a.title}
               </div>
               <div className="truncate text-[12.5px] text-mute">
-                {a.open ? [a.exe, a.window && t('optimizer.window'), a.loses].filter(Boolean).join(' · ') : t('optimizer.closedByYou')}
+                {a.open ? facts([a.exe, a.window && t('optimizer.window'), a.loses]) : t('optimizer.closedByYou')}
               </div>
             </div>
             <span className="num shrink-0 text-right">{mem(a.memory)}</span>

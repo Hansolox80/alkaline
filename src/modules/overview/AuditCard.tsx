@@ -1,4 +1,4 @@
-import { ChevronRight, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Badge, Button, Card, Empty, ErrorNote, IconButton, Loading, Modal, SeverityIcon, cn } from '@/components/ui'
 import { useI18n } from '@/i18n'
@@ -10,8 +10,8 @@ import type { Finding } from '@/types/ipc'
 import { applyWithGuard, auditStore, bySeverity, isIssue, isUnknown, runAudit, scoreLabel } from './audit'
 
 const tone = (n: number) => (n >= 75 ? 'ok' : n >= 50 ? 'warn' : 'crit')
-/** Height of a row with its two lines, in pixels. */
-const ROW = 46
+/** The least height of a row with its two lines, in pixels. The rows share what is left over. */
+const ROW = 44
 
 export function AuditCard({ className }: { className?: string }) {
   const { t } = useI18n()
@@ -67,7 +67,7 @@ export function AuditCard({ className }: { className?: string }) {
             <IconButton
               icon={RefreshCw}
               label={t('audit.again', { when: ago(data.ts) })}
-              className={cn('-mr-1', busy && '[&>svg]:animate-spin')}
+              className={cn(busy && '[&>svg]:animate-spin')}
               disabled={busy}
               onClick={() => void runAudit(true)}
             />
@@ -81,24 +81,23 @@ export function AuditCard({ className }: { className?: string }) {
           {/* The card has the height of its neighbor: the list shows what fits and, when opened, scrolls inside. */}
           <ul ref={box} className={cn('-mx-2 flex min-h-0 flex-[1_1_0] flex-col', all ? 'overflow-y-auto' : 'overflow-hidden')}>
             {shown.map((f) => (
-              <li key={f.id} className="shrink-0">
+              <li key={f.id} className="flex max-h-[52px] min-h-11 flex-1">
                 <button
                   type="button"
                   onClick={() => setOpen(f.id)}
-                  className="group flex w-full items-center gap-3 rounded-lg px-2 py-1 text-left hover:bg-pill-hover"
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 text-left hover:bg-pill-hover"
                 >
                   <SeverityIcon severity={f.severity} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[14px] leading-5">{f.title}</span>
                     <span className="num block truncate text-[12.5px] leading-[18px] text-mute">{f.summary}</span>
                   </span>
-                  <ChevronRight size={14} className="shrink-0 text-faint opacity-0 group-hover:opacity-100" aria-hidden />
                 </button>
               </li>
             ))}
           </ul>
           {rest > 0 && (
-            <Button variant="ghost" size="sm" className="mt-1 -ml-2 self-start" aria-expanded={all} onClick={() => setAll(!all)}>
+            <Button variant="ghost" size="sm" className="flush-left mt-1 self-start" aria-expanded={all} onClick={() => setAll(!all)}>
               {all ? t('audit.less') : issues > rows ? t('audit.moreIssues', { n: issues - rows }) : t('audit.moreItems', { n: rest })}
             </Button>
           )}

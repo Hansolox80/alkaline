@@ -2,7 +2,7 @@ import { RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { Badge, Button, Card, Donut, Empty, KV, Meter, Note, Page, Resolve, SensorText, Table, Td, Term, Th, Tr, cn, sensorReason, toneFor, type BadgeTone } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
-import { diskSize, mem, num, pct, temp } from '@/lib/format'
+import { diskSize, num, pct, size, temp } from '@/lib/format'
 import { useApi, api } from '@/lib/ipc'
 import { busLabel } from '@/modules/system/System'
 import type { Disks as DiskData, Health, SensorValue } from '@/types/ipc'
@@ -138,7 +138,7 @@ function DiskCard({ d, volumes }: { d: DiskData['disks'][number]; volumes: DiskD
                     {v.letter} {v.label && <span className="text-mute">{v.label}</span>}
                   </span>
                   <span className="text-mute">
-                    {t('disks.freeOf', { free: mem(v.free, 0), total: mem(v.total, 0) })}
+                    {t('disks.freeOf', { free: size(v.free), total: size(v.total) })}
                   </span>
                 </div>
                 <Meter value={used} tone={toneFor(used, 90, 97)} label={t('disks.usedOf', { drive: v.letter })} />
@@ -153,7 +153,7 @@ function DiskCard({ d, volumes }: { d: DiskData['disks'][number]; volumes: DiskD
         {disk.serial && <span className="selectable">{t('disks.serial', { id: disk.serial })}</span>}
         {s.source && <span>{t('disks.source', { name: s.source })}</span>}
         {s.attrs.length > 0 && (
-          <Button variant="ghost" size="sm" className="-my-1 ml-auto" aria-expanded={attrs} onClick={() => setAttrs((v) => !v)}>
+          <Button variant="ghost" size="sm" className="flush-right -my-1 ml-auto" aria-expanded={attrs} onClick={() => setAttrs((v) => !v)}>
             {attrs ? t('disks.hideAttrs') : t('disks.showAttrs', { n: s.attrs.length })}
           </Button>
         )}

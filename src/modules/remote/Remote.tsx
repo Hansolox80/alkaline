@@ -1,7 +1,7 @@
 import { Copy, KeyRound, LocateFixed, PictureInPicture2, Smartphone } from 'lucide-react'
 import { useState } from 'react'
 import { FirewallNote, QrCode } from '@/components/Lan'
-import { Badge, Button, Card, Column, IconButton, Note, NumberInput, Page, Resolve, Segmented, Select, SettingRow, Slider, Toggle } from '@/components/ui'
+import { Badge, Button, Card, IconButton, Note, NumberInput, Page, Resolve, Segmented, Select, SettingRow, Slider, Toggle } from '@/components/ui'
 import { labeled, useI18n, type PlainKey } from '@/i18n'
 import { copy } from '@/lib/copy'
 import { fail } from '@/lib/fail'
@@ -16,12 +16,10 @@ export default function RemotePage() {
   const widget = useApi('widget.status', undefined, { every: 1500 })
   return (
     <Page title={t('remote.title')} subtitle={t('remote.subtitle')}>
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-        <Resolve q={remote}>{(s) => <Phone s={s.phone} run={runner(remote.refresh)} />}</Resolve>
-        <Column>
-          <Resolve q={widget}>{(s) => <Widget s={s} run={runner(widget.refresh)} />}</Resolve>
-          {remote.data && <Display s={remote.data.display} run={runner(remote.refresh)} />}
-        </Column>
+      <Resolve q={remote}>{(s) => <Phone s={s.phone} run={runner(remote.refresh)} />}</Resolve>
+      <div className="grid gap-5 xl:grid-cols-2">
+        <Resolve q={widget}>{(s) => <Widget s={s} run={runner(widget.refresh)} />}</Resolve>
+        {remote.data && <Display s={remote.data.display} run={runner(remote.refresh)} />}
       </div>
     </Page>
   )
@@ -197,7 +195,7 @@ function Display({ s, run }: { s: RemoteStatus['display']; run: Run }) {
       ) : (
         <>
           <SettingRow title={t('common.port')}>
-            <Select label={t('remote.comPort')} value={s.port} onChange={(port) => port && set({ port })} options={[...(s.port ? [] : [{ value: '', label: t('remote.choose') }]), ...ports.map((p) => ({ value: p.name, label: p.label ? `${p.name}, ${p.label}` : p.name }))]} className="max-w-56" />
+            <Select label={t('remote.comPort')} value={s.port} onChange={(port) => port && set({ port })} options={[...(s.port ? [] : [{ value: '', label: t('remote.choose') }]), ...ports.map((p) => ({ value: p.name, label: p.label ? `${p.name}, ${p.label}` : p.name }))]} className="max-w-64" />
           </SettingRow>
           <SettingRow title={t('common.speed')} hint={t('remote.baudHint')}>
             <Select label={t('remote.baud')} value={s.baud} onChange={(baud) => set({ baud })} options={s.bauds.map((b) => ({ value: b, label: String(b) }))} />

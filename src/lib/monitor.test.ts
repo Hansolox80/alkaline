@@ -6,7 +6,7 @@ const at = (hz: number, maxHz: number, dynamicHz: number | null = null) => ({ cu
 describe('refresh rate of a monitor', () => {
   it('is the one of the signal when Windows changes it by itself', () => {
     expect(topHz(at(60, 120, 120))).toBe(120)
-    expect(refreshRate(at(60, 120, 120))).toBe('60 to 120 Hz')
+    expect(refreshRate(at(60, 120, 120))).toBe('60 to 120\u00a0Hz')
     expect(canGoFaster(at(60, 120, 120))).toBe(false)
   })
   it('is the fixed one in the other cases', () => {

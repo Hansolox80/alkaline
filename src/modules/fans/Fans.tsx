@@ -296,7 +296,7 @@ function Sources({ c, d, onChange }: { c: FanCurve; d: FansStatus; onChange: (v:
       })}
       {others.length > extra.length && (
         <Select
-          className="w-40"
+          className="w-44"
           label={t('fans.otherLabel')}
           value=""
           onChange={(id) => id && flip(id)}
@@ -364,7 +364,7 @@ function FanList({ d, curves, assign, onAssign }: { d: FansStatus; curves: FanCu
                 <div className="text-[12.5px] text-mute">{f.percent !== null && `${num(f.percent)}%`}</div>
               </div>
             </div>
-            <div className="mt-2.5 flex items-center gap-2">
+            <div className="flush-end mt-2.5 flex items-center gap-2">
               <Select
                 className="min-w-0 flex-1"
                 label={t('fans.curveOf', { name: f.name })}

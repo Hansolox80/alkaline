@@ -65,7 +65,7 @@ describe('active engine', () => {
   it('the models in the memory come first, with what tells one from the other', () => {
     expect(listed(ollama).map((o) => [o.model, o.label])).toEqual([
       ['qwen3.5:9b', 'qwen3.5:9b'],
-      ['llama3.1:8b', 'llama3.1:8b · Q4_K_M · 4.6 GB'],
+      ['llama3.1:8b', 'llama3.1:8b · Q4_K_M · 4.6\u00a0GB'],
     ])
   })
 
@@ -108,9 +108,9 @@ describe('active engine', () => {
     const on = row('ollama', { state: 'on', version: '0.21.3', models: [listing('a'), listing('b')] })
     expect(doing(t, on)).toBe('0.21.3 · ai.rt.models|2')
     // What is in the memory matters more than the rest.
-    expect(doing(t, ollama)).toBe('ai.rt.open|qwen3.5:9b · ai.rt.divided|4.7|6.5 GB')
+    expect(doing(t, ollama)).toBe('ai.rt.open|qwen3.5:9b · ai.rt.divided|4.7|6.5\u00a0GB')
     const two = [{ name: 'a', size: 2 ** 30, vram: 2 ** 30, context: null }, { name: 'b', size: null, vram: null, context: null }]
-    expect(doing(t, { ...on, loaded: two })).toBe('ai.rt.open|a · ai.rt.onCard|1 GB, b')
+    expect(doing(t, { ...on, loaded: two })).toBe('ai.rt.open|a · ai.rt.onCard|1\u00a0GB, b')
     // The screens with a list of what is in the memory don't repeat it here.
     expect(doing(t, ollama, false)).toBe('ai.rt.models|2')
     expect(doing(t, row('llama', { installed: true }))).toBe('ai.rt.onDemand')

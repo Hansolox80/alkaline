@@ -1,6 +1,6 @@
 import { ChevronRight, File, Folder, FolderOpen, FolderSearch, HardDrive, RefreshCw, Square } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Card, cn, Empty, ErrorNote, Loading, Meter, Note, Page, Resolve, toneFor } from '@/components/ui'
+import { Button, Card, cn, Empty, ErrorNote, IconButton, Loading, Meter, Note, Page, Resolve, toneFor } from '@/components/ui'
 import { rich, useI18n } from '@/i18n'
 import { fail } from '@/lib/fail'
 import { date, num, pct, size, timer } from '@/lib/format'
@@ -85,14 +85,15 @@ function Volumes({ current, onPick }: { current: string | null; onPick: (root: s
 function VolumeCard({ v, active, onPick }: { v: Volume; active: boolean; onPick: () => void }) {
   const { t } = useI18n()
   const used = ((v.total - v.free) / v.total) * 100
+  const name = `${v.label || t('diskmap.localDisk')} (${v.letter})`
   return (
     <button type="button" onClick={onPick} className={cn('card-surface p-5 text-left transition-colors hover:border-line-strong', active && 'border-line-strong')}>
       <div className="flex items-center gap-2.5">
-        <HardDrive size={17} strokeWidth={1.7} className="text-mute" aria-hidden />
-        <span className="font-medium">
-          {v.label || t('diskmap.localDisk')} ({v.letter})
+        <HardDrive size={17} strokeWidth={1.7} className="shrink-0 text-mute" aria-hidden />
+        <span className="truncate font-medium" data-tip={name}>
+          {name}
         </span>
-        <span className="ml-auto text-[13px] text-mute">{active ? t('diskmap.analyzed') : t('diskmap.analyze')}</span>
+        <span className="ml-auto shrink-0 text-[13px] text-mute">{active ? t('diskmap.analyzed') : t('diskmap.analyze')}</span>
       </div>
       <div className="num mt-3 mb-2 flex justify-between text-[13px]">
         <span>{t('diskmap.free', { size: size(v.free) })}</span>
@@ -325,7 +326,7 @@ function BigFiles({ v }: { v: DiskView }) {
       ) : (
         <ul>
           {v.big.slice(0, 12).map((f) => (
-            <li key={f.path} className="flex items-center gap-3 border-b border-line-soft py-1.5 last:border-0">
+            <li key={f.path} className="flush-end flex items-center gap-3 border-b border-line-soft py-1.5 last:border-0">
               <div className="min-w-0 flex-1">
                 <div className="truncate">{f.path.slice(f.path.lastIndexOf('\\') + 1)}</div>
                 <div className="truncate text-[12.5px] text-mute" data-tip={f.path}>
@@ -333,7 +334,7 @@ function BigFiles({ v }: { v: DiskView }) {
                 </div>
               </div>
               <span className="num shrink-0">{size(f.size)}</span>
-              <Button size="sm" variant="ghost" icon={FolderOpen} tip={t('diskmap.showExplorer')} aria-label={t('diskmap.showIn', { path: f.path })} onClick={() => reveal(f.path)} />
+              <IconButton icon={FolderOpen} label={t('diskmap.showIn', { path: f.path })} data-tip={t('diskmap.showExplorer')} onClick={() => reveal(f.path)} />
             </li>
           ))}
         </ul>

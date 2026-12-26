@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Component, ComponentsStatus, ComponentTask } from '@/types/ipc'
-import { names, speed, stateOf, summary, taskOf } from './components'
+import { names, speed, summary, taskOf } from './components'
 
 const item = (id: Component['id'], state: Component['state'], more: Partial<Component> = {}): Component => ({
   id,
@@ -36,8 +36,6 @@ describe('components', () => {
   it('what waits for a restart is already here, and what is optional is not missing', () => {
     const items = [item('vcredist', 'restart'), item('pawnio', 'installed'), item('llama', 'missing', { pending: false })]
     expect(summary(items)).toMatchObject({ installed: 2, total: 3, pending: [] })
-    expect(items.map(stateOf)).toEqual(['restart', 'installed', 'optional'])
-    expect(stateOf(item('llama', 'missing'))).toBe('missing')
   })
 
   it('shows a task while it runs and, later, only if it failed', () => {

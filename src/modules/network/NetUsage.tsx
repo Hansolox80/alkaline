@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { Card, Legend, LineChart, Page, Resolve, SearchInput, sensorReason, type ChartSeries } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { bits, num, rate } from '@/lib/format'
+import { bits, facts, num, rate } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { useReading, val } from '@/lib/telemetry'
 import { AdminNote, AppList, NET_DENIED } from '../activity/Usage'
@@ -48,7 +48,7 @@ export default function NetUsage() {
     <Page title={t('nav.net.usage.title')} subtitle={t('netUsage.subtitle')}>
       <Card
         title={a ? a.name : t('netUsage.traffic')}
-        subtitle={a ? [a.description, a.linkBps > 0 ? t('netUsage.link', { speed: bits(a.linkBps) }) : ''].filter(Boolean).join(' · ') : undefined}
+        subtitle={a ? facts([a.description, a.linkBps > 0 ? t('netUsage.link', { speed: bits(a.linkBps) }) : '']) : undefined}
         action={<Legend series={series} />}
       >
         <div className="mb-4 flex gap-10">
@@ -66,7 +66,7 @@ export default function NetUsage() {
                   <AdminNote denied={t(NET_DENIED)}>{t('netUsage.needsAdmin')}</AdminNote>
                 </div>
               )}
-              <AppList d={d} by="net" limit={40} query={text} />
+              <AppList d={d} by="net" query={text} whole />
             </>
           )}
         </Resolve>

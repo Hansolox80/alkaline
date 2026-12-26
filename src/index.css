@@ -127,6 +127,8 @@
     font-family: var(--font-sans);
     font-size: 13.5px;
     line-height: 1.5;
+    /* No sentence ends with one word alone in its last line. */
+    text-wrap: pretty;
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
     user-select: none;
@@ -170,6 +172,21 @@
 @utility selectable {
   user-select: text;
   cursor: text;
+}
+
+/* A button without edges (`.bare`) shows only its text or its icon. At an end of a card, that is what lines up with the rest of
+   the content, and the box that comes with the mouse goes past it. */
+@utility flush-left {
+  margin-left: calc(-1 * var(--bare));
+}
+@utility flush-right {
+  margin-right: calc(-1 * var(--bare));
+}
+/* On a row: its last control. One that can stay pressed shows its box, so the box is what lines up. */
+@utility flush-end {
+  & > .bare:last-child:not([aria-pressed]) {
+    margin-right: calc(-1 * var(--bare));
+  }
 }
 
 @utility card-surface {

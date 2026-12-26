@@ -25,7 +25,7 @@ describe('AI in the report of the PC', () => {
     expect(sheet!.rows).toEqual([
       ['export.aiScore', 'export.aiOf|68'],
       // Where the number comes from goes with it: a calculated speed was never measured.
-      ['export.aiMemory', 'export.aiCard|export.theory|336 GB/s · export.aiRam|export.measured|41 GB/s'],
+      ['export.aiMemory', 'export.aiCard|export.theory|336\u00a0GB/s · export.aiRam|export.measured|41\u00a0GB/s'],
       ['export.aiTech', 'CUDA · Vulkan 1.4 · AVX-512'],
       ['export.aiThreads', '8'],
     ])

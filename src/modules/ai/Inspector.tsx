@@ -5,7 +5,7 @@ import { useI18n, type I18n } from '@/i18n'
 import { openExternal } from '@/lib/app'
 import { copy } from '@/lib/copy'
 import { fail } from '@/lib/fail'
-import { dateTime, duration, list, num, rate, size } from '@/lib/format'
+import { dateTime, duration, facts, list, num, rate, size } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { useJob, type Job } from '@/lib/job'
 import { go } from '@/lib/nav'
@@ -38,7 +38,7 @@ export function Inspector({ path, file, onPath, refresh }: { path: string | null
     )
   const name = file?.name ?? fileName(path)
   return (
-    <Card title={name} subtitle={file ? [sourceName(t, file.source), size(file.bytes), dateTime(file.modified)].join(' · ') : path} action={<IconButton icon={FolderOpen} label={t('ai.common.reveal')} onClick={() => void api('app.reveal', { target: path }).catch(fail)} />}>
+    <Card title={name} subtitle={file ? facts([sourceName(t, file.source), size(file.bytes), dateTime(file.modified)]) : path} action={<IconButton icon={FolderOpen} label={t('ai.common.reveal')} onClick={() => void api('app.reveal', { target: path }).catch(fail)} />}>
       <Details key={path} path={path} file={file} />
       <Actions key={`a-${path}`} path={path} name={name} file={file} job={job} onPath={onPath} refresh={refresh} />
       <Task path={path} file={file} job={job} />
@@ -127,7 +127,7 @@ function Header({ d, file }: { d: AiInspection; file: AiFile | undefined }) {
           </ul>
         </>
       )}
-      <Button size="sm" variant="ghost" className="mt-2 self-start" aria-expanded={all} onClick={() => setAll(!all)}>
+      <Button size="sm" variant="ghost" className="flush-left mt-2 self-start" aria-expanded={all} onClick={() => setAll(!all)}>
         {all ? t('ai.look.less') : t('ai.look.more')}
       </Button>
     </>
@@ -171,7 +171,7 @@ function Actions({ path, name, file, job, onPath, refresh }: { path: string; nam
           <div className="text-mute">{t('ai.look.names')}</div>
           <ul className="mt-1">
             {file.tags.map((n) => (
-              <li key={n} className="flex items-center gap-3">
+              <li key={n} className="flush-end flex items-center gap-3">
                 <span className="min-w-0 flex-1 truncate" data-tip={n}>
                   {n}
                 </span>
@@ -243,13 +243,13 @@ function Task({ path, file, job }: { path: string; file: AiFile | undefined; job
       <div className="mt-4 rounded-lg bg-track px-4 py-3">
         <div className="mb-2 flex items-center justify-between gap-3 text-[13px]">
           <span className="min-w-0 truncate">{`${t(d.action === 'check' ? 'ai.job.checking' : `ai.job.${d.phase}`)} · ${d.name}`}</span>
-          <Button size="sm" variant="ghost" onClick={() => void job.stop()}>
+          <Button size="sm" variant="ghost" className="flush-right" onClick={() => void job.stop()}>
             {t('common.cancel')}
           </Button>
         </div>
         <Meter value={d.done} max={d.total} label={t('common.progress')} />
         <div className="num mt-1.5 text-[12.5px] text-mute">
-          {[t('comp.progress', { done: size(d.done), total: size(d.total) }), speed && rate(speed), speed && d.total > d.done && t('common.timeLeft', { t: duration(((d.total - d.done) / speed) * 1000) })].filter(Boolean).join(' · ')}
+          {facts([t('comp.progress', { done: size(d.done), total: size(d.total) }), speed && rate(speed), speed && d.total > d.done && t('common.timeLeft', { t: duration(((d.total - d.done) / speed) * 1000) })])}
         </div>
       </div>
     )

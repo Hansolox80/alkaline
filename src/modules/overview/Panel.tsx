@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { BigSensor, Card, cn, Legend, LineChart, Meter, Segmented, SensorText, Term, toneFor, type ChartSeries } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
 import { useConfig } from '@/lib/app'
-import { clock, diskSize, gb, mem, money, num, pct, tempShort, watts } from '@/lib/format'
+import { clock, diskSize, gb, mem, money, num, pct, size, tempShort, watts } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import { programName, ramChannels, ramModel, ramSlots, ramStatus } from '@/lib/ram'
@@ -142,6 +142,20 @@ const short = (name: string) => name.replace(/^(NVIDIA|AMD|Intel\(R\)|Intel)\s+/
 
 const Dot = () => <span aria-hidden>·</span>
 
+/** Short facts in one line, the ones that matter most first. In a narrow card, the last ones stay out whole instead of being cut. */
+function Facts({ all }: { all: ({ text: string; tip?: string; warn?: boolean } | null)[] }) {
+  return (
+    // Each line begins with a dot, which the edge hides.
+    <span className="-ml-[0.85em] flex flex-wrap whitespace-nowrap">
+      {all.filter((x) => x !== null).map((x) => (
+        <span key={x.text} data-tip={x.tip} tabIndex={x.tip ? 0 : undefined} className={cn('relative pl-[0.85em] before:absolute before:left-[0.28em] before:text-mute before:content-["·"]', x.warn && 'text-warn')}>
+          {x.text}
+        </span>
+      ))}
+    </span>
+  )
+}
+
 const LIMITS: Record<Limit, PlainKey> = {
   thermal: 'limit.thermal',
   power: 'limit.power',
@@ -240,7 +254,7 @@ function RamCard({ info }: { info: SystemInfo | undefined }) {
   const { t } = useI18n()
   const r = useReading((s) => s.ram)
   const status = info && ramStatus(info)
-  const specs = info && [ramChannels(info), ramSlots(info)].filter((s) => s !== null).join(' · ')
+  const facts = info ? [ramChannels(info), ramSlots(info)].map((text) => (text === null ? null : { text })) : []
   // With 100 GB or more, the decimals would take the room of the total.
   const size = (bytes: number) => `${num(bytes / 1024 ** 3, (r?.total ?? 0) >= 100 * 1024 ** 3 ? 0 : 1)} GB`
   return (
@@ -257,17 +271,7 @@ function RamCard({ info }: { info: SystemInfo | undefined }) {
           '—'
         )
       }
-      line={
-        <>
-          {specs}
-          {status && (
-            <span data-tip={status.tip} tabIndex={0} className={status.warn ? 'text-warn' : ''}>
-              {specs && ' · '}
-              {status.text}
-            </span>
-          )}
-        </>
-      }
+      line={<Facts all={status?.warn ? [status, ...facts] : [...facts, status ?? null]} />}
       load={r?.total ? t('panel.ramLoad', { p: num(r.load) }) : '—'}
       part={r?.total ? r.load : null}
       meter={<Meter value={r?.total ? r.load : null} tone={toneFor(r?.load ?? null, 90, 96)} label={t('panel.ramLabel')} />}
@@ -370,7 +374,7 @@ function StorageCard() {
       meter={<Meter value={used} tone={toneFor(used, 90, 97)} label={t('panel.usedLabel')} />}
       foot={
         <>
-          {vol && t('panel.free', { drive: vol.letter, size: mem(vol.free, 0) })} {link ? `PCIe ${link.gen}.0 x${link.width}` : (main?.disk.bus ?? '—')}
+          {vol && t('panel.free', { drive: vol.letter, size: size(vol.free) })} {link ? `PCIe ${link.gen}.0 x${link.width}` : (main?.disk.bus ?? '—')}
         </>
       }
     />

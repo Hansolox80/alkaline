@@ -79,7 +79,7 @@ export default function ProfilesPage() {
               <Card>
                 <ul className="flex flex-col">
                   {d.profiles.map((p) => (
-                    <li key={p.id} className="flex items-center gap-4 border-b border-line-soft py-3.5 first:pt-0 last:border-0 last:pb-0">
+                    <li key={p.id} className="flush-end flex items-center gap-4 border-b border-line-soft py-3.5 first:pt-0 last:border-0 last:pb-0">
                       <Toggle label={t('profiles.of', { name: p.name })} checked={p.enabled} onChange={(enabled) => void save({ ...p, enabled })} />
                       <div className={cn('min-w-0 flex-1', !p.enabled && 'opacity-55')}>
                         <div className="flex items-center gap-2.5">

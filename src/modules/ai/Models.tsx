@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Badge, Button, Card, cn, Empty, Fold, Folds, IconButton, Meter, Page, SearchInput, Select, SortTh, Table, Td, Th, Tr, type Sort } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { fail } from '@/lib/fail'
-import { ago, byName, fold, num, size } from '@/lib/format'
+import { ago, byName, facts, fold, num, size } from '@/lib/format'
 import { api } from '@/lib/ipc'
 import type { Job } from '@/lib/job'
 import { intentStore } from '@/lib/nav'
@@ -140,7 +140,7 @@ function Library({ scan, path }: { scan: Job<AiScan>; path: string | null }) {
             {list.map((f) => (
               <Tr key={f.path} selected={f.path === path} onClick={() => chosen.set(f.path)} className="cursor-pointer">
                 <Td className="max-w-0 w-full">
-                  <button type="button" className="block w-full truncate text-left" onClick={() => chosen.set(f.path)} data-tip={[f.repo, f.path].filter(Boolean).join(' · ')}>
+                  <button type="button" className="block w-full truncate text-left" onClick={() => chosen.set(f.path)} data-tip={facts([f.repo, f.path])}>
                     {f.name}
                   </button>
                 </Td>
@@ -238,7 +238,7 @@ function Space({ s }: { s: AiScan }) {
                 <li key={d.letter}>
                   <div className="mb-1.5 flex items-baseline justify-between gap-4 text-[13px]">
                     <span className="font-medium">{d.letter}</span>
-                    <span className="num text-mute">{t('ai.space.of', { size: size(d.models), total: size(d.total, 0), pct: num((d.models / d.total) * 100, d.models / d.total < 0.1 ? 1 : 0) })}</span>
+                    <span className="num text-mute">{t('ai.space.of', { size: size(d.models), total: size(d.total), pct: num((d.models / d.total) * 100, d.models / d.total < 0.1 ? 1 : 0) })}</span>
                   </div>
                   <div className="flex h-3 overflow-hidden rounded-full border border-line-soft bg-track">
                     {parts.map((p, i) => (

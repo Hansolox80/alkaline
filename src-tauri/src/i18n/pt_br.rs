@@ -412,8 +412,8 @@ super::translation! {
     audit_events_unknown_text = "O Visualizador de Eventos não respondeu.";
     audit_bsod_last = "A mais recente foi {when}.";
     audit_bsod_why = "Telas azuis repetidas indicam driver com defeito, RAM instável ou hardware falhando.";
-    audit_lost_last = "O mais recente foi {when}. Também conta quando o botão de energia é segurado.";
-    audit_lost_why = "Sem tela azul, a causa costuma ser queda de energia, fonte com defeito ou superaquecimento.";
+    audit_lost_last = "O mais recente foi {when}.";
+    audit_lost_why = "Sem tela azul, a causa costuma ser queda de energia, fonte com defeito ou superaquecimento. Desligar o PC segurando o botão de energia também conta.";
     audit_whea_text = "Registrados pelo Windows nos últimos 30 dias.";
     audit_whea_why = "O WHEA registra erros informados pelo próprio hardware: CPU, RAM ou PCIe. Overclock instável é causa comum.";
     audit_whea_many = "{n} ou mais erros de hardware (WHEA)";

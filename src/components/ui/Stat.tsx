@@ -10,7 +10,7 @@ export function Stat({ label, value, hint, tone = 'neutral', size = 'md' }: { la
     <div className="row-span-3 grid min-w-0 grid-rows-subgrid content-start pb-(--below,0px)">
       <div className="self-end text-[13px] text-mute">{label}</div>
       <div className={cn('num mt-0.5 self-baseline font-semibold tracking-[-0.01em]', size === 'lg' ? 'text-[34px] leading-10' : 'text-[22px] leading-8', tones[tone], value === '—' && 'text-faint')}>{value}</div>
-      {hint && <div className="num text-[12.5px] text-mute">{hint}</div>}
+      {hint && <div className="num text-[12.5px] text-balance text-mute">{hint}</div>}
     </div>
   )
 }

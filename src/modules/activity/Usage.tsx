@@ -2,7 +2,7 @@ import { Camera, Lock, Mic } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Badge, Button, Card, Empty, Loading, Meter, Note, Page, Resolve, SearchInput, Segmented, useGrowing } from '@/components/ui'
 import { labeled, t, useI18n, type PlainKey } from '@/i18n'
-import { ago, dateTime, fold, mem, num, pct, rate } from '@/lib/format'
+import { ago, dateTime, facts, fold, mem, num, pct, rate } from '@/lib/format'
 import { useApp } from '@/lib/app'
 import { useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
@@ -33,7 +33,7 @@ interface Metric {
 const METRICS: Record<Resource, Metric> = {
   cpu: { value: (a) => a.cpu, text: (a) => pct(a.cpu, a.cpu < 10 ? 1 : 0), detail: () => '' },
   memory: { value: (a) => a.memory, text: (a) => mem(a.memory), detail: () => '' },
-  gpu: { value: (a) => Math.max(a.gpu, a.vram / 1e12), text: (a) => pct(a.gpu, a.gpu < 10 ? 1 : 0), detail: (a) => [a.gpu > 0.05 ? engine(a.engine) : '', a.vram > 1e6 ? t('usage.ofVram', { size: mem(a.vram) }) : ''].filter(Boolean).join(' · ') },
+  gpu: { value: (a) => Math.max(a.gpu, a.vram / 1e12), text: (a) => pct(a.gpu, a.gpu < 10 ? 1 : 0), detail: (a) => facts([a.gpu > 0.05 ? engine(a.engine) : '', a.vram > 1e6 ? t('usage.ofVram', { size: mem(a.vram) }) : '']) },
   disk: { value: (a) => a.read + a.write, text: (a) => rate(a.read + a.write), detail: (a) => t('usage.diskDetail', { read: rate(a.read), write: rate(a.write) }) },
   net: {
     value: (a) => (a.down === null ? a.connections : a.down + (a.up ?? 0)),
@@ -45,17 +45,21 @@ const METRICS: Record<Resource, Metric> = {
 /** Lowest value for a program to make a resource's list. */
 const FLOOR: Record<Resource, number> = { cpu: 0.05, memory: 20e6, gpu: 1e-5, disk: 1000, net: 1 }
 
-export function AppList({ d, by, limit = 12, query = '' }: { d: ActivityStatus; by: Resource; limit?: number; query?: string }) {
+/** How many programs a list has before someone asks for all of them. */
+const SHORT = 12
+
+/** `onWhole` = the list can show everyone, and has the button that asks for it when some are out. */
+export function AppList({ d, by, query = '', whole = false, onWhole }: { d: ActivityStatus; by: Resource; query?: string; whole?: boolean; onWhole?: (whole: boolean) => void }) {
   const { t } = useI18n()
   const m = METRICS[by]
   const total = useReading((s) => s.ram.total) ?? 0
-  const rows = useMemo(() => {
+  const all = useMemo(() => {
     const f = fold(query)
     return d.apps
       .filter((a) => m.value(a) > FLOOR[by] && (!f || fold(`${a.name} ${a.title ?? ''}`).includes(f)))
       .sort((a, b) => m.value(b) - m.value(a))
-      .slice(0, limit)
-  }, [d, m, by, limit, query])
+  }, [d, m, by, query])
+  const rows = whole ? all : all.slice(0, SHORT)
   const [most, end] = useGrowing(rows.length)
   const top = by === 'cpu' || by === 'gpu' ? 100 : by === 'memory' ? total : (rows[0] && m.value(rows[0])) || 1
   if (!d.ready && by !== 'memory') return <Loading text={t('usage.measuring')} />
@@ -71,7 +75,7 @@ export function AppList({ d, by, limit = 12, query = '' }: { d: ActivityStatus; 
                 {a.system && <Badge tip={t('usage.systemTip')}>Windows</Badge>}
               </div>
               <div className="num truncate text-[12.5px] text-mute">
-                {[a.title ? a.name : null, a.pids.length > 1 ? t('usage.processes', { n: num(a.pids.length) }) : null, m.detail(a)].filter(Boolean).join(' · ')}
+                {facts([a.title ? a.name : null, a.pids.length > 1 ? t('usage.processes', { n: num(a.pids.length) }) : null, m.detail(a)])}
               </div>
             </div>
             <Meter value={m.value(a)} max={top} label={a.name} />
@@ -80,6 +84,11 @@ export function AppList({ d, by, limit = 12, query = '' }: { d: ActivityStatus; 
         ))}
       </ul>
       {end}
+      {onWhole && all.length > SHORT && (
+        <Button size="sm" variant="ghost" className="flush-left mt-2 self-start" aria-expanded={whole} onClick={() => onWhole(!whole)}>
+          {whole ? t('usage.showTop') : t('usage.showAll')}
+        </Button>
+      )}
     </>
   )
 }
@@ -115,7 +124,7 @@ export default function Usage() {
   const q = useApi('activity.status', undefined, { every: 1500 })
   const [by, setBy] = useState<Resource>('cpu')
   const [text, setText] = useState('')
-  const [all, setAll] = useState(false)
+  const [whole, setWhole] = useState(false)
   return (
     <Page title={t('usage.title')} subtitle={t('usage.subtitle')}>
       <Card
@@ -135,10 +144,7 @@ export default function Usage() {
                   <AdminNote denied={t(NET_DENIED)}>{t('usage.netAdmin')}</AdminNote>
                 </div>
               )}
-              <AppList d={d} by={by} limit={all ? d.apps.length : 12} query={text} />
-              <Button size="sm" variant="ghost" className="mt-2 self-start" aria-expanded={all} onClick={() => setAll((v) => !v)}>
-                {all ? t('usage.showTop') : t('usage.showAll')}
-              </Button>
+              <AppList d={d} by={by} query={text} whole={whole} onWhole={setWhole} />
             </>
           )}
         </Resolve>
@@ -170,7 +176,7 @@ function Privacy({ d }: { d: ActivityStatus | undefined }) {
                 ) : (
                   <ul>
                     {list.map((p) => (
-                      <li key={`${p.app}${p.started}`} className="flex items-center justify-between gap-4 border-b border-line-soft py-2 last:border-0">
+                      <li key={`${p.app}${p.started}`} className="flex h-10 items-center justify-between gap-4 border-b border-line-soft last:border-0">
                         <span className="min-w-0 truncate">{p.app}</span>
                         {p.inUse ? (
                           <Badge tone="warn">{t('usage.inUse')}</Badge>

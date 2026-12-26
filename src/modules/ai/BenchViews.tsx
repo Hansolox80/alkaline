@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { DeltaText, KV, Legend, LineChart, Note, Stat, Stats, Table, Td, Th, Tr, type ChartSeries } from '@/components/ui'
 import { useI18n, type I18n } from '@/i18n'
 import { delta } from '@/lib/compare'
-import { ago, mem, money, num, pct, temp, watts } from '@/lib/format'
+import { ago, facts, mem, money, num, pct, temp, watts } from '@/lib/format'
 import type { AiRun } from '@/types/ai'
 import { kilo, tokens, wait } from './format'
 import { ending, engineOf, MEASURES, options, type MeasureId, type MeasureUnit } from './runs'
@@ -32,7 +32,7 @@ export function RunLine({ r }: { r: AiRun }) {
   return (
     <p className="text-[13px] text-mute">
       <span className="font-medium text-ink">{r.model}</span>
-      {` · ${[`${engineOf(t, r)} ${r.tag}`.trim(), ...options(t, r)].join(' · ')}`}
+      {` · ${facts([`${engineOf(t, r)} ${r.tag}`.trim(), ...options(t, r)])}`}
       {r.ts > 0 && ` · ${ago(r.ts)}`}
       {r.clock && <span className="mt-1 block text-[12.5px]">{t('ai.run.clockHint')}</span>}
     </p>

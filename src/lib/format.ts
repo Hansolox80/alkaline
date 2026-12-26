@@ -1,4 +1,5 @@
 import { langStore, t, type Lang } from '@/i18n'
+import { together } from '@/i18n/fill'
 import { degrees, degreesApart, tempUnit, unitsStore } from './units'
 
 const NUMBERS: Record<Lang, string> = { en: 'en-US', 'pt-BR': 'pt-BR' }
@@ -106,6 +107,8 @@ export const apart = (from: number, to: number) => t('units.range', { from: num(
 export const pct = (v: number, d = 0) => `${num(v, d)}%`
 export const watts = (w: number) => `${num(w, w < 10 ? 1 : 0)} W`
 export const clock = (mhz: number) => (mhz >= 1000 ? `${num(mhz / 1000, 2)} GHz` : `${num(mhz)} MHz`)
+/** The speed of the memory is also its name ("DDR4-3200"): Task Manager and the modules write it without a separator. */
+export const mts = (v: number) => `${Math.round(v)} MT/s`
 
 export function duration(ms: number): string {
   const s = Math.floor(ms / 1000)
@@ -173,9 +176,15 @@ const lists = perLang((lang) => new Intl.ListFormat(NUMBERS[lang], { type: 'conj
 /** "A, B, and C" */
 export const list = (items: string[]) => lists().format(items)
 
+/** What is known about something, in one line: "NVIDIA · Ampere · 6 GB". */
+export const facts = (all: (string | false | 0 | null | undefined)[]) => together(all.filter(Boolean).join(' · '))
+
+/** A text that leaves the app, for a file or for another program: the spaces that hold a line together become common ones. */
+export const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, ' ')
+
 /** Lowercase and without accents, for searches. */
 export const fold = (s: string) =>
-  s
+  plain(s)
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()

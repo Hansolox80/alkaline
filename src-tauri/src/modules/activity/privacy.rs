@@ -4,6 +4,7 @@ use crate::core::reg::{self, Hive, RegValue};
 use crate::core::win::{boot_time_ms, file_info};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 const STORE: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
 
@@ -30,7 +31,8 @@ fn qword(hive: Hive, key: &str, name: &str) -> Option<u64> {
     }
 }
 
-/// "C:#Program Files#App#app.exe" → description of the file, or the name of the executable.
+/// "C:#Program Files#App#app.exe" → description of the file, or the name of the executable. A program that updates itself
+/// into a new folder leaves the old one in the log, without the file.
 fn desktop_name(key: &str) -> String {
     use parking_lot::Mutex;
     static CACHE: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
@@ -39,7 +41,9 @@ fn desktop_name(key: &str) -> String {
     g.get_or_insert_with(HashMap::new)
         .entry(key.to_string())
         .or_insert_with(|| {
-            file_info(&path).description.unwrap_or_else(|| path.rsplit('\\').next().unwrap_or(&path).to_string())
+            let file =
+                || Path::new(path.rsplit('\\').next().unwrap_or(&path)).file_stem().map(|n| n.to_string_lossy().into());
+            file_info(&path).description.or_else(file).unwrap_or_else(|| path.clone())
         })
         .clone()
 }
@@ -54,6 +58,23 @@ fn package_name(key: &str) -> String {
 /// when the PC went off, would seem to be listening until today. `exe` isn't known in the apps of the Store.
 fn is_open(start: u64, stop: u64, boot: u64, exe: Option<&str>, running: &HashSet<String>) -> bool {
     stop == 0 && start >= boot && exe.is_none_or(|e| running.contains(&e.to_lowercase()))
+}
+
+/// How many programs each device keeps.
+const MOST: usize = 12;
+
+/// Each program once per device, with its newest use, and the ones in use first.
+fn newest(mut all: Vec<Access>) -> Vec<Access> {
+    all.sort_by_key(|a| (!a.in_use, std::cmp::Reverse(a.stopped.unwrap_or(a.started))));
+    let mut seen: HashSet<(&str, String)> = HashSet::new();
+    let mut kept: HashMap<&str, usize> = HashMap::new();
+    all.retain(|a| {
+        let n = kept.entry(a.device).or_default();
+        let shown = *n < MOST && seen.insert((a.device, a.app.to_lowercase()));
+        *n += shown as usize;
+        shown
+    });
+    all
 }
 
 /// `running` has the names of the processes that exist now, in lowercase.
@@ -85,9 +106,7 @@ pub fn list(running: &HashSet<String>) -> Vec<Access> {
             }
         }
     }
-    out.sort_by_key(|a| (!a.in_use, std::cmp::Reverse(a.stopped.unwrap_or(a.started))));
-    out.truncate(24);
-    out
+    newest(out)
 }
 
 #[cfg(test)]
@@ -109,9 +128,42 @@ mod tests {
     }
 
     #[test]
+    fn a_program_that_updated_into_another_folder_appears_once() {
+        let used =
+            |device, app: &str, in_use, started, stopped| Access { device, app: app.into(), in_use, started, stopped };
+        let all = newest(vec![
+            used("microphone", "Discord", false, 100, Some(150)),
+            used("microphone", "OBS Studio", false, 50, Some(60)),
+            used("webcam", "Discord", false, 500, Some(600)),
+            used("microphone", "discord", true, 80, None),
+        ]);
+        let seen: Vec<_> = all.iter().map(|a| (a.device, a.app.as_str(), a.in_use)).collect();
+        assert_eq!(
+            seen,
+            [("microphone", "discord", true), ("webcam", "Discord", false), ("microphone", "OBS Studio", false)]
+        );
+    }
+
+    #[test]
+    fn many_programs_with_the_microphone_do_not_hide_who_used_the_camera() {
+        let one = |device, n: u64| Access {
+            device,
+            app: format!("App {n}"),
+            in_use: false,
+            started: n,
+            stopped: Some(n + 1),
+        };
+        let all = newest((0..60).map(|n| one("microphone", 1000 + n)).chain([one("webcam", 1)]).collect());
+        assert_eq!(all.iter().filter(|a| a.device == "webcam").count(), 1);
+        assert_eq!(all.iter().filter(|a| a.device == "microphone").count(), MOST);
+        assert_eq!(all[0].app, "App 1059");
+    }
+
+    #[test]
     fn names_and_dates() {
         assert_eq!(package_name("Microsoft.WindowsCamera_8wekyb3d8bbwe"), "WindowsCamera");
-        assert_eq!(desktop_name("C:#not#there#discord.exe"), "discord.exe");
+        assert_eq!(desktop_name("C:#not#there#discord.exe"), "discord");
+        assert_eq!(desktop_name("C:#not#there#Tool.EXE"), "Tool");
         assert_eq!(ms(133_444_736_000_000_000), 1_700_000_000_000);
     }
 }

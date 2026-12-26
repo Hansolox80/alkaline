@@ -47,7 +47,7 @@ export function SettingRow({ title, hint, children }: { title: ReactNode; hint?:
         <div className="font-medium">{title}</div>
         {hint && <div className="mt-0.5 text-[13px] text-mute">{hint}</div>}
       </div>
-      <div className="flex shrink-0 items-center gap-2">{children}</div>
+      <div className="flush-end flex shrink-0 items-center gap-2">{children}</div>
     </div>
   )
 }

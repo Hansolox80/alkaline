@@ -290,11 +290,24 @@ function crowded(cmd, answer, n) {
   return list ? { ...answer, [list]: many } : many
 }
 
+/** States that few PCs have, for the one of the long lists. */
+const RARE = {
+  'app.autostart': (r) => ({ ...r, mode: 'normal', other: { path: 'D:\\Portable programs\\alkaline-1.1.0-beta.1-portable-win64\\alkaline.exe', exists: true } }),
+  'eco.status': (r) => ({ ...r, on: false, since: null, otherPlan: false, cpu: [99, 99], gpus: [], gpuError: null }),
+  'system.info': (r) => ({
+    ...r,
+    memory: { ...r.memory, configured: 4800, mode: 'base' },
+    smbios: { ...r.smbios, memory: r.smbios.memory.map((m) => ({ ...m, configured: 4800 })) },
+  }),
+}
+
 /** `busy` = in the middle of every test and every download. `crowd` = how many rows each long list has. */
 export function patch(pc, cmd, answer, args, { lang = 'en', busy = false, crowd = 0 } = {}) {
   const key = `${pc?.cpu}/${lang}/${busy}`
   if (!ready.has(key)) ready.set(key, pc ? { ...clicked(pc), ...answers(pc, lang, busy) } : clicked({ ram: 16 }))
   if (pc && patches[cmd]) return patches[cmd](pc, answer, args)
   const given = ready.get(key)[cmd]?.(answer, args) ?? answer
-  return crowd && cmd in LONG ? crowded(cmd, given, crowd) : given
+  if (!crowd) return given
+  if (RARE[cmd]) return RARE[cmd](given)
+  return cmd in LONG ? crowded(cmd, given, crowd) : given
 }

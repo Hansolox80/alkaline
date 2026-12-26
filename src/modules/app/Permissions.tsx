@@ -41,8 +41,8 @@ export default function Permissions() {
 
 /** Open with Windows. Full Mode uses a scheduled task, which doesn't show the Administrator prompt at every startup. */
 function WithWindows({ elevated, always }: { elevated: boolean; always: boolean }) {
-  const { t } = useI18n()
-  const { mode, moved, busy, set } = useAutostart()
+  const { t, rich } = useI18n()
+  const { mode, other, busy, set } = useAutostart()
   return (
     <>
       <SettingRow title={t('restore.autostart')} hint={t('settings.autostartHint')}>
@@ -70,18 +70,17 @@ function WithWindows({ elevated, always }: { elevated: boolean; always: boolean 
           </Note>
         </div>
       )}
-      {moved && (
+      {other && (
         <div className="py-3">
           <Note
-            tone="warn"
-            icon={TriangleAlert}
+            {...(other.exists ? {} : { tone: 'warn', icon: TriangleAlert })}
             action={
               <Button size="sm" busy={busy} onClick={() => void set(mode)}>
-                {t('settings.fix')}
+                {other.exists ? t('settings.useThis') : t('settings.fix')}
               </Button>
             }
           >
-            {t('settings.moved')}
+            {other.exists ? rich('settings.otherCopy', { path: <span className="selectable wrap-anywhere">{other.path}</span> }) : t('settings.moved')}
           </Note>
         </div>
       )}

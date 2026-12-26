@@ -1,8 +1,8 @@
 import { Play, Square, Trash2 } from 'lucide-react'
 import { useEffect } from 'react'
-import { ask, Button, Card, Empty, Meter, Page, Resolve, Segmented, SettingRow, Stat, Table, Td, Term, Th, Toggle, Tr } from '@/components/ui'
+import { ask, Button, Card, Empty, Meter, Page, Resolve, Segmented, SettingRow, Stat, Stats, Table, Td, Term, Th, Toggle, Tr } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { clock, dateTime, list, num, temp, timer } from '@/lib/format'
+import { clock, dateTime, facts, list, num, temp, timer } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { persisted, useStore } from '@/lib/store'
 import { toast } from '@/lib/toast'
@@ -57,12 +57,14 @@ export default function StabilityPage() {
     >
       {running && s ? (
         <Card>
-          <div className="grid items-center gap-x-8 gap-y-4 xl:grid-cols-[auto_1fr_auto_auto_auto]">
+          <Stats className="grid-cols-2 lg:grid-cols-4">
             <Stat size="lg" label={s.starting ? t('common.preparing') : t('stability.remaining')} value={s.seconds ? timer(s.seconds - s.elapsed) : timer(s.elapsed)} />
-            <Meter label={t('common.progress')} value={s.seconds ? s.elapsed : null} max={s.seconds || 1} />
             <Stat label={t('stability.cpuMath')} value={s.cpu ? num(s.cpu.checks) : '—'} hint={s.cpu ? (s.cpu.errors ? t('stability.wrong', { n: num(s.cpu.errors) }) : t('stability.allRight')) : t('stability.outside')} tone={s.cpu?.errors ? 'crit' : 'neutral'} />
             <Stat label={t('stability.gpuMath')} value={s.gpu ? num(s.gpu.checks) : '—'} hint={s.gpu ? (s.gpu.artifacts ? t('stability.wrong', { n: num(s.gpu.artifacts) }) : t('stability.allRight')) : t('stability.outside')} tone={s.gpu?.artifacts ? 'crit' : 'neutral'} />
             <Stat label={<Term k="WHEA">{t('stability.hwErrors')}</Term>} value={num(s.events.length)} hint={t('stability.byWindows')} tone={s.events.length ? 'crit' : 'neutral'} />
+          </Stats>
+          <div className="mt-5">
+            <Meter label={t('common.progress')} value={s.seconds ? s.elapsed : null} max={s.seconds || 1} />
           </div>
         </Card>
       ) : (
@@ -119,7 +121,7 @@ function Log({ entries }: { entries: StressEntry[] }) {
                 <OutcomeIcon outcome={e.end.outcome} size={16} />
                 <div className="min-w-0">
                   <div className="truncate font-medium">{e.end.title}</div>
-                  <div className="num truncate text-[12.5px] text-mute">{[dateTime(e.ts), list([e.cpu && 'CPU', e.gpu && 'GPU'].filter((x) => x !== false))].filter(Boolean).join(' · ')}</div>
+                  <div className="num truncate text-[12.5px] text-mute">{facts([dateTime(e.ts), list([e.cpu && 'CPU', e.gpu && 'GPU'].filter((x) => x !== false))])}</div>
                 </div>
               </div>
             </Td>

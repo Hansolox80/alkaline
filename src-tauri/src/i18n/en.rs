@@ -412,8 +412,8 @@ super::messages! {
     audit_events_unknown_text() = "The Event Viewer didn't respond.";
     audit_bsod_last(when) = "The most recent one was {when}.";
     audit_bsod_why() = "Repeated blue screens point to a faulty driver, unstable RAM or failing hardware.";
-    audit_lost_last(when) = "The most recent one was {when}. Holding the power button also counts.";
-    audit_lost_why() = "Without a blue screen, the cause is usually a power cut, a faulty power supply or overheating.";
+    audit_lost_last(when) = "The most recent one was {when}.";
+    audit_lost_why() = "Without a blue screen, the cause is usually a power cut, a faulty power supply or overheating. Turning the PC off by holding the power button also counts.";
     audit_whea_text() = "Recorded by Windows in the last 30 days.";
     audit_whea_why() = "WHEA records errors reported by the hardware itself: CPU, RAM or PCIe. An unstable overclock is a common cause.";
     audit_whea_many(n) = "{n} or more hardware errors (WHEA)";

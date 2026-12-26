@@ -5,7 +5,7 @@ import { useI18n } from '@/i18n'
 import { useConfig } from '@/lib/app'
 import { delta } from '@/lib/compare'
 import { fail } from '@/lib/fail'
-import { ago, dateTime, list } from '@/lib/format'
+import { ago, dateTime, facts, list } from '@/lib/format'
 import { api } from '@/lib/ipc'
 import type { AiRun } from '@/types/ai'
 import { measureText } from './BenchViews'
@@ -66,7 +66,7 @@ export function History({ runs, shown, onShow, refresh }: { runs: AiRun[]; shown
                   <button type="button" className="block w-full truncate text-left font-medium" data-tip={r.model} onClick={() => onShow(r)}>
                     {r.model}
                   </button>
-                  <span className="block truncate text-[12.5px] text-mute">{[engineOf(t, r), ...options(t, r)].join(' · ')}</span>
+                  <span className="block truncate text-[12.5px] text-mute">{facts([engineOf(t, r), ...options(t, r)])}</span>
                 </Td>
                 <Td right>
                   {v === null ? '—' : tokens(v)}

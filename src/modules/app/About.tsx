@@ -1,9 +1,12 @@
 import { ExternalLink, FolderOpen, Power } from 'lucide-react'
 import { Button, Card, KV, Loading, Note, Page, SettingRow, ask } from '@/components/ui'
-import { useI18n } from '@/i18n'
+import { useI18n, type PlainKey } from '@/i18n'
 import { openExternal, useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
 import { api } from '@/lib/ipc'
+import type { AppInfo } from '@/types/ipc'
+
+const PACKAGES = { installed: 'settings.installed', portable: 'settings.portable', loose: 'settings.loose' } as const satisfies Record<AppInfo['package'], PlainKey>
 
 export default function About() {
   const { t } = useI18n()
@@ -27,7 +30,7 @@ export default function About() {
         <KV
           rows={[
             [t('common.version'), app.brand.display],
-            [t('settings.package'), app.undoDir ? t('settings.portable') : t('settings.installed')],
+            [t('settings.package'), t(PACKAGES[app.package])],
             [t('settings.mode'), app.elevated ? t('settings.fullMode') : t('settings.standardMode')],
             ['WebView2', app.webview],
           ]}

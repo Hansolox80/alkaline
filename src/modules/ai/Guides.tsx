@@ -4,7 +4,7 @@ import { Badge, Button, Card, cn, IconButton, Note, Page, Resolve, Segmented, Se
 import { useI18n, type PlainKey } from '@/i18n'
 import { openExternal } from '@/lib/app'
 import { copy } from '@/lib/copy'
-import { mem, num } from '@/lib/format'
+import { facts, mem, num } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import { createStore, persisted, useStore } from '@/lib/store'
@@ -96,7 +96,7 @@ function Suggestions({ d, app }: { d: AiPicked; app: NonNullable<Wish['app']> })
             <div className="min-w-0">
               <div className="flex items-baseline gap-2">
                 <span className="font-medium">{s.model.name}</span>
-                <span className="truncate text-[12.5px] text-faint">{[i === 0 && t('ai.pick.first'), s.model.license].filter(Boolean).join(' · ')}</span>
+                <span className="truncate text-[12.5px] text-faint">{facts([i === 0 && t('ai.pick.first'), s.model.license])}</span>
               </div>
               <p className="mt-0.5 text-[13px] text-mute">{s.model.about}</p>
               <div className="num mt-1.5 flex flex-wrap gap-x-4 text-[13px]">
@@ -250,7 +250,7 @@ function Images() {
                   <Tr key={x.id}>
                     <Td className="w-full min-w-36">
                       <Tip text={[t('ai.media.moments', { encoder: mem(x.encoder), decode: mem(x.decode) }), x.tiled && t('ai.media.tiled')].filter(Boolean).join(' ')}>{x.name}</Tip>
-                      <span className="block text-[12.5px] text-mute">{extra.filter(Boolean).join(' · ')}</span>
+                      <span className="block text-[12.5px] text-mute">{facts(extra)}</span>
                     </Td>
                     {FORMATS.map((id) => (
                       <Td key={id} right className="px-1.5">

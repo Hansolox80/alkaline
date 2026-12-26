@@ -84,7 +84,7 @@ function Wizard({ app }: { app: AppInfo }) {
 
         <footer className="flex shrink-0 items-center gap-2 border-t border-line px-10 py-5">
           {(again || !last) && (
-            <Button variant="ghost" className="-ml-3.5" onClick={() => void leave()}>
+            <Button variant="ghost" className="flush-left" onClick={() => void leave()}>
               {again ? t('setup.leave') : t('setup.skip')}
             </Button>
           )}

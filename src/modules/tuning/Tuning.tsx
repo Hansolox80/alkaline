@@ -14,7 +14,7 @@ import { PRESETS } from './presets'
 
 type Limit = NonNullable<GpuTuning['limit']>
 
-const show = (l: Limit, v: number) => (l.unit === 'watts' ? `${num(v)} W` : l.unit === 'mhz' ? `${v} MHz` : `${v > 0 ? '+' : ''}${num(v)}%`)
+const show = (l: Limit, v: number) => (l.unit === 'watts' ? `${num(v)} W` : l.unit === 'mhz' ? `${num(v)} MHz` : `${v > 0 ? '+' : ''}${num(v)}%`)
 
 /** How much of the default. AMD's scale is already a change relative to it. */
 const share = (l: Limit, v: number) => (l.unit === 'percent' ? 100 + v : (v / l.default) * 100)

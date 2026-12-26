@@ -9,7 +9,7 @@ mod pt_br;
 
 pub use en::{msg, Key};
 
-use crate::core::fmt::{num, Day, Num, Size, Temp};
+use crate::core::fmt::{num, together, Day, Num, Size, Temp};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::cell::Cell;
@@ -388,7 +388,9 @@ impl Serialize for Text {
                 Saved { key: key.name(), args, text: self.to_string() }.serialize(s)
             }
             Self::Joined(all) if SAVING.get() => all.serialize(s),
-            _ => s.collect_str(self),
+            // A name goes as it is: it may come back as an answer.
+            Self::Plain(name) => s.serialize_str(name),
+            _ => s.serialize_str(&together(&self.to_string())),
         }
     }
 }
@@ -625,7 +627,7 @@ mod tests {
         let text =
             Text::Joined(vec![msg::error_admin("X"), msg::error_context(size(1536), temp(50.0)), Text::plain(" ok")]);
         let shown = serde_json::to_value(&text).unwrap();
-        assert_eq!(shown, text.to_string());
+        assert_eq!(shown, "X needs Full Mode (Administrator).1.5\u{a0}KB: 50\u{a0}°C ok");
         let json = saving(|| serde_json::to_string(&text)).unwrap();
         let back: Text = serde_json::from_str(&json).unwrap();
         assert_eq!(back, text);

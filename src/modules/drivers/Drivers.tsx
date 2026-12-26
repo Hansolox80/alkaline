@@ -4,7 +4,7 @@ import { Badge, Button, Card, cn, Empty, IconButton, KV, Meter, Note, Page, Reso
 import { useI18n } from '@/i18n'
 import { copy } from '@/lib/copy'
 import { openExternal } from '@/lib/app'
-import { ago, driverDate, fold, isoDate, size } from '@/lib/format'
+import { ago, driverDate, facts, fold, isoDate, size } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { useJob } from '@/lib/job'
 import { persisted, useStore } from '@/lib/store'
@@ -137,7 +137,7 @@ function State({ newer, latest, basic }: { newer: boolean | null; latest: Latest
   return latest ? null : <Badge tip={t('drivers.notCheckedTip')}>{t('drivers.notChecked')}</Badge>
 }
 
-const published = (l: LatestDriver) => [l.version, l.date && isoDate(l.date), l.size].filter(Boolean).join(' · ')
+const published = (l: LatestDriver) => facts([l.version, l.date && isoDate(l.date), l.size])
 
 function Open({ link, primary, children }: { link: OfficialLink; primary?: boolean; children?: ReactNode }) {
   return (
@@ -158,7 +158,7 @@ function GpuRow({ g }: { g: GpuDriver }) {
       </div>
       <KV
         rows={[
-          [t('drivers.installed'), g.basic ? t('drivers.basic') : [g.version, g.dateMs && driverDate(g.dateMs)].filter(Boolean).join(' · ') || null],
+          [t('drivers.installed'), g.basic ? t('drivers.basic') : facts([g.version, g.dateMs && driverDate(g.dateMs)]) || null],
           ...(g.latest ? [[t('drivers.latest'), published(g.latest)] as [string, string]] : []),
         ]}
       />
@@ -179,13 +179,13 @@ function BoardCard({ b }: { b: BoardDriver }) {
         <KV
           rows={[
             [t('common.model'), b.model && b.maker && !b.model.startsWith(b.maker) ? `${b.maker} ${b.model}` : (b.model ?? b.maker)],
-            [t('drivers.biosInstalled'), [b.version, b.date && isoDate(b.date)].filter(Boolean).join(' · ') || null],
+            [t('drivers.biosInstalled'), facts([b.version, b.date && isoDate(b.date)]) || null],
             ...(b.latest ? [[t('drivers.biosLatest'), published(b.latest)] as [string, string]] : []),
             ...(tag
               ? [
                   [
                     t('drivers.serviceTag'),
-                    <span key="tag" className="inline-flex items-center gap-1">
+                    <span key="tag" className="flush-end inline-flex items-center gap-1">
                       {tag}
                       <IconButton
                         icon={Copy}
@@ -223,7 +223,7 @@ function ProblemRow({ p }: { p: DeviceProblem }) {
       <div className="min-w-0 flex-1 basis-80">
         <p className="text-[13px] font-medium">
           {p.name}
-          <span className="ml-2 font-normal text-mute">{[p.kind, p.maker].filter(Boolean).join(' · ')}</span>
+          <span className="ml-2 font-normal text-mute">{facts([p.kind, p.maker])}</span>
         </p>
         <p className="mt-0.5 text-[13px]">
           {p.what} <span className="text-mute">{t('drivers.code', { n: p.code })}</span>

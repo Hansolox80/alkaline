@@ -27,7 +27,7 @@ import { useI18n, type PlainKey } from '@/i18n'
 import { copy } from '@/lib/copy'
 import { openExternal } from '@/lib/app'
 import { fail } from '@/lib/fail'
-import { list, time } from '@/lib/format'
+import { facts, list, time } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { toast } from '@/lib/toast'
 import type { RgbComponent, RgbEffect, RgbLook, RgbSource, RgbSourceInfo, RgbStatus } from '@/types/ipc'
@@ -172,7 +172,7 @@ function Source({ x, s, run }: { x: RgbSourceInfo; s: RgbStatus; run: Run }) {
   const { t } = useI18n()
   const n = s.components.filter((c) => c.source === x.id).length
   const [text, badge] = ((): [string, { tone: 'ok' | 'warn' | 'neutral'; label: string }] => {
-    if (x.state === 'connected') return [[x.version, t('rgb.components', { n })].filter(Boolean).join(' · '), { tone: 'ok', label: t('rgb.connected') }]
+    if (x.state === 'connected') return [facts([x.version, t('rgb.components', { n })]), { tone: 'ok', label: t('rgb.connected') }]
     if (x.state === 'failed') return [x.error ?? t('rgb.failed'), { tone: 'warn', label: t('rgb.noConnection') }]
     if (x.serving) return [s.on ? t('rgb.connecting') : t('rgb.ready'), { tone: 'neutral', label: t('rgb.isOpen') }]
     if (x.program === 'open') return [x.id === 'openrgb' ? t('rgb.noServer') : t('rgb.notAnswering'), { tone: 'warn', label: t('rgb.serverOff') }]
@@ -274,7 +274,7 @@ function Presets({ s, run }: { s: RgbStatus; run: Run }) {
     >
       {s.presets.length === 0 && <p className="text-[13px] text-mute">{t('rgb.noPresets')}</p>}
       {s.presets.map((p) => (
-        <div key={p.id} className="flex items-center gap-3 border-b border-line-soft py-2 first:pt-0 last:border-0 last:pb-0">
+        <div key={p.id} className="flush-end flex items-center gap-3 border-b border-line-soft py-2 first:pt-0 last:border-0 last:pb-0">
           <span className="min-w-0 flex-1 truncate">
             {p.name} <span className="text-[13px] text-mute">· {t('rgb.components', { n: p.components })}</span>
           </span>
@@ -324,7 +324,7 @@ function Component({ c, s, run }: { c: RgbComponent; s: RgbStatus; run: Run }) {
         </span>
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-[15px] leading-6 font-semibold">{c.name}</h2>
-          <p className="truncate text-[13px] text-mute">{[NAMES[c.source], c.vendor !== c.name && c.vendor, t('rgb.leds', { n: leds })].filter(Boolean).join(' · ')}</p>
+          <p className="truncate text-[13px] text-mute">{facts([NAMES[c.source], c.vendor !== c.name && c.vendor, t('rgb.leds', { n: leds })])}</p>
         </div>
         {c.choice && (
           <Button size="sm" icon={Undo2} onClick={() => set(null)}>

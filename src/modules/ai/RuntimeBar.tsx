@@ -70,7 +70,7 @@ export function RuntimeBar({ memory = true, locked = false }: { memory?: boolean
             />
           )}
         </span>
-        <span className="ml-auto flex items-center gap-2">
+        <span className="flush-end ml-auto flex items-center gap-2">
           {r?.state === 'off' && r.starts && (
             <Button icon={Play} busy={busy} onClick={() => void run(() => api('ai.startRuntime', { id: r.id }))}>
               {t('ai.rt.start')}

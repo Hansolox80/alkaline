@@ -3,12 +3,12 @@ import { useMemo } from 'react'
 import { Badge, BigSensor, Button, Card, Donut, KV, LineChart, Meter, Note, NumberInput, Page, Resolve, SensorText, SettingRow, Term } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { setConfig, useConfig } from '@/lib/app'
-import { list, money, num, pct, watts } from '@/lib/format'
+import { facts, list, money, num, pct, watts } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { useLive, val } from '@/lib/telemetry'
 import { currencySign } from '@/lib/units'
 import type { Battery, Energy as EnergyData } from '@/types/ipc'
-import { breakdown, type Part } from './breakdown'
+import { breakdown, written, type Part } from './breakdown'
 
 export default function Energy() {
   const { t } = useI18n()
@@ -75,7 +75,7 @@ function NowCard({ e }: { e: EnergyData }) {
         {breakdown(e).map((x, i) => (
           <li key={x.kind + i} className="flex items-center justify-between gap-6 border-b border-line-soft py-2 last:border-0">
             <span className="min-w-0 truncate text-mute">{name(x)}</span>
-            <SensorText value={x.watts} format={(v) => (x.kind === 'measured' || x.kind === 'rest' ? watts(v) : `~${watts(v)}`)} />
+            <SensorText value={x.watts} format={(v) => written(x.kind, v)} />
           </li>
         ))}
       </ul>
@@ -126,7 +126,7 @@ function BatteryCard({ b }: { b: Battery }) {
   return (
     <Card
       title={t('energy.battery')}
-      subtitle={[b.manufacturer, b.name, b.chemistry].filter(Boolean).join(' · ')}
+      subtitle={facts([b.manufacturer, b.name, b.chemistry])}
       action={
         <Badge tone={keep === null ? 'neutral' : keep >= 80 ? 'ok' : keep >= 60 ? 'warn' : 'crit'}>
           {keep === null ? t('energy.noHealth') : keep >= 80 ? t('panel.healthy') : keep >= 60 ? t('energy.worn') : t('energy.replace')}

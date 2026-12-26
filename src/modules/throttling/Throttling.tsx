@@ -98,12 +98,12 @@ function Part({ p, kind }: { p: ThrottlePart; kind: 'cpu' | 'gpu' }) {
         )
       }
     >
-      <dl className="num mb-4 grid grid-cols-4 gap-3">
+      <dl className="num mb-4 grid grid-cols-[5fr_5fr_7fr_4fr] gap-3">
         {(
           [
             [t('sensors.temperature'), <SensorText value={p.temp} format={temp} />],
             [t('sensors.clock'), <SensorText value={p.clock} format={clock} />],
-            [p.powerLimit.state === 'available' ? t('throttling.powerOf', { w: watts(p.powerLimit.value) }) : t('sensors.power'), <SensorText value={p.power} format={watts} />],
+            [t('sensors.power'), <SensorText value={p.power} format={(w) => (p.powerLimit.state === 'available' ? t('gpu.wattsOf', { w: watts(w), max: num(p.powerLimit.value) }) : watts(w))} />],
             [t('blackbox.usage'), <SensorText value={p.load} format={(v) => `${num(v)}%`} />],
           ] as const
         ).map(([label, value]) => (

@@ -4,7 +4,7 @@ import { Badge, Button, Card, Checkbox, cn, IconButton, Note, Resolve, Segmented
 import { useI18n } from '@/i18n'
 import { openExternal, useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
-import { dateTime, diskSize, mem, num } from '@/lib/format'
+import { dateTime, diskSize, facts, mem, num } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
 import { toast } from '@/lib/toast'
@@ -164,7 +164,7 @@ function Trim() {
                       />
                     </Td>
                     <Td className="whitespace-nowrap">
-                      <span className="font-medium">{x.letter}</span> <span className="text-mute">{[x.label, diskSize(x.total)].filter(Boolean).join(' · ')}</span>
+                      <span className="font-medium">{x.letter}</span> <span className="text-mute">{facts([x.label, diskSize(x.total)])}</span>
                     </Td>
                     <Td grow className="text-mute">
                       {x.reason ?? [t(`optimizer.media.${x.media}`), x.bus].filter(Boolean).join(' ')}
@@ -380,14 +380,14 @@ function Services({ onChange }: Props) {
               {d.services.map((s) => (
                 <li key={s.name} className="flex items-center gap-5 border-b border-line-soft py-3 first:pt-0 last:border-0 last:pb-0">
                   <div className="min-w-0 flex-1">
-                    <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-h-6 min-w-0 items-center gap-2">
                       <span className="truncate font-medium" data-tip={s.name}>
                         {s.label}
                       </span>
                       {s.running && <Badge>{t('optimizer.services.running')}</Badge>}
                     </div>
                     <p className="mt-0.5 text-[13px] text-mute">{s.about}</p>
-                    {s.keep && <p className="mt-0.5 text-[13px] text-mute">{s.keep}</p>}
+                    {s.keep && <p className="text-[13px] text-mute">{s.keep}</p>}
                   </div>
                   {s.changed && elevated && <Undo change={s.changed} disabled={busy} onUndo={change} />}
                   <Select

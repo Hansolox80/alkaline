@@ -1,5 +1,5 @@
 import { t } from '@/i18n'
-import { dateTime, diskSize, driverDate, duration, hertz, isoDate, mem, num, temp, watts } from '@/lib/format'
+import { dateTime, diskSize, driverDate, duration, hertz, isoDate, mem, mts, num, size, temp, watts } from '@/lib/format'
 import { refreshRate } from '@/lib/monitor'
 import { degrees, tempUnit } from '@/lib/units'
 import { HEALTH } from '@/modules/disks/Disks'
@@ -53,7 +53,7 @@ export function blocks(r: Report): Block[] {
         ['BIOS', [s.smbios.biosVersion, s.smbios.biosDate && t('export.driverFrom', { date: isoDate(s.smbios.biosDate) })].filter(Boolean).join(' ')],
         [t('system.cpu'), s.cpu.name],
         [t('system.cores'), `${chip.cores} / ${chip.threads}`],
-        [t('gpu.memory'), [mem(s.memory.installed || s.memory.total, 0), s.memory.kind, s.memory.configured && `${num(s.memory.configured)} MT/s`].filter(Boolean).join(' ')],
+        [t('gpu.memory'), [mem(s.memory.installed || s.memory.total, 0), s.memory.kind, s.memory.configured && mts(s.memory.configured)].filter(Boolean).join(' ')],
       ],
     })
     if (s.smbios.memory.some((m) => m.size)) {
@@ -63,7 +63,7 @@ export function blocks(r: Report): Block[] {
           head: ['Slot', t('common.capacity'), t('common.type'), t('common.current'), t('export.module'), t('common.maker'), 'Part number'],
           body: s.smbios.memory
             .filter((m) => m.size)
-            .map((m) => [m.slot, mem(m.size!, 0), m.kind, m.configured ? `${num(m.configured)} MT/s` : null, m.speed ? `${num(m.speed)} MT/s` : null, m.manufacturer, m.part]),
+            .map((m) => [m.slot, mem(m.size!, 0), m.kind, m.configured ? mts(m.configured) : null, m.speed ? mts(m.speed) : null, m.manufacturer, m.part]),
         },
       })
     }
@@ -110,7 +110,7 @@ export function blocks(r: Report): Block[] {
     })
     out.push({
       title: 'Volumes',
-      table: { head: ['Volume', t('export.fs'), t('export.free'), 'Total'], body: d.volumes.filter((v) => v.total).map((v) => [v.letter, v.fs, mem(v.free, 0), mem(v.total, 0)]) },
+      table: { head: ['Volume', t('export.fs'), t('export.free'), 'Total'], body: d.volumes.filter((v) => v.total).map((v) => [v.letter, v.fs, size(v.free), size(v.total)]) },
     })
   }
   const e = ok(r.energy)

@@ -32,7 +32,7 @@ export function Card({ title, eyebrow, subtitle, info, action, className, bodyCl
                 {about && <p className="max-w-3xl text-[13px] text-mute">{about}</p>}
               </div>
               {/* An empty text of the same size sets the baseline: whatever is in here, its center is the one of the first line. */}
-              {action && <div className="flex shrink-0 items-center gap-2 text-[13px] before:leading-5 before:content-['\200b']">{action}</div>}
+              {action && <div className="flush-end flex shrink-0 items-center gap-2 text-[13px] before:leading-5 before:content-['\200b']">{action}</div>}
             </header>
           )}
           {children}
@@ -59,7 +59,7 @@ export function Card({ title, eyebrow, subtitle, info, action, className, bodyCl
             {subtitle && <p className="text-[13px] text-mute">{subtitle}</p>}
           </div>
           {/* On the center of the first line, without making it taller: the titles of cards side by side stay on the same line. */}
-          {action && <div className={cn('flex shrink-0 items-center gap-2', eyebrow ? 'h-5' : 'h-6')}>{action}</div>}
+          {action && <div className={cn('flush-end flex shrink-0 items-center gap-2', eyebrow ? 'h-5' : 'h-6')}>{action}</div>}
         </header>
       )}
       <div className={cn('flex min-h-0 flex-1 flex-col', bodyClass)}>{children}</div>

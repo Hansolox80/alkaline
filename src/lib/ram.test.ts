@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { loadLang } from '@/i18n'
 import type { Dimm, SystemInfo } from '@/types/ipc'
+import { plain } from './format'
 import { programName, ramChannels, ramModel, ramSlots, ramStatus } from './ram'
 
 const GB = 1024 ** 3
@@ -16,17 +17,17 @@ afterEach(() => loadLang('en'))
 
 describe('memory of the dashboard', () => {
   it('describes the kit the way it is sold', () => {
-    expect(ramModel(pc([8, 8]))).toBe('2×8 GB DDR4 · 3200 MT/s')
-    expect(ramModel(pc([16, null, 16, null], { kind: 'DDR5', configured: 6000 }))).toBe('2×16 GB DDR5 · 6000 MT/s')
-    expect(ramModel(pc([8, 16]))).toBe('16 GB + 8 GB DDR4 · 3200 MT/s')
-    expect(ramModel(pc([8, 8, 4]))).toBe('2×8 GB + 4 GB DDR4 · 3200 MT/s')
+    expect(plain(ramModel(pc([8, 8])))).toBe('2×8 GB DDR4 · 3200 MT/s')
+    expect(plain(ramModel(pc([16, null, 16, null], { kind: 'DDR5', configured: 6000 })))).toBe('2×16 GB DDR5 · 6000 MT/s')
+    expect(plain(ramModel(pc([8, 16])))).toBe('16 GB + 8 GB DDR4 · 3200 MT/s')
+    expect(plain(ramModel(pc([8, 8, 4])))).toBe('2×8 GB + 4 GB DDR4 · 3200 MT/s')
   })
   it('shows the total when there are no modules to count', () => {
     // Soldered memory appears as eight chips of 2 GB.
     const soldered = pc(Array<number>(8).fill(2), { kind: 'LPDDR5', configured: 6400, channels: 8 })
-    expect(ramModel(soldered)).toBe('16 GB LPDDR5 · 6400 MT/s')
+    expect(plain(ramModel(soldered))).toBe('16 GB LPDDR5 · 6400 MT/s')
     expect(ramSlots(soldered)).toBeNull()
-    expect(ramModel(pc([], { kind: null, configured: null, installed: 0 }))).toBe('16 GB')
+    expect(plain(ramModel(pc([], { kind: null, configured: null, installed: 0 })))).toBe('16 GB')
   })
   it('counts channels and slots', async () => {
     expect(ramChannels(pc([8], { channels: 1 }))).toBe('Single Channel')

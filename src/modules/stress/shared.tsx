@@ -2,7 +2,7 @@ import { CircleCheck, CircleX, OctagonMinus, ShieldCheck } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { ask, Card, cn, Legend, LineChart, Meter, sensorReason, SensorText, SettingRow, TempInput, toneFor, type ChartRef, type ChartSeries, type Tone } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
-import { clock, num, temp, timer, watts } from '@/lib/format'
+import { clock, facts, num, temp, timer, watts } from '@/lib/format'
 import { api, errorCode, errorText } from '@/lib/ipc'
 import { useJob } from '@/lib/job'
 import { persisted, useStore } from '@/lib/store'
@@ -219,7 +219,7 @@ export function EndCard({ end, s }: { end: StressEnd; s: StressStatus }) {
         <div className="min-w-0">
           <div className="text-[16px] font-semibold">{end.title}</div>
           <p className="mt-0.5 text-[13.5px] text-mute">{end.text}</p>
-          {peaks.length > 0 && <p className="num mt-2 text-[13px]">{peaks.join(' · ')}</p>}
+          {peaks.length > 0 && <p className="num mt-2 text-[13px]">{facts(peaks)}</p>}
           {why && <p className="mt-1 text-[13px] text-mute">{t('stress.clockLimited', { why })}</p>}
           {s.events.length > 0 && <p className="mt-1 text-[13px] text-mute">{s.events.map((e) => e.text).join('. ')}.</p>}
         </div>

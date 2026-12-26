@@ -1,10 +1,11 @@
+import { readFileSync } from 'node:fs'
 import { parseAst } from 'vite'
 import { describe, expect, it } from 'vitest'
 import { loadLang, loadPart, t } from '.'
 import { aiEn } from './ai/en'
 import { aiPtBR } from './ai/pt-BR'
 import { en } from './en'
-import { fill, pieces, slots } from './fill'
+import { fill, pieces, slots, together, UNITS } from './fill'
 import { ptBR } from './pt-BR'
 
 type Texts = Readonly<Record<string, string>>
@@ -132,6 +133,19 @@ describe('messages', () => {
   it('group the digits of counts only', () => {
     const commas = (n: number) => n.toLocaleString('en-US')
     expect(fill('{n} {n|file|files} on port {port}', { n: 1234, port: 8080 }, commas)).toBe('1,234 files on port 8080')
+  })
+  it('keep a number and its unit in the same line', async () => {
+    expect(together('2.30 GHz of 4.60 GHz, at 72 °C')).toBe('2.30\u00a0GHz of 4.60\u00a0GHz, at 72\u00a0°C')
+    expect(together('≈ 25 tok/s, 8 tokens in 3 minutes')).toBe('≈\u00a025\u00a0tok/s, 8 tokens in 3 minutes')
+    // After an element, such as a number in bold.
+    expect([together(' GHz and more', true), together(' GHz')]).toEqual(['\u00a0GHz and more', ' GHz'])
+    await loadLang('pt-BR')
+    expect(t('gpu.wattsOf', { w: '12 W', max: '115' })).toBe('12\u00a0W de 115\u00a0W')
+    await loadLang('en')
+  })
+  it('keep the same units together in the texts of the backend', () => {
+    const list = readFileSync('src-tauri/src/core/fmt.rs', 'utf8').match(/const UNITS: \[&str; \d+\] = \[([^\]]*)\]/)![1]!
+    expect([...list.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(UNITS)
   })
   it('keep a value from being read as a placeholder', () => {
     expect(fill('Delete {name}?', { name: '{n|a|b}' }, plain)).toBe('Delete {n|a|b}?')

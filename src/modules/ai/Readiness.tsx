@@ -4,7 +4,7 @@ import { Button, Card, cn, Fold, Folds, IconButton, KV, Note, Page, Resolve, Seg
 import { useI18n } from '@/i18n'
 import { copy } from '@/lib/copy'
 import { fail } from '@/lib/fail'
-import { mem, num, pct, rate } from '@/lib/format'
+import { facts, mem, num, pct, rate } from '@/lib/format'
 import { api, useApi, type Query } from '@/lib/ipc'
 import { persisted, useStore } from '@/lib/store'
 import type { AiAnswer, AiAxis, AiCache, AiGpu, AiHardware, AiMedia, AiPick, AiRow, Range, Speed } from '@/types/ai'
@@ -56,13 +56,13 @@ function Score({ h }: { h: AiHardware }) {
   const speed = g?.speed ?? h.ram.speed
   const useful = USEFUL.filter((f) => h.cpu.features.includes(f))
   // Every driver of NVIDIA brings CUDA. Which version of it, only a card that is awake says.
-  const engines = [g?.vendor === 'nvidia' && 'CUDA', h.vulkan && `Vulkan ${h.vulkan.split('.').slice(0, 2).join('.')}`].filter(Boolean).join(' · ')
+  const engines = facts([g?.vendor === 'nvidia' && 'CUDA', h.vulkan && `Vulkan ${h.vulkan.split('.').slice(0, 2).join('.')}`])
   const values: Record<AiAxis, { value: string; tip?: string }> = {
     vram: { value: g ? mem(g.total) : t('ai.ready.noCard') },
     bandwidth: speed ? { value: speedOf(t, speed), tip: source(speed) } : { value: t('common.notReported') },
     ram: { value: t('ai.ready.ramFree', { free: mem(h.ram.free), total: mem(h.ram.total) }) },
     acceleration: { value: engines || t('ai.ready.onlyCpu'), ...(g?.compute && { tip: t('ai.ready.compute', { version: g.compute.join('.') }) }) },
-    instructions: { value: useful.slice(0, 3).join(' · ') || t('ai.ready.none'), tip: useful.join(' · ') },
+    instructions: { value: facts(useful.slice(0, 3)) || t('ai.ready.none'), tip: facts(useful) },
     storage: h.drive?.speed ? { value: t('ai.speed.measured', { speed: rate(h.drive.speed.value * 1e6) }), tip: source(h.drive.speed) } : { value: t('ai.ready.notMeasured') },
   }
   return (
@@ -550,7 +550,7 @@ function Load({ a, file, after }: { a: AiAnswer; file: string | null; after: () 
       <KV
         rows={[
           [t('ai.load.first'), l?.seconds == null ? t('ai.ready.notMeasured') : t('ai.load.estimate', { time: seconds(l.seconds) })],
-          l && [t('ai.load.drive'), [l.drive.model, l.drive.speed && rate(l.drive.speed.value * 1e6)].filter(Boolean).join(' · ')],
+          l && [t('ai.load.drive'), facts([l.drive.model, l.drive.speed && rate(l.drive.speed.value * 1e6)])],
           l && [<AiTerm key="m" k="mmap">{t('ai.load.again')}</AiTerm>, l.again === null ? t('ai.load.notCached') : t('ai.load.cached', { time: seconds(l.again) })],
         ]}
       />

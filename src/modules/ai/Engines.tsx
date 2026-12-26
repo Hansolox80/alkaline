@@ -5,7 +5,7 @@ import { useI18n } from '@/i18n'
 import { openExternal } from '@/lib/app'
 import { copy } from '@/lib/copy'
 import { fail } from '@/lib/fail'
-import { list, mem, size } from '@/lib/format'
+import { facts, list, mem, size } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { useJob } from '@/lib/job'
 import { go } from '@/lib/nav'
@@ -168,7 +168,7 @@ function Server() {
             <IconButton icon={Copy} label={t('ai.server.copyUrl')} onClick={() => void copy(url, t('ai.common.copied'))} />
           </span>
         )}
-        <span className="ml-auto flex gap-2">
+        <span className="flush-end ml-auto flex gap-2">
           {s.phase === 'ready' && (
             <Button size="sm" icon={MessagesSquare} onClick={() => go('ai.playground')}>
               {t('ai.server.chat')}
@@ -390,7 +390,7 @@ function Accelerators() {
                     <span className={cn('font-medium', !i.present && 'text-mute')}>{ACCELERATORS[i.id]}</span>
                     <span className="block text-mute">{t(`ai.accel.${i.id}`)}</span>
                   </span>
-                  <span className="num max-w-[45%] shrink-0 text-right text-mute">{i.asleep ? t('ai.multi.asleep') : i.present ? [i.version, i.detail].filter(Boolean).join(' · ') : t('ai.accel.absent')}</span>
+                  <span className="num max-w-[45%] shrink-0 text-right text-mute">{i.asleep ? t('ai.multi.asleep') : i.present ? facts([i.version, i.detail]) : t('ai.accel.absent')}</span>
                 </li>
               ))}
             </ul>
@@ -496,7 +496,7 @@ function Programs() {
               {others && (
                 <ul className="mt-2 grid gap-x-10 xl:grid-cols-2">
                   {rest.map(({ p }) => (
-                    <li key={p.id} className="flex h-11 items-center gap-3 border-b border-line-soft text-[13px]">
+                    <li key={p.id} className="flush-end flex h-11 items-center gap-3 border-b border-line-soft text-[13px]">
                       <span className="shrink-0">{p.name}</span>
                       <span className="min-w-0 flex-1 truncate text-mute">{t(`ai.apps.${p.id}`)}</span>
                       <IconButton icon={ExternalLink} label={t('ai.apps.page')} onClick={() => void openExternal(p.page)} />
@@ -519,7 +519,7 @@ function ProgramRow({ p, on, refresh }: { p: AiProgram; on: AiEndpoint[]; refres
   const open = p.running || on.length > 0
   const loaded = on.flatMap((e) => e.loaded)
   const queue = on.find((e) => e.queue)?.queue
-  const doing = loaded.length ? list(loaded.map((l) => [l.name, l.size && mem(l.size)].filter(Boolean).join(' · '))) : queue && queue[0] + queue[1] > 0 ? t('ai.apps.queue', { now: queue[0], next: queue[1] }) : t('ai.apps.idle')
+  const doing = loaded.length ? list(loaded.map((l) => facts([l.name, l.size && mem(l.size)]))) : queue && queue[0] + queue[1] > 0 ? t('ai.apps.queue', { now: queue[0], next: queue[1] }) : t('ai.apps.idle')
   const ports = [...new Set([...p.ports.map((x) => x.port), ...on.map((e) => e.port)])]
   const exposed = p.ports.some((x) => x.open)
   const free = async () => {
@@ -534,7 +534,7 @@ function ProgramRow({ p, on, refresh }: { p: AiProgram; on: AiEndpoint[]; refres
     setBusy(false)
   }
   return (
-    <li className="flex h-14 items-center gap-4 border-b border-line-soft last:border-0">
+    <li className="flush-end flex h-14 items-center gap-4 border-b border-line-soft last:border-0">
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <span className="truncate font-medium">{p.name}</span>

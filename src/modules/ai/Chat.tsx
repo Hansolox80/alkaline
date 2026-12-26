@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 import { Card, cn, IconButton, Note, TextArea } from '@/components/ui'
 import { useI18n, type I18n } from '@/i18n'
 import { copy } from '@/lib/copy'
-import { mem, num, stamp } from '@/lib/format'
+import { facts, mem, num, stamp } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { saveFile } from '@/lib/save'
 import { createStore, persisted, useStore } from '@/lib/store'
@@ -51,7 +51,7 @@ export function ChatView() {
   const file = () => ({ name: `alkaline_chat_${stamp()}`, title: t('ai.chat.file', { name: s.turns.findLast((x) => x.name)?.name ?? name }) })
   const saveMd = () => {
     const f = file()
-    const md = toMarkdown(s.turns, { title: f.title, you: t('ai.chat.you'), foot: t('ai.chat.offline'), numbers: (x) => numbers(t, x.stats, x.context, x.vram).join(' · ') })
+    const md = toMarkdown(s.turns, { title: f.title, you: t('ai.chat.you'), foot: t('ai.chat.offline'), numbers: (x) => facts(numbers(t, x.stats, x.context, x.vram)) })
     void saveFile('md', f.name, md)
   }
   const saveJson = () => void saveFile('json', file().name, toJson('chat', { system: s.system ?? settings?.sampling.system ?? '', turns: s.turns }))
@@ -188,7 +188,7 @@ function Answer({ x, live, phase, reading, onAgain }: { x: Turn; live: boolean; 
       {!live && x.think === false && x.thinking?.trim() && <p className="text-[13px] text-mute">{t('ai.chat.alwaysThinks')}</p>}
       <div className="flex min-h-8 items-center gap-1 text-[12.5px] text-mute">
         <span className="num mr-1" data-tip={s?.approx ? t('ai.chat.approx') : undefined}>
-          {[...numbers(t, s, x.context, x.vram), !live && s?.end === 'stopped' && t('ai.chat.stopped')].filter(Boolean).join(' · ')}
+          {facts([...numbers(t, s, x.context, x.vram), !live && s?.end === 'stopped' && t('ai.chat.stopped')])}
         </span>
         {!live && x.content && <IconButton icon={Copy} label={t('ai.common.copy')} onClick={() => void copy(x.content, t('ai.common.copied'))} />}
         {onAgain && <IconButton icon={RotateCcw} label={t('ai.chat.again')} onClick={onAgain} />}

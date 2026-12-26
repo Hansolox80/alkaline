@@ -1,5 +1,5 @@
 import type { I18n } from '@/i18n'
-import { dateTime, num } from '@/lib/format'
+import { dateTime, facts, num } from '@/lib/format'
 import { gbps, tokens } from '@/modules/ai/format'
 import { bound, engineOf } from '@/modules/ai/runs'
 import type { Speed } from '@/types/ai'
@@ -13,7 +13,7 @@ export function aiBlocks(t: I18n['t'], s: Report['ai']): Block[] {
   const h = s.hardware
   const card = h.gpus.filter((g) => !g.integrated && g.speed).sort((a, b) => b.total - a.total)[0]
   const speedOf = (s: Speed) => t(s.source === 'measured' ? 'export.measured' : 'export.theory', { speed: gbps(s.value) })
-  const join = (all: (string | null | undefined | false)[]) => all.filter(Boolean).join(' · ') || null
+  const join = (all: (string | null | undefined | false)[]) => facts(all) || null
   const out: Block[] = [
     {
       title,

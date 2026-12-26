@@ -6,7 +6,7 @@ import { useI18n } from '@/i18n'
 import { useApp } from '@/lib/app'
 import { copy } from '@/lib/copy'
 import { fail } from '@/lib/fail'
-import { ago, dateTime, duration, list, mem, money, num, stamp } from '@/lib/format'
+import { ago, dateTime, duration, facts, list, mem, money, num, stamp } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import { drawPoster, posterPng } from '@/lib/poster'
@@ -105,7 +105,7 @@ function Endpoint({ e, own }: { e: AiEndpoint; own: boolean }) {
   return (
     <Tr>
       <Td className="whitespace-nowrap">
-        {name} <span className="num ml-1 text-[13px] text-mute">{[own && t('ai.ends.own'), e.version].filter(Boolean).join(' · ')}</span>
+        {name} <span className="num ml-1 text-[13px] text-mute">{facts([own && t('ai.ends.own'), e.version])}</span>
       </Td>
       <Td>
         <span className="inline-flex items-center gap-1">
@@ -117,7 +117,7 @@ function Endpoint({ e, own }: { e: AiEndpoint; own: boolean }) {
       <Td className="w-full max-w-0">
         <span className={cn('num block truncate', !e.loaded.length && 'text-mute')}>
           {e.loaded.length
-            ? list(e.loaded.map((l) => [l.name, l.vram ? t('ai.ends.vram', { size: mem(l.vram) }) : l.size && mem(l.size), l.context && t('ai.ends.context', { n: kilo(l.context) })].filter(Boolean).join(' · ')))
+            ? list(e.loaded.map((l) => facts([l.name, l.vram ? t('ai.ends.vram', { size: mem(l.vram) }) : l.size && mem(l.size), l.context && t('ai.ends.context', { n: kilo(l.context) })])))
             : !e.healthy
               ? '—'
               : e.models.length
@@ -302,7 +302,7 @@ function Copyable({ label, text, tip }: { label: string; text: string; tip: stri
   const { t } = useI18n()
   return (
     <div className="mt-2.5">
-      <div className="flex items-center justify-between gap-2 text-[13px] text-mute">
+      <div className="flush-end flex items-center justify-between gap-2 text-[13px] text-mute">
         {label}
         <IconButton icon={Copy} label={tip} onClick={() => void copy(text, t('ai.common.copied'))} />
       </div>
@@ -400,7 +400,7 @@ function Spent({ s }: { s: AiSavings }) {
         {s.cost === null ? t('ai.save.unknown') : [s.measured < 99.5 && t('ai.save.measured', { pct: num(s.measured) }), without.length > 0 && t('energy.missing', { list: list(without) })].filter(Boolean).join(' ')}
       </p>
       {s.cost !== null && (
-        <Button size="sm" variant="ghost" className="self-start" onClick={() => go('hw.energy')}>
+        <Button size="sm" variant="ghost" className="flush-left self-start" onClick={() => go('hw.energy')}>
           {t('ai.save.change')}
         </Button>
       )}

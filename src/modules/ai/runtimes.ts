@@ -1,5 +1,5 @@
 import type { I18n } from '@/i18n'
-import { mem, memPart, size } from '@/lib/format'
+import { facts, mem, memPart, size } from '@/lib/format'
 import { kept } from '@/lib/patch'
 import { createStore, useStore } from '@/lib/store'
 import type { AiLoaded, AiRuntime, AiRuntimes, AiTarget, RuntimeId, ServerKind } from '@/types/ai'
@@ -70,8 +70,8 @@ export function inMemory(t: I18n['t'], l: AiLoaded): string | null {
 export function doing(t: I18n['t'], r: AiRuntime, memory = true): string {
   if (r.id === 'llama' && r.state === 'off') return r.installed ? t('ai.rt.onDemand') : ''
   if (r.state !== 'on') return ''
-  if (memory && r.loaded.length) return t('ai.rt.open', { list: r.loaded.map((l) => [l.name, inMemory(t, l)].filter(Boolean).join(' · ')).join(', ') })
-  return [r.version, r.models.length > 0 && t('ai.rt.models', { count: r.models.length })].filter(Boolean).join(' · ')
+  if (memory && r.loaded.length) return t('ai.rt.open', { list: r.loaded.map((l) => facts([l.name, inMemory(t, l)])).join(', ') })
+  return facts([r.version, r.models.length > 0 && t('ai.rt.models', { count: r.models.length })])
 }
 
 /** "qwen3:8b" and "smollm2:135m" already tell how many parameters they have. */
@@ -82,7 +82,7 @@ export function listed(r: AiRuntime): { model: string; label: string }[] {
   const open = (name: string) => r.loaded.some((l) => l.name === name)
   return [...r.models]
     .sort((a, b) => Number(open(b.name)) - Number(open(a.name)))
-    .map((m) => ({ model: m.name, label: [m.name, !tellsParams(m.name) && m.params, m.quant, m.size && size(m.size)].filter(Boolean).join(' · ') }))
+    .map((m) => ({ model: m.name, label: facts([m.name, !tellsParams(m.name) && m.params, m.quant, m.size && size(m.size)]) }))
 }
 
 /** The model that answers when nobody chose yet. */

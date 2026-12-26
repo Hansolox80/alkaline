@@ -21,7 +21,8 @@ export function KV({ rows, cols = 1, className }: { rows: (Row | false | null | 
         .map(([k, v], i) => (
           <div key={i} className={cn('flex min-w-0 items-baseline justify-between gap-6 border-b border-line-soft py-[7px]', cols === 1 && 'last:border-0 last:pb-0')}>
             <dt className="shrink-0 text-mute">{k}</dt>
-            <dd className="num selectable min-w-0 text-right text-balance wrap-anywhere">
+            {/* A button beside the value doesn't make its row taller than the others. */}
+            <dd className="num selectable min-w-0 text-right text-balance wrap-anywhere [&_.boxed]:-my-1">
               {v === null || v === undefined || v === '' ? <span className="text-mute">{t('common.notReported')}</span> : v}
             </dd>
           </div>

@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { Badge, Card, cn, Empty, IconButton, Note, Page, Resolve, SearchInput, Segmented, Stat, Stats, Table, Td, Th, Toggle, Tr, useGrowing } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
 import { fail } from '@/lib/fail'
-import { byName, date, duration, fold, num, size } from '@/lib/format'
+import { byName, date, duration, facts, fold, num, size } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import type { StartupItem, StartupList } from '@/types/ipc'
 
@@ -132,7 +132,7 @@ function Row({ i, busy, onSet }: { i: StartupItem; busy: boolean; onSet: (on: bo
           )}
         </div>
         <div className="truncate text-[12.5px] text-mute" data-tip={i.command}>
-          {[i.publisher, i.command].filter(Boolean).join(' · ')}
+          {facts([i.publisher, i.command])}
         </div>
       </Td>
       <Td className="whitespace-nowrap">

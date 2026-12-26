@@ -96,6 +96,9 @@ pub struct GpuLive {
     pub vram_total: SensorValue,
     /// RAM in use by a dedicated card. It grows when the video memory runs out.
     pub vram_shared: SensorValue,
+    /// RAM that this card holds, in bytes, whatever its kind. An integrated one keeps almost everything there.
+    #[serde(skip)]
+    pub borrowed: Option<u64>,
     pub limits: Vec<Limit>,
     pub limits_known: bool,
     /// The GPU is idle: a low clock here isn't throttling.
@@ -166,6 +169,7 @@ impl GpuLive {
             vram_used: fill.clone(),
             vram_shared: fill.clone(),
             vram_total: fill,
+            borrowed: None,
             limits: vec![],
             limits_known: false,
             idle: false,
@@ -449,6 +453,7 @@ impl GpuHub {
                 if !a.integrated {
                     g.vram_shared = SensorValue::of(borrowed);
                 }
+                g.borrowed = Some(borrowed as u64);
             }
         }
         if let Some(p) = d3dkmt::perf(a.luid) {

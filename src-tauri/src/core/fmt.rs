@@ -70,6 +70,28 @@ pub fn newer(a: &str, b: &str) -> bool {
     version(a) > version(b)
 }
 
+/// What stays in the same line as the number before it. The interface has the same list, in `i18n/fill.ts`.
+#[rustfmt::skip]
+const UNITS: [&str; 42] = ["B", "KB", "MB", "GB", "TB", "GiB", "KB/s", "MB/s", "GB/s", "Kb/s", "Mb/s", "Gb/s", "GT/s", "MT/s", "Hz", "kHz", "MHz", "GHz", "mW", "W", "Wh", "mWh", "kWh", "mV", "V", "A", "°C", "°F", "µs", "ms", "ns", "s", "min", "h", "d", "RPM", "FPS", "tok/s", "tok/W", "TBW", "bits", "pts"];
+
+/// A number and its unit stay in the same line of the screen: "2.30 GHz" never ends one with "2.30".
+pub fn together(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut rest = text;
+    while let Some(at) = rest.find(' ') {
+        let (before, after) = (&rest[..at], &rest[at + 1..]);
+        let unit = after.split(|c: char| !(c.is_alphabetic() || c == '°' || c == '/')).next().unwrap_or_default();
+        let digit = |c: char| c.is_ascii_digit();
+        let near = before.ends_with(digit) && UNITS.contains(&unit)
+            || before.ends_with(['≈', '~']) && after.starts_with(digit);
+        out.push_str(before);
+        out.push(if near { '\u{a0}' } else { ' ' });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
 pub fn num(v: f64, digits: u8) -> Num {
     Num(v, digits)
 }
@@ -193,6 +215,14 @@ mod tests {
         assert!(newer("2.2.0", "2.1.9") && newer("14.40", "14.38.33135.00") && newer("1.10", "1.9"));
         assert!(!newer("1.1.0", "1.1") && !newer("1.1", "1.1.0") && !newer("14.40", "14.40.33810.00"));
         assert_eq!(version("581.42"), [581, 42]);
+    }
+
+    #[test]
+    fn a_number_and_its_unit_stay_in_the_same_line() {
+        assert_eq!(together("2.30 GHz of 4.60 GHz, at 72 °C"), "2.30\u{a0}GHz of 4.60\u{a0}GHz, at 72\u{a0}°C");
+        assert_eq!(together("≈ 25 tok/s, 8 tokens in 3 minutes"), "≈\u{a0}25\u{a0}tok/s, 8 tokens in 3 minutes");
+        assert_eq!(together("Uses 5 A.  1,234 files; 16 GBs "), "Uses 5\u{a0}A.  1,234 files; 16 GBs ");
+        assert_eq!(together(""), "");
     }
 
     #[test]

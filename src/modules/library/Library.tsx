@@ -1,6 +1,6 @@
 import { FolderOpen, Gamepad2, Play, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { ask, Badge, Button, Card, Checkbox, cn, Empty, IconButton, Note, Page, Resolve, SearchInput, Select, SortTh, Stat, Table, Td, Tr, useGrowing, type Sort } from '@/components/ui'
+import { ask, Badge, Button, Card, Checkbox, cn, Empty, IconButton, Note, Page, Resolve, SearchInput, Select, SortTh, Stat, Stats, Table, Td, Tr, useGrowing, type Sort } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { ago, byName, fold, num, size } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
@@ -170,10 +170,10 @@ function Detail({ g, measured: m, onCleaned }: { g: Game; measured: GameSizes['s
           {t('library.newProfile')}
         </Button>
       </div>
-      <div className="mt-5 grid grid-cols-2 gap-6">
+      <Stats className="mt-5 grid-cols-2">
         <Stat label={t('library.sizeOnDisk')} value={m ? size(m.bytes) : '—'} hint={!m ? t('library.waiting') : m.workshop > 0 ? t('library.workshop', { size: size(m.workshop) }) : t('common.files', { n: m.files })} />
         <Stat label={t('library.declared')} value={g.declared === null ? '—' : size(g.declared)} />
-      </div>
+      </Stats>
       <p className="selectable mt-3 text-[12.5px] break-all text-mute">{g.path}</p>
       <div className="mt-5 border-t border-line-soft pt-5">
         <Resolve q={q} loading={t('library.detailLoading')}>

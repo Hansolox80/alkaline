@@ -1,7 +1,7 @@
 import { createContext, Fragment, useContext, useMemo, type ReactNode } from 'react'
 import { createStore, useStore } from '@/lib/store'
 import { unitsStore } from '@/lib/units'
-import { fill, pieces } from './fill'
+import { fill, pieces, together } from './fill'
 import type { AiDictionary, Args, Dictionary, Key, Lang, PlainKey } from './types'
 
 export type { Key, Lang, PlainKey } from './types'
@@ -77,12 +77,20 @@ const count = (n: number) => n.toLocaleString(langStore.get())
 /** Text of a message in the current language. Outside components; inside them use `useI18n`, which follows the language. */
 export function t<K extends Key>(key: K, ...[vars]: Args<K, string | number>): string {
   const text = message(key)
-  return vars ? fill(text, vars, count) : text
+  return together(vars ? fill(text, vars, count) : text)
 }
 
 /** The same, for messages whose values are elements: `rich('about.license', { license: <a>MIT</a> })`. */
 export function rich<K extends Key>(key: K, ...[vars]: Args<K, ReactNode>): ReactNode {
-  return pieces<ReactNode>(message(key), vars ?? {}, count).map((p, i) => <Fragment key={i}>{typeof p === 'string' ? p : p.value}</Fragment>)
+  const all: ReactNode[] = []
+  for (const p of pieces<ReactNode>(message(key), vars ?? {}, count)) {
+    const value = typeof p === 'string' ? p : p.value
+    const last = all.at(-1)
+    // Texts and numbers side by side are one text, as in `t`.
+    if (typeof last === 'string' && (typeof value === 'string' || typeof value === 'number')) all[all.length - 1] = `${last}${value}`
+    else all.push(typeof value === 'number' ? String(value) : value)
+  }
+  return all.map((v, i) => <Fragment key={i}>{typeof v === 'string' ? together(v, i > 0) : v}</Fragment>)
 }
 
 /** The options of a fixed list with their labels in the current language. */

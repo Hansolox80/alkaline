@@ -6,13 +6,15 @@ import { launch } from './browser.mjs'
 import { measure, tooltips } from './measure.mjs'
 
 const STYLE = `
-  body { margin: 0; background: #1a1d20; color: #f3f5f7; font: 14px/20px sans-serif }
+  body { margin: 0; background: #1a1d20; color: #f3f5f7; font: 14px/20px sans-serif; text-wrap: pretty }
   main { display: block; height: 600px; overflow-y: auto }
   .card { border: 1px solid #444; background: #24282d; padding: 20px; box-sizing: border-box }
   .row { display: flex; align-items: center; gap: 8px }
   .badge { display: inline-flex; border: 1px solid #555; border-radius: 99px; padding: 0 8px }
   .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   button { height: 36px; border: 1px solid #555; background: #30353b; color: #f3f5f7 }
+  button.bare { border-color: transparent; background: none; padding: 0 11px }
+  ul { margin: 0; padding: 0; list-style: none }
   h2 { font-size: 15px; margin: 0; line-height: 24px }
   table { border-spacing: 0 }`
 
@@ -52,6 +54,14 @@ const CASES = {
   'title twice': ['<h2>Same</h2><h2>Same</h2>', '<h2>Same</h2><h2>Other</h2>'],
   'raw text': ['<p aria-label="common.save">Words</p>', '<p aria-label="Save">Words, and file.name</p>'],
   'value in two lines': ['<div style="width:30px">~45 W</div>', '<div style="width:30px;white-space:nowrap">~45 W</div>'],
+  'unit in the next line': ['<p style="width:110px">The processor stays at 2.30 GHz here</p>', '<p style="width:110px">The processor stays at 2.30\u00a0GHz here</p>'],
+  'last word alone': ['<p style="width:260px;text-wrap:wrap">What was left of an older version of the driver</p>', '<p style="width:260px">What was left of an older version of the driver</p>'],
+  'choice cut': ['<select aria-label="Sensor" style="width:90px;padding:0 20px 0 10px"><option>Another sensor…</option></select>', '<select aria-label="Sensor" style="width:220px;padding:0 20px 0 10px"><option>Another sensor…</option></select>'],
+  'button out of line': ['<div class="card"><p>Text</p><button class="bare">Show all</button></div>', '<div class="card"><p>Text</p><button class="bare" style="margin-left:-12px">Show all</button></div>'],
+  'button out of line / an icon at the right end': ['<div class="card" style="display:flex;justify-content:space-between"><p>Text</p><button class="bare" aria-label="Copy"><svg width="16" height="16"></svg></button></div>', '<div class="card" style="display:flex;justify-content:space-between"><p>Text</p><button class="bare" aria-label="Copy" style="margin-right:-12px"><svg width="16" height="16"></svg></button></div>'],
+  'first lines out of line': ['<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px"><button class="level" style="height:120px">Light</button><button class="level" style="height:120px">Strong<br>with a note</button></div>', '<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px"><button class="level" style="height:120px;display:flex;align-items:start">Light</button><button class="level" style="height:120px;display:flex;align-items:start">Strong<br>with a note</button></div>'],
+  'uneven rows in a list': ['<ul><li>a</li><li style="height:36px">b</li><li style="height:39px">c</li><li>d</li></ul>', '<ul><li>a</li><li style="height:36px">b</li><li style="height:36px">c</li><li style="height:56px">d<br>e</li><li>f</li></ul>'],
+  'number away from its words': ['<div style="display:grid;gap:16px"><div>FPS</div><div style="font-size:22px">87</div></div>', '<div style="display:grid;gap:2px"><div>FPS</div><div style="font-size:22px">87</div></div>'],
   'unit twice': ['<p>72 °C °C</p>', '<p>72 °C, 80 °C</p>'],
   'tooltip of another kind': ['<button title="Saves the file">Save</button>', '<button data-tip="Saves the file">Save</button>'],
   'loose punctuation': ['<p>One, , two</p>', '<p>One, two… and version 1.2.</p>'],
@@ -60,6 +70,9 @@ const CASES = {
 /** What the rules have to leave alone. A second text goes above the part that scrolls. */
 const FINE = {
   'a menu over the page': `<div style="position:relative">${button('Save')}<div class="card" style="position:absolute;top:0;left:0;z-index:5">A menu</div></div>`,
+  'labels that end together above their numbers': '<div style="display:grid;grid-template-columns:90px 90px;gap:20px"><div style="display:grid;grid-template-rows:40px 30px"><div style="align-self:end">Tested</div><div>8 of 107</div></div><div style="display:grid;grid-template-rows:40px 30px"><div style="align-self:end">Highest at the same time</div><div>6</div></div></div>',
+  'rows with a line of badges': '<ul><li>a</li><li style="height:60px">b<br>c</li><li style="height:68px">d <span style="position:absolute;left:300px">None</span><br><span class="badge rounded-full inline-flex">A</span></li><li>e</li></ul>',
+  'a file that the program wrote, with its own lines': '<pre style="white-space:pre-wrap;width:260px;text-wrap:wrap">What was left of an older version of the driver</pre>',
   'a button inside a field': `<div style="position:relative;width:300px"><textarea aria-label="Message" style="width:300px;height:80px;padding-bottom:44px;box-sizing:border-box"></textarea>${button('Send', 'position:absolute;right:6px;bottom:8px;height:30px')}</div>`,
   'literal text': '<p data-raw>null;</p>',
   'a switch beside two lines': `<div class="row"><div>Title <span class="badge">A</span><br>and more<br>${text}</div>${button('On')}</div>`,

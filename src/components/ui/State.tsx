@@ -8,7 +8,7 @@ import { cn } from './cn'
 
 export function Empty({ icon: Icon, title, children, action }: { icon?: LucideIcon; title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center">
+    <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center text-balance">
       {Icon && <Icon size={26} strokeWidth={1.4} className="mb-1 text-mute" aria-hidden />}
       <div className="font-medium">{title}</div>
       {children && <div className="max-w-md text-[13px] text-mute">{children}</div>}

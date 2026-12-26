@@ -1,8 +1,37 @@
+use serde::Serialize;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// The file that makes a copy portable, next to the executable. The .zip brings it and the installer doesn't.
 pub const PORTABLE: &str = "portable.txt";
+
+/// What the installer leaves beside the executable, and no other package has.
+const UNINSTALLER: &str = "uninstall.exe";
+
+/// How this copy came to the PC.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Package {
+    Installed,
+    /// From the .zip.
+    Portable,
+    /// An executable by itself, such as one just compiled.
+    Loose,
+}
+
+impl Package {
+    pub fn of_this() -> Self {
+        Self::of(std::env::current_exe().unwrap_or_default().parent().unwrap_or(Path::new("")))
+    }
+
+    fn of(app: &Path) -> Self {
+        match (app.join(PORTABLE).is_file(), app.join(UNINSTALLER).is_file()) {
+            (true, _) => Self::Portable,
+            (_, true) => Self::Installed,
+            _ => Self::Loose,
+        }
+    }
+}
 
 /// Where alkaline keeps its files. Installed, everything but `local` is `%APPDATA%\alkaline\`.
 ///
@@ -123,7 +152,7 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
 }
 
 /// Texts are saved as messages, so that they can be shown later in another language.
-pub fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
+pub fn write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
     let data = crate::i18n::saving(|| serde_json::to_vec_pretty(value)).map_err(std::io::Error::other)?;
     write_atomic(path, &data)
 }
@@ -191,6 +220,20 @@ mod tests {
         assert!(!p.is_portable() && !d.join("app").exists());
         assert!([&p.root, &p.settings, &p.undo].iter().all(|x| **x == d.join("roaming")));
         assert_eq!(p.local, d.join("local"));
+    }
+
+    #[test]
+    fn a_copy_tells_how_it_came_to_the_pc() {
+        let d = temp_dir("package");
+        assert_eq!(Package::of(&d), Package::Loose);
+        std::fs::write(d.join(UNINSTALLER), "").unwrap();
+        assert_eq!(Package::of(&d), Package::Installed);
+        // The mark also decides where the files stay, so it wins.
+        std::fs::write(d.join(PORTABLE), "").unwrap();
+        assert_eq!(Package::of(&d), Package::Portable);
+        // The installer writes it under the same name.
+        let installer = include_str!("../../installer/alkaline.nsi");
+        assert!(installer.contains(&format!(r#"WriteUninstaller "$INSTDIR\{UNINSTALLER}""#)));
     }
 
     #[test]

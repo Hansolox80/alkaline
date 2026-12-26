@@ -1,3 +1,4 @@
+import { num, watts } from '@/lib/format'
 import type { Energy, SensorValue } from '@/types/ipc'
 
 export interface Part {
@@ -11,6 +12,10 @@ export interface Part {
 }
 
 const val = (v: SensorValue) => (v.state === 'available' ? v.value : null)
+
+/** What only the rest tells has the decimals that the numbers around it had: "~4 W" when all of them were whole. */
+export const written = (kind: Part['kind'], w: number): string =>
+  kind === 'measured' ? watts(w) : `${kind === 'rest' ? '' : '~'}${num(w, 1, 0)} W`
 
 /** The value as the screen writes it. What is left over comes from these, or the list would miss the total by 1 W. */
 const shown = (w: number) => (w < 10 ? Math.round(w * 10) / 10 : Math.round(w))

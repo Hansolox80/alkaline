@@ -2,6 +2,7 @@
 
 use crate::core::branding::{brand, Brand};
 use crate::core::config::Config;
+use crate::core::paths::Package;
 use crate::core::rollback::Listed;
 use crate::core::telemetry::{Point, Snapshot};
 use crate::core::win::{reveal, shell_open};
@@ -21,6 +22,7 @@ pub struct Info {
     admin_account: Option<bool>,
     /// The app runs under someone else's account.
     other_account: Option<elevation::Accounts>,
+    package: Package,
     /// Folder of the settings and, inside it, of the histories.
     data_dir: String,
     /// In the portable copy, where what is needed to undo changes in this Windows stays. `null` = in the same folder.
@@ -42,6 +44,7 @@ pub fn info(ctx: &Arc<Ctx>, _: ()) -> Res<Info> {
         elevated: ctx.elevated,
         admin_account: elevation::admin_account(),
         other_account: elevation::other_account(),
+        package: Package::of_this(),
         data_dir: ctx.paths.settings.to_string_lossy().into_owned(),
         undo_dir: ctx.paths.is_portable().then(|| ctx.paths.undo.to_string_lossy().into_owned()),
         started_ms: ctx.started_ms,

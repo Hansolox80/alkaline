@@ -4,7 +4,7 @@ import { ask, Badge, Button, Card, Checkbox, cn, Empty, Meter, Note, Page, Resol
 import { useI18n, type PlainKey } from '@/i18n'
 import { useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
-import { ago, fold, num } from '@/lib/format'
+import { ago, facts, fold, num } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
 import { toast } from '@/lib/toast'
@@ -209,7 +209,7 @@ function Row({ g, checked, onCheck }: { g: UsbGroup; checked: boolean; onCheck: 
               {g.bluetooth && <Bluetooth size={13} className="shrink-0 text-mute" aria-label="Bluetooth" />}
             </div>
             <div className="truncate text-[12.5px] text-mute" data-tip={g.parts.map((p) => p.instanceId).join('\n')}>
-              {[g.manufacturer, t('usbcom.parts', { n: g.parts.length })].filter(Boolean).join(' · ')}
+              {facts([g.manufacturer, t('usbcom.parts', { n: g.parts.length })])}
             </div>
           </div>
         </div>

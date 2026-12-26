@@ -32,27 +32,37 @@ pub enum Mode {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct State {
     pub mode: Mode,
-    /// The portable version moved to another folder: Windows would try to open a file that is no longer there.
-    pub moved: bool,
+    /// Windows opens another executable, and not this one.
+    pub other: Option<Other>,
+}
+
+/// Another copy of alkaline that is still there, or the old place of a portable one that changed folders.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Other {
+    pub path: String,
+    pub exists: bool,
+}
+
+fn other(command: &str) -> Option<Other> {
+    let here = std::env::current_exe().unwrap_or_default();
+    let there = cmdline::program(command).unwrap_or_default();
+    let path = there.to_string_lossy().into_owned();
+    (!path.eq_ignore_ascii_case(&here.to_string_lossy())).then(|| Other { exists: there.is_file(), path })
 }
 
 pub fn state() -> State {
-    let moved = |command: &str| {
-        let here = std::env::current_exe().unwrap_or_default();
-        !cmdline::program(command).is_some_and(|p| p.to_string_lossy().eq_ignore_ascii_case(&here.to_string_lossy()))
-    };
     if let Some(xml) = tasks::definition(TASK) {
         let (_, command, at_logon) = tasks::parse_xml(&xml);
         if at_logon && tasks::is_enabled(TASK).unwrap_or(false) {
-            return State { mode: Mode::Full, moved: moved(&command.unwrap_or_default()) };
+            return State { mode: Mode::Full, other: other(&command.unwrap_or_default()) };
         }
     }
     match reg::read_str(Hive::Hkcu, RUN, NAME) {
         // Bit 0 marks the entries turned off in Task Manager.
         Some(c) if !matches!(reg::read(Hive::Hkcu, APPROVED, NAME), Ok(Some(RegValue::Binary(b))) if b.first().is_some_and(|x| x & 1 == 1)) => {
-            State { mode: Mode::Normal, moved: moved(&c) }
+            State { mode: Mode::Normal, other: other(&c) }
         }
-        _ => State { mode: Mode::Off, moved: false },
+        _ => State { mode: Mode::Off, other: None },
     }
 }
 
@@ -89,11 +99,11 @@ pub fn set(ctx: &Ctx, mode: Mode) -> Res<State> {
 /// history.
 pub fn forget() -> Res<()> {
     match state() {
-        State { mode: Mode::Normal, moved: false } => {
+        State { mode: Mode::Normal, other: None } => {
             reg::delete_value(Hive::Hkcu, RUN, NAME)?;
             reg::delete_value(Hive::Hkcu, APPROVED, NAME)
         }
-        State { mode: Mode::Full, moved: false } => tasks::define(TASK, None),
+        State { mode: Mode::Full, other: None } => tasks::define(TASK, None),
         _ => Ok(()),
     }
 }
@@ -154,14 +164,23 @@ mod tests {
         let ctx = Ctx::new(Paths::at(temp_dir("autostart")));
         reg::delete_value(Hive::Hkcu, RUN, NAME).unwrap();
         reg::delete_value(Hive::Hkcu, APPROVED, NAME).unwrap();
-        assert_eq!(set(&ctx, Mode::Normal).unwrap(), State { mode: Mode::Normal, moved: false });
+        assert_eq!(set(&ctx, Mode::Normal).unwrap(), State { mode: Mode::Normal, other: None });
         // Turned off in Task Manager.
         reg::write(Hive::Hkcu, APPROVED, NAME, &RegValue::Binary(vec![3; 12])).unwrap();
         assert_eq!(state().mode, Mode::Off);
         assert_eq!(set(&ctx, Mode::Normal).unwrap().mode, Mode::Normal);
-        // Old folder of the portable version.
+        // Old folder of the portable version, where the file no longer is.
         reg::write(Hive::Hkcu, RUN, NAME, &RegValue::Sz(r#""D:\old\alkaline.exe" --minimized"#.into())).unwrap();
-        assert!(state().moved);
+        assert_eq!(state().other, Some(Other { path: r"D:\old\alkaline.exe".into(), exists: false }));
+        // Another copy, such as the installed one, isn't this one that moved.
+        let copy = temp_dir("autostart-copy").join("alkaline.exe");
+        std::fs::write(&copy, "").unwrap();
+        let path = copy.to_string_lossy().into_owned();
+        reg::write(Hive::Hkcu, RUN, NAME, &RegValue::Sz(format!("\"{path}\" --minimized"))).unwrap();
+        assert_eq!(state().other, Some(Other { path, exists: true }));
+        forget().unwrap();
+        assert!(reg::read_str(Hive::Hkcu, RUN, NAME).is_some(), "removing this copy leaves the other one alone");
+        assert_eq!(set(&ctx, Mode::Normal).unwrap(), State { mode: Mode::Normal, other: None });
         assert_eq!(set(&ctx, Mode::Off).unwrap().mode, Mode::Off);
         assert_eq!(reg::read_str(Hive::Hkcu, RUN, NAME), None);
         reg::delete_value(Hive::Hkcu, APPROVED, NAME).unwrap();

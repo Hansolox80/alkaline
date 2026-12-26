@@ -1,6 +1,6 @@
 import { Badge, Card, Donut, KV, Note, Page, Resolve, SectionTitle, Table, Td, Term, Th, Tr, toneFor, type Row } from '@/components/ui'
 import { t, useI18n } from '@/i18n'
-import { bits, clock, date, dateTime, diskSize, driverDate, duration, isoDate, mem, num, pct } from '@/lib/format'
+import { bits, clock, date, dateTime, diskSize, driverDate, duration, facts, isoDate, mem, mts, num, pct, size } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { canGoFaster, refreshRate } from '@/lib/monitor'
 import { useNow } from '@/lib/telemetry'
@@ -194,7 +194,7 @@ function Content({ d }: { d: SystemInfo }) {
 
 export const busLabel = (x: { bus: string; media: string; link: { gen: number; width: number } | null }) => {
   const media = x.media === 'ssd' ? 'SSD' : x.media === 'hdd' ? t('disks.hdd') : null
-  return [media, x.bus, x.link && `PCIe ${x.link.gen}.0 x${x.link.width}`].filter(Boolean).join(' · ')
+  return facts([media, x.bus, x.link && `PCIe ${x.link.gen}.0 x${x.link.width}`])
 }
 
 function VolumeCard({ v }: { v: Volume }) {
@@ -209,9 +209,9 @@ function VolumeCard({ v }: { v: Volume }) {
         <div className="truncate font-medium">
           {v.letter} {v.label}
         </div>
-        <div className="num text-[13px] text-mute">{t('system.free', { size: mem(v.free, 0) })}</div>
+        <div className="num text-[13px] text-mute">{t('system.free', { size: size(v.free) })}</div>
         <div className="num text-[13px] text-mute">
-          {t('system.of', { size: mem(v.total, 0), fs: v.fs })}
+          {t('system.of', { size: size(v.total), fs: v.fs })}
         </div>
       </div>
     </section>
@@ -226,11 +226,11 @@ function Memory({ d }: { d: SystemInfo }) {
   const summary = [
     mem(m.installed || m.total, 0),
     m.kind,
-    m.configured && `${num(m.configured)} MT/s`,
+    m.configured && mts(m.configured),
     m.channels && (m.channels === 1 ? t('system.single') : m.channels === 2 ? t('system.dual') : t('system.channels', { n: m.channels })),
   ]
   return (
-    <Card title={t('system.ram')} subtitle={summary.filter(Boolean).join(' · ')}>
+    <Card title={t('system.ram')} subtitle={facts(summary)}>
       {sticks.length === 0 ? (
         <Note>{t('system.noModules')}</Note>
       ) : (
@@ -258,8 +258,8 @@ function Memory({ d }: { d: SystemInfo }) {
                     <Td right>{mem(s.size, 0)}</Td>
                     <Td>{join(s.kind, s.form) ?? '—'}</Td>
                     <Td right>
-                      {s.configured ? `${num(s.configured)} MT/s` : '—'}
-                      {s.speed && <div className="text-[12px] text-mute">{t('system.speedModule', { v: `${num(s.speed)} MT/s` })}</div>}
+                      {s.configured ? mts(s.configured) : '—'}
+                      {s.speed && <div className="text-[12px] text-mute">{t('system.speedModule', { v: mts(s.speed) })}</div>}
                     </Td>
                     <Td className="selectable num">
                       {s.manufacturer ?? '—'}

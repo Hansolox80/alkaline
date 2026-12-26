@@ -33,3 +33,11 @@ export const fill = (text: string, vars: Readonly<Record<string, string | number
   pieces(text, vars, format)
     .map((p) => (typeof p === 'string' ? p : String(p.value)))
     .join('')
+
+/** The backend has the same list, in `core/fmt.rs`. */
+export const UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'GiB', 'KB/s', 'MB/s', 'GB/s', 'Kb/s', 'Mb/s', 'Gb/s', 'GT/s', 'MT/s', 'Hz', 'kHz', 'MHz', 'GHz', 'mW', 'W', 'Wh', 'mWh', 'kWh', 'mV', 'V', 'A', '°C', '°F', 'µs', 'ms', 'ns', 's', 'min', 'h', 'd', 'RPM', 'FPS', 'tok/s', 'tok/W', 'TBW', 'bits', 'pts']
+
+const GAP = new RegExp(`(?<=\\d) (?=(?:${UNITS.join('|')})(?![\\p{L}\\d/]))|(?<=[≈~]) (?=\\d)`, 'gu')
+
+/** A number and its unit stay in the same line: "2.30 GHz" never ends one with "2.30". `after` = something else comes right before. */
+export const together = (text: string, after = false): string => (after ? `0${text}`.replace(GAP, '\u00a0').slice(1) : text.replace(GAP, '\u00a0'))

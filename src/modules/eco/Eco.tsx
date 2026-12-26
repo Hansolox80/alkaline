@@ -67,7 +67,7 @@ function Body({ d, refresh }: { d: EcoStatus; refresh: () => Promise<void> }) {
               aria-checked={on}
               disabled={busy}
               onClick={() => !on && void set(d.on, l.level)}
-              className={cn('card-surface p-5 text-left disabled:opacity-60', on ? 'border-line-strong ring-1 ring-fill' : 'hover:border-line-strong')}
+              className={cn('card-surface flex flex-col items-start p-5 text-left disabled:opacity-60', on ? 'border-line-strong ring-1 ring-fill' : 'hover:border-line-strong')}
             >
               <div className="text-[15px] font-semibold">{t(LEVELS[l.level].label)}</div>
               <p className="mt-1 min-h-10 text-[13px] text-mute">{t(LEVELS[l.level].about)}</p>

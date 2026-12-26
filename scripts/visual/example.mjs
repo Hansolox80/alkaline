@@ -552,6 +552,9 @@ export function answers(pc, lang, busy) {
         { device: 'webcam', app: 'NVIDIA Broadcast', inUse: true, started: now - 40 * MIN, stopped: null },
         { device: 'microphone', app: 'Microsoft Teams (work or school)', inUse: false, started: now - 3 * DAY, stopped: now - 3 * DAY + 55 * MIN },
         { device: 'webcam', app: 'Google Chrome', inUse: false, started: now - 12 * DAY, stopped: now - 12 * DAY + 9 * MIN },
+        ...[['OBS Studio', 14, true], ['Slack', 16], ['Zoom Workplace', 21], ['Windows Voice Recorder', 34]].flatMap(([app, days, inUse = false]) =>
+          ['microphone', 'webcam'].map((device) => ({ device, app, inUse, started: now - days * DAY, stopped: inUse ? null : now - days * DAY + 20 * MIN })),
+        ),
       ],
     }),
     'crashes.list': () => ({
@@ -723,6 +726,7 @@ export function answers(pc, lang, busy) {
       live: Object.fromEntries(curves.map((c) => [c.id, { temp: 71, held: 70, percent: 52, critical: false, note: c.id === 3 ? say('fans_gpu_asleep') : null }])),
       asked: { by: 'game', curve: 3 },
     }),
+    'app.autostart': (r) => ({ ...r, mode: 'normal', other: laptop ? { path: 'C:\\Users\\example\\Downloads\\alkaline.exe', exists: false } : null }),
     'eco.status': (r) => ({ ...r, on: true, level: 'quiet', since: now - 3 * HOUR, cpu: [80, 80], otherPlan: laptop, gpus: [{ name: gpu, value: laptop ? '1.470 MHz' : '402 W' }], gpuNeedsAdmin: false, gpuError: laptop ? say('gpuctl_by_clock') : null }),
     'bios.info': (r) => ({ ...r, system: laptop ? 'Alienware x15 R1' : 'ASUS System Product Name', board: laptop ? 'Alienware 0N3TN7' : 'ASUSTeK COMPUTER INC. ROG CROSSHAIR X870E HERO BTF', version: laptop ? '1.25.0' : '1804', date: '2026-11-20', notebook: laptop, cpu: pc.cpu, maker: laptop ? 'intel' : 'amd', family: laptop ? 6 : 26, model: laptop ? 154 : 68, microcode: '0x434', key: { key: laptop ? 'F2' : 'Del', how: null }, ram: { current: laptop ? 3200 : 4800, rated: laptop ? 3200 : 6000, kind: laptop ? 'DDR4' : 'DDR5' }, rebar: pc.gpus.map((name, i) => ({ gpu: name, on: i === 0 ? !laptop : null })), uefi: true, secureBoot: true }),
     'network.info': () => ({ adapter: { name: laptop ? 'Wi-Fi' : 'Ethernet', description: lagDone.adapter, kind: laptop ? 'wifi' : 'ethernet', index: 12, ip: '192.168.0.42', prefix: 24, gateway: '192.168.0.1', mac: '4C:EB:42:1A:9F:03', linkBps: laptop ? 1_201_000_000 : 10_000_000_000 } }),
