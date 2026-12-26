@@ -170,7 +170,8 @@ async function walk(browser, [width, height], scenario, lang, part, first) {
       known.add(name)
       counted.presses++
       for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await page.mouse(type, x, y)
-      await still(120)
+      // Longer than a tooltip takes to come.
+      await still(320)
       const now = await page.run(() => {
         const box = document.querySelector('dialog[open]')
         const field = box?.querySelector('[data-first], input[type="text"]:enabled, textarea:enabled')

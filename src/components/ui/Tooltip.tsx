@@ -44,6 +44,8 @@ export function TooltipHost() {
     let current: HTMLElement | null = null
     /** A click moves the focus too, and so does a dialog that closes after one. Only with the keyboard the focus asks for words. */
     let clicked = false
+    /** Where the mouse was pressed. What comes under it by itself, such as a dialog, is quiet too, until the mouse goes to something else. */
+    let at = { x: -1, y: -1 }
     // What it says may change while it's being read, as in a button that turns something on and off.
     const words = new MutationObserver(() => {
       const text = current && said(current)
@@ -61,7 +63,8 @@ export function TooltipHost() {
       if (el === current) return
       hide()
       current = el
-      if (!el || !said(el)) return
+      const still = e instanceof MouseEvent && e.clientX === at.x && e.clientY === at.y
+      if (!el || still || !said(el)) return
       const open = () => {
         const text = el.isConnected && said(el)
         if (!text) return
@@ -74,8 +77,9 @@ export function TooltipHost() {
     const leave = (e: MouseEvent) => {
       if (!e.relatedTarget) hide()
     }
-    const press = (e: Event) => {
+    const press = (e: MouseEvent) => {
       hide()
+      at = { x: e.clientX, y: e.clientY }
       // Whoever pressed it knows what it does: it stays quiet until the mouse goes somewhere else.
       current = find(e.target)
       clicked = true

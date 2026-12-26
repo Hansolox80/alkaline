@@ -313,7 +313,7 @@ looking at, so a new screen is covered from its first day.
 - The tables of an answer of a model lost the side of each column.
 - After a click, the tooltip of a button came back with the words from before it: "Light theme" with the light theme already on. It also
   stayed when the mouse went from the title bar to another window. After a click it's quiet now until the mouse leaves, even when the
-  focus comes back to the button by itself, and its words follow the button.
+  focus comes back to the button by itself, and its words follow the button. What opens under a mouse that doesn't move is quiet too.
 - The keyboard lost its place with every dialog, when it closed, and with every switch or button that is off while it works: pressing it
   twice did nothing. Now the focus comes back to them. A form starts in its first field, where Enter confirms, and a question about
   deleting starts on "Cancel". The colors of the lights stayed open over the screen after the keyboard had left them.
