@@ -5,7 +5,7 @@ import { useStore } from '@/lib/store'
 import { degrees, tempUnit, unitsStore } from '@/lib/units'
 import { token, useTheme } from '@/lib/theme'
 import { useCalm } from '@/lib/window'
-import { decimate, labelLeft, monotoneTangents, nearest, niceRange, segments, spaced, timeStep, usualGap } from './chart-math'
+import { decimate, labelLeft, monotoneTangents, nearest, niceRange, segments, spaced, stepDigits, timeStep, usualGap } from './chart-math'
 import { Canvas } from './Canvas'
 import { cn } from './cn'
 
@@ -38,6 +38,8 @@ interface Props {
   /** Fixed limits of the Y axis. Without them, the range follows the data. */
   min?: number
   max?: number
+  /** The top of the axis is never below this, or else the noise of an idle PC would look like peaks. */
+  atLeast?: number
   unit?: string
   digits?: number
   /** Fixed time window in ms; the chart scrolls from right to left. */
@@ -98,7 +100,7 @@ function useChosenUnit(p: Props): Pick<Props, 'series' | 'refs' | 'min' | 'max'>
 
 export function LineChart(newest: Props) {
   const props = useCalm(newest)
-  const { times, label, height: wanted = 200, digits = 0, windowMs, yAxis = true, xAxis = 'ago', names, marks, maxGap = usualGap(times), empty, className } = props
+  const { times, label, height: wanted = 200, digits = 0, atLeast, windowMs, yAxis = true, xAxis = 'ago', names, marks, maxGap = usualGap(times), empty, className } = props
   const { series, refs, min, max, unit } = useChosenUnit(props)
   const { t, lang } = useI18n()
   const wrap = useRef<HTMLDivElement>(null)
@@ -136,9 +138,10 @@ export function LineChart(newest: Props) {
       })
     }
     for (const r of refs ?? []) hi = Math.max(hi, r.value)
+    if (atLeast !== undefined) hi = Math.max(hi, atLeast)
     const nice = niceRange(min ?? lo, max ?? hi, 4)
     return { min: min ?? nice.min, max: max ?? nice.max, step: nice.step, empty: lo === Infinity }
-  }, [times, series, min, max, windowMs, refs])
+  }, [times, series, min, max, atLeast, windowMs, refs])
 
   useEffect(() => {
     const c = canvas.current
@@ -161,8 +164,7 @@ export function LineChart(newest: Props) {
     const all: number[] = []
     for (let v = y0; v <= y1 + step / 1000; v += step) all.push(v)
     const ticks = spaced(all, bottom - top)
-    const tickDigits = step < 1 ? Math.min(2, Math.ceil(-Math.log10(step))) : 0
-    const texts = ticks.map((t) => num(t, tickDigits) + (unit === '%' ? '%' : unit.startsWith('°') ? '°' : ''))
+    const texts = ticks.map((t) => num(t, stepDigits(step)) + (unit === '%' ? '%' : unit.startsWith('°') ? '°' : ''))
     const labels = yAxis && !range.empty
     const left = labels ? Math.max(...texts.map((t) => g.measureText(t).width)) + 12 : 0
     const right = width - 5

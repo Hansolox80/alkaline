@@ -37,6 +37,9 @@ export function niceRange(lo: number, hi: number, ticks: number): { min: number;
   return { min, max: max === min ? min + step : max, step }
 }
 
+/** Decimals that write every multiple of a "round" step in full: with fewer, neighboring labels would be the same. */
+export const stepDigits = (step: number): number => Math.max(0, -Math.floor(Math.log10(step) + 1e-9))
+
 const TIME_STEPS = [1, 2, 5, 10, 15, 20, 30, 60, 120, 180, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400]
 
 /** Largest "round" step, in ms, that yields at most `n` divisions in the interval. */

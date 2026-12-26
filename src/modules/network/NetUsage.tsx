@@ -55,7 +55,7 @@ export default function NetUsage() {
           <Speed icon={ArrowDown} label={t('netUsage.receiving')} v={net?.down} />
           <Speed icon={ArrowUp} label={t('netUsage.sending')} v={net?.up} />
         </div>
-        <LineChart times={h.ts} series={series} label={t('netUsage.chart')} height={190} unit="Mb/s" digits={1} min={0} windowMs={KEEP * 1000} />
+        <LineChart times={h.ts} series={series} label={t('netUsage.chart')} height={190} unit="Mb/s" digits={1} min={0} atLeast={0.1} windowMs={KEEP * 1000} />
       </Card>
       <Card title={t('netUsage.programs')} action={<SearchInput value={text} onChange={setText} placeholder={t('netUsage.filter')} className="w-56" />}>
         <Resolve q={q} loading={t('netUsage.loading')}>

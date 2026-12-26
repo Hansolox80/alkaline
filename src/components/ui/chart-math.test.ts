@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decimate, labelLeft, monotoneTangents, nearest, niceRange, segments, spaced, timeStep, usualGap } from './chart-math'
+import { decimate, labelLeft, monotoneTangents, nearest, niceRange, segments, spaced, stepDigits, timeStep, usualGap } from './chart-math'
 
 describe('smooth curve', () => {
   it("doesn't go past the measured values", () => {
@@ -35,6 +35,16 @@ describe('axis range', () => {
     const r = niceRange(50, 50, 4)
     expect(r.max).toBeGreaterThan(r.min)
     expect(niceRange(Infinity, -Infinity, 4)).toEqual({ min: 0, max: 1, step: 1 })
+  })
+  it('writes each label with the decimals of the step, so that no two are the same', () => {
+    expect([500, 10, 5, 2, 1].map(stepDigits)).toEqual([0, 0, 0, 0, 0])
+    expect([0.5, 0.2, 0.1, 0.05, 0.01, 0.005].map(stepDigits)).toEqual([1, 1, 1, 2, 2, 3])
+    for (const hi of [0.0003, 0.004, 0.02, 0.3, 1.4, 7, 40, 900, 12_000]) {
+      const { min, max, step } = niceRange(0, hi, 4)
+      const labels: string[] = []
+      for (let v = min; v <= max + step / 1000; v += step) labels.push(v.toFixed(stepDigits(step)))
+      expect(new Set(labels).size, `up to ${hi}: ${labels}`).toBe(labels.length)
+    }
   })
 })
 
