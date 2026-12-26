@@ -81,9 +81,9 @@ function Miniature({ theme }: { theme: Theme }) {
 }
 
 export function Look({ app }: StepProps) {
-  const { t } = useI18n()
+  const { t, rich } = useI18n()
   const theme = useTheme()
-  const start = useAutostart()
+  const { mode, on, other, busy, set } = useAutostart()
   return (
     <>
       <Title hint={t('setup.lookHint')}>{t('setup.look')}</Title>
@@ -107,8 +107,9 @@ export function Look({ app }: StepProps) {
         ]}
       />
       <div className="mt-6">
-        <SettingRow title={t('setup.autostart')} hint={t('setup.autostartHint')}>
-          <Toggle label={t('setup.autostart')} checked={start.on} disabled={start.busy} onChange={(v) => void start.set(v ? 'normal' : 'off')} />
+        <SettingRow title={t('setup.autostart')} hint={other ? (other.exists ? rich('settings.otherCopy', { path: <span className="wrap-anywhere">{other.path}</span> }) : t('settings.moved')) : t('setup.autostartHint')}>
+          {/* Taking the place of another copy keeps the way in which Windows opened it. */}
+          <Toggle label={t('setup.autostart')} checked={on} disabled={busy} onChange={(v) => void set(v ? (other ? mode : 'normal') : 'off')} />
         </SettingRow>
       </div>
     </>

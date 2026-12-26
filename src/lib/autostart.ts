@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Autostart } from '@/types/ipc'
 import { fail } from './fail'
 import { api, useApi } from './ipc'
+import { opensThis } from './start'
 
 /** Opening with Windows. Nothing is written until the person asks. */
 export function useAutostart() {
@@ -20,5 +21,5 @@ export function useAutostart() {
     await q.refresh()
     setBusy(false)
   }
-  return { mode, on: mode !== 'off', other, busy, set }
+  return { mode, on: opensThis(q.data), other, busy, set }
 }
