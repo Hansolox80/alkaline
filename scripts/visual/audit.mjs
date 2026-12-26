@@ -257,8 +257,8 @@ async function walk(browser, [scale, windows], scenario, lang, scenes) {
 
   /**
    * The button that changes the theme, whose words change with each press, with the real mouse and the real keyboard. It
-   * explains itself under the pointer and with the focus of the keyboard, is quiet after a click, also when the focus comes
-   * back to it alone, and never says what it was before.
+   * explains itself under the pointer and with the focus of the keyboard, is quiet out of them and after a click, also when
+   * the focus comes back to it alone, and never says what it was before.
    */
   async function explain() {
     const button = 'header button:has(.lucide-sun, .lucide-moon)'
@@ -272,6 +272,8 @@ async function walk(browser, [scale, windows], scenario, lang, scenes) {
     const mouse = (type) => page.mouse(type, x, y)
     const steps = [
       ['under the pointer', true, () => mouse('mouseMoved')],
+      ['with the pointer out of the window', false, () => page.mouse('mouseMoved', x, -20)],
+      ['under the pointer again', true, () => mouse('mouseMoved')],
       ['pressed', false, () => mouse('mousePressed')],
       ['after the click', false, () => mouse('mouseReleased')],
       ['with the focus back after a click', false, () => page.run((what) => ['blur', 'focus'].forEach((f) => document.querySelector(what)[f]()), button)],
@@ -291,7 +293,7 @@ async function walk(browser, [scale, windows], scenario, lang, scenes) {
       if (problem) note('title bar', `${scenario} ${lang}`, { rule: 'tooltip of a button', text: `${when}, "${label}" ${problem}` })
     }
     // Two presses, one of the mouse and one of the keyboard: the words change twice, and end as they began.
-    if (words.at(0) !== words.at(-1) || words.at(0) === words.at(2)) note('title bar', `${scenario} ${lang}`, { rule: 'tooltip of a button', text: `the presses of the check didn't work: ${words.join(', ')}` })
+    if (words.at(0) !== words.at(-1) || words.every((w) => w === words[0])) note('title bar', `${scenario} ${lang}`, { rule: 'tooltip of a button', text: `the presses of the check didn't work: ${words.join(', ')}` })
     await page.mouse('mouseMoved', 0, 0)
   }
 

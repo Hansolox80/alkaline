@@ -70,6 +70,10 @@ export function TooltipHost() {
       }
       timer = setTimeout(open, e.type === 'focusin' ? 0 : 280)
     }
+    // From the title bar, the mouse goes straight to another window.
+    const leave = (e: MouseEvent) => {
+      if (!e.relatedTarget) hide()
+    }
     const press = (e: Event) => {
       hide()
       // Whoever pressed it knows what it does: it stays quiet until the mouse goes somewhere else.
@@ -81,6 +85,7 @@ export function TooltipHost() {
       if (!e.altKey && !e.ctrlKey && !e.metaKey) clicked = false
     }
     document.addEventListener('mouseover', show)
+    document.addEventListener('mouseout', leave)
     document.addEventListener('focusin', show)
     document.addEventListener('focusout', hide)
     document.addEventListener('mousedown', press)
@@ -89,6 +94,7 @@ export function TooltipHost() {
     return () => {
       hide()
       document.removeEventListener('mouseover', show)
+      document.removeEventListener('mouseout', leave)
       document.removeEventListener('focusin', show)
       document.removeEventListener('focusout', hide)
       document.removeEventListener('mousedown', press)

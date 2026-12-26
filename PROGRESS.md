@@ -305,7 +305,8 @@ looking at, so a new screen is covered from its first day.
   above. The log used to jump to the end.
 - The tables of an answer of a model lost the side of each column.
 - After a click, the tooltip of a button came back with the words from before it: "Light theme" with the light theme already on. It also
-  came up alone when a dialog closed. After a click it's quiet now until the mouse leaves, and its words follow the button.
+  came up alone when a dialog closed, and stayed when the mouse went from the title bar to another window. After a click it's quiet now
+  until the mouse leaves, and its words follow the button.
 - The dialog of a new profile scrolled 6 px on a PC without temperatures.
 
 ### Memory, processor and the long bug hunt
