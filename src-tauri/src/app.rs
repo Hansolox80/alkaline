@@ -437,7 +437,11 @@ fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
     let screen = app.primary_monitor().ok().flatten();
     let ((width, height), (least_w, least_h)) =
         window_sizes(screen.map(|m| m.work_area().size.to_logical::<f64>(m.scale_factor()).into()));
-    let w = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
+    let mut w = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()));
+    if let Some(folder) = ctx.paths.browser(MAIN) {
+        w = w.data_directory(folder);
+    }
+    let w = w
         .title("alkaline")
         .inner_size(width, height)
         .min_inner_size(least_w, least_h)
@@ -490,6 +494,10 @@ pub struct Lab {
 /// Each type uses its own WebView2 profile: different arguments can't share the same data folder.
 fn lab_window(app: &AppHandle, ctx: &Arc<Ctx>, label: &str, lab: &Lab, args: &str) -> Res<tauri::WebviewWindow> {
     let err = |e: tauri::Error| ApiError::new(e.to_string());
+    let folder = match ctx.paths.browser(label) {
+        Some(folder) => folder,
+        None => app.path().app_local_data_dir().map_err(err)?.join(label),
+    };
     let monitor = label == LAB;
     WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title("alkaline")
@@ -503,7 +511,7 @@ fn lab_window(app: &AppHandle, ctx: &Arc<Ctx>, label: &str, lab: &Lab, args: &st
         .background_color(tauri::window::Color(0, 0, 0, 255))
         .zoom_hotkeys_enabled(false)
         .disable_drag_drop_handler()
-        .data_directory(app.path().app_local_data_dir().map_err(err)?.join(label))
+        .data_directory(folder)
         .additional_browser_args(args)
         .initialization_script(boot(ctx, None, Some(lab)))
         .on_page_load(|w, p| {

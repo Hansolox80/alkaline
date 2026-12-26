@@ -26,7 +26,8 @@ Three things stay on the PC, outside this folder:
 - %APPDATA%\alkaline: the list of what alkaline changed in Windows, which is what undoes it. Only created if you change
   something.
 - %LOCALAPPDATA%\alkaline: the AI engine (llama.cpp), if you install it.
-- %LOCALAPPDATA%\app.alkaline.desktop: temporary files of WebView2, which draws the window.
+- %LOCALAPPDATA%\app.alkaline.desktop: temporary files of WebView2, which draws the window, and the last options chosen
+  in the tests, such as how long each one takes.
 
 To use the same settings and histories as an installed alkaline, delete the file portable.txt. The same happens by itself
 when this folder can't be written, such as on a CD.

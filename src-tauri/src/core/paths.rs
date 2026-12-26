@@ -89,6 +89,13 @@ impl Paths {
         Self { local: root.clone(), settings: root.clone(), undo: root.clone(), root }
     }
 
+    /// Where WebView2 keeps the files of a window, with the last options chosen in the screens. `None` = the place that
+    /// Windows has for it, which every copy of alkaline in this account shares.
+    pub fn browser(&self, window: &str) -> Option<PathBuf> {
+        // Only in a folder chosen by hand is everything in the same place.
+        (self.local == self.root).then(|| self.root.join("webview").join(window))
+    }
+
     pub fn is_portable(&self) -> bool {
         self.settings != self.undo
     }
@@ -211,6 +218,22 @@ mod tests {
         assert_eq!(std::fs::read_dir(&p.root).unwrap().count(), 0, "the test of the folder leaves nothing behind");
         // The package has the mark, under the same name.
         assert!(Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts").join(PORTABLE).is_file());
+    }
+
+    #[test]
+    fn a_folder_chosen_by_hand_also_holds_what_the_browser_keeps() {
+        // Or a test would change the options that the person chose in the screens of their own alkaline.
+        let d = temp_dir("by-hand");
+        let p = Paths::at(d.clone());
+        assert_eq!(p.browser("main"), Some(d.join("webview").join("main")));
+        assert_ne!(p.browser("main"), p.browser("scene"), "different arguments can't share a folder");
+        // The copies of the person use the place that Windows has for it, one per account.
+        let app = d.join("app");
+        let of = |app: &Path| Paths::of_copy(app, d.join("roaming"), d.join("local"), || "1f".into());
+        assert_eq!(of(&app).browser("main"), None);
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join(PORTABLE), "").unwrap();
+        assert!(of(&app).is_portable() && of(&app).browser("main").is_none());
     }
 
     #[test]

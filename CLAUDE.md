@@ -125,7 +125,7 @@ and codenames: [VERSIONING.md](VERSIONING.md).
   the folder itself (`paths.settings`) and the histories of each PC in `data\pc-<id>` (`paths.root`).
 - What is needed to give Windows back its original state is always in `%APPDATA%` (`paths.undo`): it only makes sense in the Windows
   that was changed, and every copy of alkaline there has to see the same list. A new file goes there if it says what to undo or give back.
-- `ALKALINE_DATA_DIR` puts everything in one folder. Tests and scripts use it.
+- `ALKALINE_DATA_DIR` puts everything in one folder, the files of WebView2 included. Tests and scripts use it.
 - Only one copy runs at a time. `app::take_over` asks which one stays when the open one runs from another folder.
 
 ## Design tokens (`src/index.css`)
