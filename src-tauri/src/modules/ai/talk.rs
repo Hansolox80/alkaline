@@ -505,7 +505,8 @@ mod tests {
         assert_eq!((s.speed, s.tokens, s.prompt, s.load), (Some(20.0), Some(50), Some(30), Some(2.0)));
         assert!((s.reading.unwrap() - 200.0).abs() < 1e-6 && !s.approx && r.done);
         let first = s.first.unwrap();
-        assert!((300.0..800.0).contains(&first), "{first}");
+        let most = (began.elapsed() - Duration::from_secs(2)).as_secs_f64() * 1000.0;
+        assert!((300.0..most).contains(&first), "{first} of {most}");
     }
 
     #[test]

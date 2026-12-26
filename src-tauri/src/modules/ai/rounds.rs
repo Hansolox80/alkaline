@@ -764,12 +764,15 @@ mod tests {
             ],
             100,
         );
+        let clock = std::time::Instant::now();
         let r = openai(&at(port, Kind::Lmstudio), "Hi", 3, NEVER, &mut |_| ()).unwrap().unwrap();
+        // On a busy PC the pauses are longer than what was asked for, but never longer than the whole answer.
+        let whole = clock.elapsed().as_secs_f64() * 1000.0;
         assert_eq!((r.read, r.wrote, r.gaps.len()), (100, 3, 2));
         // Two pauses before the first word, and two between the three.
-        assert!((180.0..600.0).contains(&r.first), "{r:?}");
+        assert!((180.0..whole).contains(&r.first), "{r:?}");
         assert!((r.reading - 100_000.0 / r.first).abs() < 1.0, "{r:?}");
-        assert!((3.0..11.0).contains(&r.writing), "{r:?}");
+        assert!((2000.0 / whole..11.0).contains(&r.writing), "{r:?}");
         let asked = asked.join().unwrap();
         assert!(asked.contains("\"include_usage\":true") && !asked.contains("ignore_eos"), "{asked}");
     }

@@ -307,8 +307,8 @@ looking at, so a new screen is covered from its first day.
 - In the default window, with everything in use, three pairs of cards ended at different heights: the conversation and its settings, the
   commands of the Playground, and the list of models beside the details of one.
 - In a window of 960×500, what a small screen at 200% has: names, reasons and two titles were cut, a table and the drawing of the keyboard
-  were wider than their cards, the sidebar and the search lost 10 px to a bar, the buttons of the components started 15 px off, and
-  the filter of the crashes left 70 px for a title of 120.
+  were wider than their cards, the sidebar and the search lost 10 px to a bar, the buttons of the components started 15 px off,
+  the filter of the crashes left 70 px for a title of 120, and the saved benchmarks lost the end of their dates.
 - The conversation, the thoughts of a model, the arena and the log go with what is being written, and stay still while somebody reads
   above. The log used to jump to the end.
 - The tables of an answer of a model lost the side of each column.
