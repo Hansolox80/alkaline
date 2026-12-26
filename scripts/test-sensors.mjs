@@ -37,7 +37,11 @@ async function run(ms, orders, board = {}) {
   const send = (order) => p.stdin.write(`${JSON.stringify(order)}\n`)
   const ended = new Promise((done) => p.on('exit', done))
   send({ cmd: 'interval', ms: 500 })
-  await orders(send)
+  /** Until the board gets something, for at most 20 s: on a busy PC the component takes longer to start. */
+  const until = async (order) => {
+    for (let i = 0; i < 400 && !fan.includes(order); i++) await nap(0.05)
+  }
+  await orders(send, until)
   p.stdin.end()
   const start = Date.now()
   const code = await ended
@@ -83,9 +87,10 @@ await Promise.all([
     send({ cmd: 'default', id })
     await nap(9)
   }, { FAKE_BUSY_MS: '2500' }).then((r) => check('an order that has to wait too long for the bus is told, and tried again', r.code === 0 && names(r) === 'set 0, set 55, default, closed' && r.errors.includes('busy'), r)),
-  run(20, async (send) => {
-    await nap(1)
+  run(20, async (send, until) => {
     send(set(55))
+    await until('set 55')
+    // The next reading, half a second later, is the one that never ends.
     await nap(1)
   }, { FAKE_HANG: '1' }).then((r) => check('a reading that never ends leaves no fan at the last speed', names(r) === 'set 0, set 55, default' && r.end < 6, r)),
   // The fake board refuses 13% after it took the control of the fan.
