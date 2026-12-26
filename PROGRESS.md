@@ -437,6 +437,9 @@ What the screens say
   thirty sentences now follow the number, tests of both dictionaries ask it of every new one, and "1.000" in Portuguese is no longer read as one.
 - The lowest number in the chart of the mouse was cut in half, and so was the name of a phase of the Bufferbloat test that had just begun.
   A long address took two lines of its ping card and pushed the chart down.
+- The shared AI said "412 {tokens|token|tokens}" on the phone, as the dictionary has it, and two times of the chart of the remote dashboard
+  touched on a tablet. In the list of AI servers, the words beside alkaline's own left 14 pixels for its name.
+- The picture of the card to share, 5.8 MB, was drawn after its screen had already closed, and stayed until the browser cleaned its memory.
 
 **So that they don't come back**
 - `core::shake` damages good samples on purpose: 24 readers of files, devices, the network and other programs go on with whatever arrives.
