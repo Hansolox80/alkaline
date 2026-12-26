@@ -100,7 +100,7 @@ function Item({ i, open, onToggle }: { i: CrashItem; open: boolean; onToggle: ()
   const { t } = useI18n()
   return (
     <li className="border-b border-line-soft last:border-0">
-      <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full items-center gap-3 py-3 text-left">
+      <button type="button" aria-expanded={open} onClick={onToggle} className="flex min-h-16 w-full items-center gap-3 py-3 text-left">
         <SeverityIcon severity={i.severity} size={17} />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{i.title}</span>

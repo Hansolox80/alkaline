@@ -477,9 +477,12 @@ export function measure(part) {
       if (p && q && css(p.el).fontSize === css(q.el).fontSize && !atEnd(p.el, a) && Math.abs(p.line.top - q.line.top) > 0.6) report('first lines out of line', `"${short(p.text)}" at ${px(p.line.top)} and "${short(q.text)}" at ${px(q.line.top)}`)
     }
   }
-  // 22. The rows of a list with the same lines have the same height. A line that begins with a badge is taller than one of words.
+  // 22. The rows of a list with the same lines have the same height. A line that begins with a badge is taller than one of words,
+  // and a button beside the lines isn't one of them.
+  const buttons = controls.filter((c) => c.kind === 'button').map((c) => c.el)
   const linesOf = (el) => {
-    const all = shown.filter((t) => el.contains(t.el)).map((t) => ({ y: middle(t.line), x: t.line.left, badge: Boolean(t.el.closest('span.rounded-full.inline-flex')) }))
+    const mine = buttons.filter((b) => b !== el && el.contains(b))
+    const all = shown.filter((t) => el.contains(t.el) && !mine.some((b) => b.contains(t.el))).map((t) => ({ y: middle(t.line), x: t.line.left, badge: Boolean(t.el.closest('span.rounded-full.inline-flex')) }))
     const lines = []
     for (const t of all.sort((a, b) => a.y - b.y)) {
       const last = lines.at(-1)

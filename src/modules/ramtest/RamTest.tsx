@@ -80,7 +80,7 @@ function Live({ s }: { s: RamStatus }) {
       <ol className="mt-5 grid grid-cols-2 gap-x-8 gap-y-2 text-[13px] md:grid-cols-3">
         {s.tests.map((name, i) => (
           <li key={name} className={cn('flex items-center gap-2', i === s.test ? 'font-medium' : 'text-mute')}>
-            <span className="flex size-4 items-center justify-center">{i < s.test ? <Check size={14} className="text-ok-2" aria-label={t('common.done')} /> : <span className={cn('size-1.5 rounded-full', i === s.test ? 'bg-ink' : 'bg-line-strong')} />}</span>
+            <span className="flex size-4 items-center justify-center">{i < s.test ? <Check size={16} className="text-ok-2" aria-label={t('common.done')} /> : <span className={cn('size-1.5 rounded-full', i === s.test ? 'bg-ink' : 'bg-line-strong')} />}</span>
             {name}
           </li>
         ))}

@@ -1819,7 +1819,7 @@ export const en = {
   'overlay.takenHint': 'Another program already uses this combination. Close it and turn the shortcut on again.',
   'overlay.shortcutHint': 'Turns the overlay on and off from inside the game.',
   'overlay.shortcutLabel': 'Ctrl + Shift + O shortcut',
-  'overlay.borderless': "Run the game in a borderless window. In exclusive full screen, some games cover any panel. alkaline doesn't inject code into the game, so the overlay doesn't interfere with anti-cheat.",
+  'overlay.borderless': "Run the game in a borderless window. In exclusive full screen, some games cover any panel. alkaline doesn't inject code into the game, so anti-cheat programs don't mind the overlay.",
   'overlay.opacity': 'Background opacity',
   'overlay.opacityHint': 'The text always stays readable.',
   'overlay.realSize': 'Real size: about {w} × {h} pixels',

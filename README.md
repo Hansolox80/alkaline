@@ -53,7 +53,7 @@ Get-FileHash .\alkaline-*-setup.exe
 | **Performance & Stress** | CPU and GPU stress with thermal cutoff, RAM test, six benchmarks, before-and-after snapshots, GPU limit, fan curves, Eco Mode, BIOS Guide |
 | **Network & Peripherals** | Where the lag comes from, bufferbloat, bandwidth by program, ping, devices on your network, tests for monitor, mouse, keyboard, controller and audio |
 | **Tools & Optimization** | 28 reversible Windows settings with quick profiles, cleaner, disk map, startup programs, drivers, phantom USB and COM devices, RGB, dashboard on your phone |
-| **Local AI** | Which models your PC can run and how fast, a GGUF inspector, a one-click llama.cpp server, real benchmarks, an offline chat, and guides |
+| **Local AI** | Which models your PC can run and how fast, an offline chat and real benchmarks with the engine you already have (Ollama, LM Studio and others), a GGUF inspector, a one-click llama.cpp server, and guides |
 
 Press `Ctrl + K` to jump to any of them. [ROADMAP.md](ROADMAP.md) lists every feature.
 
@@ -83,8 +83,9 @@ The seventh area is for language models that run on your own PC, with nothing se
   that only take up space.
 - **Your AI programs**: alkaline recognizes 20 of them, such as Ollama, LM Studio, ComfyUI, Jan, Open WebUI, KoboldCpp, TextGen,
   InvokeAI, SwarmUI and Stability Matrix. It shows what each one has open and, when the program allows it, frees its memory in one click.
-- **Running**: alkaline installs the official [llama.cpp](https://github.com/ggml-org/llama.cpp) for your card in one click, chooses the
-  settings and opens a server that any program can use.
+- **Running**: chat, arena and benchmarks use the engine that you already have: Ollama, LM Studio, KoboldCpp, Jan, GPT4All, vLLM or any
+  address compatible with OpenAI. If you have none, alkaline installs the official [llama.cpp](https://github.com/ggml-org/llama.cpp) for
+  your card in one click, chooses the settings and opens a server that any program can use.
 - **Measuring**: tokens per second, time to the first word, tokens per watt, long conversations and sustained load.
 
 <img src="docs/local-ai.png" width="100%" alt="The Readiness screen of Local AI: a score for the PC and the estimated speed of popular models">

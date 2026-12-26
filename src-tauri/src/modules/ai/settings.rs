@@ -15,7 +15,7 @@ const FILE: &str = "ai.json";
 static LOCK: Mutex<()> = Mutex::new(());
 /// The server consults the limits every second. The file is only read the first time.
 static CACHE: Mutex<Option<(PathBuf, Settings)>> = Mutex::new(None);
-/// The default port of llama.cpp 1.x.
+/// The default port of llama-server since version 0.7, of October 2026. It was 8080 before.
 pub const PORT: u16 = 9931;
 
 /// How the managed server opens the model. `None` = alkaline chooses for this PC.
