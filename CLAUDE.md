@@ -154,9 +154,10 @@ and codenames: [VERSIONING.md](VERSIONING.md).
   height of the row), and advice about a row goes below the table (`Advice`). Every row has the same height.
 - The names of the dashed lines of a chart go in its `Legend` (`refs`), never over the curves.
 - Text cut for lack of room is `truncate`, and the tooltip shows the rest. An explanation is `data-tip`, never `title`.
-- The ring of the focus takes 4 px around a control. A line that is cut and can hold one gives it that room (`-m-1 p-1`), and a row as
-  wide as its card draws it inside (`-outline-offset-2`). A dialog uses `useDialog()`, which gives the focus back when it closes, and
-  `lib/focus.ts` gives it back to a control that was off while it worked.
+- The ring of the focus takes 4 px around a control. A line that is cut and can hold one gives it that room (`-m-1 p-1`) and keeps its
+  height: two of them go in a flex column, and one whose words can wrap has a fixed height. A row as wide as its card draws the ring
+  inside (`-outline-offset-2`). A dialog uses `useDialog()`, which gives the focus back when it closes, and `lib/focus.ts` gives it back
+  to a control that was off while it worked.
 - A number never leaves its unit, nor a fact its words, at the end of a line: `format.ts` and `t()` join them with U+00A0, `facts()` joins
   a list with " · ", and `fmt::together` does it in the backend. `plain()` gives back common spaces for searches, copies and files.
 - The window has from 1040×680 points up, and less on a small screen with a large scale: 1366×768 at 150% leaves 910×464.
@@ -317,6 +318,8 @@ program answers in one language at a time, so two walks in different languages n
 - `input.mjs`, with the same options, uses every screen with the real mouse and the real keyboard: run it after any change to a dialog, a
   button or a list.
 - `calculator.mjs` walks the memory calculator, and `phone.mjs` the pages of the phone.
+- `moved.mjs <before> <after>` tells what has another place or size between two builds of the interface. Run it after any change to the
+  UI kit or to `src/index.css`: 4 px missing between two lines overlap nothing, so no rule of the audit sees them.
 - `leaks.mjs` walks every screen several times and counts nodes, handlers, timers, JavaScript memory and the objects that the browser
   itself keeps.
 - `check.mjs` proves that every rule still sees its problem: a new rule starts there.

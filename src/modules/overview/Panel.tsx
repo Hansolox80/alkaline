@@ -141,7 +141,7 @@ function Stat({ title, model, tab, big, line, load, part, meter, foot }: { title
 /** One line of 20 px, whatever is in it. What cuts it leaves room around for the ring of the focus, and never scrolls with it. */
 function Cut({ className, children }: { className: string; children: ReactNode }) {
   return (
-    <div className={cn('num h-5 text-[13px] leading-5 text-mute', className)}>
+    <div className={cn('num flow-root h-5 text-[13px] leading-5 text-mute', className)}>
       <div className="-m-1 h-7 truncate overflow-clip p-1">{children}</div>
     </div>
   )

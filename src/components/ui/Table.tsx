@@ -100,10 +100,11 @@ export function Td({ className, right, grow, sub, children, ...rest }: { right?:
       {sub === undefined ? (
         grow ? line(children) : children
       ) : (
-        <>
+        // In a column, the room around each line comes out whole. As blocks, it would be shared, and the row 4 px taller.
+        <div className="flex flex-col">
           {line(children, 'font-medium')}
           {sub ? line(sub, 'text-[12.5px] text-mute') : null}
-        </>
+        </div>
       )}
     </td>
   )

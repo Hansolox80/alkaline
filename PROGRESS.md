@@ -259,6 +259,8 @@ looking at, so a new screen is covered from its first day.
   something over it. Every control has to be the one under the pointer, get its press, and be reached by the Tab key, in sight and with
   its ring whole, and nothing stays scrolled behind the keyboard. The focus goes into a dialog, to its first field or to "Cancel" when the question is about deleting, and back to the
   button that opened it. The tooltips, the search and the menu of the tabs are used the same way.
+- **What a change moves without meaning to** is told by `moved.mjs`, which compares each part of every screen between two builds. The room
+  that the ring of the focus got had taken 4 px from two lines of the Overview and given 4 px to the rows of seven tables.
 - **What answers without Administrator** is a second copy of the program that runs that way (`ALKALINE_STANDARD=1`, test builds only), so
   what is locked, and why, is what an ordinary account sees.
 - **The example PCs can't say what the program never says**: what they answered (`--answers`) goes through the same contract check as the
