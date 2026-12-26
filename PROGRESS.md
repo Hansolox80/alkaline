@@ -249,8 +249,8 @@ each driver really has, the timer of Windows, memory integrity, and 16 optional 
 screen. Where the test machine has no hardware to read, the readings are the ones of an example PC. A rule never knows which screen it is
 looking at, so a new screen is covered from its first day.
 
-- **What it opens**: every screen of the eight pillars, the setup, the command palette and every dialog, in five sizes (1040×680 to
-  1920×1080, two of them drawn at the 125% and 150% that Windows uses on a screen of 1080 lines), two themes, two languages and six PCs: a
+- **What it opens**: every screen of the eight pillars, the setup, the command palette and every dialog, in six sizes (960×500 to
+  1920×1080, three of them drawn at the 125%, 150% and 200% of Windows), two themes, two languages and six PCs: a
   laptop, a desktop with long names, one in the middle of every test and download, the laptop without Administrator, one that reports
   nothing, and one with hundreds of programs, games, sensors and drivers. The AI screens also with 19 states of the engine: each program,
   closed, starting, empty, on another computer, asking for a key. With `--clicks` it opens every fold, list, tab and menu, presses every
@@ -426,9 +426,10 @@ What the screens say
   watts with decimals that nobody measured, memory speed written in two ways, and numbers parted from their units at the end of a line,
   also on the phone and in the answers of a model.
 - "Show all" while there was nothing more to show, and a list of devices cut at 40 without a word.
-- Things that start or end one to eleven pixels away from the rest of their card, in seven places: the icon of the search, the mark of a
-  finished step of the RAM test, the folders of the saved games, a link of the guides, the scale of the memory benchmark, and two rows of
-  the physics benchmark and of the memory calculator that changed place with the width of a word.
+- Things that start or end one to eleven pixels away from the rest of their card, in eight places: the icon of the search, the mark of a
+  finished step of the RAM test, the folders of the saved games, a link of the guides, the scale of the memory benchmark, two rows of
+  the physics benchmark and of the memory calculator that changed place with the width of a word, and the mark of a profile of
+  Optimization that has nothing left to change.
 - The result of a stress test repeated the same hardware error, once for each time that Windows had logged it. Now it says how many times.
 - In Portuguese, a space before a period in the advice of Bufferbloat, and words for one thing about several: programs that a profile closed,
   COM ports that were freed, threads of the processor with errors.

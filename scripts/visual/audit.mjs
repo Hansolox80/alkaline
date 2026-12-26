@@ -34,7 +34,7 @@ const clicks = words.includes('--clicks')
 const shots = option('shots', '')
 const jobs = Number(option('jobs', '4'))
 // The smallest window, a screen of 1920×1080 at 150%, the first window at 125% and at 100%, and a whole screen.
-const sizes = window('1040x680,1280x672@1.5,1360x816@1.25,1360x880,1920x1080')
+const sizes = window('960x500@2,1040x680,1280x672@1.5,1360x816@1.25,1360x880,1920x1080')
 /** The same windows by the scale of their screen: each scale needs a browser of its own. */
 const screens = [...Map.groupBy(sizes, ([, , scale]) => scale)]
 const themes = list('theme', 'dark,light')

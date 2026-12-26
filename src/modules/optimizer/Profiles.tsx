@@ -46,8 +46,9 @@ export function Profiles({ d, onChange }: { d: OptimizerStatus; onChange: () => 
                 <span className="min-w-0 truncate font-medium">{t(`optimizer.profile.${p.id}`)}</span>
               </span>
               <span className="mt-1.5 mb-3 text-[13px] leading-[18px] text-mute">{t(`optimizer.profile.${p.id}.about`)}</span>
-              <span className={cn('num mt-auto flex items-center gap-1.5 text-[13px]', p.left ? 'text-ink' : 'text-mute')}>
-                {!p.left && <Check size={13} className="shrink-0" aria-hidden />}
+              {/* The mark takes the room of the icon above it, so the two texts start together. */}
+              <span className={cn('num mt-auto flex items-center gap-2.5 text-[13px]', p.left ? 'text-ink' : 'text-mute')}>
+                {!p.left && <Check size={13} className="mx-[1.5px] shrink-0" aria-hidden />}
                 {p.left ? t('optimizer.profileLeft', { n: p.left }) : t('optimizer.profileDone')}
               </span>
             </button>
