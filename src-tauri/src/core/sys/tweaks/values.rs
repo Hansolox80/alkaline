@@ -243,10 +243,7 @@ pub fn read(t: Tweak) -> Res<Reading> {
     let enough = if t == Tweak::WebSearch { 1 } else { count.len() };
     let r = Reading::toggle(on >= enough);
     Ok(match t {
-        Tweak::Nagle => {
-            let names = networks().iter().map(|(_, name)| Text::plain(name)).collect();
-            r.note(msg::tweak_adapters(Arg::List(names)))
-        }
+        Tweak::Nagle => r.note(msg::tweak_adapters(Arg::names(networks().into_iter().map(|(_, name)| name)))),
         // Without the policy, it's what the person chose in Settings that counts.
         Tweak::Telemetry if on == 0 && chosen_telemetry().is_some_and(|n| n <= least_telemetry()) => {
             Reading::toggle(true).fixed(Key::tweak_telemetry_chosen)

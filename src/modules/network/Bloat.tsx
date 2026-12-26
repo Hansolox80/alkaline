@@ -112,11 +112,7 @@ function View({ d }: { d: BloatStatus }) {
             <div className="min-w-0">
               <h2 className="text-[18px] leading-7 font-semibold">{t('bloat.grade')}</h2>
               <p className="mt-0.5 max-w-3xl text-mute">{t(g.text)}</p>
-              {g.tone !== 'ok' && (
-                <p className="mt-2 max-w-3xl text-[13px] text-mute">
-                  {t('bloat.improve', { wifi: d.wifi ? t('bloat.tryCable') : '.' })}
-                </p>
-              )}
+              {g.tone !== 'ok' && <p className="mt-2 max-w-3xl text-[13px] text-mute">{[t('bloat.improve'), d.wifi && t('bloat.tryCable')].filter(Boolean).join(' ')}</p>}
             </div>
           </div>
         </Card>

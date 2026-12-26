@@ -83,8 +83,7 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
 /// Without the spooler nothing prints.
 fn keep(name: &str) -> Option<Text> {
     let paper = if name == SPOOLER { printers::real() } else { vec![] };
-    let names = paper.iter().map(Text::plain).collect();
-    (!paper.is_empty()).then(|| msg::service_has_printer(Arg::List(names)))
+    (!paper.is_empty()).then(|| msg::service_has_printer(Arg::names(paper)))
 }
 
 #[derive(Deserialize)]

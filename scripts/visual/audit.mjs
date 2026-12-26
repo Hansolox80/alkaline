@@ -18,6 +18,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { launch } from './browser.mjs'
 import { GIVES } from './clicks.mjs'
+import { DRAWN } from './drawn.mjs'
 import { NAMES } from './engines.mjs'
 import { findings, options, verdict } from './found.mjs'
 import { measure, tooltips } from './measure.mjs'
@@ -73,7 +74,7 @@ async function walk(browser, [scale, windows], scenario, lang, scenes) {
   const crashes = []
   const server = await serve(ui, bridge, scenario, lang)
   const url = `http://127.0.0.1:${server.port}/?bridge=${server.port}`
-  const open = (more) => browser.open(url, boot(scenario, lang, more), crashes)
+  const open = (more) => browser.open(url, `${boot(scenario, lang, more)}; ${DRAWN}`, crashes)
   let page = await open()
   const settled = (least) => still(page, server.state, least)
 

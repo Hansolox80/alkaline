@@ -148,6 +148,11 @@ export function crisp(at: number, width: number, scale: number): { at: number; w
   return { at: (Math.round(at * scale - pixels / 2) + pixels / 2) / scale, width: pixels / scale }
 }
 
+/** Left edge of the name of a divider at `x`: on its right, or on its left where the chart ends before the name does. */
+export function besideMark(x: number, name: number, left: number, right: number): number {
+  return x + 6 + name <= right ? x + 6 : Math.max(left, x - 6 - name)
+}
+
 /** Left edge of the label of a point at `x`: on the side with more room, and never out of a chart that is `room` wide. */
 export function labelLeft(x: number, label: number, room: number): number {
   return Math.max(0, Math.min(x > room / 2 ? x - 12 - label : x + 12, room - label))

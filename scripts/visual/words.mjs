@@ -8,7 +8,7 @@ const read = (file) => {
 }
 const dictionaries = { en: read('en'), 'pt-BR': read('pt_br') }
 
-/** Writes a message of the backend: `say('audit_hz_low', { name: 'DELL', hz: 60 })`. */
+/** Writes a message of the backend: `say('audit_hz_low', { name: 'DELL', hz: 60 })`. A list of names is an array. */
 export function words(lang) {
   const texts = dictionaries[lang] ?? dictionaries.en
   return (key, args = {}) => {
@@ -16,8 +16,10 @@ export function words(lang) {
     if (text === undefined) throw new Error(`The backend has no message "${key}"`)
     return text.replace(/\{(\w+)(?:\|([^|}]*)\|([^}]*))?\}/g, (_, name, one, many) => {
       if (!(name in args)) throw new Error(`"${key}" needs {${name}}`)
-      if (one === undefined) return String(args[name])
-      return Number(args[name]) === 1 || (lang === 'pt-BR' && Number(args[name]) === 0) ? one : many
+      const value = args[name]
+      if (one !== undefined) return (Array.isArray(value) ? value.length : Number(value)) === 1 ? one : many
+      // "A, B, and C", as the backend lists names.
+      return Array.isArray(value) ? new Intl.ListFormat(lang).format(value) : String(value)
     })
   }
 }

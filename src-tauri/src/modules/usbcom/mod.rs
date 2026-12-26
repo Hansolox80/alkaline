@@ -7,7 +7,7 @@ use crate::core::rollback::Change;
 use crate::core::sys::devices;
 use crate::core::worker::{Status, Worker};
 use crate::core::{ApiError, Ctx, Res};
-use crate::i18n::{msg, Text};
+use crate::i18n::{msg, Arg, Text};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
@@ -453,9 +453,9 @@ fn release(ctx: &Ctx, ports: &[u32]) -> Res<()> {
     }
     let mut l: Vec<u32> = ports.to_vec();
     l.sort_unstable();
-    let names: Vec<String> = l.iter().map(|n| format!("COM{n}")).collect();
+    let names = Arg::names(l.iter().map(|n| format!("COM{n}")));
     let change = Change::registry(Hive::Hklm, comdb::KEY, comdb::VALUE, Some(RegValue::Binary(after)))?;
-    ctx.rollback.apply(MODULE, msg::usb_freed(names.join(", ")), change)?;
+    ctx.rollback.apply(MODULE, msg::usb_freed(names), change)?;
     Ok(())
 }
 

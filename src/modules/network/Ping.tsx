@@ -50,7 +50,7 @@ function Line({ l }: { l: PingLine }) {
   return (
     <Card
       title={l.name}
-      subtitle={<span className="selectable">{l.ip && l.ip !== l.host ? `${l.host} · ${l.ip}` : l.host}</span>}
+      subtitle={<span className="selectable block truncate">{l.ip && l.ip !== l.host ? `${l.host} · ${l.ip}` : l.host}</span>}
       action={
         <>
           {l.tcp && <Badge tip={t('ping.tcpTip')}>{t('ping.viaTcp')}</Badge>}

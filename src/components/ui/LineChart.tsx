@@ -5,7 +5,7 @@ import { useStore } from '@/lib/store'
 import { degrees, tempUnit, unitsStore } from '@/lib/units'
 import { token, useTheme } from '@/lib/theme'
 import { useCalm } from '@/lib/window'
-import { close, crisp, decimate, firstIn, labelLeft, monotoneTangents, nearest, niceRange, spaced, stepDigits, stretches, timeStep, usualGap } from './chart-math'
+import { besideMark, close, crisp, decimate, firstIn, labelLeft, monotoneTangents, nearest, niceRange, spaced, stepDigits, stretches, timeStep, usualGap } from './chart-math'
 import { Canvas } from './Canvas'
 import { cn } from './cn'
 
@@ -182,7 +182,8 @@ export function LineChart(newest: Props) {
     g.clearRect(0, 0, width, height)
     g.font = '11px Inter, "Segoe UI", sans-serif'
     const { min: y0, max: y1, step } = range
-    const bottom = height - (xAxis ? 22 : 3)
+    // Under the axis, the times; without them, half of the lowest number of the scale.
+    const bottom = height - (xAxis ? 22 : yAxis ? 8 : 3)
     const top = 8
     const all: number[] = []
     for (let v = y0; v <= y1 + step / 1000; v += step) all.push(v)
@@ -306,7 +307,7 @@ export function LineChart(newest: Props) {
       g.moveTo(x, top)
       g.lineTo(x, bottom)
       g.stroke()
-      if (!mk.tone) outlined(mk.label, x + 6, top + 9)
+      if (!mk.tone) outlined(mk.label, besideMark(x, g.measureText(mk.label).width, left, right), top + 9)
     }
     g.restore()
 

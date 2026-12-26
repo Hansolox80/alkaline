@@ -257,7 +257,8 @@ impl Text {
     pub fn recognize(self, ours: &[Key]) -> Self {
         let Self::Plain(s) = &self else { return self };
         let read = |k: &Key| {
-            [Lang::En, Lang::PtBr].iter().find_map(|l| Some(Self::Message(*k, values(k.text(*l), k.args(), s)?)))
+            let forms = [Lang::En, Lang::PtBr].map(|l| [true, false].map(|one| worded(k.text(l), one)));
+            forms.iter().flatten().find_map(|text| Some(Self::Message(*k, values(text, k.args(), s)?)))
         };
         ours.iter().find_map(read).unwrap_or(self)
     }
@@ -321,18 +322,26 @@ impl fmt::Display for Arg {
 }
 
 impl Arg {
+    /// Names in a row, as [`Arg::List`] writes them.
+    pub fn names<S: Into<String>>(all: impl IntoIterator<Item = S>) -> Self {
+        Self::List(all.into_iter().map(Text::plain).collect())
+    }
+
     fn is_one(&self) -> bool {
         match self {
             Self::Int(n) => n.unsigned_abs() == 1,
             // What the person reads decides: 1.04 without decimals is "1 minute".
             Self::Num(_) => matches!(self.to_string().as_str(), "1" | "-1"),
+            Self::List(all) => all.len() == 1,
+            // Older versions saved a list as one text.
+            Self::Text(names) => !names.to_string().contains(", "),
             _ => false,
         }
     }
 }
 
-/// `{name}` is replaced by the value; `{count|game|games}` picks the word for the number, and a number used that way gets
-/// the digit separators of the language.
+/// `{name}` is replaced by the value; `{count|game|games}` picks the word for the number, or for the length of a list, and
+/// a number used that way gets the digit separators of the language.
 fn fill(f: &mut fmt::Formatter<'_>, text: &str, names: &[&str], args: &[Arg]) -> fmt::Result {
     let mut rest = text;
     while let Some((before, tail)) = rest.split_once('{') {
@@ -350,6 +359,22 @@ fn fill(f: &mut fmt::Formatter<'_>, text: &str, names: &[&str], args: &[Arg]) ->
         rest = after;
     }
     f.write_str(rest)
+}
+
+/// A message with its words for one, or with the ones for many, and only the places of the values left.
+fn worded(text: &str, one: bool) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, tail)) = rest.split_once('{') {
+        let Some((slot, after)) = tail.split_once('}') else { break };
+        out.push_str(before);
+        match slot.split('|').skip(1).nth(if one { 0 } else { 1 }) {
+            Some(word) => out.push_str(word),
+            None => out.extend(["{", slot, "}"]),
+        }
+        rest = after;
+    }
+    out + rest
 }
 
 /// The opposite of [`fill`]: takes the values back out of a text that was already written.
@@ -578,6 +603,8 @@ mod tests {
                 assert!(!text.contains("Alkaline") && !text.contains("ALKALINE"), "{}: {text:?}", key.name());
                 assert_eq!(text.matches('{').count(), text.matches('}').count(), "{}: {text:?}", key.name());
                 assert!(!text.contains('\\'), "an escape was escaped twice in {}: {text:?}", key.name());
+                let hedged = ["(s)", "(es)", "(is)", "(m)"].iter().any(|end| text.contains(end));
+                assert!(!hedged, "a plural in brackets in {}: {text:?}", key.name());
                 for slot in text.split('{').skip(1).filter_map(|s| s.split('}').next()) {
                     assert!([0, 2].contains(&slot.matches('|').count()), "{}: {text:?}", key.name());
                 }
@@ -610,6 +637,10 @@ mod tests {
         assert_eq!(T("{n} {n|minute|minutes}", vec![num(1.04, 1).into()]).to_string(), "1.0 minutes");
         // A value with braces is not a placeholder.
         assert_eq!(T("Delete {n}?", vec!["{port|a|b}".into()]).to_string(), "Delete {port|a|b}?");
+        // A list counts the names in it, also when an older version saved them as one text.
+        let open = |all: Arg| T("{n} {n|is|are} open", vec![all]).to_string();
+        assert_eq!([open(Arg::names(["A"])), open(Arg::names(["A", "B"]))], ["A is open", "A and B are open"]);
+        assert_eq!([open("A".into()), open("A, B".into())], ["A is open", "A, B are open"]);
     }
 
     #[test]

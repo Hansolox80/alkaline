@@ -10,6 +10,7 @@ import { primaryGpu, useReading, val } from '@/lib/telemetry'
 import { toast } from '@/lib/toast'
 import { degreesApart, tempUnit } from '@/lib/units'
 import type { Limit, LoadKind, SensorValue, StressArgs, StressEnd, StressOutcome, StressStatus } from '@/types/ipc'
+import { untold } from './events'
 
 export const prefs = persisted('stress', { cpu: true, gpu: true, kind: 'mixed' as LoadKind, threads: 0, seconds: 300, cpuLimit: 95, gpuLimit: 88 })
 
@@ -205,6 +206,7 @@ export function OutcomeIcon({ outcome, size = 18 }: { outcome: StressOutcome; si
 export function EndCard({ end, s }: { end: StressEnd; s: StressStatus }) {
   const { t } = useI18n()
   const why = limitText(s)
+  const more = untold(s.events, end.text)
   const p = s.peak
   const peaks = [
     p.cpuTemp !== null && s.cpu && t('stress.cpuUpTo', { t: temp(p.cpuTemp) }),
@@ -221,7 +223,7 @@ export function EndCard({ end, s }: { end: StressEnd; s: StressStatus }) {
           <p className="mt-0.5 text-[13.5px] text-mute">{end.text}</p>
           {peaks.length > 0 && <p className="num mt-2 text-[13px]">{facts(peaks)}</p>}
           {why && <p className="mt-1 text-[13px] text-mute">{t('stress.clockLimited', { why })}</p>}
-          {s.events.length > 0 && <p className="mt-1 text-[13px] text-mute">{s.events.map((e) => e.text).join('. ')}.</p>}
+          {more.length > 0 && <p className="mt-1 text-[13px] text-mute">{more.map(({ text, n }) => (n > 1 ? t('stress.times', { what: text, n: num(n) }) : text)).join('. ')}.</p>}
         </div>
         <span className="num ml-auto shrink-0 text-[13px] text-mute">{timer(s.elapsed)}</span>
       </div>

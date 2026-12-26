@@ -257,22 +257,24 @@ looking at, so a new screen is covered from its first day.
   button, moves every slider and writes a long text in every field. Nothing that a click asks for reaches the program.
 - **The mouse and the keyboard** have a walk of their own (`input.mjs`), with the real ones: a button pressed by code answers even with
   something over it. Every control has to be the one under the pointer, get its press, and be reached by the Tab key, in sight and with
-  its ring whole, and nothing stays scrolled behind the keyboard. The focus goes into a dialog, to its first field or to "Cancel" when the question is about deleting, and back to the
-  button that opened it. The tooltips, the search and the menu of the tabs are used the same way.
+  its ring whole, and nothing stays scrolled behind the keyboard. The focus goes into a dialog, to its first field or to "Cancel" when the
+  question is about deleting, and back to the button that opened it. The tooltips, the search and the menu of the tabs are used the same
+  way.
 - **What a change moves without meaning to** is told by `moved.mjs`, which compares each part of every screen between two builds. The room
   that the ring of the focus got had taken 4 px from two lines of the Overview and given 4 px to the rows of seven tables.
 - **What answers without Administrator** is a second copy of the program that runs that way (`ALKALINE_STANDARD=1`, test builds only), so
   what is locked, and why, is what an ordinary account sees.
 - **The example PCs can't say what the program never says**: what they answered (`--answers`) goes through the same contract check as the
   real commands (`scripts/check-contract.mjs`).
-- **What it measures**: texts over texts, controls, borders or another box, such as a second line over the bar below it; texts cut without "…" or without a tooltip; anything wider than its place;
-  cards, titles and numbers of the same row that don't end or start together; what starts one to four pixels away from the others of its
-  card; a number far from its label or away from its unit; buttons, lists and switches out of the middle of their row or taller than their
-  neighbors; rows of a table or of a list with different heights; a list that is narrower, or that moves, because of its scroll bar; a
-  button over a scroll bar; charts stretched by a fraction of a pixel, and labels past their edge; tooltips cut, squeezed or missing; the
-  label that follows the mouse over a chart; a sentence whose last word is alone in a line, and an option of a command parted from its
-  hyphen; titles twice; raw keys; units twice; contrast. `check.mjs` gives each of the 46 rules a page with its problem, which it has to
-  find, and the same page put right, where nothing may be found.
+- **What it measures**: texts over texts, controls, borders or another box, such as a second line over the bar below it; texts cut without
+  "…" or without a tooltip; anything wider than its place; cards, titles, numbers and charts of the same row that don't end or start
+  together; what starts one to four pixels away from the others of its card; a number far from its label or away from its unit; buttons,
+  lists and switches out of the middle of their row or taller than their neighbors; rows of a table or of a list with different heights; a
+  list that is narrower, or that moves, because of its scroll bar; a button over a scroll bar; charts stretched by a fraction of a pixel;
+  the words drawn inside a chart, cut by its edge or over each other; tooltips cut, squeezed or missing; the label that follows the mouse
+  over a chart; a sentence whose last word is alone in a line, a space before a period, and an option of a command parted from its hyphen;
+  titles twice; raw keys; units twice; contrast. `check.mjs` gives each of the 49 rules a page with its problem, which it has to find, and
+  the same page put right, where nothing may be found.
 - The memory calculator has a walk of its own (`calculator.mjs`): every model, format and context against nine cards, from none to 96 GB.
   The pages of the phone have another (`phone.mjs`). The overlay and the mini-widget are drawn by the program, so they are measured by a
   test in Rust, in each size of the letters, both languages and every choice of readings.
@@ -415,6 +417,11 @@ What the screens say
 - Things that start or end one to eleven pixels away from the rest of their card, in seven places: the icon of the search, the mark of a
   finished step of the RAM test, the folders of the saved games, a link of the guides, the scale of the memory benchmark, and two rows of
   the physics benchmark and of the memory calculator that changed place with the width of a word.
+- The result of a stress test repeated the same hardware error, once for each time that Windows had logged it. Now it says how many times.
+- In Portuguese, a space before a period in the advice of Bufferbloat, and words for one thing about several: programs that a profile closed,
+  COM ports that were freed, threads of the processor with errors.
+- The lowest number in the chart of the mouse was cut in half, and so was the name of a phase of the Bufferbloat test that had just begun.
+  A long address took two lines of its ping card and pushed the chart down.
 
 **So that they don't come back**
 - `core::shake` damages good samples on purpose: 24 readers of files, devices, the network and other programs go on with whatever arrives.

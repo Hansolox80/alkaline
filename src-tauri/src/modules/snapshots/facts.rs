@@ -326,8 +326,7 @@ pub fn load(s: &stress::State, what: (bool, bool), seconds: u32) -> Vec<Fact> {
         (true, false) => ("cpu", vec!["CPU"]),
         _ => ("gpu", vec!["GPU"]),
     };
-    let name = Arg::List(name.into_iter().map(Text::plain).collect());
-    let section = msg::fact_load(name, crate::core::outcome::span(seconds as f64));
+    let section = msg::fact_load(Arg::names(name), crate::core::outcome::span(seconds as f64));
     let c = &s.series;
     let p = &s.peak;
     let mut out = vec![];

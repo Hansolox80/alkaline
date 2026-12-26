@@ -3,6 +3,7 @@
 //
 //   node scripts/visual/check.mjs
 import { launch } from './browser.mjs'
+import { DRAWN } from './drawn.mjs'
 import { measure, tooltips } from './measure.mjs'
 
 const STYLE = `
@@ -22,6 +23,9 @@ const STYLE = `
 
 const button = (text, more = '') => `<button style="${more}">${text}</button>`
 const two = (a, b) => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start"><div class="card" style="${a}"><h2>One</h2></div><div class="card" style="${b}"><h2>Two</h2></div></div>`
+/** A canvas with these words: `see` writes them. */
+const drawing = (...words) => `<canvas width="200" height="100" style="display:block" data-write='${JSON.stringify(words)}'></canvas>`
+const charts = (...above) => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">${above.map((lines) => `<div class="card"><p>${lines}</p><canvas width="120" height="40" style="display:block"></canvas></div>`).join('')}</div>`
 const text = 'A long sentence that has no room in such a small place'
 
 /** rule: [wrong, right] */
@@ -48,8 +52,11 @@ const CASES = {
   'cut too short / twins in a list': ['<ul><li class="truncate" style="width:80px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Llama 3.2 1B</li><li class="truncate" style="width:80px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Llama 3.2 3B</li></ul>', '<ul><li class="truncate" style="width:80px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Llama 3.2 1B</li><li class="truncate" style="width:80px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Gemma 4 E4B it</li></ul>'],
   'something over a chart': [`<div><canvas width="200" height="100" style="display:block"></canvas></div>${button('5 min', 'display:block;margin-top:-20px')}`, `<div><canvas width="200" height="100" style="display:block"></canvas></div>${button('5 min', 'display:block;margin-top:8px')}`],
   'chart stretched': ['<canvas tabindex="0" aria-label="CPU" width="300" height="80" style="display:block;width:301.6px;height:80px"></canvas>', '<canvas tabindex="0" aria-label="CPU" width="302" height="80" style="display:block;width:301.6px;height:80px"></canvas>'],
+  'words of a drawing cut': [drawing(['0.0', 4, 98]), drawing(['0.0', 4, 90])],
+  'words of a drawing over others': [drawing(['0.0', 4, 90], ['now', 8, 92]), drawing(['0.0', 4, 90], ['now', 60, 90])],
   'options in a corner': ['<div style="display:flex;flex-direction:column;width:300px"><div role="radiogroup" class="inline-flex" style="display:inline-flex;border:1px solid #555;padding:2px"><button role="radio">One</button><button role="radio">Two</button></div></div>', '<div role="radiogroup" class="inline-flex" style="display:inline-flex;border:1px solid #555;padding:2px"><button role="radio">One</button><button role="radio">Two</button></div>'],
   'cards out of line': [two('height:120px', 'height:140px'), two('height:120px', 'height:120px')],
+  'charts out of line': [charts('a<br>b', 'a'), charts('a', 'a')],
   'titles out of line': [two('height:120px;padding-top:24px', 'height:120px'), two('height:120px', 'height:120px')],
   'numbers out of line': ['<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px"><div class="card">a<br>b<div style="font-size:28px;line-height:32px">1</div></div><div class="card">c<div style="font-size:28px;line-height:32px">2</div></div></div>', '<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px"><div class="card">a<div style="font-size:28px;line-height:32px">1</div></div><div class="card">c<div style="font-size:28px;line-height:32px">2</div></div></div>'],
   'numbers out of line / without cards': ['<div style="display:grid;grid-template-columns:1fr 1fr"><div>a<br>b<div style="font-size:22px;line-height:28px">+1</div></div><div>c<div style="font-size:22px;line-height:28px">+4</div></div></div>', '<div style="display:grid;grid-template-columns:1fr 1fr"><div>a<div style="font-size:22px;line-height:28px">+1</div></div><div>c<div style="font-size:22px;line-height:28px">+4</div></div></div>'],
@@ -83,6 +90,7 @@ const CASES = {
   'unit twice': ['<p>72 °C °C</p>', '<p>72 °C, 80 °C</p>'],
   'tooltip of another kind': ['<button title="Saves the file">Save</button>', '<button data-tip="Saves the file">Save</button>'],
   'loose punctuation': ['<p>One, , two</p>', '<p>One, two… and version 1.2.</p>'],
+  'loose punctuation / a period': ['<p>Up to 90% . Repeat the test</p>', '<p>Up to 90%. Repeat it with .NET</p>'],
   'low contrast': ['<p style="color:#555">Dim words</p>', '<p>Clear words</p>'],
 }
 /** What the rules have to leave alone. A second text goes above the part that scrolls. */
@@ -119,7 +127,7 @@ const TIPS = {
 const browser = await launch()
 const wrong = []
 try {
-  const page = await browser.open('about:blank', 'window.__ALKALINE__ = {}; window.__KEYS__ = new Set(["common.save"])', wrong)
+  const page = await browser.open('about:blank', `window.__ALKALINE__ = {}; window.__KEYS__ = new Set(["common.save"]); ${DRAWN}`, wrong)
   await page.size(1000, 700)
   const see = (html, above = '') =>
     page
@@ -127,6 +135,12 @@ try {
         (style, body, above) => {
           document.documentElement.innerHTML = `<head><style>${style}</style></head><body>${above}<main>${body}</main></body>`
           document.querySelector('main').scrollTop = 45
+          for (const c of document.querySelectorAll('[data-write]')) {
+            const pen = c.getContext('2d')
+            pen.font = '14px sans-serif'
+            pen.textBaseline = 'middle'
+            for (const [words, x, y] of JSON.parse(c.dataset.write)) pen.fillText(words, x, y)
+          }
         },
         STYLE,
         html,

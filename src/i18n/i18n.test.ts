@@ -53,6 +53,14 @@ describe.each(DICTIONARIES)('dictionaries of $name', ({ english, portuguese, lea
     expect(keys.filter((k) => ends(inEnglish(k)) !== ends(inPortuguese(k)))).toEqual([])
   })
 
+  it('are whole sentences, with the right word for one and for many', () => {
+    for (const text of [inEnglish, inPortuguese]) {
+      // Glued to the end of another one, a sentence that starts with a period leaves a space before it in one language.
+      expect(keys.filter((k) => /^\./.test(text(k)))).toEqual([])
+      expect(keys.filter((k) => /\p{L}\((s|es|is|m)\)/u.test(text(k)))).toEqual([])
+    }
+  })
+
   it('write the name of the app in lowercase', () => {
     for (const text of [inEnglish, inPortuguese]) expect(keys.filter((k) => /Alkaline|ALKALINE/.test(text(k)))).toEqual([])
   })

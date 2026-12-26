@@ -139,7 +139,7 @@ super::translation! {
     ai_note_hot_cpu = "O teste parou sozinho: o processador chegou a {temp}, e seu limite é {limit}.";
     ai_mode_plan = "Plano de energia Alto desempenho enquanto o PC está dedicado à IA";
     ai_mode_fans_failed = "As ventoinhas ficaram como estavam: {reason}";
-    ai_mode_kept = "Estes continuaram abertos, provavelmente com algo a salvar: {names}";
+    ai_mode_kept = "{names} {names|continuou aberto|continuaram abertos}, provavelmente com algo a salvar";
     ai_diag_system = "Você é um técnico de computadores calmo e prático. O PC da pessoa escreveu o relatório abaixo. Use só o que está nele e, quando faltar algo, diga o que verificar em vez de adivinhar. Responda em português do Brasil, com palavras simples: 1) o problema mais importante; 2) por que ele importa; 3) o que fazer, passo a passo, do mais simples ao mais difícil; 4) o que está bem e pode ficar como está. Nunca sugira desligar a segurança do Windows, editar o registro ou comprar um programa de limpeza.";
     ai_diag_pc = "Este PC";
     ai_diag_now = "Agora";
@@ -1353,8 +1353,8 @@ super::translation! {
     profile_lights = "luzes na predefinição {name}";
     profile_lights_failed = "as luzes não mudaram ({why})";
     profile_overlay = "overlay ligado";
-    profile_closed = "{apps} fechado(s)";
-    profile_kept = "{apps} continuou aberto, talvez com algo a salvar";
+    profile_closed = "{apps} {apps|fechado|fechados}";
+    profile_kept = "{apps} {apps|continuou aberto|continuaram abertos}, talvez com algo a salvar";
     profile_nothing = "nenhum ajuste era necessário";
     profile_opened = "Jogo aberto: {changes}.";
     profile_again = "alkaline aberto de novo durante o jogo: {changes}.";
@@ -1364,8 +1364,8 @@ super::translation! {
     profile_lights_back = "luzes de antes de volta";
     profile_lights_stuck = "as luzes não voltaram ({why})";
     profile_overlay_off = "overlay desligado";
-    profile_reopened = "{apps} reaberto(s)";
-    profile_not_reopened = "{apps} não reabriu";
+    profile_reopened = "{apps} {apps|reaberto|reabertos}";
+    profile_not_reopened = "{apps} não {apps|reabriu|reabriram}";
     profile_nothing_back = "nada a devolver";
     profile_ended = "Jogo encerrado: {changes}.";
     profile_no_name = "Dê um nome ao perfil.";
@@ -1739,7 +1739,7 @@ super::translation! {
     stress_safety = "Encerrado por segurança";
     stress_sensor_lost = "A temperatura da {part} parou de ser informada.";
     stress_cpu_error = "A CPU errou um cálculo";
-    stress_cpu_error_text = "Processador lógico {cpus}. O sistema está instável: reduza overclock, undervolt ou o perfil XMP/EXPO.";
+    stress_cpu_error_text = "{cpus|Processador lógico|Processadores lógicos} {cpus}. O sistema está instável: reduza overclock, undervolt ou o perfil XMP/EXPO.";
     stress_whea = "{what}. O sistema não está estável sob carga.";
     stress_passed = "Aprovado";
     stress_passed_text = "{time} sob carga, sem erros de cálculo nem de hardware.";
@@ -1960,7 +1960,7 @@ super::translation! {
     usb_removed = "{name} removido";
     usb_free_admin = "Liberar números COM";
     usb_port_back = "Uma das portas voltou a ser usada. Atualize a lista.";
-    usb_freed = "{ports} liberada";
+    usb_freed = "{ports} {ports|liberada|liberadas}";
     usb_undo_admin = "Desfazer a remoção";
     usb_nothing = "Não há remoção para desfazer.";
     usb_keyboard_built_in = "Teclado interno";

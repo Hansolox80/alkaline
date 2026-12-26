@@ -13,7 +13,7 @@ use crate::core::sys::power;
 use crate::core::sys::protected::is_protected;
 use crate::core::win::{now_ms, process_path};
 use crate::core::{apps, procs, ApiError, Ctx, Res};
-use crate::i18n::{msg, Text};
+use crate::i18n::{msg, Arg, Text};
 use crate::modules::{fans, overlay, rgb};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -265,9 +265,9 @@ fn limit_gpus(ctx: &Ctx, name: &str, level: Preset) -> Res<bool> {
     Ok(changed.get())
 }
 
-/// "Discord.exe, chrome.exe"
-fn list(paths: &[String]) -> String {
-    paths.iter().map(|p| p.rsplit('\\').next().unwrap_or(p)).collect::<Vec<_>>().join(", ")
+/// "Discord.exe and chrome.exe"
+fn list(paths: &[String]) -> Arg {
+    Arg::names(paths.iter().map(|p| p.rsplit('\\').next().unwrap_or(p)))
 }
 
 /// Gives back everything that the profile changed.
@@ -305,7 +305,7 @@ fn finish(ctx: &Arc<Ctx>) {
         done.push(if failed.is_empty() {
             msg::profile_reopened(list(&a.closed))
         } else {
-            msg::profile_not_reopened(failed.join(", "))
+            msg::profile_not_reopened(Arg::names(failed))
         });
     }
     let _ = with(ctx, |s| {

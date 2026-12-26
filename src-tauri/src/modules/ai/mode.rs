@@ -7,7 +7,7 @@ use crate::core::rollback::Change;
 use crate::core::sys::power;
 use crate::core::win::now_ms;
 use crate::core::{ApiError, Ctx, Res};
-use crate::i18n::{msg, Text};
+use crate::i18n::{msg, Arg, Text};
 use crate::modules::{eco, fans};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -158,8 +158,7 @@ pub fn set(ctx: &Arc<Ctx>, a: Args) -> Res<Status> {
             if !a.close.is_empty() {
                 let c = apps::close(&a.close);
                 if !c.kept.is_empty() {
-                    let kept: Vec<String> = c.kept.iter().map(|p| file_name(p)).collect();
-                    s.notes.push(msg::ai_mode_kept(kept.join(", ")));
+                    s.notes.push(msg::ai_mode_kept(Arg::names(c.kept.iter().map(|p| file_name(p)))));
                 }
                 s.closed = c.closed;
             }

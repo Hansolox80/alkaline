@@ -408,7 +408,7 @@ fn run(w: &'static Worker<State>, ctx: &Arc<Ctx>, a: &StartArgs) -> Res<End> {
             break End::new(
                 Outcome::Failed,
                 msg::stress_cpu_error(),
-                msg::stress_cpu_error_text(l.bad_cpus().iter().map(u32::to_string).collect::<Vec<_>>().join(", ")),
+                msg::stress_cpu_error_text(Arg::names(l.bad_cpus().iter().map(u32::to_string))),
             );
         }
         if a.gpu {

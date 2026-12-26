@@ -139,7 +139,7 @@ super::messages! {
     ai_note_hot_cpu(temp, limit) = "The test stopped by itself: the processor reached {temp}, and your limit is {limit}.";
     ai_mode_plan() = "High performance power plan while the PC is dedicated to AI";
     ai_mode_fans_failed(reason) = "The fans stayed as they were: {reason}";
-    ai_mode_kept(names) = "These stayed open, probably with something to save: {names}";
+    ai_mode_kept(names) = "{names} stayed open, probably with something to save";
     ai_diag_system() = "You are a calm and practical computer technician. The person's PC wrote the report below. Use only what is in it, and when something is missing, say what to check instead of guessing. Answer in English, in simple words, with: 1) the most important problem; 2) why it matters; 3) what to do, step by step, from the simplest to the most difficult; 4) what is fine and can be left alone. Never suggest turning off Windows security, editing the registry or buying a cleaning program.";
     ai_diag_pc() = "This PC";
     ai_diag_now() = "Right now";
@@ -1739,7 +1739,7 @@ super::messages! {
     stress_safety() = "Stopped for safety";
     stress_sensor_lost(part) = "The {part} temperature is no longer being reported.";
     stress_cpu_error() = "The CPU made a calculation error";
-    stress_cpu_error_text(cpus) = "Logical processor {cpus}. The system is unstable: reduce the overclock, the undervolt or the XMP/EXPO profile.";
+    stress_cpu_error_text(cpus) = "Logical {cpus|processor|processors} {cpus}. The system is unstable: reduce the overclock, the undervolt or the XMP/EXPO profile.";
     stress_whea(what) = "{what}. The system isn't stable under load.";
     stress_passed() = "Passed";
     stress_passed_text(time) = "{time} under load, without calculation or hardware errors.";

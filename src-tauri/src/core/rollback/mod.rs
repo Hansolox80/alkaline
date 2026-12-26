@@ -915,6 +915,7 @@ mod tests {
             ("Modo Eco: CPU até 80%", "Eco Mode: CPU up to 80%"),
             ("Modo Eco: RTX 3060 até 60 W", "Eco Mode: RTX 3060 up to 60 W"),
             ("DELL S2721 a 165 Hz", "DELL S2721 at 165 Hz"),
+            ("COM3 liberada", "COM3 freed"),
             ("Something else", "Something else"),
         ];
         let entries: Vec<_> = old

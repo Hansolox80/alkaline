@@ -10,7 +10,7 @@ use crate::core::direct::{open_raw, read_at, Buf, PAGE};
 use crate::core::signature::Sha256;
 use crate::core::worker::{Status, Worker};
 use crate::core::{dialogs, fmt, http, local, recycle, scan, win, ApiError, Ctx, Res};
-use crate::i18n::{msg, Text};
+use crate::i18n::{msg, Arg, Text};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -555,7 +555,7 @@ fn remove(files: &[PathBuf], mut bin: Option<&mut recycle::Batch>) -> Res<End> {
 /// names that the person agreed to, by Ollama itself.
 fn ollama_remove(i: &Item, agreed: &[String], ollama: &impl Fn() -> Option<u16>, out: &mut Deleted) -> Res<()> {
     if i.part {
-        return Err(ApiError::invalid(msg::ai_ollama_part(i.tags.join(", "))));
+        return Err(ApiError::invalid(msg::ai_ollama_part(Arg::names(&i.tags))));
     }
     let names: Vec<&String> = i.tags.iter().filter(|t| agreed.contains(t)).collect();
     if names.is_empty() {

@@ -324,6 +324,13 @@ export function measure(part) {
     const pixels = (from, to) => snap(to) - snap(from)
     const [w, h] = [pixels(full.left, full.right), pixels(full.top, full.bottom)]
     if (chart.tabIndex === 0 && (chart.width !== w || chart.height !== h)) report('chart stretched', `"${short(chart.getAttribute('aria-label') ?? 'canvas')}" has ${chart.width}×${chart.height} pixels for ${w}×${h}`)
+    // 47 and 48. The words on it: whole, and none over another.
+    const drawn = window.__DRAWN__?.get(chart) ?? []
+    drawn.forEach((a, i) => {
+      if (a.left < -0.5 || a.top < -0.5 || a.right > chart.width + 0.5 || a.bottom > chart.height + 0.5) report('words of a drawing cut', `"${short(a.text)}" ${px(a.left)}–${px(a.right)}, ${px(a.top)}–${px(a.bottom)} in ${chart.width}×${chart.height}, "${short(chart.getAttribute('aria-label') ?? 'canvas')}"`)
+      const under = drawn.slice(i + 1).find((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)
+      if (under) report('words of a drawing over others', `"${short(a.text)}" and "${short(under.text)}", "${short(chart.getAttribute('aria-label') ?? 'canvas')}"`)
+    })
   }
   // 7. Controls over controls.
   for (let i = 0; i < controls.length; i++)
@@ -549,6 +556,9 @@ export function measure(part) {
         const [y, z] = [box(p).top - a.r.top, box(q).top - b.r.top]
         if (Math.abs(y - z) > 0.6 && Math.abs(y - z) < 16) report('titles out of line', `"${words(p)}" ${px(y)} px below the top of its card, "${words(q)}" ${px(z)} px`)
       }
+      // 49. So do two charts of the same height: a title in two lines above one of them would push it down.
+      const [c, d] = [a.child, b.child].map((x) => [...x.querySelectorAll('canvas')].find(seen))
+      if (c && d && Math.abs(box(c).height - box(d).height) < 1 && Math.abs(box(c).top - box(d).top) > 0.6) report('charts out of line', `"${words(a.child)}" at ${px(box(c).top)} and "${words(b.child)}" at ${px(box(d).top)}`)
     }
   }
   // 14. The cards of a page share the same left and right edges.
@@ -671,7 +681,7 @@ export function measure(part) {
     if (raw(text)) report('raw text', `${raw(text)} in "${short(text)}"`)
     // 18. The same unit twice, and marks without a word between them.
     if (/(°[CF]|\b(?:[KMGT]?i?B(?:\/s)?|MHz|GHz|Hz|ms|RPM|FPS|W|kWh|%))\s+\1(?![\w%])/.test(text)) report('unit twice', short(text))
-    if (css(el).display !== 'inline' && /\(\s*\)|\s[,;:!?](\s|$)|[^.]\.\.(\s|$)|,,|::(\s|$)|· ·|^[·,;]|[·,;]$/.test(text)) report('loose punctuation', short(text))
+    if (css(el).display !== 'inline' && /\(\s*\)|\s[.,;:!?](\s|$)|[^.]\.\.(\s|$)|,,|::(\s|$)|· ·|^[·,;]|[·,;]$/.test(text)) report('loose punctuation', short(text))
   }
 
   /* ── Contrast ── */

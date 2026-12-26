@@ -287,7 +287,7 @@ function care(base, name, { say, laptop, gpu, model }) {
   const mode = (now, more) => ({ mode: now, since: now === 'off' ? null : Date.now() - 47 * MIN, closed: [], notes: [], curves: [], elevated: true, ...more })
   const modes = {
     remote: mode('off', { curves: base['fans.status']({}).curves.map(({ id, name }) => ({ id, name })) }),
-    loading: mode('dedicated', { closed: ['chrome.exe', 'Discord.exe', 'steamwebhelper.exe'], notes: [say('ai_mode_kept', { names: 'Adobe Photoshop 2026, Visual Studio Code' })] }),
+    loading: mode('dedicated', { closed: ['chrome.exe', 'Discord.exe', 'steamwebhelper.exe'], notes: [say('ai_mode_kept', { names: ['Photoshop.exe', 'Code.exe'] })] }),
     locked: mode('quiet', { elevated: false }),
   }
   const fix = (state, about, text, args, tab = null) => ({ state, title: say(`ai_fix_${about}_title`), text: say(`ai_fix_${text}`, args), tab })

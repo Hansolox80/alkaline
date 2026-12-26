@@ -13,7 +13,8 @@ const HIDDEN = {
   }),
   // The sensors that need the driver don't come at all.
   'sensors.list': (r) => r.filter((s) => s.id === 'cpu/temp' || s.source !== 'LibreHardwareMonitor').map((s) => (s.id === 'cpu/temp' ? { ...s, value: LOCKED, min: null, max: null, source: 'Windows' } : s)),
-  'sensors.providers': (_, real) => real,
+  // The driver of the card answers everybody.
+  'sensors.providers': (r, real) => real.map((p) => (p.id === 'nvml' ? r.find((x) => x.id === 'nvml') : p)),
   'fans.status': (_, real) => real,
   'app.restorePoints': (_, real) => real,
   'throttling.status': (r) => ({

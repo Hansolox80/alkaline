@@ -263,9 +263,9 @@ export function answers(pc, lang, busy) {
       fact('plan', 'settings', say('fact_plan'), { text: shift ? say('fact_balanced') : say('fact_performance') }),
       fact('idle.cpu', 'idle', say('fact_cpu_temp'), { value: 48 + shift, unit: '°C', better: 'lower' }),
       fact('idle.gpu', 'idle', say('fact_gpu_temp'), { value: 41 + shift, unit: '°C', better: 'lower' }),
-      fact('load.cpu', 'load', say('fact_cpu_peak'), { value: 91 + shift, unit: '°C', better: 'lower' }, say('fact_load', { name: 'CPU + GPU', time: '10 min' })),
-      fact('load.clock', 'load', say('fact_cpu_clock'), { value: 3912 - shift * 40, unit: 'MHz', better: 'higher' }, say('fact_load', { name: 'CPU + GPU', time: '10 min' })),
-      fact('load.gpu', 'load', say('fact_gpu_peak'), { value: 78 + shift, unit: '°C', better: 'lower' }, say('fact_load', { name: 'CPU + GPU', time: '10 min' })),
+      fact('load.cpu', 'load', say('fact_cpu_peak'), { value: 91 + shift, unit: '°C', better: 'lower' }, say('fact_load', { name: ['CPU', 'GPU'], time: '10 min' })),
+      fact('load.clock', 'load', say('fact_cpu_clock'), { value: 3912 - shift * 40, unit: 'MHz', better: 'higher' }, say('fact_load', { name: ['CPU', 'GPU'], time: '10 min' })),
+      fact('load.gpu', 'load', say('fact_gpu_peak'), { value: 78 + shift, unit: '°C', better: 'lower' }, say('fact_load', { name: ['CPU', 'GPU'], time: '10 min' })),
       fact('score', 'scores', say('bench_multi'), { value: 18_422 - shift * 120, unit: 'pts', better: 'higher' }, say('bench_render')),
     ],
     remarks: shift ? [say('snapshot_busy', { load: 14 })] : [],
@@ -299,6 +299,13 @@ export function answers(pc, lang, busy) {
     { id: 2, name: say('curve_balanced'), sources: ['cpu', 'gpu'], mix: 'max', points: [[35, 25], [50, 35], [65, 55], [78, 80], [88, 100]], hysteresis: 4 },
     { id: 3, name: say('curve_performance'), sources: ['gpu'], mix: 'average', points: [[30, 40], [45, 55], [60, 75], [75, 95], [82, 100]], hysteresis: 3 },
   ]
+  /** What a curve asks for at a temperature. */
+  const demand = ({ points }, at) => {
+    const i = points.findIndex(([t]) => t >= at)
+    const [[t0, p0], [t1, p1]] = [points[i - 1], points[i]]
+    return round(p0 + ((at - t0) / (t1 - t0)) * (p1 - p0))
+  }
+  const followed = curves.map((c) => ({ temp: c.sources[0] === 'cpu' ? 71 : 66, held: c.sources[0] === 'cpu' ? 70 : 65 })).map((x, i) => ({ ...x, percent: demand(curves[i], x.held) }))
   const lights = [
     { id: 1, name: 'White only', components: 5, current: true },
     { id: 2, name: 'Processor temperature on the fans', components: 3, current: false },
@@ -460,7 +467,7 @@ export function answers(pc, lang, busy) {
 
   const cpuRows = (limits) => ['thermal', 'power', 'current', 'vrm', 'reliability', 'policy'].map((limit) => ({ limit, active: limit === limits[0], seconds: limits.includes(limit) ? 74.2 : 0 }))
   const dimm = (slot, bank, speed, configured, part) => ({ slot, bank, size: (pc.installed / 2) * GB, kind: laptop ? 'DDR4' : 'DDR5', form: laptop ? 'SODIMM' : 'DIMM', speed, configured, voltage: laptop ? 1.2 : 1.4, manufacturer: laptop ? 'SK Hynix' : 'G.Skill International', part, serial: '1C2E5A3F', rank: 2 })
-  const service = (name, port, avg, spread, more = {}) => ({ name, host: port, ip: '104.156.250.36', tcp: false, error: null, now: avg + 2, stats: pings(avg, spread), ts: range(60, (i) => now - (60 - i) * 2000), ms: range(60, (i) => (i % 29 === 11 ? null : round(wave(i, avg - spread, avg + spread, 3), 1))), ...more })
+  const service = (name, port, avg, spread, more = {}) => ({ name, host: port, ip: '104.156.250.36', tcp: false, error: null, now: avg + 2, stats: pings(avg, spread), ts: range(120, (i) => now - (120 - i) * 1000), ms: range(120, (i) => (i % 29 === 11 ? null : round(wave(i, avg - spread, avg + spread, 3), 1))), ...more })
   const found = (id, severity, title, summary, impact = '', act = null) => ({ id, severity, title, summary, impact, action: act })
   const step = (id, part, title, why, state, what, act = null, manual = false) => ({ id, group: part, title, why, state, found: what, action: act, manual, ts: state === 'done' && manual ? now - 2 * DAY : null })
 
@@ -543,7 +550,10 @@ export function answers(pc, lang, busy) {
       ],
     }),
     'sensors.list': () => sensors,
-    'sensors.providers': (r) => r.map((p) => (p.id === 'nvml' || p.id === 'sidecar' ? { ...p, state: 'active' } : p)),
+    'sensors.providers': (r) => {
+      const at = { nvml: say('gpu_nvidia_ok'), sidecar: say('sidecar_active', { v: '0.9.6' }) }
+      return r.map((p) => (at[p.id] ? { ...p, state: 'active', detail: at[p.id] } : p))
+    },
     'gpu.list': () => pc.gpus.map(card),
     'disks.list': () => ({ disks: disks.map((d, i) => ({ disk: d, smart: smart[i] })), volumes }),
     'peripherals.monitors': () => monitors,
@@ -565,7 +575,7 @@ export function answers(pc, lang, busy) {
       days: 90,
       dumps: 'read',
       items: [
-        { id: 'c1', ts: now - 3 * DAY, kind: 'bugcheck', severity: 'critical', title: 'IRQL_NOT_LESS_OR_EQUAL', what: say('bsod_0a'), code: '0x0000000A', name: 'IRQL_NOT_LESS_OR_EQUAL', driver: 'nvlddmkm.sys', stack: ['ntoskrnl.exe', 'nvlddmkm.sys', 'dxgkrnl.sys', 'watchdog.sys'], causes: [say('cause_driver'), say('cause_ram_unstable_xmp'), say('cause_antivirus')], steps: [say('crash_start_with', { driver: 'nvlddmkm.sys' }), say('step_clean_video_driver'), say('step_disable_xmp'), say('step_ram_test')], details: [[say('crash_parameter', { n: 1 }), '0xFFFFF80214A3B5C0'], [say('crash_parameter', { n: 2 }), '0x0000000000000002'], [say('crash_dump_file'), 'C:\\Windows\\Minidump\\122326-9812-01.dmp']], count: 1 },
+        { id: 'c1', ts: now - 3 * DAY, kind: 'bugcheck', severity: 'critical', title: say('bsod_0a'), what: say('crash_bsod_driver', { driver: 'nvlddmkm.sys' }), code: '0x0000000A', name: 'IRQL_NOT_LESS_OR_EQUAL', driver: 'nvlddmkm.sys', stack: ['ntoskrnl.exe', 'nvlddmkm.sys', 'dxgkrnl.sys', 'watchdog.sys'], causes: [say('cause_driver'), say('cause_ram_unstable_xmp'), say('cause_antivirus')], steps: [say('crash_start_with', { driver: 'nvlddmkm.sys' }), say('step_clean_video_driver'), say('step_disable_xmp'), say('step_ram_test')], details: [[say('crash_parameter', { n: 1 }), '0xFFFFF80214A3B5C0'], [say('crash_parameter', { n: 2 }), '0x0000000000000002'], [say('crash_dump_file'), 'C:\\Windows\\Minidump\\122326-9812-01.dmp']], count: 1 },
         { id: 'c2', ts: now - 6 * DAY, kind: 'power', severity: 'warn', title: say('crash_no_warning'), what: say('crash_unclean'), code: null, name: null, driver: null, stack: [], causes: [say('cause_power_cut'), say('cause_psu'), say('cause_overheat')], steps: [say('step_black_box'), say('step_reproduce'), say('step_outlet')], details: [], count: 1 },
         { id: 'c3', ts: now - 8 * DAY, kind: 'whea', severity: 'info', title: say('crash_pcie', { what: say('crash_pcie_device') }), what: say('crash_whea_fixed'), code: null, name: null, driver: null, stack: [], causes: [say('cause_hardware')], steps: [say('step_all_firmware')], details: [[say('crash_pcie_address'), '0:29.0']], count: 1284 },
         { id: 'c4', ts: now - 11 * DAY, kind: 'video', severity: 'warn', title: say('crash_nvidia_reset'), what: say('crash_video_reset'), code: null, name: null, driver: 'nvlddmkm', stack: [], causes: [say('cause_video_driver'), say('cause_gpu_overclock'), say('cause_gpu_heat')], steps: [say('step_clean_video_driver'), say('step_gpu_defaults'), say('step_gpu_temps')], details: [], count: 3 },
@@ -651,9 +661,9 @@ export function answers(pc, lang, busy) {
       ],
       active: { profile: 1, name: 'Cyberpunk 2077', exe: 'Cyberpunk2077.exe', since: now - 47 * MIN, fans: true, closed: ['chrome.exe', 'OneDrive.exe'], reopen: true, overlay: true },
       log: [
-        { ts: now - 47 * MIN, profile: 'Cyberpunk 2077', text: say('profile_opened', { changes: [say('profile_plan', { name: plans[1].name }), say('profile_gpu'), say('profile_fans'), say('profile_closed', { apps: 'Google Chrome, OneDrive' })].join(', ') }) },
-        { ts: now - 26 * HOUR, profile: 'VALORANT', text: say('profile_ended', { changes: [say('profile_plan_back'), say('profile_reopened', { apps: 'Google Chrome' })].join(', ') }) },
-        { ts: now - 27 * HOUR, profile: 'VALORANT', text: say('profile_opened', { changes: say('profile_kept', { apps: 'Google Chrome' }) }) },
+        { ts: now - 47 * MIN, profile: 'Cyberpunk 2077', text: say('profile_opened', { changes: [say('profile_plan', { name: plans[1].name }), say('profile_gpu'), say('profile_fans'), say('profile_closed', { apps: ['chrome.exe', 'OneDrive.exe'] })].join('; ') }) },
+        { ts: now - 26 * HOUR, profile: 'VALORANT', text: say('profile_ended', { changes: [say('profile_plan_back'), say('profile_reopened', { apps: ['chrome.exe'] })].join('; ') }) },
+        { ts: now - 27 * HOUR, profile: 'VALORANT', text: say('profile_opened', { changes: say('profile_kept', { apps: ['chrome.exe'] }) }) },
       ],
       plans,
       curves: curves.map(({ id, name }) => ({ id, name })),
@@ -697,14 +707,14 @@ export function answers(pc, lang, busy) {
       processed: pc.ram * 9 * GB,
       rate: 18.4 * GB,
       errors: 3,
-      faults: range(3, (i) => ({ ts: now - (9 - i) * MIN, test: say('pattern_random'), offset: 0x3f2a1b0c0 + i * 4096, expected: '5A5A5A5A5A5A5A5A', found: '5A5A5A5A5A5A7A5A', bits: 1 })),
+      faults: range(3, (i) => ({ ts: now - (9 - i) * MIN, test: say('pattern_random'), offset: 0x1a2a1b0c0 + i * 4096, expected: '5A5A5A5A5A5A5A5A', found: '5A5A5A5A5A5A7A5A', bits: 1 })),
       events: [],
       end: busy ? null : { outcome: 'failed', title: say('ramtest_errors', { n: 3 }), text: say('ramtest_failed') },
     }),
     'bench.setup': () => ({ drives: volumes.slice(0, 4).map((v) => ({ letter: v.letter, label: v.label, model: disks[v.disk].model, media: disks[v.disk].media, free: v.free, system: v.system })), threads, gpu }),
     'bench.status': (r) => (busy ? { ...r, running: true, id: 'disk', phase: say('disk_rnd32_read'), progress: 0.58, live: diskMetrics().slice(0, 5), curve: [], frame: 0, result: null } : r),
     'bench.results': () => benchResults,
-    'snapshots.list': () => [snap('s2', 'After the new thermal paste and the BIOS update', 'Arctic MX-6', 2 * HOUR, 0), snap('s1', 'Before', '', 9 * DAY, 9)],
+    'snapshots.list': () => [snap('s1', 'Before', '', 9 * DAY, 9), snap('s2', 'After the new thermal paste and the BIOS update', 'Arctic MX-6', 2 * HOUR, 0)],
     'snapshots.status': (r) =>
       busy
         ? { ...r, running: true, steps: [{ title: say('snapshot_step_facts'), state: 'done' }, { title: say('snapshot_step_idle', { time: '2 min' }), state: 'running' }, { title: say('snapshot_step_load', { target: 'CPU + GPU', time: '10 min' }), state: 'waiting' }, { title: say('bench_render'), state: 'waiting' }], progress: 0.27, detail: say('snapshot_hands_off', { time: '1 min 12 s' }) }
@@ -726,8 +736,8 @@ export function answers(pc, lang, busy) {
         { id: 'board/chipset', name: 'Chipset', hw: board, temp: on(54) },
         { id: 'disk/0', name: say('smart_attr_190'), hw: disks[0].model, temp: on(48) },
       ],
-      fans: ['CPU Fan', 'Chassis Fan #1', 'Chassis Fan #2', 'AIO Pump', say('gpuctl_fan', { name: gpu, n: 1 })].map((name, i) => ({ id: `fan${i}`, name, hw: i === 4 ? gpu : board, control: laptop ? 'boost' : 'duty', min: i === 3 ? 60 : 20, rpm: [1480, 980, 1002, 3120, 1640][i], percent: [52, 41, 41, 80, 43][i], curve: i === 1 ? null : (i % 3) + 1, target: i === 1 ? null : [52, 41, 41, 80, 43][i], error: i === 2 ? say('fans_no_answer') : null })),
-      live: Object.fromEntries(curves.map((c) => [c.id, { temp: 71, held: 70, percent: 52, critical: false, note: c.id === 3 ? say('fans_gpu_asleep') : null }])),
+      fans: ['CPU Fan', 'Chassis Fan #1', 'Chassis Fan #2', 'AIO Pump', say('gpuctl_fan', { name: gpu, n: 1 })].map((name, i) => ({ id: `fan${i}`, name, hw: i === 4 ? gpu : board, control: laptop ? 'boost' : 'duty', min: i === 3 ? 60 : 20, rpm: [1240, 980, 1720, 2880, 1910][i], percent: i === 1 ? 41 : Math.max(i === 3 ? 60 : 20, followed[i % 3].percent), curve: i === 1 ? null : (i % 3) + 1, target: i === 1 ? null : Math.max(i === 3 ? 60 : 20, followed[i % 3].percent), error: i === 2 ? say('fans_no_answer') : null })),
+      live: Object.fromEntries(curves.map((c, i) => [c.id, { ...followed[i], critical: false, note: c.id === 3 ? say('fans_gpu_asleep') : null }])),
       asked: { by: 'game', curve: 3 },
     }),
     'app.autostart': (r) => ({ ...r, mode: 'normal', other: laptop ? { path: 'C:\\Users\\example\\Downloads\\alkaline.exe', exists: false } : null }),
@@ -737,9 +747,10 @@ export function answers(pc, lang, busy) {
     'network.lagStatus': () => lagDone,
     'network.bloatStatus': () => ({
       running: busy,
-      phase: busy ? 'download' : 'done',
-      progress: busy ? 0.44 : 1,
-      samples: range(busy ? 70 : 160, (i) => ({ t: i * 0.2, ms: i % 47 === 30 ? null : round(i < 30 ? wave(i, 11, 16, 2) : i < 95 ? wave(i, 60, 128, 3) : wave(i, 24, 44, 3), 1), phase: i < 30 ? 'idle' : i < 95 ? 'download' : 'upload' })),
+      // The upload has just begun, so the name of its divider has no room on the right.
+      phase: busy ? 'upload' : 'done',
+      progress: busy ? 0.6 : 1,
+      samples: range(busy ? 97 : 160, (i) => ({ t: i * 0.2, ms: i % 47 === 30 ? null : round(i < 30 ? wave(i, 11, 16, 2) : i < 95 ? wave(i, 60, 128, 3) : wave(i, 24, 44, 3), 1), phase: i < 30 ? 'idle' : i < 95 ? 'download' : 'upload' })),
       idle: pings(13.8, 3, 0, 30),
       down: pings(94.2, 28, 2, 65),
       up: pings(33.1, 12, 0, 65),
@@ -755,7 +766,7 @@ export function answers(pc, lang, busy) {
       service('Miami', 'fl-us-ping.vultr.com', 118.4, 6),
       service('Frankfurt', 'fra-de-ping.vultr.com', 212.9, 9),
       service('Voice server of the community', 'voice.example-of-a-long-address.com:9987', 24.1, 4, { tcp: true }),
-      { ...service('Riot', 'br1.api.riotgames.com', 0, 0), ip: null, now: null, error: say('ip_not_found', { host: 'br1.api.riotgames.com' }), stats: { ...pings(0, 0, 60), avg: null, min: null, max: null, median: null, p95: null, jitter: null }, ms: range(60, () => null) },
+      { ...service('Riot', 'br1.api.riotgames.com', 0, 0), ip: null, now: null, error: say('ip_not_found', { host: 'br1.api.riotgames.com' }), stats: { ...pings(0, 0, 60), avg: null, min: null, max: null, median: null, p95: null, jitter: null }, ms: range(120, () => null) },
     ],
     'network.scanStatus': () => ({
       running: busy,

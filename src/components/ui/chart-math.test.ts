@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { close, crisp, decimate, firstIn, labelLeft, monotoneTangents, nearest, niceRange, spaced, stepDigits, stretches, timeStep, usualGap } from './chart-math'
+import { besideMark, close, crisp, decimate, firstIn, labelLeft, monotoneTangents, nearest, niceRange, spaced, stepDigits, stretches, timeStep, usualGap } from './chart-math'
 
 describe('smooth curve', () => {
   it("doesn't go past the measured values", () => {
@@ -142,6 +142,16 @@ it('the label of a point stays inside the chart, on the side with more room', ()
   expect(labelLeft(194, 209, 380)).toBe(0)
   // Wider than the chart itself: at least it starts where the chart does.
   expect(labelLeft(50, 209, 100)).toBe(0)
+})
+
+it('the name of a divider stays inside the chart', () => {
+  expect(besideMark(100, 60, 40, 800)).toBe(106)
+  // A phase that has just begun has its mark at the edge.
+  expect(besideMark(795, 60, 40, 800)).toBe(729)
+  expect(besideMark(734, 60, 40, 800)).toBe(740)
+  expect(besideMark(735, 60, 40, 800)).toBe(669)
+  // With no room on either side, it starts where the chart does.
+  expect(besideMark(70, 60, 40, 120)).toBe(40)
 })
 
 describe('a break in the line', () => {
