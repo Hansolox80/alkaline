@@ -2,7 +2,7 @@
 name = "alkaline"
 version = "1.0.1"
 description = "Minimalist diagnostics, performance, control and optimization suite for Windows"
-authors = ["Rafael"]
+authors = ["solo"]
 license = "MIT"
 repository = "https://github.com/Hansolox80/alkaline"
 edition = "2021"
