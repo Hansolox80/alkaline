@@ -235,13 +235,6 @@ const patches = {
   },
   'estimate.options': (pc, r) => ({ ...r, cpu: { name: pc.cpu, known: pc.models.cpu, loose: false }, gpu: { name: pc.gpus[0], known: pc.models.gpu, loose: false } }),
   'optimizer.dns': (pc, r) => ({ ...r, connection: pc.battery ? 'Wi-Fi' : 'Ethernet', servers: ['192.168.0.1'], reason: null }),
-  'optimizer.testDns': () =>
-    [
-      [null, '192.168.0.1', 18.2],
-      ['cloudflare', '1.1.1.1', 9.4],
-      ['google', '8.8.8.8', 14.7],
-      ['quad9', '9.9.9.9', 22.9],
-    ].map(([id, server, ms], i) => ({ id, server, ms, lost: i === 3 ? 1 : 0, asked: 5 })),
   'optimizer.timer': () => ({ now: 0.5, coarsest: 15.625, finest: 0.5, held: true }),
   'activity.memory': (pc, r) => {
     const total = pc.ram * GB
@@ -276,7 +269,7 @@ export const ask = (pc, cmd, args) => (cmd === 'estimate.table' ? { ...args, cpu
 const ready = new Map()
 
 /** Where the rows of each list that can be long are. */
-const LONG = { 'sensors.list': null, 'library.list': null, 'app.changes': null, 'startup.list': 'items', 'drivers.info': 'packages', 'usbcom.list': 'groups', 'activity.status': 'apps', 'crashes.list': 'items', 'network.scanStatus': 'hosts' }
+const LONG = { 'sensors.list': null, 'library.list': null, 'app.changes': null, 'startup.list': 'items', 'drivers.info': 'packages', 'usbcom.list': 'groups', 'activity.status': 'apps', 'crashes.list': 'items', 'network.scanStatus': 'hosts', 'ai.scan': 'items' }
 
 /** The same rows again and again, each one with a name of its own, until there are `n`. */
 function crowded(cmd, answer, n) {
@@ -284,7 +277,10 @@ function crowded(cmd, answer, n) {
   const rows = list ? answer[list] : answer
   const row = (_, i) => {
     const like = rows[i % rows.length]
-    const own = { id: typeof like.id === 'number' ? i + 1 : `${cmd}-${i}`, ip: `10.0.${i >> 8}.${i & 255}` }
+    const own = {}
+    if ('id' in like) own.id = typeof like.id === 'number' ? i + 1 : `${cmd}-${i}`
+    if (like.ip) own.ip = `10.0.${i >> 8}.${i & 255}`
+    if (cmd === 'ai.scan') own.path = like.path.replace(/[^\\]+$/, (file) => `${i + 1} ${file}`)
     for (const k of ['name', 'title']) if (like[k]) own[k] = `${i + 1} ${like[k]}`
     return { ...like, ...own }
   }

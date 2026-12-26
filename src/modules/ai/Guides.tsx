@@ -245,12 +245,14 @@ function Images() {
             <tbody>
               {d.images.map((x) => {
                 const best = x.formats.find((f) => f.id === x.best)
-                const extra = [t('ai.media.steps', { count: x.steps }), !x.commercial && t('ai.media.personal'), p.control && !x.control && t('ai.media.noControl')]
+                const extra = facts([p.control && !x.control && t('ai.media.noControl'), t('ai.media.steps', { count: x.steps }), !x.commercial && t('ai.media.personal')])
                 return (
                   <Tr key={x.id}>
-                    <Td className="w-full min-w-36">
+                    <Td className="w-full max-w-0 min-w-36">
                       <Tip text={[t('ai.media.moments', { encoder: mem(x.encoder), decode: mem(x.decode) }), x.tiled && t('ai.media.tiled')].filter(Boolean).join(' ')}>{x.name}</Tip>
-                      <span className="block text-[12.5px] text-mute">{facts(extra)}</span>
+                      <span className="block truncate text-[12.5px] text-mute" data-tip={extra}>
+                        {extra}
+                      </span>
                     </Td>
                     {FORMATS.map((id) => (
                       <Td key={id} right className="px-1.5">
@@ -399,7 +401,7 @@ function Word({ k, here }: { k: TermId; here: string | null }) {
       <dd className="mt-1 text-[13px]">
         {t(`ai.term.${k}.text`)}
         {here && (
-          <span className="mt-1 block text-mute">
+          <span className="mt-1 block text-balance text-mute">
             <span className="font-medium text-ink">{`${t('ai.words.here')}: `}</span>
             {here}
           </span>

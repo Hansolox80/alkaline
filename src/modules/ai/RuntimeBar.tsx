@@ -184,14 +184,14 @@ function Connection({ r, onSave }: { r: AiRuntime; onSave: (args: { address?: st
       }}
     >
       <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
-        <Field label={t('ai.rt.address')} className="max-w-80 min-w-52 flex-1">
+        <Field label={t('ai.rt.address')} className="min-w-52 flex-1">
           <TextInput aria-label={t('ai.rt.address')} className="num w-full" maxLength={200} placeholder={r.usual ?? '127.0.0.1:8080'} value={address} onChange={(e) => setAddress(e.target.value)} />
         </Field>
-        <Field label={t('ai.rt.key')} className="max-w-80 min-w-52 flex-1">
+        <Field label={t('ai.rt.key')} className="min-w-52 flex-1">
           <TextInput type="password" autoComplete="off" aria-label={t('ai.rt.key')} className="w-full" maxLength={400} placeholder={r.hasKey ? t('ai.rt.keySaved') : t('ai.rt.keyHint')} value={key ?? ''} onChange={(e) => setKey(e.target.value || null)} />
         </Field>
         {/* Together, so that the one without edges is never the first of a line. */}
-        <span className="flex gap-2">
+        <span className="flush-end ml-auto flex gap-2">
           <Button type="submit" busy={busy}>
             {changed ? t('ai.rt.saveTest') : t('ai.rt.test')}
           </Button>

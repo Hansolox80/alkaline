@@ -37,6 +37,8 @@ const answers = new Map()
 export const unanswered = new Set()
 /** Questions that an example PC should answer, and the machine of the tests can't: the screen would show only the error. */
 export const refused = new Map()
+/** Everything that the screens got, once each, by command. */
+export const given = new Map()
 
 async function question(bridge, cmd, args, lang, hardware) {
   const key = `${bridge} ${lang} ${cmd} ${JSON.stringify(args)} ${JSON.stringify(hardware)}`
@@ -109,7 +111,9 @@ export function serve(ui, bridges, scenario, lang, hardware) {
     if (cmd === 'app.setConfig') body = config = merged(config, args)
     state.asked--
     state.last = Date.now()
-    res.writeHead(ok ? 200 : 400, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+    const sent = JSON.stringify(body)
+    if (ok) given.set(cmd, (given.get(cmd) ?? new Set()).add(sent))
+    res.writeHead(ok ? 200 : 400, { 'content-type': 'application/json' }).end(sent)
   })
   return new Promise((done) => server.listen(0, '127.0.0.1', () => done({ port: server.address().port, state, close: () => server.close() })))
 }

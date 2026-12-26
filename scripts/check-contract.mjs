@@ -30,6 +30,11 @@ writeFileSync(file, ts)
 const r = spawnSync(process.execPath, [`${root}node_modules/typescript/bin/tsc`, '--noEmit', '-p', root], { encoding: 'utf8' })
 rmSync(file)
 for (const f of failed) console.log('no answer ·', f)
-console.log((r.stdout || '').split('\n').map((l) => (l.length > 400 ? `${l.slice(0, 400)}…` : l)).join('\n').trim())
-console.log(r.status === 0 ? `the contract holds in ${seen.length} commands` : 'THE CONTRACT DOES NOT MATCH')
+// One line for each problem of a command, however many rows have it. The first line of the file is the import.
+const problems = Map.groupBy(
+  (r.stdout || '').split('\n').filter(Boolean),
+  (l) => l.replace(/^src.contract\.generated\.ts\((\d+),\d+\): error TS\d+/, (_, line) => seen[line - 2] ?? 'the file').slice(0, 400),
+)
+for (const [what, rows] of problems) console.log(rows.length > 1 ? `${what} (${rows.length} times)` : what)
+console.log(r.status === 0 ? `the contract holds in ${new Set(seen).size} commands` : 'THE CONTRACT DOES NOT MATCH')
 process.exit(r.status === 0 ? 0 : 1)

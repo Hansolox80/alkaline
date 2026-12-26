@@ -259,7 +259,7 @@ function library(files, { say, busy, laptop }) {
     'ai.file': () => (busy ? moving : laptop ? compared : refused),
     'ai.commands': (_, a) => {
       const file = files.find((x) => x.path === a?.options?.model) ?? f
-      const l = { model: file.path, name: file.name, port: 9931, context: 8192, gpuLayers: laptop ? 27 : 37, layers: 37, cpuMoe: file.head?.experts ? 14 : 0, threads: 8, batchThreads: 16, cache: 'q8_0', flash: true, backend: 'cuda', label: 'CUDA 12.4', tag: 'b10240' }
+      const l = { model: file.path, name: file.name, port: 9931, context: 8192, gpuLayers: laptop ? 27 : 37, layers: 37, cpuMoe: file.head?.experts ? 14 : 0, threads: 8, batchThreads: 16, cache: 'q8', flash: true, backend: 'cuda', label: 'CUDA 12.4', tag: 'b10240' }
       const program = (exe) => `& 'C:\\Users\\José da Silva\\AppData\\Local\\alkaline\\llama\\${exe}'`
       const common = `-m '${file.path}' -c 8192 -ngl ${l.gpuLayers}${l.cpuMoe ? ` -ncmoe ${l.cpuMoe}` : ''} -t 8 -tb 16 -fa on -ctk q8_0 -ctv q8_0`
       return {

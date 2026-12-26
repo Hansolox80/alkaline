@@ -72,7 +72,7 @@ function CommandsView() {
                 </Button>
               </div>
             </div>
-            <div className="grid items-start gap-5 xl:grid-cols-2">
+            <div className="grid gap-5 xl:grid-cols-2">
               <Command name="llama-server" about={t('ai.cmd.server')} text={c.server} />
               <Command name="llama-cli" about={t('ai.cmd.cli')} text={c.cli} />
               <Command name="Ollama Modelfile" about={t('ai.cmd.modelfile')} text={c.modelfile} />
@@ -88,9 +88,9 @@ function CommandsView() {
 function Command({ name, about, text }: { name: string; about: string; text: string }) {
   const { t } = useI18n()
   return (
-    <div className="min-w-0">
-      <div className="flush-end mb-1.5 flex items-end justify-between gap-3">
-        <div className="min-w-0">
+    <div className="row-span-2 grid min-w-0 grid-cols-1 grid-rows-subgrid gap-y-1.5">
+      <div className="flush-end flex items-end justify-between gap-3">
+        <div className="min-w-0 self-start">
           <div className="font-medium">{name}</div>
           <div className="text-[12.5px] text-mute">{about}</div>
         </div>

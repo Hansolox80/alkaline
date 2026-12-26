@@ -19,6 +19,8 @@ import { nameOf, TargetSelect, useFirst, useIsOpen, useTargets } from './targets
 import { taken, toJson, toMarkdown, type Turn } from './transcript'
 
 const prefs = persisted('ai-chat', { panel: false })
+/** The height of the conversation in a wide window, which the settings beside it share: what doesn't fit scrolls inside. */
+const TALL = 'xl:h-[calc(100vh-366px)] xl:min-h-[460px]'
 /** What was being written, for when the person goes to another tab and comes back. */
 const draft = createStore('')
 
@@ -62,7 +64,7 @@ export function ChatView() {
       <Card
         title={t('ai.chat.title')}
         info={t('ai.chat.about')}
-        className="h-[calc(100vh-410px)] min-h-[460px] xl:h-[calc(100vh-366px)]"
+        className={cn('h-[calc(100vh-410px)] min-h-[460px]', TALL)}
         action={
           <>
             <TargetSelect all={all} label={t('ai.to.label')} value={to} onChange={target.set} disabled={busy} className="w-72 2xl:w-96" />
@@ -86,7 +88,7 @@ export function ChatView() {
         )}
         <Composer busy={busy} ready={Boolean(to)} onSend={ask} />
       </Card>
-      {panel && settings && <SamplingPanel saved={settings.sampling} />}
+      {panel && settings && <SamplingPanel saved={settings.sampling} className={TALL} />}
     </div>
   )
 }
@@ -221,7 +223,7 @@ function Composer({ busy, ready, onSend }: { busy: boolean; ready: boolean; onSe
         rows={1}
         aria-label={t('ai.chat.placeholder')}
         placeholder={t('ai.chat.placeholder')}
-        className="block max-h-[180px] min-h-11 pr-14 leading-[22px]"
+        className="block max-h-[180px] min-h-11 pr-14 leading-[22px] [&::-webkit-scrollbar-track]:mb-11"
         value={text}
         onChange={(e) => draft.set(e.target.value)}
         onKeyDown={(e) => {

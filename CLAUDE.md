@@ -192,7 +192,10 @@ and codenames: [VERSIONING.md](VERSIONING.md).
 - **Main window without GPU** (`LEAN_ARGS`): saves about 60 MB. Only the `scene` window (3D) turns the GPU on, with a data
   folder of its own, because different arguments can't share the same folder.
 - **WebView2 keeps what it once used**: the window goes to the low level of memory 30 s after another program takes its
-  place, or after a minute with nobody at the PC, and back to normal at the first key or movement (`app::Calm`).
+  place, or after a minute with nobody at the PC, and back to normal at the first key or movement (`app::Calm`). The program
+  gives back what the last screens used 20 s after the person stays on one (`app::Stay`).
+- **The browser never lets go of a question about printing**: its own style asks `break-inside` for each `<thead>`, and keeps the
+  answer for ever. `index.css` answers it once, for every table.
 - **ETW event IDs** need Admin (real-time session). End the session on exit and clean orphan sessions by name on start.
 - **Console**: child processes (`powercfg`, `schtasks`) use `CREATE_NO_WINDOW`; the output comes in the OEM code page.
 - **SMBIOS** uses 0 and 0xFFFF for "unknown"; size 0x7FFF means an extended field.
@@ -297,14 +300,17 @@ Sensors component: `node scripts/test-sensors.mjs` (needs the .NET SDK) runs it 
 Visual audit, after any change to a screen (needs Chrome and a debug build):
 ```
 alkaline.exe --devbridge 7110
+ALKALINE_STANDARD=1 alkaline.exe --devbridge 7112        another copy, without the rights of an Administrator, with its own ALKALINE_DATA_DIR
 VITE_BRIDGE=1 npx vite build --outDir <ui>
-node scripts/visual/audit.mjs <ui> --bridge 7110
+node scripts/visual/audit.mjs <ui> --bridge 7110+7112
 ```
 It has to end with "nothing out of place". `--only`, `--pc`, `--lang`, `--size` and `--theme` narrow it, `--clicks` also presses everything
-and `--shots` keeps the pictures. `calculator.mjs` walks the memory calculator, `phone.mjs` the pages of the phone, and `check.mjs` proves
+(run it at 1040x680 and at 1360x880: the wide window has columns that the narrow one doesn't), `--pc laptop+all` goes through every state
+of the AI engine, `--answers <file>` keeps what the example PCs said for `node scripts/check-contract.mjs <file>`, and `--shots` keeps the
+pictures. `calculator.mjs` walks the memory calculator, `phone.mjs` the pages of the phone, and `check.mjs` proves
 that every rule still sees its problem: a new rule starts there. `--size 1360x816@1.25` opens a browser at the scale of a laptop, and
-the PC `crowded` has long names and hundreds of rows. `leaks.mjs` walks every screen several times and counts nodes, handlers, timers and
-JavaScript memory. The program answers in one language at a time, so two walks in different
+the PC `crowded` has long names and hundreds of rows. `leaks.mjs` walks every screen several times and counts nodes, handlers, timers,
+JavaScript memory and the objects that the browser itself keeps. The program answers in one language at a time, so two walks in different
 languages need two bridges. In a debug build the bridge also takes `pc`, the hardware of an example PC for the sums of local AI.
 
 Leaks: `cargo test --lib -- --ignored --nocapture reads_do_not_leak` repeats every reading and counts handles, threads and

@@ -4,21 +4,24 @@
 //   VITE_BRIDGE=1 npx vite build --outDir <folder> --emptyOutDir
 //   alkaline.exe --devbridge 7110        and, with ALKALINE_STANDARD=1, another copy of it: alkaline.exe --devbridge 7112
 //   node scripts/visual/audit.mjs <folder> --bridge 7110+7112 [--only ai.readiness,hw] [--pc laptop,desktop,busy,user,bare]
-//     [--lang en,pt-BR] [--size 1040x680,1360x816@1.25] [--theme dark,light] [--clicks] [--shots <folder>]
+//     [--lang en,pt-BR] [--size 1040x680,1360x816@1.25] [--theme dark,light] [--clicks] [--shots <folder>] [--answers <file>]
 //
 // The interface is the real one and the answers come from the real program, completed with the example PCs of `pc.mjs`
 // where the test machine has no hardware to read. Nothing that a click asks for reaches the program: only questions do.
 // `--pc laptop+off` is the same PC with another AI program in use, by the names of `engines.mjs`, and `laptop+all` goes
 // through all of them. `--clicks` also presses every button, chooses in every list, moves every slider, writes in every
 // field, and measures what comes. The exit code is 1 when something is wrong.
-import { mkdirSync } from 'node:fs'
+//
+// `--answers` keeps what the screens got, for `node scripts/check-contract.mjs <file>`: an example PC can't say something
+// that the program never says.
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { launch } from './browser.mjs'
 import { GIVES } from './clicks.mjs'
 import { NAMES } from './engines.mjs'
 import { findings, options, verdict } from './found.mjs'
 import { measure, tooltips } from './measure.mjs'
-import { boot, refused, serve, settled as still, source, speak, unanswered } from './serve.mjs'
+import { boot, given, refused, serve, settled as still, source, speak, unanswered } from './serve.mjs'
 
 const words = process.argv.slice(2)
 const { option, list, sizes: window } = options(words)
@@ -224,7 +227,9 @@ async function walk(browser, [scale, windows], scenario, lang, scenes) {
     const known = new Set()
     while (known.size < 250) {
       const done = await page.run((known) => {
-        const name = (e) => `${e.getAttribute('role') ?? ''} ${(e.localName === 'button' && e.innerText.trim()) || e.getAttribute('aria-label') || '?'}`.trim().slice(0, 40)
+        // The rows of the PC with hundreds of everything are the same few again, with a number in front.
+        const label = (e) => ((e.localName === 'button' && e.innerText.trim()) || e.getAttribute('aria-label') || '?').replace(/^\d+ (?=.{8})/, '')
+        const name = (e) => `${e.getAttribute('role') ?? ''} ${label(e)}`.trim().slice(0, 40)
         const next = (what) => [...document.querySelectorAll(what)].find((e) => !known.includes(name(e)))
         const button = 'main button:not([aria-expanded]):not(:disabled)'
         const e = next(`${button}:not([role="radio"], [role="tab"])`) ?? next('main :is(textarea, input[type="text"]:not([inputmode], label > svg + input), input[type="password"]):not(:disabled)') ?? next(button)
@@ -233,7 +238,9 @@ async function walk(browser, [scale, windows], scenario, lang, scenes) {
         const field = e.localName !== 'button'
         if (!field) e.click()
         else {
-          const text = `Why does the fan of this PC speed up when nothing is open?${e.localName === 'textarea' ? `\n\nhttps://example.com/${'a-long-address-without-any-space/'.repeat(5)}` : ''}`
+          // A long one, with a long word, so that the field also shows its bar.
+          const more = `\n\nhttps://example.com/${'a-long-address-without-any-space/'.repeat(5)}${'\nIt also happens with the lid open'.repeat(9)}`
+          const text = `Why does the fan of this PC speed up when nothing is open?${e.localName === 'textarea' ? more : ''}`
           Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, e.maxLength > 0 ? text.slice(0, e.maxLength) : text)
           e.dispatchEvent(new Event('input', { bubbles: true }))
         }
@@ -282,6 +289,7 @@ try {
   await Promise.all(browsers.map((b) => b.close()))
 }
 
+if (option('answers', '')) writeFileSync(option('answers', ''), [...given].flatMap(([cmd, all]) => [...all].map((a) => `### ${cmd} (0 ms)\n${a}\n`)).join(''))
 for (const [cmd, why] of refused) note(cmd, 'the audit itself', { rule: 'no example answer', text: `the program refused: ${why}` })
 for (const cmd of unanswered) note(cmd, 'the audit itself', { rule: 'no example answer', text: `write one in clicks.mjs: ${GIVES.get(cmd)}` })
 const problems = print()

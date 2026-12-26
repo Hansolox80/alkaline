@@ -239,7 +239,8 @@ function History({ row, every, onClose }: { row: SensorRow; every: number; onClo
           <span className="num text-[13px] text-mute">
             {t('sensors.minLower')} <span className="text-ink">{sensorNum(row, row.min)}</span> {t('sensors.maxLower')} <span className="text-ink">{sensorNum(row, row.max)}</span>
           </span>
-          <span className="text-[22px] font-semibold">
+          {/* The words that take the place of a number have the size of words. */}
+          <span className={cn('font-semibold', row.value.state === 'available' && 'text-[22px]')}>
             <SensorText value={row.value} format={(v) => sensorNum(row, v)} />
           </span>
           <IconButton icon={X} label={t('sensors.closeChart')} onClick={onClose} />

@@ -166,12 +166,13 @@ export function TextInput({ className, ...rest }: InputHTMLAttributes<HTMLInputE
   )
 }
 
+/** The room of its scrollbar is always there: the words don't move when the text gets longer than the field. */
 export function TextArea({ className, ...rest }: ComponentProps<'textarea'>) {
   return (
     <textarea
       spellCheck={false}
       className={cn(
-        'selectable w-full resize-none rounded-lg border border-line bg-track px-3 py-2.5 text-[13.5px] leading-5 text-ink placeholder:text-faint hover:border-line-strong',
+        'selectable w-full resize-none rounded-lg border border-line bg-track py-2.5 pr-0.5 pl-3 text-[13.5px] leading-5 text-ink [scrollbar-gutter:stable] placeholder:text-faint hover:border-line-strong',
         className,
       )}
       {...rest}

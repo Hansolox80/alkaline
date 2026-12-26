@@ -59,6 +59,13 @@ export function clicked(pc) {
     'optimizer.emptyStandby': () => ({ before: { standby: ram * 0.19, free: ram * 0.07 }, after: { standby: ram * 0.02, free: ram * 0.24 } }),
     'optimizer.close': (_, a) => ({ closed: a?.apps ?? [], kept: [], freed: 1.1 * GB }),
     'optimizer.reopen': () => [],
+    'optimizer.testDns': () =>
+      [
+        [null, '192.168.0.1', 18.2],
+        ['cloudflare', '1.1.1.1', 9.4],
+        ['google', '8.8.8.8', 14.7],
+        ['quad9', '9.9.9.9', 22.9],
+      ].map(([id, server, ms], i) => ({ id, server, ms, lost: i === 3 ? 1 : 0, asked: 5 })),
     'ai.measureDrive': () => ({ letter: 'C:', model: 'Samsung SSD 9100 PRO with Heatsink 4TB', bus: 'NVMe', media: 'ssd', speed: { value: 6240, source: 'measured' } }),
     'ai.closeVram': (_, a) => ({ closed: a?.names ?? [], kept: [] }),
     'ai.chooseFile': () => 'D:\\Models\\Qwen3-8B-Q4_K_M.gguf',

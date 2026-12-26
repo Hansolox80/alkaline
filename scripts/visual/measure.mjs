@@ -97,6 +97,15 @@ export function measure(part) {
     if (topOf(node, from) - topOf(node, from - 2) > 6) report('last word alone', `"…${text.slice(-40)}"`)
   }
 
+  // 45. An option of a command (`-ngl`) stays with its hyphen: alone at the end of a line, it reads as another command.
+  for (const node of nodes) {
+    if (!node.parentElement.closest('pre, code, .font-mono')) continue
+    for (const m of node.data.matchAll(/(?<=^|\s)--?(?=\w)/g)) {
+      const at = m.index + m[0].length
+      if (topOf(node, at) - topOf(node, at - 1) > 6) report('option parted from its hyphen', `"${short(node.data.slice(Math.max(0, m.index - 20), at + 20).replace(/\s+/g, ' '))}"`)
+    }
+  }
+
   const clear = (color) => color === 'transparent' || /[,/]\s*0\)$/.test(color)
   const surfaces = new Map()
   const isSurface = (el) => {
@@ -374,7 +383,10 @@ export function measure(part) {
       if (!row || row.tagName === 'TR') continue
       const side = [...row.children].find((e) => e.contains(t.el))
       if (!side || (box(side).height >= 32 && shown.some((o) => side.contains(o.el) && !level(o.line, t.line)))) continue
-      if (Math.abs(middle(c.r) - middle(t.line)) > 2) report('off center in the row', `"${short(t.text)}" and ${c.kind} ${name(c.el)}: ${px(middle(t.line))} and ${px(middle(c.r))}`)
+      // Words over a bar are centered together with it.
+      const bar = side.querySelector('[role="progressbar"], [role="meter"]')
+      const line = bar && !level(box(bar), t.line) ? box(side) : t.line
+      if (Math.abs(middle(c.r) - middle(line)) > 2) report('off center in the row', `"${short(t.text)}" and ${c.kind} ${name(c.el)}: ${px(middle(line))} and ${px(middle(c.r))}`)
     }
 
   // 20. A button without edges shows only its text or its icon: that is what lines up with the end of the card, and not the
@@ -399,6 +411,12 @@ export function measure(part) {
   const free = (t) => !/center|right|end/.test(css(t.el).textAlign)
   /** The dot of a list and the color of a legend. */
   const mark = (el) => el.childElementCount === 0 && box(el).width <= 16 && box(el).height <= 16 && !el.innerText?.trim() && !el.matches('input, button, svg') && isSurface(el)
+  /** A mark in the middle of the place of an icon lines up with the icons by that place. */
+  const placeOfMark = (el) => {
+    const [r, p] = [box(el), box(el.parentElement)]
+    const icons = p.width <= 24 && el.parentElement.childElementCount === 1 && !el.parentElement.innerText?.trim()
+    return icons && Math.abs(r.left - p.left - (p.right - r.right)) < 1 ? p : r
+  }
   /** The card, or a part of one that has a margin of its own, such as what opens below a title. */
   const placeOf = (el) => {
     for (let e = el; e && e !== document.body; e = e.parentElement) {
@@ -424,7 +442,7 @@ export function measure(part) {
   const pieces = [
     ...shown.filter((t) => free(t) && !t.el.closest('pre, svg')).map((t) => ({ el: t.el, r: t.visible, label: `"${short(t.text)}"` })),
     ...controls.filter((c) => !['text button', 'icon button', 'link', 'segment'].includes(c.kind)).map((c) => ({ el: c.el, r: c.visible, label: name(c.el), own: true, box: placed(c.el) })),
-    ...elements.filter((el) => (el.matches('svg.lucide, canvas, [role="progressbar"], [role="meter"]') || mark(el)) && !el.closest('button')).map((el) => ({ el, r: meet(box(el), clip(el.parentElement)), label: name(el), own: true, box: true })),
+    ...elements.filter((el) => (el.matches('svg.lucide, canvas, [role="progressbar"], [role="meter"]') || mark(el)) && !el.closest('button')).map((el) => ({ el, r: meet(placeOfMark(el), clip(el.parentElement)), label: name(el), own: true, box: true })),
   ].filter((p) => !empty(p.r))
   const byCard = Map.groupBy(pieces, (p) => placeOf(p.own ? p.el.parentElement : p.el))
   // What is at the end of its place: a number of the last column, for example.
@@ -467,6 +485,10 @@ export function measure(part) {
     if (card && !isSurface(el) && box(el).right > box(card).right + 0.5) report('bar outside its card', `${name(el)} goes to ${px(box(el).right)}, and ${name(card)} ends at ${px(box(card).right)}`)
     const bar = el.offsetWidth - el.clientWidth - edge - parseFloat(s.borderRightWidth)
     if (el.scrollHeight <= el.clientHeight || bar <= 0) continue
+    // 44. A button on a field, such as the one that sends a message, isn't in the way of the bar.
+    const [r, track] = [box(el), getComputedStyle(el, '::-webkit-scrollbar-track')]
+    const strip = meet({ left: r.right - parseFloat(s.borderRightWidth) - bar, right: r.right, top: r.top + (parseFloat(track.marginTop) || 0), bottom: r.bottom - (parseFloat(track.marginBottom) || 0) }, clip(el.parentElement))
+    for (const c of controls) if (!c.el.contains(el) && !el.contains(c.el) && layer(c.el) === layer(el) && over(c.visible, strip)) report('control over a scrollbar', `${name(c.el)} over the one of ${name(el)}`)
     // 43. Its room is there before the bar is, or what is inside moves when the list grows.
     if (s.scrollbarGutter === 'auto') report('moves when its scrollbar appears', `${name(el)}, by ${px(bar)} px`)
     const whole = card && box(el).left - box(card).left - parseFloat(css(card).borderLeftWidth) <= 1 && box(card).right - box(el).right - parseFloat(css(card).borderRightWidth) <= 1
@@ -551,7 +573,7 @@ export function measure(part) {
     }
   }
   // 22. The rows of a list with the same lines have the same height. A line that begins with a badge is taller than one of words,
-  // and a button beside the lines isn't one of them.
+  // and a button beside the lines isn't one of them. What has a list of its own is a part of the page, and not a row.
   const linesOf = (el) => {
     const buttons = [...el.querySelectorAll('button')].filter((b) => isSurface(b) && box(b).height <= 40)
     const all = texts.filter((t) => el.contains(t.el) && !buttons.some((b) => b.contains(t.el))).map((t) => ({ y: middle(t.line), x: t.line.left, badge: Boolean(t.el.closest('span.rounded-full.inline-flex')) }))
@@ -568,7 +590,7 @@ export function measure(part) {
   }
   for (const el of elements.filter((e) => e.matches('ul, ol, dl') || (e.children.length > 2 && !e.matches('tbody, tr, svg, main')))) {
     const rows = [...el.children].filter((c) => seen(c) && c.tagName === el.lastElementChild.tagName && c.className === el.children[Math.min(1, el.children.length - 1)].className)
-    if (rows.length < 3 || rows.some((r, i) => block(r) || (i && sideBySide(box(rows[i - 1]), box(r))))) continue
+    if (rows.length < 3 || rows.some((r, i) => block(r) || r.querySelector('ul, ol, table') || (i && sideBySide(box(rows[i - 1]), box(r))))) continue
     const known = new Map()
     // The first and the last ones leave out the space that would touch the edges of the card.
     for (const row of rows.slice(1, -1)) {
@@ -716,8 +738,10 @@ export async function tooltips() {
     if (a.width < 1 || a.bottom < 0 || a.top > innerHeight) el.scrollIntoView({ block: 'center' })
     el.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
     await new Promise((r) => setTimeout(r, 0))
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
-    const tip = document.querySelector('[role="tooltip"]')
+    // Where a screen is still being drawn, it takes some frames more.
+    const shown = () => document.querySelector('[role="tooltip"]')
+    for (let i = 0; i < 2 || (i < 20 && !shown()); i++) await new Promise((r) => requestAnimationFrame(r))
+    const tip = shown()
     const label = text.replace(/\s+/g, ' ').slice(0, 60)
     const say = (what) => problems.push({ rule: 'tooltip', text: `"${label}" ${what}` })
     if (!tip) {

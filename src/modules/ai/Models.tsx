@@ -1,6 +1,6 @@
 import { FolderPlus, FolderSearch, PackageOpen, Plus, RefreshCw, Square, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Badge, Button, Card, cn, Empty, Fold, Folds, IconButton, Meter, Page, SearchInput, Select, SortTh, Table, Td, Th, Tr, type Sort } from '@/components/ui'
+import { Badge, Button, Card, cn, Empty, Fold, Folds, IconButton, Meter, Page, SearchInput, Select, SortTh, Table, Td, Th, Tr, useGrowing, type Sort } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { fail } from '@/lib/fail'
 import { ago, byName, facts, fold, num, size } from '@/lib/format'
@@ -45,7 +45,7 @@ export default function ModelsPage() {
         )
       }
     >
-      <div className={cn('grid items-start gap-5', path && 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]')}>
+      <div className={cn('grid gap-5', path && 'xl:grid-cols-2')}>
         <Library scan={scan} path={path} />
         {path && <Inspector path={path} file={s?.items.find((f) => f.path === path)} onPath={chosen.set} refresh={scan.refresh} />}
       </div>
@@ -70,6 +70,8 @@ export default function ModelsPage() {
 }
 
 type Column = 'name' | 'params' | 'bytes'
+/** From this many models on, the list has a scroll of its own. */
+const LONG = 11
 
 function Library({ scan, path }: { scan: Job<AiScan>; path: string | null }) {
   const { t } = useI18n()
@@ -82,6 +84,7 @@ function Library({ scan, path }: { scan: Job<AiScan>; path: string | null }) {
   const list = all
     .filter((f) => (!source || f.source === source) && fold(`${f.name} ${f.repo ?? ''} ${f.tags.join(' ')} ${f.head?.arch ?? ''} ${f.head?.quant ?? ''} ${f.format}`).includes(wanted))
     .sort((a, b) => (sort.desc ? -1 : 1) * (sort.key === 'name' ? byName(a.name, b.name) : sort.key === 'params' ? (a.head?.params ?? 0) - (b.head?.params ?? 0) : a.bytes - b.bytes))
+  const [most, end] = useGrowing(list.length)
   const other = async () => {
     try {
       const file = await api('ai.chooseFile')
@@ -120,7 +123,8 @@ function Library({ scan, path }: { scan: Job<AiScan>; path: string | null }) {
           {!scan.running && !all.length && t('ai.models.noneHint')}
         </Empty>
       ) : (
-        <Table className="max-h-[452px]">
+        // Beside the details of a model, a long list goes down to where they end.
+        <Table className={cn('max-h-[452px]', path && list.length >= LONG && 'xl:max-h-none xl:min-h-0 xl:flex-[1_1_452px]')} end={end}>
           <thead>
             <tr>
               <SortTh k="name" sort={sort} onSort={setSort}>
@@ -137,7 +141,7 @@ function Library({ scan, path }: { scan: Job<AiScan>; path: string | null }) {
             </tr>
           </thead>
           <tbody>
-            {list.map((f) => (
+            {list.slice(0, most).map((f) => (
               <Tr key={f.path} selected={f.path === path} onClick={() => chosen.set(f.path)} className="cursor-pointer">
                 <Td className="max-w-0 w-full">
                   <button type="button" className="block w-full truncate text-left" onClick={() => chosen.set(f.path)} data-tip={facts([f.repo, f.path])}>

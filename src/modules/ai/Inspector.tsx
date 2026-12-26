@@ -314,7 +314,7 @@ function Checked({ checked, repo: known }: { checked: AiFileTask['checked']; rep
               <Structure of={c.integrity} />
               {verdict(c)}
             </div>
-            <div className="mt-1.5 flex items-center gap-1 text-[12px] text-mute">
+            <div className="flush-end mt-1.5 flex items-center gap-1 text-[12px] text-mute">
               <span className="shrink-0">SHA-256</span>
               <span className="selectable min-w-0 flex-1 truncate font-mono">{c.sha256}</span>
               <IconButton icon={Copy} label={t('ai.common.copy')} onClick={() => void copy(c.sha256, t('ai.common.copied'))} />
@@ -331,7 +331,7 @@ function Checked({ checked, repo: known }: { checked: AiFileTask['checked']; rep
           }}
         >
           <TextInput aria-label={t('ai.check.repo')} placeholder={t('ai.check.repoHint')} value={repo} onChange={(e) => setRepo(e.target.value)} className="min-w-0 flex-1" />
-          <Button type="submit" size="sm" busy={busy} disabled={!repo.includes('/')} tip={t('ai.check.compareTip')}>
+          <Button type="submit" busy={busy} disabled={!repo.includes('/')} tip={t('ai.check.compareTip')}>
             {t('ai.check.compare')}
           </Button>
         </form>

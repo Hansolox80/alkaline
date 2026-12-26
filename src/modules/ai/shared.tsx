@@ -225,7 +225,19 @@ export const CONTEXTS = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
 /** Text of a value that may not exist. */
 export const or = (v: string | null | undefined | false) => v || '—'
 
-/** A line of code ready to be copied. */
+/** A line of code ready to be copied. An option of a command (`-ngl`) stays in one piece where the line breaks. */
 export function Code({ children, className }: { children: string; className?: string }) {
-  return <pre className={cn('selectable overflow-x-auto rounded-lg border border-line bg-track px-3 py-2.5 font-mono text-[12px] leading-5 wrap-anywhere whitespace-pre-wrap', className)}>{children}</pre>
+  return (
+    <pre className={cn('selectable overflow-x-auto rounded-lg border border-line bg-track px-3 py-2.5 font-mono text-[12px] leading-5 wrap-anywhere whitespace-pre-wrap', className)}>
+      {children.split(/(?<=^|\s)(--?\w[\w-]*)/).map((part, i) =>
+        i % 2 ? (
+          <span key={i} className="whitespace-nowrap">
+            {part}
+          </span>
+        ) : (
+          part
+        ),
+      )}
+    </pre>
+  )
 }
