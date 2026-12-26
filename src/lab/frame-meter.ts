@@ -32,3 +32,12 @@ export class FrameMeter {
     return 1000 / (ok.reduce((a, b) => a + b, 0) / ok.length)
   }
 }
+
+/**
+ * Where a block of the motion test is after moving `moved` pixels of the screen, in the pixels of the page. It always
+ * stops on a whole pixel of the screen, also after going around: between two of them, the blur would be of the window.
+ */
+export function place(moved: number, width: number, across: number, dpr: number): number {
+  const own = Math.round(width * dpr)
+  return ((moved % (Math.round(across * dpr) + own)) - own) / dpr
+}

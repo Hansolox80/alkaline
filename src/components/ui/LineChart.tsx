@@ -5,7 +5,7 @@ import { useStore } from '@/lib/store'
 import { degrees, tempUnit, unitsStore } from '@/lib/units'
 import { token, useTheme } from '@/lib/theme'
 import { useCalm } from '@/lib/window'
-import { crisp, decimate, labelLeft, monotoneTangents, nearest, niceRange, segments, spaced, stepDigits, timeStep, usualGap } from './chart-math'
+import { close, crisp, decimate, firstIn, labelLeft, monotoneTangents, nearest, niceRange, spaced, stepDigits, stretches, timeStep, usualGap } from './chart-math'
 import { Canvas } from './Canvas'
 import { cn } from './cn'
 
@@ -85,6 +85,32 @@ interface Geometry {
   max: number
 }
 
+/** The line through some points, in time since `t0` and value, and the highest value in it. */
+function trace(t: number[], v: (number | null)[], from: number, to: number, t0: number, straight: boolean): { path: Path2D; peak: number } {
+  const path = new Path2D()
+  let peak = -Infinity
+  if (straight) {
+    for (let i = from; i < to; i++) {
+      const y = v[i]!
+      // In the middle of a level stretch, a point adds nothing to the picture.
+      if (i > from && i + 1 < to && v[i - 1] === y && v[i + 1] === y) continue
+      path.lineTo(t[i]! - t0, y)
+      if (y > peak) peak = y
+    }
+    return { path, peak }
+  }
+  const xs = t.slice(from, to).map((at) => at - t0)
+  const ys = v.slice(from, to) as number[]
+  const m = monotoneTangents(xs, ys)
+  path.moveTo(xs[0]!, ys[0]!)
+  for (let i = 1; i < xs.length; i++) {
+    const [x0, x1] = [xs[i - 1]!, xs[i]!]
+    const h = (x1 - x0) / 3
+    path.bezierCurveTo(x0 + h, ys[i - 1]! + m[i - 1]! * h, x1 - h, ys[i]! - m[i]! * h, x1, ys[i]!)
+  }
+  return { path, peak: Math.max(...ys) }
+}
+
 /** Every chart receives temperatures in °C. With the app in °F, the values and the limits are converted here. */
 function useChosenUnit(p: Props): Pick<Props, 'series' | 'refs' | 'min' | 'max'> & { unit: string } {
   const { series, refs, min, max, unit = '' } = p
@@ -129,13 +155,13 @@ export function LineChart(newest: Props) {
     let lo = Infinity
     let hi = -Infinity
     const from = windowMs && times.length ? times.at(-1)! - windowMs : -Infinity
-    for (const s of series) {
-      s.values.forEach((v, i) => {
-        if (v === null || !Number.isFinite(v) || (times[i] ?? 0) < from) return
+    for (const s of series)
+      for (let i = firstIn(times, from); i < times.length; i++) {
+        const v = s.values[i]
+        if (v === null || v === undefined || !Number.isFinite(v) || times[i]! < from) continue
         if (v < lo) lo = v
         if (v > hi) hi = v
-      })
-    }
+      }
     for (const r of refs ?? []) hi = Math.max(hi, r.value)
     if (atLeast !== undefined) hi = Math.max(hi, atLeast)
     const nice = niceRange(min ?? lo, max ?? hi, 4)
@@ -219,53 +245,54 @@ export function LineChart(newest: Props) {
     g.beginPath()
     g.rect(left, 0, right - left + 5, bottom + 2)
     g.clip()
-    g.lineJoin = 'round'
     g.lineCap = 'round'
+    // From time and value to pixels: with it, the browser does the sums of each point, and not the script.
+    const place = new DOMMatrix([(right - left) / (t1 - t0 || 1), 0, 0, (top - bottom) / (y1 - y0 || 1), left, Y(0)])
+    const start = firstIn(times, t0)
+    const shown = start ? times.slice(start) : times
     series.forEach((s, si) => {
       const color = token(seriesColor(s, si))
-      const d = decimate(times, s.values, Math.max(200, (right - left) * 1.5))
-      for (const seg of segments(d.t, d.v, maxGap)) {
-        const xs = seg.x.map(X)
-        const ys = seg.y.map(Y)
-        if (xs.at(-1)! < left) continue
-        if (xs.length === 1) {
-          g.fillStyle = color
+      const d = decimate(shown, start ? s.values.slice(start) : s.values, Math.max(200, (right - left) * 1.5))
+      for (const [from, to] of stretches(d.t, d.v, maxGap)) {
+        const [first, last] = [d.t[from]!, d.t[to - 1]!]
+        if (last < t0) continue
+        g.fillStyle = color
+        if (to - from === 1) {
           g.beginPath()
-          g.arc(xs[0]!, ys[0]!, 1.5, 0, Math.PI * 2)
+          g.arc(X(first), Y(d.v[from]!), 1.5, 0, Math.PI * 2)
           g.fill()
           continue
         }
-        const m = monotoneTangents(xs, ys)
-        const path = new Path2D()
-        path.moveTo(xs[0]!, ys[0]!)
-        for (let i = 0; i < xs.length - 1; i++) {
-          const h = (xs[i + 1]! - xs[i]!) / 3
-          path.bezierCurveTo(xs[i]! + h, ys[i]! + m[i]! * h, xs[i + 1]! - h, ys[i + 1]! - m[i + 1]! * h, xs[i + 1]!, ys[i + 1]!)
-        }
+        const straight = close(to - from, (X(last) - X(first)) * scale)
+        const { path, peak } = trace(d.t, d.v, from, to, t0, straight)
+        const line = new Path2D()
+        line.addPath(path, place)
         if (s.area) {
-          const fill = new Path2D(path)
-          fill.lineTo(xs.at(-1)!, bottom)
-          fill.lineTo(xs[0]!, bottom)
-          fill.closePath()
-          const grad = g.createLinearGradient(0, Math.min(...ys), 0, bottom)
+          path.lineTo(last - t0, y0)
+          path.lineTo(first - t0, y0)
+          const under = new Path2D()
+          under.addPath(path, place)
+          const grad = g.createLinearGradient(0, Y(peak), 0, bottom)
           grad.addColorStop(0, alpha(color, 0.2))
           grad.addColorStop(1, alpha(color, 0.01))
           g.fillStyle = grad
-          g.fill(fill)
+          g.fill(under)
         }
         g.strokeStyle = color
         g.lineWidth = 2
+        // In so many points, the corners that a round join would fill don't show.
+        g.lineJoin = straight ? 'bevel' : 'round'
         g.setLineDash(s.dash ?? DEFAULT_DASH[si] ?? [])
-        g.stroke(path)
+        g.stroke(line)
         g.setLineDash([])
         // With few points, each one is a measurement of its own.
         if (names) {
           g.fillStyle = color
-          xs.forEach((x, i) => {
+          for (let i = from; i < to; i++) {
             g.beginPath()
-            g.arc(x, ys[i]!, 3, 0, Math.PI * 2)
+            g.arc(X(d.t[i]!), Y(d.v[i]!), 3, 0, Math.PI * 2)
             g.fill()
-          })
+          }
         }
       }
     })

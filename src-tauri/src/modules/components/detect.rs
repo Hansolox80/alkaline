@@ -20,6 +20,7 @@ const VULKAN_FLOOR: &str = "1.3";
 /// .NET Framework 4.7.2.
 const DOTNET_FLOOR: u32 = 461_808;
 const DISPLAY: &str = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+const SOFTWARE_COMPONENTS: &str = r"SYSTEM\CurrentControlSet\Control\Class\{5c4c3332-344d-483c-8739-259e934c9cc8}";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -234,15 +235,24 @@ fn dotnet_name(release: u32) -> &'static str {
 /// How many graphics drivers announce Vulkan. Reading the registry doesn't wake up a card that is asleep, and loading
 /// Vulkan would.
 fn vulkan_drivers() -> usize {
-    let listed = |path: &str| match reg::read(Hive::Hklm, path, "VulkanDriverName") {
-        Ok(Some(RegValue::MultiSz(l))) => l.iter().any(|s| !s.is_empty()),
-        Ok(Some(v)) => v.as_str().is_some_and(|s| !s.is_empty()),
-        _ => false,
-    };
-    let cards = reg::subkeys(Hive::Hklm, DISPLAY).iter().filter(|k| listed(&format!(r"{DISPLAY}\{k}"))).count();
-    // Each value is a driver; 0 means that it's on.
+    // The card itself or a part of its driver says where the file is, and sometimes both do.
+    let mut files: Vec<String> = [DISPLAY, SOFTWARE_COMPONENTS]
+        .iter()
+        .flat_map(|class| reg::subkeys(Hive::Hklm, class).into_iter().map(move |k| format!(r"{class}\{k}")))
+        .flat_map(|key| match reg::read(Hive::Hklm, &key, "VulkanDriverName") {
+            Ok(Some(RegValue::MultiSz(list))) => list,
+            Ok(Some(v)) => v.as_str().map(str::to_string).into_iter().collect(),
+            _ => vec![],
+        })
+        .collect();
+    // Here each value is a driver; 0 means that it's on.
     let others = reg::values(Hive::Hklm, r"SOFTWARE\Khronos\Vulkan\Drivers");
-    cards + others.iter().filter(|(_, v)| v.as_u32() == Some(0)).count()
+    files.extend(others.into_iter().filter(|(_, v)| v.as_u32() == Some(0)).map(|(file, _)| file));
+    files.retain(|f| !f.is_empty());
+    files.iter_mut().for_each(|f| f.make_ascii_lowercase());
+    files.sort_unstable();
+    files.dedup();
+    files.len()
 }
 
 fn vulkan(version: Option<String>, drivers: usize) -> Found {
@@ -347,6 +357,27 @@ mod tests {
         let ok = vulkan(Some("1.4.341.0".into()), 2);
         assert_eq!((ok.state, ok.note), (State::Installed, Some(msg::comp_vulkan_drivers(2))));
         assert_eq!(vulkan(Some("1.4.341.0".into()), 0).note, Some(msg::comp_vulkan_no_driver()));
+    }
+
+    /// https://github.com/KhronosGroup/Vulkan-Loader/blob/main/docs/LoaderDriverInterface.md
+    #[test]
+    fn a_vulkan_driver_is_found_in_every_place_where_windows_keeps_them() {
+        const LISTED: &str = r"SOFTWARE\Khronos\Vulkan\Drivers";
+        let write = |key: &str, name: &str, value: RegValue| reg::write(Hive::Hklm, key, name, &value).unwrap();
+        let files = |paths: &[&str]| RegValue::MultiSz(paths.iter().map(|p| p.to_string()).collect());
+        let (card, part) = (format!(r"{DISPLAY}\0000"), format!(r"{SOFTWARE_COMPONENTS}\0042"));
+        // Turned off, a driver isn't loaded.
+        write(LISTED, r"C:\listed.json", RegValue::Dword(1));
+        write(&part, "DriverDesc", RegValue::Sz("Realtek Audio Universal Service".into()));
+        write(&card, "VulkanDriverName", files(&[r"C:\drivers\card.json"]));
+        assert_eq!(vulkan_drivers(), 1);
+        write(&part, "VulkanDriverName", files(&[r"C:\drivers\part.json"]));
+        assert_eq!(vulkan_drivers(), 2);
+        // The same driver announced by the card and by a part of it is one.
+        write(&part, "VulkanDriverName", files(&[r"c:\Drivers\CARD.json", ""]));
+        assert_eq!(vulkan_drivers(), 1);
+        write(LISTED, r"C:\listed.json", RegValue::Dword(0));
+        assert_eq!(vulkan_drivers(), 2);
     }
 
     #[test]

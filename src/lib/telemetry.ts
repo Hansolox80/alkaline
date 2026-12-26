@@ -1,9 +1,9 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { appStore } from './app'
 import { api, host } from './ipc'
-import { extended, following, kept } from './patch'
+import { extended, following, kept, paced } from './patch'
 import { createStore } from './store'
-import { useVisible } from './window'
+import { alone, useVisible } from './window'
 import type { GpuLive, News, Point, SensorValue, Snapshot } from '@/types/ipc'
 
 const MAX_POINTS = 900
@@ -33,6 +33,8 @@ export function useTelemetryLoop(): void {
     let alive = true
     let asking = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    // Somebody has just opened the window, or brought it back.
+    alone.set(false)
     const wait = () => {
       const pace = appStore.get()?.config.intervalMs ?? 1000
       clearTimeout(timer)
@@ -54,6 +56,7 @@ export function useTelemetryLoop(): void {
     }
     const hear = (e: Event) => {
       const news = (e as MessageEvent<News>).data
+      alone.set(news.alone ?? false)
       const next = following(live.get().snapshot, news)
       if (!next) return void ask(false)
       take(next, news.points)
@@ -81,6 +84,12 @@ export function useLive<T>(pick: (l: Live) => T): T {
 /** The same with a part of the last reading. `undefined` until the first one. */
 export function useReading<T>(pick: (s: Snapshot) => T): T | undefined {
   return useLive(({ snapshot }) => (snapshot ? pick(snapshot) : undefined))
+}
+
+/** The points for a chart of many minutes, where a reading is less than a pixel: new ones only every `pace` ms. */
+export function usePoints(pace: number): Point[] {
+  const shown = useRef<Point[]>([])
+  return useLive(({ points }) => (shown.current = paced(shown.current, points, pace)))
 }
 
 export function primaryGpu(s: Snapshot | null): GpuLive | undefined {

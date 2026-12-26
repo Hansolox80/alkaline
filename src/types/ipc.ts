@@ -231,6 +231,8 @@ export interface News {
   base: number
   changes: Change[]
   points: Point[]
+  /** Nobody touched the PC for a minute. */
+  alone?: boolean
 }
 
 export interface Point {

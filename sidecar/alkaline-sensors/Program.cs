@@ -100,8 +100,9 @@ internal static class Program
                     if (Controls(computer).FirstOrDefault(x => x.Identifier.ToString() == id) is { } control)
                     {
                         float v = Convert.ToSingle(cmd["value"]);
-                        control.SetSoftware(Math.Max(control.MinSoftwareValue, Math.Min(control.MaxSoftwareValue, v)));
+                        // Noted before: a board can fail halfway, and the fan has to be given back all the same.
                         Held[id] = (control, Clock.Elapsed);
+                        control.SetSoftware(Math.Max(control.MinSoftwareValue, Math.Min(control.MaxSoftwareValue, v)));
                     }
                     break;
                 case "default":

@@ -4,6 +4,7 @@
 //! window is destroyed; only the backend stays active.
 
 use crate::core::config::{Config, WindowBounds};
+use crate::core::heavy::Heavy;
 use crate::core::host::{self, Event};
 use crate::core::paths::Paths;
 use crate::core::reg::{self, Hive};
@@ -257,9 +258,10 @@ impl Calm {
     }
 }
 
-/// Is there nobody using the PC? `idle` is the time since the last key or movement of the mouse.
-fn alone(idle: Duration, open: Duration) -> bool {
-    idle.min(open) >= REST
+/// Is there nobody using the PC? `idle` is the time since the last key or movement of the mouse. A test that runs for
+/// minutes has somebody looking at it, and keeps the display on for that.
+fn alone(idle: Duration, open: Duration, testing: bool) -> bool {
+    !testing && idle.min(open) >= REST
 }
 
 fn calm(app: &AppHandle, change: impl FnOnce(&mut Calm)) {
@@ -285,10 +287,13 @@ fn focus_changed(app: &AppHandle, on: bool) {
     });
 }
 
-/// Goes with each reading that the window gets, which is when it notices that the person left or came back.
-pub fn look_around(app: &AppHandle) {
+/// Goes with each reading that the window gets, which is when it notices that the person left or came back. `true` =
+/// nobody is there.
+pub fn look_around(app: &AppHandle) -> bool {
     let open = OPENED.lock().map_or(Duration::ZERO, |t| t.elapsed());
-    calm(app, |c| c.alone = alone(idle_for(), open));
+    let alone = alone(idle_for(), open, Heavy::current().is_some());
+    calm(app, |c| c.alone = alone);
+    alone
 }
 
 /// The page of a minimized window still believes that it's visible, and would go on receiving the readings. WebView2
@@ -834,9 +839,10 @@ mod tests {
         assert_eq!(c.now(|c| c.behind = false), None, "in front again, but still with nobody there");
         assert_eq!(c.now(|c| c.alone = false), Some(false));
         // A window that has just opened needs its memory, even if nobody touches the PC, as when it opens by itself.
-        assert!(!alone(REST * 9, Duration::from_secs(5)));
-        assert!(!alone(Duration::from_secs(5), REST * 9));
-        assert!(alone(REST, REST));
+        assert!(!alone(REST * 9, Duration::from_secs(5), false));
+        assert!(!alone(Duration::from_secs(5), REST * 9, false));
+        assert!(alone(REST, REST, false));
+        assert!(!alone(REST * 9, REST * 9, true), "whoever waits for a test looks at it without touching anything");
     }
 
     #[test]

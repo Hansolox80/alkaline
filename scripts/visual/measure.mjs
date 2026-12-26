@@ -351,8 +351,10 @@ export function measure(part) {
       if (!row) continue
       const [y, z] = [center(a, row), center(b, row)]
       if (y === null || z === null) continue
+      // Two texts of different sizes share the line under the letters, and not the center.
+      const written = a.kind === 'text button' && b.kind === 'text button' && css(row).alignItems === 'baseline'
       // 9. Neighbors in a row share the same center, and the ones with a box share the same height.
-      if (Math.abs(y - z) > 1 && Math.abs(middle(a.r) - middle(b.r)) > 1) report('off center in the row', `${a.kind} ${name(a.el)} and ${b.kind} ${name(b.el)}: ${px(y)} and ${px(z)}`)
+      if (!written && Math.abs(y - z) > 1 && Math.abs(middle(a.r) - middle(b.r)) > 1) report('off center in the row', `${a.kind} ${name(a.el)} and ${b.kind} ${name(b.el)}: ${px(y)} and ${px(z)}`)
       if (boxed.includes(a.kind) && boxed.includes(b.kind) && Math.abs(a.r.height - b.r.height) > 0.6) report('heights differ in the row', `${a.kind} ${name(a.el)} ${px(a.r.height)} px and ${b.kind} ${name(b.el)} ${px(b.r.height)} px`)
     }
   // 10. The label of a control, in a single line, on the center of it.

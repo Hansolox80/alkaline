@@ -18,14 +18,15 @@ export function Meter({
   className?: string
   label?: string
 }) {
-  const p = value === null || max <= 0 ? 0 : Math.min(100, Math.max(0, (value / max) * 100))
+  // In half percents: a smaller step doesn't show, and the browser would do the whole window again for it.
+  const p = value === null || max <= 0 ? 0 : Math.round(Math.min(100, Math.max(0, (value / max) * 100)) * 2) / 2
   return (
     <div
       role="meter"
       aria-label={label}
       aria-valuemin={0}
-      aria-valuemax={max}
-      aria-valuenow={value ?? undefined}
+      aria-valuemax={100}
+      aria-valuenow={value === null ? undefined : Math.round(p)}
       className={cn('h-2.5 w-full overflow-hidden rounded-full border border-line-soft bg-track', className)}
     >
       <div

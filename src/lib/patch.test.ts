@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extended, following, kept, patched } from './patch'
+import { extended, following, kept, paced, patched } from './patch'
 
 const before = {
   ts: 1000,
@@ -102,4 +102,18 @@ describe('the same answer again', () => {
     expect(kept<object>({ a: null }, { a: { b: 1 } })).toEqual({ a: { b: 1 } })
     expect(kept<object>({ a: 1, b: undefined }, { a: 1, c: undefined })).toEqual({ a: 1, c: undefined })
   })
+})
+
+it('a chart of many minutes gets its points only when its picture would move', () => {
+  const at = (...ts: number[]) => ts.map((x) => ({ ts: x }))
+  const shown = at(1000, 2000)
+  expect(paced(shown, at(1000, 2000, 3000), 3000)).toBe(shown)
+  expect(paced(shown, at(1000, 2000, 3000, 4000), 3000)).toBe(shown)
+  const late = at(2000, 3000, 4000, 5000)
+  expect(paced(shown, late, 3000)).toBe(late)
+  // The first points, and the ones after the clock of Windows was set back, don't wait.
+  expect(paced([], shown, 3000)).toBe(shown)
+  const back = at(500)
+  expect(paced(shown, back, 3000)).toBe(back)
+  expect(paced(shown, [], 3000)).toEqual([])
 })

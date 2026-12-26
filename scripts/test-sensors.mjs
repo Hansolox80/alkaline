@@ -66,6 +66,12 @@ await Promise.all([
     send(set(55))
     await nap(23)
   }).then((r) => check('an order that nobody renews ends after 20 seconds', names(r) === 'set 55, default, closed' && r.fan[1][0] - r.fan[0][0] >= 20, r)),
+  // The fake board refuses 13% after it took the control of the fan.
+  run(20, async (send) => {
+    await nap(1)
+    send(set(13))
+    await nap(1)
+  }).then((r) => check('a fan that the board took and then refused is given back', names(r) === 'set 13, default, closed', r)),
 ])
 rmSync(out, { recursive: true, force: true })
 for (const [name, ok, r] of checks) console.log(ok ? 'ok    ' : 'FAILED', name, ok ? '' : JSON.stringify(r))

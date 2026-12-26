@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { crisp, decimate, labelLeft, monotoneTangents, nearest, niceRange, segments, spaced, stepDigits, timeStep, usualGap } from './chart-math'
+import { close, crisp, decimate, firstIn, labelLeft, monotoneTangents, nearest, niceRange, spaced, stepDigits, stretches, timeStep, usualGap } from './chart-math'
 
 describe('smooth curve', () => {
   it("doesn't go past the measured values", () => {
@@ -59,11 +59,20 @@ describe('time divisions', () => {
   })
 })
 
-describe('segments', () => {
-  it('breaks on nulls and on jumps in time', () => {
-    const s = segments([0, 1, 2, 3, 100, 101], [1, 2, null, 4, 5, 6], 10)
-    expect(s.map((x) => x.y)).toEqual([[1, 2], [4], [5, 6]])
-  })
+it('a line ends at a missing value and at a jump in time', () => {
+  expect(stretches([0, 1, 2, 3, 100, 101], [1, 2, null, 4, 5, 6], 10)).toEqual([
+    [0, 2],
+    [3, 4],
+    [4, 6],
+  ])
+  expect(stretches([0, 1, 2], [NaN, 5, null], 10)).toEqual([[1, 2]])
+  expect(stretches([], [], 10)).toEqual([])
+})
+
+it('a chart of the last minutes begins one point before them, so that its line comes from outside', () => {
+  const t = [0, 10, 20, 30, 40]
+  expect([-5, 0, 5, 10, 11, 40, 99].map((from) => firstIn(t, from))).toEqual([0, 0, 0, 0, 1, 3, 4])
+  expect(firstIn([], 7)).toBe(0)
 })
 
 describe('point reduction', () => {
@@ -74,6 +83,37 @@ describe('point reduction', () => {
     expect(d.t.length).toBeLessThanOrEqual(420)
     expect(Math.max(...(d.v as number[]))).toBe(99)
     expect([...d.t].sort((a, b) => a - b)).toEqual(d.t)
+  })
+
+  it('keeps the same points while the chart scrolls, or else the old part of the curve would move at each reading', () => {
+    const t = Array.from({ length: 1000 }, (_, i) => 1_700_000_000_000 + i * 1000 + ((i * 37) % 11))
+    const v = t.map((_, i) => 50 + 20 * Math.sin(i / 7) + ((i * 7919) % 13))
+    const shown = [0, 1, 2, 3, 4, 5].map((from) => decimate(t.slice(from, from + 900), v.slice(from, from + 900), 375).t.filter((x) => x > t[30]! && x < t[870]!))
+    expect(shown[0]!.length).toBeGreaterThan(100)
+    for (const s of shown) expect(s).toEqual(shown[0])
+  })
+})
+
+describe('points close together', () => {
+  it('need no curve: it would leave the straight lines by a pixel or less', () => {
+    const y = Array.from({ length: 400 }, (_, i) => 40 + 30 * Math.sin(i / 9) + ((i * 7919) % 5))
+    const x = y.map((_, i) => i * 4)
+    expect(close(x.length, x.at(-1)!)).toBe(true)
+    const m = monotoneTangents(x, y)
+    let far = 0
+    for (let i = 0; i < x.length - 1; i++)
+      for (let u = 0; u <= 1; u += 0.05) {
+        const [d, h] = [y[i + 1]! - y[i]!, x[i + 1]! - x[i]!]
+        const curve = (2 * u ** 3 - 3 * u ** 2 + 1) * y[i]! + (u ** 3 - 2 * u ** 2 + u) * h * m[i]! + (3 * u ** 2 - 2 * u ** 3) * y[i + 1]! + (u ** 3 - u ** 2) * h * m[i + 1]!
+        far = Math.max(far, Math.abs(curve - (y[i]! + d * u)) / Math.hypot(1, d / h))
+      }
+    expect(far).toBeLessThan(1)
+  })
+
+  it('are only the ones of a full chart, and not the ones of the first minute', () => {
+    expect(close(300, 771)).toBe(true)
+    expect(close(60, 771)).toBe(false)
+    expect(close(2, 771)).toBe(false)
   })
 })
 

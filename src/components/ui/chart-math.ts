@@ -55,55 +55,68 @@ export function usualGap(times: number[]): number {
   return Math.max(6000, 4 * (steps.sort((a, b) => a - b)[steps.length >> 1] ?? 0))
 }
 
-/** Splits a series into continuous stretches: null values and time jumps break the line. */
-export function segments(times: number[], values: (number | null)[], maxGap: number): { x: number[]; y: number[] }[] {
-  const out: { x: number[]; y: number[] }[] = []
-  let cur: { x: number[]; y: number[] } | null = null
-  let last = 0
-  for (let i = 0; i < times.length; i++) {
-    const v = values[i]
-    const t = times[i]!
-    if (v === null || v === undefined || !Number.isFinite(v)) {
-      cur = null
-      continue
-    }
-    if (!cur || t - last > maxGap) {
-      cur = { x: [], y: [] }
-      out.push(cur)
-    }
-    cur.x.push(t)
-    cur.y.push(v)
-    last = t
+/** The first point that a chart from `t0` on needs: the last one before that moment, so that its line comes from outside. */
+export function firstIn(times: number[], t0: number): number {
+  let lo = 0
+  let hi = times.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (times[mid]! < t0) lo = mid + 1
+    else hi = mid
   }
+  return Math.max(0, lo - 1)
+}
+
+/** Where a line starts and the point after its end, for each continuous stretch: a missing value and a jump in time end it. */
+export function stretches(times: number[], values: (number | null)[], maxGap: number): [number, number][] {
+  const out: [number, number][] = []
+  let from = -1
+  for (let i = 0; i < times.length; i++) {
+    const there = Number.isFinite(values[i])
+    if (from >= 0 && (!there || times[i]! - times[i - 1]! > maxGap)) {
+      out.push([from, i])
+      from = -1
+    }
+    if (there && from < 0) from = i
+  }
+  if (from >= 0) out.push([from, times.length])
   return out
 }
 
-/** Thins out the series keeping the minimum and maximum of each bucket, so that peaks don't disappear. */
+/** Points this close, in pixels of the screen, make the same picture with straight lines as with a curve, for much less work. */
+export const close = (points: number, across: number): boolean => across <= 4 * (points - 1)
+
+/**
+ * Thins out the series keeping the minimum and maximum of each bucket, so that peaks don't disappear. The buckets begin at
+ * round times: while the chart scrolls, the points that stay are the same ones.
+ */
 export function decimate(times: number[], values: (number | null)[], limit: number): { t: number[]; v: (number | null)[] } {
   if (times.length <= limit) return { t: times, v: values }
-  const size = Math.ceil(times.length / (limit / 2))
+  const wide = 2 ** Math.ceil(Math.log2((times.at(-1)! - times[0]!) / (limit / 2) || 1))
   const t: number[] = []
   const v: (number | null)[] = []
-  for (let i = 0; i < times.length; i += size) {
+  const keep = (i: number) => {
+    t.push(times[i]!)
+    v.push(values[i] ?? null)
+  }
+  for (let i = 0; i < times.length; ) {
+    const from = i
+    const end = (Math.floor(times[i]! / wide) + 1) * wide
     let lo = -1
     let hi = -1
-    const end = Math.min(i + size, times.length)
-    for (let j = i; j < end; j++) {
-      const x = values[j]
-      if (x === null || x === undefined) continue
-      if (lo < 0 || x < values[lo]!) lo = j
-      if (hi < 0 || x > values[hi]!) hi = j
-    }
-    if (lo < 0) {
-      t.push(times[i]!)
-      v.push(null)
-      continue
-    }
-    for (const j of lo === hi ? [lo] : [Math.min(lo, hi), Math.max(lo, hi)]) {
-      t.push(times[j]!)
-      v.push(values[j]!)
-    }
+    do {
+      const x = values[i]
+      if (x !== null && x !== undefined) {
+        if (lo < 0 || x < values[lo]!) lo = i
+        if (hi < 0 || x > values[hi]!) hi = i
+      }
+      i++
+    } while (i < times.length && times[i]! < end)
+    if (lo < 0) keep(from)
+    else for (const j of lo === hi ? [lo] : [Math.min(lo, hi), Math.max(lo, hi)]) keep(j)
   }
+  // The line ends at the newest value.
+  if (t.at(-1) !== times.at(-1)) keep(times.length - 1)
   return { t, v }
 }
 

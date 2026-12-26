@@ -8,26 +8,46 @@ export function slots(text: string): string[] {
   return [...new Set([...text.matchAll(SLOT)].map((m) => m[1]!))]
 }
 
-/**
- * Splits a message into plain text and values. `{count|game|games}` picks the word for the number, and a number used that way
- * is a count: `format` receives it to add the separators of the language. Other numbers go in exactly as they are.
- */
-export function pieces<V>(text: string, vars: Readonly<Record<string, V>>, format: (n: number) => string): Piece<V>[] {
-  const counts = new Set([...text.matchAll(SLOT)].filter((m) => m[2] !== undefined).map((m) => m[1]!))
-  const out: Piece<V>[] = []
+/** Plain text, or the place of a value. `words` = the ones for one and for many, chosen by a number. */
+type Part = string | { name: string; count: boolean; words: [one: string, many: string] | null }
+
+function cut(text: string): Part[] {
+  const found = [...text.matchAll(SLOT)]
+  const counts = new Set(found.filter((m) => m[2] !== undefined).map((m) => m[1]!))
+  const out: Part[] = []
   let at = 0
-  for (const m of text.matchAll(SLOT)) {
+  for (const m of found) {
     if (m.index > at) out.push(text.slice(at, m.index))
     at = m.index + m[0].length
-    const name = m[1]!
-    const value = vars[name]!
-    if (m[2] !== undefined) out.push(Math.abs(Number(value)) === 1 ? m[2] : m[3]!)
-    else if (typeof value === 'number' && counts.has(name)) out.push(format(value))
-    else out.push({ name, value })
+    out.push({ name: m[1]!, count: counts.has(m[1]!), words: m[2] === undefined ? null : [m[2], m[3]!] })
   }
   if (at < text.length) out.push(text.slice(at))
   return out
 }
+
+/** The messages in use, already cut: on the live screens, the same few get new values at each reading. */
+const ready = new Map<string, Part[]>()
+
+function parts(text: string): Part[] {
+  let p = ready.get(text)
+  if (!p) {
+    if (ready.size >= 64) ready.clear()
+    ready.set(text, (p = cut(text)))
+  }
+  return p
+}
+
+/**
+ * Splits a message into plain text and values. `{count|game|games}` picks the word for the number, and a number used that way
+ * is a count: `format` receives it to add the separators of the language. Other numbers go in exactly as they are.
+ */
+export const pieces = <V>(text: string, vars: Readonly<Record<string, V>>, format: (n: number) => string): Piece<V>[] =>
+  parts(text).map((p) => {
+    if (typeof p === 'string') return p
+    const value = vars[p.name]!
+    if (p.words) return p.words[Math.abs(Number(value)) === 1 ? 0 : 1]
+    return p.count && typeof value === 'number' ? format(value) : { name: p.name, value }
+  })
 
 export const fill = (text: string, vars: Readonly<Record<string, string | number>>, format: (n: number) => string): string =>
   pieces(text, vars, format)

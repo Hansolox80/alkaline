@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '@/i18n'
 import { num } from '@/lib/format'
-import { FrameMeter } from './frame-meter'
+import { FrameMeter, place } from './frame-meter'
 
 /** Speeds in pixels per second. */
 export const SPEEDS = [480, 960, 1440, 1920]
@@ -33,12 +33,11 @@ export function Motion({ step }: { step: number }) {
       // Dropped frames also advance the position, so that the speed doesn't change.
       frame += advanced
       const px = Math.max(1, Math.round(speed / hz))
-      const dpr = window.devicePixelRatio || 1
-      const span = window.innerWidth * dpr + WIDTH * dpr
       LANES.forEach((every, i) => {
         const el = blocks.current[i]
         const f = Math.floor(frame / every) * every
-        if (el) el.style.transform = `translate3d(${(((f * px) % span) - WIDTH * dpr) / dpr}px, 0, 0)`
+        const x = place(f * px, WIDTH, window.innerWidth, window.devicePixelRatio || 1)
+        if (el) el.style.transform = `translate3d(${x}px, 0, 0)`
       })
       if (ts - shown > 500) {
         shown = ts

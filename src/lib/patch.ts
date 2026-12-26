@@ -39,6 +39,12 @@ export function extended<P extends { ts: number }>(old: P[], more: readonly P[],
   return news.length ? [...kept, ...news].slice(-max) : kept
 }
 
+/** The points that a chart shows: the ones of now, but only after `pace` ms, when its picture moves by a pixel. */
+export function paced<P extends { ts: number }>(shown: P[], now: P[], pace: number): P[] {
+  const ahead = (now.at(-1)?.ts ?? 0) - (shown.at(-1)?.ts ?? 0)
+  return shown.length && ahead >= 0 && ahead < pace ? shown : now
+}
+
 const isNode = (x: unknown): x is Node => typeof x === 'object' && x !== null && !Array.isArray(x)
 
 /** The new answer, made of the parts of the old one that are still the same. If nothing changed, it's the old one itself. */

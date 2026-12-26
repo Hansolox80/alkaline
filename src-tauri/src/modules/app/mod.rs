@@ -99,6 +99,9 @@ struct News {
     base: u64,
     changes: Vec<Change>,
     points: Vec<Point>,
+    /// Nobody touched the PC for a while: the charts, which cost the most to draw, can wait.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    alone: bool,
 }
 
 /// Asking every second would cost more than the readings: each question goes through two other processes and back.
@@ -108,12 +111,12 @@ pub fn start(ctx: &Arc<Ctx>) {
         let mut window = WINDOW.lock();
         let Some(ctx) = weak.upgrade().filter(|_| window.is_some()) else { return };
         let Some((base, changes)) = news(&mut window, now, ctx.config().interval_ms) else { return };
-        let message = serde_json::to_string(&News { base, changes, points: ctx.hub.history_since(base) });
         let Some(app) = ctx.app() else { return };
+        let alone = crate::app::look_around(app);
+        let message = serde_json::to_string(&News { base, changes, points: ctx.hub.history_since(base), alone });
         if !message.is_ok_and(|m| crate::app::tell(app, m)) {
             *window = None;
         }
-        crate::app::look_around(app);
     });
 }
 
@@ -399,6 +402,13 @@ mod tests {
         // A reading a little early isn't left out, or every other one would be.
         assert_eq!(news(&mut window, &s(2990), 1000), Some((2010, vec![("ts".into(), json!(2990))])));
         assert_eq!(news(&mut window, &s(700), 1000), Some((2990, vec![("ts".into(), json!(700))])), "clock set back");
+    }
+
+    #[test]
+    fn a_message_says_when_nobody_is_at_the_pc_and_nothing_otherwise() {
+        let of = |alone| serde_json::to_value(News { base: 7, changes: vec![], points: vec![], alone }).unwrap();
+        assert_eq!(of(true), json!({ "base": 7, "changes": [], "points": [], "alone": true }));
+        assert_eq!(of(false), json!({ "base": 7, "changes": [], "points": [] }));
     }
 
     #[test]

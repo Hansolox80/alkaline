@@ -69,6 +69,9 @@ namespace LibreHardwareMonitor.Hardware
         {
             ControlMode = ControlMode.Software;
             Tell($"set {value}");
+            // A board can fail halfway, with the fan already out of its own control.
+            if (value == 13)
+                throw new InvalidOperationException("the board refused the speed");
         }
 
         public void SetDefault()

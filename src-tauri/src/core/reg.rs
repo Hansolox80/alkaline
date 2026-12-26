@@ -191,7 +191,8 @@ fn is_empty(hive: Hive, path: &str) -> bool {
 /// Outside of `HKCU`, which has a key of its own, what the tests write stays in memory.
 #[cfg(test)]
 fn pretended(hive: Hive, path: &str, name: &str) -> Option<String> {
-    (hive != Hive::Hkcu).then(|| format!(r"reg:{hive:?}\{path}\{name}"))
+    // The name of a value may be the path of a file, and must not look like a key inside of a key.
+    (hive != Hive::Hkcu).then(|| format!(r"reg:{hive:?}\{path}\{}", name.replace('\\', "|")))
 }
 
 /// `Ok(None)` when the key or the value doesn't exist.
@@ -315,7 +316,7 @@ pub fn values(hive: Hive, path: &str) -> Vec<(String, RegValue)> {
     #[cfg(test)]
     {
         let all = pretended(hive, path, "").map(|k| super::pretend::under(&k)).unwrap_or_default();
-        let one = |n: &String| Some((n.clone(), read(hive, path, n).ok()??));
+        let one = |n: &String| Some((n.replace('|', r"\"), read(hive, path, n).ok()??));
         let made: Vec<_> = all.iter().filter(|k| !k.contains('\\')).filter_map(one).collect();
         if !made.is_empty() {
             return made;

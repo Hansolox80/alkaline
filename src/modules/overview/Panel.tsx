@@ -6,7 +6,7 @@ import { clock, diskSize, gb, mem, money, num, pct, size, tempShort, watts } fro
 import { useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import { programName, ramChannels, ramModel, ramSlots, ramStatus } from '@/lib/ram'
-import { primaryGpu, useLive, useReading, val } from '@/lib/telemetry'
+import { primaryGpu, useLive, usePoints, useReading, val } from '@/lib/telemetry'
 import type { CpuLive, GpuLive, Limit, Point, SensorValue, SystemInfo } from '@/types/ipc'
 import { AuditCard } from './AuditCard'
 
@@ -66,7 +66,7 @@ function ThermalCard({ className }: { className?: string }) {
   const hotspot = points.some((p) => p.gpuHotspot !== null)
   const { times, series } = useMemo(() => {
     const from = (points.at(-1)?.ts ?? 0) - minutes * 60_000
-    const p = points.filter((x) => x.ts >= from)
+    const p = points.slice(points.findLastIndex((x) => x.ts < from) + 1)
     const all: ChartSeries[] = [
       { id: 'gpu', label: hotspot ? 'GPU Hotspot' : 'GPU', values: track(p, hotspot ? 'gpuHotspot' : 'gpuTemp'), area: true, color: 'series-1' },
       { id: 'cpu', label: 'CPU Core', values: track(p, 'cpuTemp'), area: true, color: 'series-2' },
@@ -383,7 +383,8 @@ function StorageCard() {
 
 function BlackboxCard() {
   const { t } = useI18n()
-  const points = useLive((l) => l.points)
+  // In 15 minutes over the width of this card, 3 s are one pixel.
+  const points = usePoints(3000)
   // Curve of the higher temperature between CPU and GPU, which is what matters in a crash.
   const { times, series } = useMemo(() => {
     const hot = points.map((x) => Math.max(x.cpuTemp ?? -1, x.gpuHotspot ?? x.gpuTemp ?? -1)).map((v) => (v < 0 ? null : v))

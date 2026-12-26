@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef, useSyncExternalStore } from 'react'
+import { createStore, useStore } from './store'
 
 const on = (target: () => EventTarget, ...events: string[]) => (f: () => void) => {
   const at = target()
@@ -17,7 +18,13 @@ export const useVisible = (): boolean => useSyncExternalStore(onVisible, () => !
 /** True while the person is using the window, and not another one in front of it or beside it. */
 export const useFocused = (): boolean => useSyncExternalStore(onFocus, () => document.hasFocus())
 
-/** Without the focus, the charts are drawn only this often: the window may be on a second monitor, being watched. */
+/** Nobody touched the PC for a minute. Only the app can know it, and it says so with each reading. */
+export const alone = createStore(false)
+
+/**
+ * Without the focus, or with nobody at the PC, the charts are drawn only this often. The window may still be watched, on a
+ * second monitor or from far away: the numbers go on at the pace that the person chose.
+ */
 export const BACKGROUND_MS = 5000
 
 interface Held<T> {
@@ -25,16 +32,17 @@ interface Held<T> {
   at: number
 }
 
-/** The newest value while the window has the focus. Without it, the last one stays for a while. */
-export const hold = <T>(last: Held<T>, value: T, now: number, focused: boolean): Held<T> =>
-  focused || now - last.at >= BACKGROUND_MS ? { value, at: now } : last
+/** The newest value while the window is in use. Otherwise, the last one stays for a while. */
+export const hold = <T>(last: Held<T>, value: T, now: number, used: boolean): Held<T> =>
+  used || now - last.at >= BACKGROUND_MS ? { value, at: now } : last
 
-/** What is expensive to draw follows this instead of each change. When the focus comes back, so does the newest value. */
+/** What is expensive to draw follows this instead of each change. When the person comes back, so does the newest value. */
 export function useCalm<T>(value: T): T {
   const focused = useFocused()
+  const left = useStore(alone)
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   const last = useRef<Held<T>>({ value, at: performance.now() })
-  const held = hold(last.current, value, performance.now(), focused)
+  const held = hold(last.current, value, performance.now(), focused && !left)
   last.current = held
   const late = held.value !== value
   // The last change before everything stops isn't left out.
