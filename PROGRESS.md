@@ -149,8 +149,8 @@ one with a test that repeats the mistake. What was right is listed at the end, w
 - 792 tests of the backend and 203 of the interface, without a failure. The new ones failed on the old code first.
 - The answers of 105 commands were checked against the declared types with the real executable, under Wine.
 - The screens of energy, memory and calculator were looked at with the readings of two example PCs (`scripts/visual/pc.mjs`), a laptop
-  and a desktop, because the build container has no sensors. What depends on a real card, the level of Direct3D 12 and the page of the
-  AMD drivers, still has to be seen on the test laptop.
+  and a desktop, because the build container has no sensors. On the test laptop, Direct3D 12 answered 12_1 for the Intel graphics and 12_2
+  for the RTX 3060. The page of the AMD drivers wasn't seen with a real AMD card.
 
 ### Optimization: 28 settings, 7 tools and 4 profiles
 
@@ -317,7 +317,7 @@ looking at, so a new screen is covered from its first day.
 - The keyboard lost its place with every dialog, when it closed, and with every switch or button that is off while it works: pressing it
   twice did nothing. Now the focus comes back to them. A form starts in its first field, where Enter confirms, and a question about
   deleting starts on "Cancel". The colors of the lights stayed open over the screen after the keyboard had left them.
-- The ring that shows where the keyboard is was cut in eight places, such as the titles with an explanation and the rows of the disk map.
+- The ring that shows where the keyboard is was cut in ten places, such as the titles with an explanation and the rows of the disk map.
   What comes after a long list went out of sight when the keyboard reached it, because the list grew above it.
 - The dialog of a new profile scrolled 6 px on a PC without temperatures.
 
