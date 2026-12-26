@@ -65,6 +65,8 @@ pub fn create(ctx: &Ctx, name: &str) -> Res<Point> {
     let name = if name.trim().is_empty() { "alkaline" } else { name.trim() };
     let now = Change::registry(Hive::Hklm, KEY, FREQUENCY, Some(RegValue::Dword(0)))?;
     let code = ctx.rollback.temporarily("app", Key::restore_allow, now, || {
+        #[cfg(test)]
+        crate::core::pretend::stop("a restore point");
         let args = vec![
             ("Description", Arg::Str(name.chars().take(200).collect())),
             // MODIFY_SETTINGS and BEGIN_SYSTEM_CHANGE

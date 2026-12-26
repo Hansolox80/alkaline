@@ -39,6 +39,8 @@ pub fn empty() -> Res<()> {
         pretend::put("standby:now", &Lists { standby: 0, free: l.free + l.standby });
         return Ok(());
     }
+    #[cfg(test)]
+    pretend::stop("standby memory");
     windows::core::link!("ntdll.dll" "system" fn NtSetSystemInformation(class: u32, info: *const u32, len: u32) -> NTSTATUS);
     const SYSTEM_MEMORY_LIST_INFORMATION: u32 = 80;
     const PURGE_STANDBY_LIST: u32 = 4;

@@ -333,6 +333,10 @@ fn backup_key(path: &str, for_restore: bool) -> Res<OpenKey> {
     if !enable_privilege("SeBackupPrivilege") || !enable_privilege("SeRestorePrivilege") {
         return Err(ApiError::admin(Key::device_backup));
     }
+    #[cfg(test)]
+    if for_restore {
+        crate::core::pretend::stop("a device");
+    }
     let path = wide(path);
     let mut k = HKEY::default();
     unsafe {
@@ -371,6 +375,8 @@ fn save_key(path: &str, file: &Path) -> Res<()> {
 }
 
 fn load_key(path: &str, file: &Path) -> Res<()> {
+    #[cfg(test)]
+    crate::core::pretend::stop("a device");
     let k = backup_key(path, true)?;
     let f = wide(&file.to_string_lossy());
     unsafe { RegRestoreKeyW(k.0, PCWSTR(f.as_ptr()), REG_FORCE_RESTORE).ok()? };
@@ -402,6 +408,8 @@ pub fn restore(instance_id: &str, file: &Path) -> Res<()> {
     if !file.exists() {
         return Err(ApiError::new(msg::device_no_backup()));
     }
+    #[cfg(test)]
+    crate::core::pretend::stop("a device");
     let path = format!(r"{ENUM}\{instance_id}");
     load_key(&path, file)?;
     let extra = driver_file(file);
@@ -421,6 +429,8 @@ pub fn restore(instance_id: &str, file: &Path) -> Res<()> {
 }
 
 pub fn remove(instance_id: &str) -> Res<()> {
+    #[cfg(test)]
+    crate::core::pretend::stop("a device");
     unsafe {
         let set = InfoSet(SetupDiCreateDeviceInfoList(None, None)?);
         let id = wide(instance_id);
@@ -436,6 +446,8 @@ pub fn remove(instance_id: &str) -> Res<()> {
 
 /// Same as "Scan for hardware changes" in Device Manager.
 pub fn rescan() {
+    #[cfg(test)]
+    crate::core::pretend::stop("the list of devices");
     unsafe {
         let mut root = 0;
         if CM_Locate_DevNodeW(&mut root, PCWSTR::null(), CM_LOCATE_DEVNODE_NORMAL) == CR_SUCCESS {

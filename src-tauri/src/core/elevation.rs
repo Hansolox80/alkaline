@@ -141,6 +141,8 @@ pub fn run_as_admin(params: &str, wait: bool) -> Res<()> {
 
 /// The same, returning the process that opened.
 pub fn open_as_admin(params: &str) -> Res<Handle> {
+    #[cfg(test)]
+    crate::core::pretend::stop("it would ask for Administrator");
     let exe = std::env::current_exe()?;
     let file = wide(&exe.to_string_lossy());
     let params = wide(params);

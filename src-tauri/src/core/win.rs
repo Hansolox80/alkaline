@@ -254,6 +254,8 @@ pub fn shell_open(target: &str) -> Res<()> {
 
 /// The same, with arguments. A program starts in its own folder, as it does from Explorer.
 pub fn shell_run(target: &str, args: &str) -> Res<()> {
+    #[cfg(test)]
+    crate::core::pretend::stop("it would open another program");
     let dir = std::path::Path::new(target).parent().filter(|_| target.to_lowercase().ends_with(".exe"));
     let dir = dir.map(|d| wide(&d.to_string_lossy()));
     let (op, t, args) = (wide("open"), wide(target), wide(args));

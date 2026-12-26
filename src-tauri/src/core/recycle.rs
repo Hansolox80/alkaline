@@ -201,6 +201,8 @@ pub fn contents() -> Res<(u64, u64)> {
 
 /// Deletes for good everything in the Recycle Bin of this person. No test may call it: it would delete real files.
 pub fn empty() -> Res<()> {
+    #[cfg(test)]
+    crate::core::pretend::stop("the recycle bin");
     in_shell(|| unsafe {
         SHEmptyRecycleBinW(None, None, SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND)?;
         Ok(())

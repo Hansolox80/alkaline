@@ -89,6 +89,8 @@ pub fn set(adapter: &str, s: &Servers) -> Res<()> {
 
 /// Forgets the names that Windows already looked up.
 pub fn flush() -> Res<()> {
+    #[cfg(test)]
+    pretend::stop("the DNS cache");
     run_hidden(&system_exe("ipconfig.exe"), &["/flushdns"], Duration::from_secs(15)).map(|_| ())
 }
 

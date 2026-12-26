@@ -109,6 +109,8 @@ pub fn definition(path: &str) -> Option<String> {
 
 /// Creates or replaces a task; `None` deletes it.
 pub fn define(path: &str, xml: Option<&str>) -> Res<()> {
+    #[cfg(test)]
+    pretend::stop("a scheduled task");
     let (p, xml) = (path.to_string(), xml.map(String::from));
     with_com(move || unsafe {
         let root = service()?.GetFolder(&BSTR::from("\\"))?;
@@ -161,6 +163,8 @@ pub fn set_enabled(path: &str, on: bool) -> Res<()> {
         pretend::put(&format!("task:{path}"), &state);
         return Ok(());
     }
+    #[cfg(test)]
+    pretend::stop("a scheduled task");
     let p = path.to_string();
     with_com(move || unsafe {
         let t = service()?.GetFolder(&BSTR::from("\\"))?.GetTask(&BSTR::from(p))?;

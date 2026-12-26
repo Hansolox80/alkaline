@@ -173,6 +173,8 @@ pub fn access(exe: &str, port: u16, look: Look) -> Res<Access> {
 
 /// Turns the rules that block `exe` on or off. Returns how many changed.
 unsafe fn set_blocks(p: &INetFwPolicy2, exe: &str, on: bool) -> Res<usize> {
+    #[cfg(test)]
+    crate::core::pretend::stop("the firewall");
     let want = if on { VARIANT_TRUE } else { VARIANT_FALSE };
     let mut n = 0;
     each(p, exe, |r, app| {
@@ -200,6 +202,8 @@ pub fn has_blocks(exe: &str) -> Res<bool> {
 
 /// Allows TCP connections to `exe`, only from the local network. Requires Administrator.
 pub fn allow(exe: &str) -> Res<()> {
+    #[cfg(test)]
+    crate::core::pretend::stop("the firewall");
     let exe = exe.to_string();
     super::with_com(move || unsafe {
         let p = policy()?;
@@ -224,6 +228,8 @@ pub fn allow(exe: &str) -> Res<()> {
 
 /// Undoes [`allow`]. `blocked` = there were enabled blocking rules before.
 pub fn disallow(exe: &str, blocked: bool) -> Res<()> {
+    #[cfg(test)]
+    crate::core::pretend::stop("the firewall");
     let exe = exe.to_string();
     super::with_com(move || unsafe {
         let p = policy()?;

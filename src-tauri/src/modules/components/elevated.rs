@@ -283,6 +283,8 @@ impl Drop for Shelter {
 
 /// Runs the installer, or winget when there is no file or the installer fails.
 pub fn install(item: &Item, file: Option<&Path>, proofs: &[Proof], say: &mut dyn FnMut(Text)) -> Res<Outcome> {
+    #[cfg(test)]
+    crate::core::pretend::stop("it would install a program");
     let direct = match file {
         Some(f) => run(item, f, proofs, say),
         None => Err(ApiError::new(msg::comp_not_here())),
@@ -316,6 +318,8 @@ pub fn install(item: &Item, file: Option<&Path>, proofs: &[Proof], say: &mut dyn
 }
 
 fn run(item: &Item, file: &Path, proofs: &[Proof], say: &mut dyn FnMut(Text)) -> Res<bool> {
+    #[cfg(test)]
+    crate::core::pretend::stop("it would install a program");
     let s = item.setup.as_ref().ok_or_else(|| ApiError::new(msg::comp_not_here()))?;
     let shelter = Shelter::new(is_elevated())?;
     let copy = shelter.0.join(s.file);

@@ -77,6 +77,8 @@ pub fn run(letter: &str) -> Res<()> {
     if let Some(answer) = pretend::get::<(i32, String)>(&format!("trim:run:{letter}")) {
         return finish(answer.0, &answer.1);
     }
+    #[cfg(test)]
+    pretend::stop("TRIM");
     let (code, said) = run_code(&system_exe("defrag.exe"), &[letter, "/L"], LONGEST)?;
     finish(code, &said)
 }

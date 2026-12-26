@@ -174,6 +174,8 @@ pub fn drop_copy(guid: &str) {
             pretend::forget(&format!("power:{guid}:"));
             return;
         }
+        #[cfg(test)]
+        pretend::stop("a power plan");
         if let Ok(g) = parse_guid(guid) {
             unsafe {
                 let _ = PowerDeleteScheme(None, &g);

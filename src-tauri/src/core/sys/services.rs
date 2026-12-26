@@ -117,6 +117,8 @@ pub fn set_start(name: &str, start: Start) -> Res<()> {
         return Ok(());
     }
     let h = must(name, SERVICE_CHANGE_CONFIG | SERVICE_QUERY_CONFIG)?;
+    #[cfg(test)]
+    pretend::stop("a service");
     let kind = match start {
         Start::Automatic | Start::Delayed => SERVICE_AUTO_START,
         Start::Manual => SERVICE_DEMAND_START,
@@ -155,12 +157,15 @@ pub fn run(name: &str, on: bool) -> Res<()> {
         pretend::put(&format!("service:{name}"), &Some(State { running: on, ..s }));
         return Ok(());
     }
+    let h = must(name, if on { SERVICE_START } else { SERVICE_STOP })?;
+    #[cfg(test)]
+    pretend::stop("a service");
     unsafe {
         if on {
-            StartServiceW(must(name, SERVICE_START)?.0, None)?;
+            StartServiceW(h.0, None)?;
         } else {
             let mut s = SERVICE_STATUS::default();
-            ControlService(must(name, SERVICE_STOP)?.0, SERVICE_CONTROL_STOP, &mut s)?;
+            ControlService(h.0, SERVICE_CONTROL_STOP, &mut s)?;
         }
     }
     Ok(())

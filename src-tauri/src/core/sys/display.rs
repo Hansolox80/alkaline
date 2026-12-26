@@ -136,6 +136,8 @@ pub fn monitors() -> Vec<Monitor> {
 }
 
 pub fn set_mode(device: &str, mode: Mode) -> Res<()> {
+    #[cfg(test)]
+    crate::core::pretend::stop("the screen");
     let n = wide(device);
     let mut d = devmode();
     unsafe {

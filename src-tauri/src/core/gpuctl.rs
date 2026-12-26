@@ -292,6 +292,8 @@ pub fn set_limit(k: &str, value: Option<f64>, unit: Unit) -> Res<()> {
     let g = describe(&l, a);
     let limit = g.limit.ok_or_else(|| ApiError::unsupported(g.note.unwrap_or_default()))?;
     let v = usable(&limit, value, unit);
+    #[cfg(test)]
+    crate::core::pretend::stop("the limit of the graphics card");
     match (&l.nvml, a.nvml, &l.adlx, a.adl) {
         (Some(n), Some(i), _, _) => set_nvidia(&Card(n, i), k, &limit, v),
         (_, _, Some(n), Some(i)) => n.set_power_limit(i, limit.fit(v)),
@@ -353,6 +355,8 @@ pub fn take_fan(k: &str) -> Res<Option<FanState>> {
 pub fn set_fan(k: &str, fan: u32, percent: f64) -> Res<()> {
     let l = libs()?;
     let a = l.adapters.iter().find(|a| a.key() == k).ok_or_else(missing)?;
+    #[cfg(test)]
+    crate::core::pretend::stop("a fan");
     match (&l.nvml, a.nvml, &l.adlx, a.adl) {
         (Some(n), Some(i), _, _) => {
             let (lo, hi) = n.fan_range(i).unwrap_or((0.0, 100.0));
@@ -367,6 +371,8 @@ pub fn set_fan(k: &str, fan: u32, percent: f64) -> Res<()> {
 pub fn release_fan(k: &str, fan: u32, original: Option<&FanState>) -> Res<()> {
     let l = libs()?;
     let a = l.adapters.iter().find(|a| a.key() == k).ok_or_else(missing)?;
+    #[cfg(test)]
+    crate::core::pretend::stop("a fan");
     match (&l.nvml, a.nvml, &l.adlx, a.adl) {
         (Some(n), Some(i), _, _) => n.reset_fan(i, fan),
         (_, _, Some(n), Some(i)) => original.map_or(Ok(()), |s| n.restore_fan(i, s)),

@@ -28,6 +28,8 @@ pub fn restart_to_setup() -> Res<()> {
     if is_uefi() == Some(false) {
         return Err(ApiError::unsupported(msg::firmware_legacy()));
     }
+    #[cfg(test)]
+    crate::core::pretend::stop("it would restart");
     run_hidden(&system_exe("shutdown.exe"), &["/r", "/fw", "/t", "3"], Duration::from_secs(10))
         .map(|_| ())
         .map_err(|e| e.context(Key::firmware_refused))
