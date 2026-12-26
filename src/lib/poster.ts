@@ -42,6 +42,8 @@ export interface PosterContent {
 
 export async function drawPoster(canvas: HTMLCanvasElement, p: PosterContent): Promise<void> {
   await Promise.all([document.fonts.load(font(600, 34)), document.fonts.load(font(400, 24))])
+  // Its screen closed in the meantime and gave the picture back.
+  if (!canvas.width) return
   canvas.width = W
   canvas.height = H
   const c = canvas.getContext('2d')!
