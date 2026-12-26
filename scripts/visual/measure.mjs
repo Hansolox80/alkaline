@@ -755,16 +755,17 @@ export async function tooltips() {
     // A notice goes away by itself.
     if (said.has(text) || !el.isConnected) continue
     said.add(text)
-    const a = el.getBoundingClientRect()
-    if (a.width < 1 || a.bottom < 0 || a.top > innerHeight) el.scrollIntoView({ block: 'center' })
+    const out = () => ((r) => r.width < 1 || r.bottom < 0 || r.top > innerHeight)(el.getBoundingClientRect())
     const shown = () => document.querySelector('[role="tooltip"]')
     const tell = (what) => {
       el.dispatchEvent(new FocusEvent(what, { bubbles: true }))
       return new Promise((r) => setTimeout(r, 0))
     }
-    // A screen that takes the focus as it opens closes the tooltip of another place, so each one has a second chance.
-    for (let times = 0; times === 0 || (times === 1 && !shown()); times++) {
+    // A screen that takes the focus as it opens closes the tooltip of another place, so each one has a second chance. And a list
+    // of hundreds grows when its end comes near, which takes what is under it out of the window again.
+    for (let times = 0; times === 0 || (times === 1 && !shown()) || (times < 10 && out()); times++) {
       await tell('focusout')
+      if (out()) el.scrollIntoView({ block: 'center' })
       await tell('focusin')
       // Where a screen is still being drawn, it takes some frames more.
       for (let i = 0; i < 2 || (i < 20 && !shown()); i++) await new Promise((r) => requestAnimationFrame(r))
