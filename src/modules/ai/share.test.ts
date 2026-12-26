@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import common from '../../../src-tauri/src/core/web.js?raw'
+import english from '../../../src-tauri/src/i18n/en.rs?raw'
+import portuguese from '../../../src-tauri/src/i18n/pt_br.rs?raw'
 import page from '../../../src-tauri/src/modules/ai/share.html?raw'
 import { UNITS } from '@/i18n/fill'
 
@@ -52,8 +54,8 @@ class Part {
 
 const settle = () => new Promise((r) => setTimeout(r, 10))
 
-/** The chat of the phone, with a server that writes what the test tells it to. */
-async function phone() {
+/** The chat of the phone, with a server that writes what the test tells it to. Without texts, each one is its key. */
+async function phone(texts: Record<string, string> = {}) {
   const parts: Record<string, Part> = {}
   const $ = (id: string) => (parts[id] ??= new Part())
   const document = {
@@ -75,7 +77,7 @@ async function phone() {
     init.signal!.addEventListener('abort', () => to.error(init.signal!.reason))
     return new Response(words)
   }
-  const words = { lang: 'en', units: UNITS, t: new Proxy({}, { get: (_, key) => String(key) }) }
+  const words = { lang: 'en', units: UNITS, t: new Proxy(texts, { get: (_, key) => texts[String(key)] ?? String(key) }) }
   const script = /<script>([\s\S]*)<\/script>/.exec(page)![1]!.replace('/* SCRIPT */', common)
   new Function('WORDS', 'document', 'location', 'fetch', 'requestAnimationFrame', 'cancelAnimationFrame', script)(words, document, { hash: '#code' }, fetch, (f: () => void) => setTimeout(f), clearTimeout)
   await settle()
@@ -144,6 +146,21 @@ describe('chat of the phone', () => {
     expect(text!.children.map((x) => x.textContent)).toEqual(['Try 850\u00a0mV, ', 'not 900\u00a0mV', ', with ', 'sleep 5 s', '.'])
     await p.ask('and then?')
     expect(p.asked[1]![1]!.content).toBe('Try 850 mV, **not 900 mV**, with `sleep 5 s`.')
+  })
+
+  it.each([
+    ['English', english],
+    ['Portuguese', portuguese],
+  ])('counts the tokens of an answer in %s', async (_, rust) => {
+    const p = await phone({ chat_numbers: /chat_numbers.* = "(.*)";/.exec(rust)![1]! })
+    const numbers = async (tokens: number) => {
+      await p.ask('how?')
+      await p.say({ text: 'So.' })
+      await p.say({ stats: { speed: 40, first: 900, tokens, end: 'stop' } })
+      await p.end()
+      return p.list.children.at(-1)!.children.at(-1)!.textContent
+    }
+    expect([await numbers(1), await numbers(2)]).toEqual([expect.stringMatching(/· 1 token$/), expect.stringMatching(/· 2 tokens$/)])
   })
 
   it('starts a new conversation while the model still reads the question', async () => {

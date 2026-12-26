@@ -324,11 +324,11 @@ export function measure(part) {
     const pixels = (from, to) => snap(to) - snap(from)
     const [w, h] = [pixels(full.left, full.right), pixels(full.top, full.bottom)]
     if (chart.tabIndex === 0 && (chart.width !== w || chart.height !== h)) report('chart stretched', `"${short(chart.getAttribute('aria-label') ?? 'canvas')}" has ${chart.width}×${chart.height} pixels for ${w}×${h}`)
-    // 47 and 48. The words on it: whole, and none over another.
+    // 47 and 48. The words on it: whole, and none over another or right beside it.
     const drawn = window.__DRAWN__?.get(chart) ?? []
     drawn.forEach((a, i) => {
       if (a.left < -0.5 || a.top < -0.5 || a.right > chart.width + 0.5 || a.bottom > chart.height + 0.5) report('words of a drawing cut', `"${short(a.text)}" ${px(a.left)}–${px(a.right)}, ${px(a.top)}–${px(a.bottom)} in ${chart.width}×${chart.height}, "${short(chart.getAttribute('aria-label') ?? 'canvas')}"`)
-      const under = drawn.slice(i + 1).find((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)
+      const under = drawn.slice(i + 1).find((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > -3 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)
       if (under) report('words of a drawing over others', `"${short(a.text)}" and "${short(under.text)}", "${short(chart.getAttribute('aria-label') ?? 'canvas')}"`)
     })
   }

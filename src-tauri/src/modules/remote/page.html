@@ -306,6 +306,21 @@ function stretches(list, at, group) {
 
 const took = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min' + (s % 60 ? ` ${s % 60} s` : '') }
 
+/** The times below the chart, from now back. One without room between the margin and the next stays out. */
+const times = (span, from, to, wide) => {
+  const every = [15000, 30000, MINUTE, 2 * MINUTE, 3 * MINUTE, 5 * MINUTE, 15 * MINUTE].find((s) => ((to - from) * s) / span >= 74)
+  const all = []
+  let free = Infinity
+  for (let back = 0; back <= span; back += every) {
+    const text = back ? '−' + took(back) : t('web_now')
+    const half = wide(text) / 2
+    const x = Math.min(to - half, Math.max(from + half, to - (back / span) * (to - from)))
+    if (x + half <= free) all.push({ text, x })
+    free = x - half - 10
+  }
+  return all
+}
+
 function draw() {
   const c = $('chart')
   const w = c.clientWidth
@@ -340,13 +355,8 @@ function draw() {
   }
   g.setLineDash([])
   g.textBaseline = 'alphabetic'
-  const every = [15000, 30000, MINUTE, 2 * MINUTE, 3 * MINUTE, 5 * MINUTE, 15 * MINUTE].find((s) => ((box.right - box.left) * s) / span >= 62)
-  for (let back = 0; back <= span; back += every) {
-    const text = back ? '−' + took(back) : t('web_now')
-    const half = g.measureText(text).width / 2
-    g.textAlign = 'center'
-    g.fillText(text, Math.min(box.right - half, Math.max(box.left + half, X(end - back))), h - 4)
-  }
+  g.textAlign = 'center'
+  for (const { text, x } of times(span, box.left, box.right, (text) => g.measureText(text).width)) g.fillText(text, x, h - 4)
 
   const from = points.findIndex((p) => p[0] >= end - span)
   const seen = points.slice(Math.max(0, from - 1))

@@ -9,7 +9,8 @@ let words = WORDS
 /** A number and its unit stay in the same line, as in the app: "850 mV" never ends one with "850". */
 const GAP = new RegExp(`(\\d) (?=(?:${words.units.join('|')})(?![\\p{L}\\d/]))|([≈~]) (?=\\d)`, 'gu')
 const together = (text) => text.replace(GAP, '$1$2\u00a0')
-const t = (key, args = {}) => together(words.t[key].replace(/\{(\w+)\}/g, (_, a) => args[a]))
+/** `{n|token|tokens}` is the word for the number, as in the texts of the app. */
+const t = (key, args = {}) => together(words.t[key].replace(/\{(\w+)(?:\|([^|}]*)\|([^}]*))?\}/g, (_, a, one, many) => (one === undefined ? args[a] : String(args[a]) === '1' ? one : many)))
 const num = (v, d = 0) => (Math.abs(v) < 0.5 / 10 ** d ? 0 : v).toLocaleString(words.lang, { minimumFractionDigits: d, maximumFractionDigits: d })
 
 function el(tag, name, text) {

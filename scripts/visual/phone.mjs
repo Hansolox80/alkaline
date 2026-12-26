@@ -7,6 +7,7 @@ import { mkdirSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { launch } from './browser.mjs'
+import { DRAWN } from './drawn.mjs'
 import { findings, options, verdict } from './found.mjs'
 import { measure } from './measure.mjs'
 import { source } from './serve.mjs'
@@ -93,6 +94,7 @@ const PAGES = {
       connecting: { play: () => null },
       ...Object.fromEntries(Object.entries(readings(lang)).map(([name, r]) => [name, { with: r, play: ({ who, drive, past, live }) => [{ past }, { who }, { drive }, live].forEach((d) => window.__socket.onmessage({ data: JSON.stringify(d) })) }])),
       'the PC went away': { with: readings(lang).full, play: ({ who, drive, past, live }) => { [{ past }, { who }, { drive }, live].forEach((d) => window.__socket.onmessage({ data: JSON.stringify(d) })); window.__socket.onclose({ code: 4002 }) } },
+      'the PC never answered': { play: () => window.__socket.onclose({ code: 1006 }) },
       'old code': { play: () => window.__socket.onclose({ code: 4001 }) },
       'screen always on': { with: readings(lang).full, play: async ({ who, drive, past, live }) => { [{ past }, { who }, { drive }, live].forEach((d) => window.__socket.onmessage({ data: JSON.stringify(d) })); document.getElementById('awake').click(); await new Promise((r) => setTimeout(r, 150)) } },
     }),
@@ -154,7 +156,7 @@ try {
     await Promise.all(Object.entries(PAGES).flatMap(([name, { prefix, hash, states }]) => Object.entries(states(lang)).map(async ([state, { with: data, off = false, play }]) => {
       const crashes = []
       const keys = Object.keys(texts('en', prefix))
-      const page = await browser.open(`http://127.0.0.1:${server.address().port}/${name}#${hash}`, `window.__KEYS__ = new Set(${JSON.stringify(keys)}); (${pretend})(${JSON.stringify(ANSWER)}, ${off})`, crashes)
+      const page = await browser.open(`http://127.0.0.1:${server.address().port}/${name}#${hash}`, `window.__KEYS__ = new Set(${JSON.stringify(keys)}); (${pretend})(${JSON.stringify(ANSWER)}, ${off}); ${DRAWN}`, crashes)
       await new Promise((r) => setTimeout(r, 400))
       await page.run(play, data ?? null)
       for (const [width, height] of SIZES) {

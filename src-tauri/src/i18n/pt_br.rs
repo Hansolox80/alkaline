@@ -2013,7 +2013,7 @@ super::translation! {
     web_offline = "Sem conexão";
     web_expired_note = "Este código não vale mais. No PC, abra o Painel remoto do alkaline e leia o QR Code de novo.";
     web_off_note = "O painel foi desligado no PC. Esta página volta sozinha quando ele for ligado.";
-    web_offline_note = "O PC não responde. Confira se ele está ligado, com o alkaline aberto, e se o celular está no mesmo Wi-Fi.";
+    web_offline_note = "O PC não responde. Confira se ele está ligado, com o alkaline aberto, e se o celular usa o mesmo Wi-Fi que ele.";
     web_no_code_note = "Abra esta página pelo QR Code que aparece no Painel remoto do alkaline, no PC.";
     web_theme = "Claro ou escuro";
     web_awake = "Manter a tela acesa";
@@ -2083,7 +2083,7 @@ super::translation! {
     chat_numbers = "{speed} tok/s · primeira palavra em {first} s · {tokens} {tokens|token|tokens}";
     chat_long = "chegou ao tamanho máximo de uma resposta";
     chat_off = "O modelo está desligado no PC. Abra o programa que roda o modelo, ou ligue o servidor no alkaline, em IA Local, e esta página volta sozinha.";
-    chat_lost = "O PC não está respondendo. Confira se ele está ligado, com o alkaline aberto, e se este aparelho está no mesmo Wi-Fi.";
+    chat_lost = "O PC não está respondendo. Confira se ele está ligado, com o alkaline aberto, e se este aparelho usa o mesmo Wi-Fi que ele.";
     chat_expired = "Este código não vale mais. No PC, abra IA Local no alkaline e escaneie o QR code de novo.";
     chat_no_code = "Abra esta página com o QR code que o alkaline mostra no PC, em IA Local.";
 

@@ -2013,7 +2013,7 @@ super::messages! {
     web_offline() = "No connection";
     web_expired_note() = "This code is no longer valid. On the PC, open alkaline's Remote dashboard and scan the QR code again.";
     web_off_note() = "The dashboard was turned off on the PC. This page comes back by itself when it's turned on again.";
-    web_offline_note() = "The PC isn't answering. Check that it's on, with alkaline open, and that the phone is on the same Wi-Fi.";
+    web_offline_note() = "The PC isn't answering. Check that it's on, with alkaline open, and that the phone is on the same Wi-Fi network.";
     web_no_code_note() = "Open this page with the QR code shown in alkaline's Remote dashboard, on the PC.";
     web_theme() = "Light or dark";
     web_awake() = "Keep the screen on";
@@ -2083,7 +2083,7 @@ super::messages! {
     chat_numbers(speed, first, tokens) = "{speed} tok/s · first word in {first} s · {tokens} {tokens|token|tokens}";
     chat_long() = "it reached the maximum size of an answer";
     chat_off() = "The model is off on the PC. Open the program that runs it, or turn on the server in alkaline, under Local AI, and this page comes back by itself.";
-    chat_lost() = "The PC isn't answering. Check that it's on, with alkaline open, and that this device is on the same Wi-Fi.";
+    chat_lost() = "The PC isn't answering. Check that it's on, with alkaline open, and that this device is on the same Wi-Fi network.";
     chat_expired() = "This code is no longer valid. On the PC, open Local AI in alkaline and scan the QR code again.";
     chat_no_code() = "Open this page with the QR code that alkaline shows on the PC, under Local AI.";
 

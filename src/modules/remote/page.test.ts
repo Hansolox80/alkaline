@@ -28,3 +28,22 @@ describe('chart of the phone', () => {
     expect(at(grow(list, [42 * MINUTE, 53]))).toEqual([41, 42])
   })
 })
+
+describe('times below the chart of the phone', () => {
+  /** As wide as they are drawn: 5.5 px a letter. */
+  const wide = (text: string) => text.length * 5.5
+  const code = page.slice(page.indexOf('const times = ')).split(/\n(?=\n)/)[0]!
+  const times = new Function('MINUTE', 'took', 't', `${code}\nreturn times`)(60000, (ms: number) => (ms % 60000 ? `${Math.floor(ms / 60000)} min 30 s` : `${ms / 60000} min`), () => 'now') as (span: number, from: number, to: number, wide: (text: string) => number) => { text: string; x: number }[]
+
+  it.each([240, 300, 360, 480, 640, 648, 655, 700, 760, 900, 1200])('never touch each other in %i px', (width) => {
+    for (const minutes of [1, 2.2, 5, 9.7, 15]) {
+      const all = times(minutes * 60000, 30, 30 + width, wide).sort((a, b) => a.x - b.x)
+      expect(all.length).toBeGreaterThan(1)
+      expect(all.at(-1)!.text).toBe('now')
+      expect(all[0]!.x - wide(all[0]!.text) / 2).toBeGreaterThanOrEqual(30)
+      expect(all.at(-1)!.x + wide('now') / 2).toBeLessThanOrEqual(30 + width)
+      const gaps = all.slice(1).map((b, i) => b.x - wide(b.text) / 2 - (all[i]!.x + wide(all[i]!.text) / 2))
+      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(10)
+    }
+  })
+})

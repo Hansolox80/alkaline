@@ -53,6 +53,7 @@ const CASES = {
   'something over a chart': [`<div><canvas width="200" height="100" style="display:block"></canvas></div>${button('5 min', 'display:block;margin-top:-20px')}`, `<div><canvas width="200" height="100" style="display:block"></canvas></div>${button('5 min', 'display:block;margin-top:8px')}`],
   'chart stretched': ['<canvas tabindex="0" aria-label="CPU" width="300" height="80" style="display:block;width:301.6px;height:80px"></canvas>', '<canvas tabindex="0" aria-label="CPU" width="302" height="80" style="display:block;width:301.6px;height:80px"></canvas>'],
   'words of a drawing cut': [drawing(['0.0', 4, 98]), drawing(['0.0', 4, 90])],
+  'words of a drawing over others / side by side': [drawing(['5 min', 4, 90], ['4 min', 38, 90]), drawing(['5 min', 4, 90], ['4 min', 60, 90])],
   'words of a drawing over others': [drawing(['0.0', 4, 90], ['now', 8, 92]), drawing(['0.0', 4, 90], ['now', 60, 90])],
   'options in a corner': ['<div style="display:flex;flex-direction:column;width:300px"><div role="radiogroup" class="inline-flex" style="display:inline-flex;border:1px solid #555;padding:2px"><button role="radio">One</button><button role="radio">Two</button></div></div>', '<div role="radiogroup" class="inline-flex" style="display:inline-flex;border:1px solid #555;padding:2px"><button role="radio">One</button><button role="radio">Two</button></div>'],
   'cards out of line': [two('height:120px', 'height:140px'), two('height:120px', 'height:120px')],
