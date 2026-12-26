@@ -660,6 +660,7 @@ super::messages! {
     change_not_allowed() = "Not allowed";
     change_allowed() = "Allowed on the local network";
     change_in_plan(what, plan) = "{what}, plan {plan}";
+    change_other_cores(what) = "{what} (another type of core)";
     change_plugged(value) = "{value} (plugged in)";
     change_battery(value) = "{value} (on battery)";
     change_both(plugged, battery) = "{plugged} (plugged in), {battery} (on battery)";

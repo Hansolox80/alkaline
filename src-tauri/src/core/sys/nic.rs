@@ -167,6 +167,15 @@ pub fn value(card: &str, option: &str, on: bool) -> Res<Option<RegValue>> {
     default.or_else(other).map(|v| Some(RegValue::Sz(v))).ok_or_else(|| ApiError::invalid(msg::nic_no_option()))
 }
 
+/// Does this value let the card save power? `None`: it's the driver that decides.
+pub fn saves(option: &str, v: &Option<RegValue>) -> Option<bool> {
+    if option == TURN_OFF {
+        return Some(v.as_ref().and_then(RegValue::as_u32).unwrap_or(0) & FORBIDDEN == 0);
+    }
+    let k = KNOWN.iter().find(|k| k.name == option)?;
+    Some(plain(v.as_ref()?)? != k.off)
+}
+
 fn gone() -> ApiError {
     ApiError::unsupported(msg::nic_gone())
 }
@@ -289,6 +298,21 @@ mod tests {
         // Somebody else had turned it off: on is what the driver brings.
         assert_eq!(value(WIRED, "*EEE", true).unwrap(), Some(RegValue::Sz("1".into())));
         assert_eq!(value(WIRED, "GigaLite", false).unwrap_err().code, "invalid");
+        unplug();
+    }
+
+    #[test]
+    fn the_history_says_on_and_off_and_not_the_numbers_of_the_driver() {
+        let _one = TEST.lock();
+        plug();
+        for card in [WIRED, WIFI] {
+            for s in savings(card).into_iter().filter(|s| s.on) {
+                let line = Change::adapter(card, "Net", s.id, false).unwrap().line();
+                let chosen = s.id == TURN_OFF || read(card, s.id).unwrap().is_some();
+                let before = if chosen { Key::state_on } else { Key::change_none };
+                assert!(line.before.is(before) && line.after.is(Key::state_off), "{}: {line:?}", s.id);
+            }
+        }
         unplug();
     }
 

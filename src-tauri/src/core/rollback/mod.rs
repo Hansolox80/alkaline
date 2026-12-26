@@ -7,7 +7,7 @@
 
 mod change;
 
-pub use change::{Change, Line};
+pub use change::{Change, Line, DX_LIST};
 
 use super::error::{ApiError, Res};
 use super::paths::{insist, write_json, Paths};
@@ -83,6 +83,22 @@ pub struct Shown {
     pub drifted: bool,
 }
 
+impl Shown {
+    /// Puts a change with the ones that are read together. Windows keeps some settings of a power plan once for each type
+    /// of core: with the same values they are one line, and otherwise the name says that it's another type.
+    pub fn add(all: &mut Vec<Self>, change: &Change, drifted: bool) {
+        let mut line = change.line();
+        if let Some(same) = all.iter_mut().find(|s| s.line == line) {
+            same.drifted |= drifted;
+            return;
+        }
+        if matches!(change, Change::PowerSetting { .. }) && all.iter().any(|s| s.line.what == line.what) {
+            line.what = msg::change_other_cores(line.what);
+        }
+        all.push(Self { line, drifted });
+    }
+}
+
 impl Listed {
     /// Entries of one group, from the newest to the oldest, and whether each one drifted.
     fn of(mut group: Vec<(Entry, bool)>) -> Self {
@@ -92,7 +108,8 @@ impl Listed {
         }
         let pending = group.iter().any(|(e, _)| e.status == Status::Pending);
         // They read in the order in which they were written.
-        let lines = group.iter().rev().map(|(e, drifted)| Shown { line: e.change.line(), drifted: *drifted }).collect();
+        let mut lines = vec![];
+        group.iter().rev().for_each(|(e, drifted)| Shown::add(&mut lines, &e.change, *drifted));
         let (ts, drifted) = (group.last().map_or(0, |(e, _)| e.ts), group.iter().any(|(_, drifted)| *drifted));
         let e = group.swap_remove(0).0;
         Self {
@@ -529,6 +546,30 @@ mod tests {
             batch: None,
             change,
         }
+    }
+
+    #[test]
+    fn a_setting_that_windows_keeps_for_each_type_of_core_is_one_line() {
+        let [all, fast, _] = power::PROC_MAX_STATES;
+        let shown = |changes: &[(&str, u32, bool)]| {
+            let mut out = vec![];
+            for (setting, before, drifted) in changes {
+                let change = Change::PowerSetting {
+                    scheme: power::BALANCED.into(),
+                    subgroup: power::SUB_PROCESSOR.into(),
+                    setting: (*setting).into(),
+                    before: (*before, *before),
+                    after: (80, 80),
+                };
+                Shown::add(&mut out, &change, *drifted);
+            }
+            out
+        };
+        let one = shown(&[(all, 100, false), (fast, 100, true)]);
+        assert!(one.len() == 1 && one[0].drifted, "{one:?}");
+        // With different values they are two, and the names tell them apart.
+        let two = shown(&[(all, 100, true), (fast, 99, false)]);
+        assert!(two.len() == 2 && two[0].line.what != two[1].line.what && !two[1].drifted, "{two:?}");
     }
 
     #[test]

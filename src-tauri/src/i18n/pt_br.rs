@@ -660,6 +660,7 @@ super::translation! {
     change_not_allowed = "Sem permissão";
     change_allowed = "Permitido na rede local";
     change_in_plan = "{what}, plano {plan}";
+    change_other_cores = "{what} (outro tipo de núcleo)";
     change_plugged = "{value} (na tomada)";
     change_battery = "{value} (na bateria)";
     change_both = "{plugged} (na tomada), {battery} (na bateria)";

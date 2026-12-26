@@ -26,7 +26,7 @@ export function Toasts() {
           return (
             <div
               key={x.id}
-              className="animate-enter pointer-events-auto flex items-start gap-3 rounded-xl border border-line-strong bg-raised py-2.5 pr-2 pl-3.5 text-[13.5px] shadow-pop"
+              className="flush-end animate-enter pointer-events-auto flex items-start gap-3 rounded-xl border border-line-strong bg-raised px-3.5 py-2.5 text-[13.5px] shadow-pop"
             >
               <Icon
                 size={17}

@@ -11,13 +11,12 @@ use crate::core::error::{ApiError, Res};
 use crate::core::fmt::Size;
 use crate::core::providers::d3dkmt;
 use crate::core::reg::{self, Hive, RegValue};
-use crate::core::rollback::{Change, Entry, Line, Rollback};
+use crate::core::rollback::{Change, Entry, Line, Rollback, Shown, DX_LIST};
 use crate::core::win::{boot_time_ms, memory};
 use crate::i18n::{msg, Arg, Key, Text};
 use serde::{Deserialize, Serialize};
 
 const DX_USER: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
-const DX_GLOBAL: &str = "DirectXUserGlobalSettings";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -336,7 +335,7 @@ impl Tweak {
                 Reading::toggle(chosen.map_or(now.enabled, |v| v == 2))
             }
             Self::WindowedOptimizations => {
-                let list = reg::read_str(Hive::Hkcu, DX_USER, DX_GLOBAL).unwrap_or_default();
+                let list = reg::read_str(Hive::Hkcu, DX_USER, DX_LIST).unwrap_or_default();
                 match get_pair(&list, "SwapEffectUpgradeEnable") {
                     Some(v) => Reading::toggle(v == "1"),
                     None => Reading::toggle(false).note(Key::tweak_windowed_unset),
@@ -393,9 +392,9 @@ impl Tweak {
         let on = to == Choice::On;
         Ok(match self {
             Self::WindowedOptimizations => {
-                let list = reg::read_str(Hive::Hkcu, DX_USER, DX_GLOBAL).unwrap_or_default();
+                let list = reg::read_str(Hive::Hkcu, DX_USER, DX_LIST).unwrap_or_default();
                 let new = set_pair(&list, "SwapEffectUpgradeEnable", if on { "1" } else { "0" });
-                vec![Change::registry(Hive::Hkcu, DX_USER, DX_GLOBAL, Some(RegValue::Sz(new)))?]
+                vec![Change::registry(Hive::Hkcu, DX_USER, DX_LIST, Some(RegValue::Sz(new)))?]
             }
             Self::PowerPlan => vec![Change::power_scheme(&cpu::plan_for(to)?)?],
             Self::CoreParking => cpu::parking_changes(plan, on)?,
@@ -428,9 +427,11 @@ impl Tweak {
 
     /// How it shows up in the history.
     fn record(self, to: Choice) -> Text {
+        // These have the name of a part of Windows, and not of a change. Off isn't how Windows comes.
+        let part = matches!(self, Self::GameMode | Self::Hags | Self::WindowedOptimizations);
         match to {
-            Choice::On => self.title().into(),
-            Choice::Off if self.choices().len() == 2 => msg::tweak_back(self.title()),
+            Choice::On if !part => self.title().into(),
+            Choice::Off if !part && self.choices().len() == 2 => msg::tweak_back(self.title()),
             _ => msg::tweak_chosen(self.title(), to.name()),
         }
     }
@@ -532,7 +533,9 @@ impl Tweak {
                 undone.into_iter().chain(new).collect()
             }
         };
-        Ok(all.iter().filter(|c| !c.is_noop()).map(Change::line).collect())
+        let mut shown = vec![];
+        all.iter().filter(|c| !c.is_noop()).for_each(|c| Shown::add(&mut shown, c, false));
+        Ok(shown.into_iter().map(|s| s.line).collect())
     }
 
     /// Does `to` come back just by undoing what alkaline did (`back`), or was there something else before it? `new` is
@@ -541,7 +544,13 @@ impl Tweak {
         let Some(last) = back.first() else { return false };
         if self.choices().len() == 2 {
             // Something only gets into the history when it was the other way around before.
-            let turned_off = matches!(last.title, Text::Message(Key::tweak_back, _));
+            let turned_off = match &last.title {
+                Text::Message(Key::tweak_back, _) => true,
+                Text::Message(Key::tweak_chosen, args) => {
+                    matches!(args.get(1), Some(Arg::Text(t)) if t.is(Key::state_off))
+                }
+                _ => false,
+            };
             return turned_off == (to == Choice::On);
         }
         new.iter().all(|c| match back.iter().rfind(|e| e.target == c.target()) {
@@ -645,7 +654,7 @@ fn reset_windows() {
     put("hotkeys", &[510, 126, 62]);
     put("mouse", &[6, 10, 1]);
     values::factory();
-    let _ = reg::delete_value(Hive::Hkcu, DX_USER, DX_GLOBAL);
+    let _ = reg::delete_value(Hive::Hkcu, DX_USER, DX_LIST);
 }
 
 #[cfg(test)]
@@ -749,11 +758,30 @@ mod tests {
                 let done: Vec<Line> = all[0].lines.iter().map(|l| l.line.clone()).collect();
                 assert_eq!(done, promised, "{what}");
                 assert!(done.iter().all(|l| l.before != l.after), "{what}: {done:?}");
+                assert!((1..done.len()).all(|i| !done[..i].contains(&done[i])), "{what} says it twice: {done:?}");
                 assert!(!all[0].drifted, "{what}");
                 assert!(t.undo(&rb).unwrap() > 0, "{what}");
                 assert_eq!((now(t, &rb), everything(t)), (first, before.clone()), "{what}");
             }
             assert_eq!(rb.active_count(None), 0);
+        }
+    }
+
+    #[test]
+    fn the_history_says_windows_default_only_about_the_windows_default() {
+        let _windows = factory_windows();
+        for t in testable().filter(|t| t.choices().len() == 2) {
+            let factory = t.read().unwrap();
+            // For this one, Windows decides while nobody chooses: off is a choice too.
+            let usual = factory.choice.filter(|_| t != Tweak::WindowedOptimizations);
+            for to in [Choice::On, Choice::Off, Choice::On, Choice::Off] {
+                let rb = engine("tw-titles");
+                if t.choose(&rb, "optimizer", to).unwrap() > 0 {
+                    let title = &t.active(&rb)[0].title;
+                    let default = matches!(title, Text::Message(Key::tweak_back, _));
+                    assert!(!default || Some(to) == usual, "{t:?} to {to:?}: {title}");
+                }
+            }
         }
     }
 
@@ -773,6 +801,8 @@ mod tests {
         };
         let mut all: Vec<[String; 3]> = changed.map(line).collect();
         all.sort();
+        // A setting that each type of core has reads as one.
+        all.dedup();
         all
     }
 
@@ -893,7 +923,7 @@ mod tests {
         let expected = [
             (Tweak::GameMode, Off, "AutoGameModeEnabled 0, AllowAutoGameMode 0"),
             (Tweak::DisableGameDvr, On, "GameDVR_Enabled 0, AppCaptureEnabled 0"),
-            (Tweak::WindowedOptimizations, On, "DirectXUserGlobalSettings SwapEffectUpgradeEnable=1;"),
+            (Tweak::WindowedOptimizations, On, "SwapEffectUpgradeEnable 1"),
             (Tweak::Mpo, Stable, "OverlayMinFPS 0"),
             (Tweak::Mpo, Off, "OverlayTestMode 5"),
             // `GPU Priority` already comes as 8.
@@ -905,8 +935,8 @@ mod tests {
             (Tweak::Foreground, Short, "Win32PrioritySeparation 38"),
             (Tweak::Foreground, Even, "Win32PrioritySeparation 24"),
             (Tweak::FullscreenOptimizations, On, "GameDVR_FSEBehaviorMode 2, GameDVR_DXGIHonorFSEWindowsCompatible 1"),
-            (Tweak::CoreParking, On, "100%, 100%"),
-            (Tweak::Turbo, Efficient, "3,400 MHz, 3,400 MHz"),
+            (Tweak::CoreParking, On, "100%"),
+            (Tweak::Turbo, Efficient, "3,400 MHz"),
             (Tweak::Turbo, Off, "Off"),
             (Tweak::PowerThrottling, On, "PowerThrottlingOff 1"),
             (Tweak::UsbSuspend, On, "Off"),
@@ -936,6 +966,11 @@ mod tests {
             let lines: Vec<String> = t.preview(&rb, to, BALANCED).unwrap().into_iter().map(one).collect();
             assert_eq!(lines.join(", "), wanted, "{t:?}");
         }
+        // One line, and one setting for each type of core.
+        for (t, to) in [(Tweak::CoreParking, On), (Tweak::Turbo, Efficient)] {
+            let written = t.changes(to, BALANCED).unwrap().into_iter().filter(|c| !c.is_noop());
+            assert_eq!(written.count(), 2, "{t:?}");
+        }
         // Everything that this one writes is a switch of an advertisement, and goes to 0.
         let tips = Tweak::Suggestions.preview(&rb, On, BALANCED).unwrap();
         assert!(tips.len() == 16 && tips.iter().all(|l| l.after == "0"), "{tips:?}");
@@ -950,11 +985,8 @@ mod tests {
             lines.iter().map(|l| format!("{} > {}", l.before, l.after)).collect()
         };
         Tweak::Turbo.choose(&rb, "optimizer", Choice::Efficient).unwrap();
-        assert_eq!(
-            ways(Tweak::Turbo, Choice::Off),
-            ["Aggressive > Off", "3,400 MHz > No limit", "3,400 MHz > No limit"]
-        );
-        assert_eq!(ways(Tweak::Turbo, Choice::Default), ["3,400 MHz > No limit", "3,400 MHz > No limit"]);
+        assert_eq!(ways(Tweak::Turbo, Choice::Off), ["Aggressive > Off", "3,400 MHz > No limit"]);
+        assert_eq!(ways(Tweak::Turbo, Choice::Default), ["3,400 MHz > No limit"]);
         Tweak::Mpo.choose(&rb, "optimizer", Choice::Stable).unwrap();
         assert_eq!(ways(Tweak::Mpo, Choice::Off), ["0 > not set", "not set > 5"]);
         Tweak::Mpo.choose(&rb, "optimizer", Choice::Off).unwrap();

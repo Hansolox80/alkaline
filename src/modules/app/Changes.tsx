@@ -5,14 +5,14 @@ import { Badge, Button, Card, Empty, Note, Page, Resolve, ask, useGrowing } from
 import { useI18n, type PlainKey } from '@/i18n'
 import { loadApp, openExternal, useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
-import { dateTime } from '@/lib/format'
+import { dateTime, facts } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { elevate } from '@/lib/nav'
 import { toast } from '@/lib/toast'
 import type { ChangeEntry, RestorePoints } from '@/types/ipc'
 
-/** Name of each module as people know it in the interface. */
-const MODULES: Record<string, PlainKey> = {
+/** Name of each module as people know it in the interface. The tabs of local AI have the names of other ones. */
+const MODULES: Record<string, PlainKey | [PlainKey, PlainKey]> = {
   overview: 'restore.audit',
   assistant: 'nav.overview.newpc.title',
   optimizer: 'nav.tools.optimizer.title',
@@ -24,9 +24,9 @@ const MODULES: Record<string, PlainKey> = {
   profiles: 'restore.profiles',
   drivers: 'nav.tools.drivers.title',
   remote: 'nav.tools.remote.title',
-  ai_env: 'nav.ai.engines.title',
-  ai_mode: 'nav.ai.optimize.title',
-  ai_share: 'nav.ai.api.title',
+  ai_env: ['nav.ai.title', 'nav.ai.engines.title'],
+  ai_mode: ['nav.ai.title', 'nav.ai.optimize.title'],
+  ai_share: ['nav.ai.title', 'nav.ai.api.title'],
   autostart: 'restore.autostart',
 }
 
@@ -112,7 +112,7 @@ export default function Changes() {
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-medium">{c.title}</div>
                         <div className="num truncate text-[13px] text-mute">
-                          {MODULES[c.module] ? t(MODULES[c.module]!) : 'alkaline'} · {dateTime(c.ts)}
+                          {facts([...[MODULES[c.module] ?? []].flat().map((name) => t(name)), dateTime(c.ts)])}
                         </div>
                       </div>
                       {c.status === 'reverted' ? (

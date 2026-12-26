@@ -471,10 +471,14 @@ impl Change {
         let line = |what: Text, before: Text, after: Text| Line { what, place: None, before, after };
         let same = |before: Text, after: Text| line(self.target(), before, after);
         match self {
-            Self::Registry { hive, path, name, before, after, .. } => Line {
-                place: Some(Text::plain(format!(r"{}\{path}", hive.name()))),
-                ..line(Text::plain(name), value_text(before), value_text(after))
-            },
+            Self::Registry { hive, path, name, before, after, .. } => {
+                let key = format!(r"{}\{path}", hive.name());
+                let (place, line) = match (name == DX_LIST).then(|| one_of_the_list(before, after)).flatten() {
+                    Some([what, a, b]) => (format!(r"{key}\{name}"), line(what, a, b)),
+                    None => (key, line(Text::plain(name), value_text(before), value_text(after))),
+                };
+                Line { place: Some(Text::plain(place)), ..line }
+            }
             Self::PowerScheme { before, after } => same(power::name_of(before), power::name_of(after)),
             Self::PowerSetting { scheme, setting, before, after, .. } => {
                 let (a, b) = setting_text(setting, *before, *after, power::status().has_battery);
@@ -515,8 +519,9 @@ impl Change {
             Self::MemoryCompression { before, after } => same(on_off(*before), on_off(*after)),
             Self::Dns { name, before, after, .. } => line(msg::rollback_dns(name), before.text(), after.text()),
             Self::Hotkeys { before, after } => same(on_off(hotkeys::any_on(*before)), on_off(hotkeys::any_on(*after))),
-            Self::Adapter { name, label, before, after, .. } => {
-                line(msg::rollback_adapter(label, name), value_text(before), value_text(after))
+            Self::Adapter { name, option, label, before, after, .. } => {
+                let text = |v: &Option<RegValue>| nic::saves(option, v).map_or_else(|| value_text(v), on_off);
+                line(msg::rollback_adapter(label, name), text(before), text(after))
             }
         }
     }
@@ -524,6 +529,27 @@ impl Change {
 
 fn on_off(on: bool) -> Text {
     Text::from(if on { Key::state_on } else { Key::state_off })
+}
+
+/// A single value in which Windows keeps many settings of the graphics, as `Name=1;Other=0;`.
+pub const DX_LIST: &str = "DirectXUserGlobalSettings";
+
+/// The name and the two values of the setting that changes between two of these lists, when it's only one.
+fn one_of_the_list(before: &Option<RegValue>, after: &Option<RegValue>) -> Option<[Text; 3]> {
+    let pairs = |v: &Option<RegValue>| -> Option<Vec<(String, String)>> {
+        let list = v.as_ref().map_or(Some(""), RegValue::as_str)?;
+        let all = list.split(';').filter(|p| !p.trim().is_empty());
+        all.map(|p| p.split_once('=').map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))).collect()
+    };
+    let (a, b) = (pairs(before)?, pairs(after)?);
+    let value = |all: &[(String, String)], name: &str| {
+        all.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| Text::plain(v))
+    };
+    let mut changed = a.iter().chain(&b).map(|(k, _)| k).filter(|k| value(&a, k) != value(&b, k));
+    let name = changed.next()?;
+    let only = changed.all(|k| k.eq_ignore_ascii_case(name));
+    let text = |v: Option<Text>| v.unwrap_or_else(|| Key::change_none.into());
+    only.then(|| [Text::plain(name), text(value(&a, name)), text(value(&b, name))])
 }
 
 /// Do both say the same to the programs that read them?
@@ -660,6 +686,25 @@ mod tests {
             (&en[1..], &pt[1..]),
             (&["1 byte".into(), "12 bytes".into()][..], &["1 byte".into(), "12 bytes".into()][..])
         );
+    }
+
+    #[test]
+    fn a_list_of_settings_in_one_value_shows_only_the_one_that_changes() {
+        let c = |before: Option<&str>, after: &str| {
+            let sz = |s: &str| RegValue::Sz(s.into());
+            let (before, after) = (before.map(sz), Some(sz(after)));
+            let path = r"Software\Microsoft\DirectX\UserGpuPreferences".into();
+            Change::Registry { hive: Hive::Hkcu, path, name: DX_LIST.into(), before, after, made: None }
+        };
+        let list =
+            c(Some("VRROptimizeEnable=0;SwapEffectUpgradeEnable=1;"), "VRROptimizeEnable=0;SwapEffectUpgradeEnable=0;");
+        assert_eq!(both(&list)[0], ["SwapEffectUpgradeEnable", "1", "0"]);
+        assert!(list.line().place.unwrap().has(r"UserGpuPreferences\DirectXUserGlobalSettings"));
+        assert_eq!(both(&c(None, "SwapEffectUpgradeEnable=1;"))[0], ["SwapEffectUpgradeEnable", "not set", "1"]);
+        assert_eq!(both(&c(Some("A=1;"), "A=1;B=2;"))[0], ["B", "not set", "2"]);
+        // Anything else appears as it is.
+        assert_eq!(both(&c(Some("A=1;B=1;"), "A=2;B=2;"))[0], [DX_LIST, "A=1;B=1;", "A=2;B=2;"]);
+        assert_eq!(both(&c(Some("strange"), "A=2;"))[0], [DX_LIST, "strange", "A=2;"]);
     }
 
     #[test]

@@ -12,5 +12,5 @@ it('the list of changes knows the name of every module', () => {
   const names = signed()
   expect(names.length).toBeGreaterThan(8)
   const screen = readFileSync('src/modules/app/Changes.tsx', 'utf8')
-  expect(names.filter((n) => !new RegExp(`^  ${n}: '`, 'm').test(screen))).toEqual([])
+  expect(names.filter((n) => !new RegExp(`^  ${n}: \\[?'`, 'm').test(screen))).toEqual([])
 })
