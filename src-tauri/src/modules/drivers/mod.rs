@@ -128,6 +128,24 @@ struct Online {
     offers_error: Option<Text>,
 }
 
+impl Online {
+    /// What didn't answer now stays as it was in the last check, beside the reason. And if nobody answered, so does the day.
+    fn over(mut self, before: Online) -> Self {
+        let known = |a: &Answer| a.latest.is_some();
+        if self.offers.is_none() && !self.gpus.values().any(known) && !self.bios.as_ref().is_some_and(known) {
+            self.ts = before.ts;
+        }
+        for (id, answer) in &mut self.gpus {
+            answer.latest = answer.latest.take().or_else(|| before.gpus.get(id)?.latest.clone());
+        }
+        if let Some(bios) = &mut self.bios {
+            bios.latest = bios.latest.take().or(before.bios.and_then(|b| b.latest));
+        }
+        self.offers = self.offers.or(before.offers);
+        self
+    }
+}
+
 #[derive(Clone, Default, Serialize)]
 pub struct Progress {
     step: Option<Text>,
@@ -494,7 +512,7 @@ fn consult(ctx: &Ctx, w: &Worker<Progress>) {
         break;
     }
     out.ts = Some(now_ms());
-    let _ = paths::write_json(&file, &out);
+    let _ = paths::write_json(&file, &out.over(paths::read_json(&file).unwrap_or_default()));
     step(msg::drivers_ready(), 100);
 }
 
@@ -549,5 +567,39 @@ mod tests {
         let i = info(&ctx, ()).unwrap();
         assert!(i.checked_at.is_none() && i.offers.is_none());
         assert!(i.gpus.iter().all(|g| g.latest.is_none()));
+    }
+
+    #[test]
+    fn a_check_without_internet_keeps_what_was_known() {
+        let latest = |v: &str| Latest { version: v.into(), ..Default::default() };
+        let answered = |v: &str| Answer::from(Ok(latest(v)));
+        let failed = || Answer { latest: None, error: Some(msg::http_offline()) };
+        let card = |a: Answer| HashMap::from([("card".to_string(), a)]);
+        let before = Online {
+            ts: Some(1000),
+            gpus: card(answered("591.44")),
+            bios: Some(answered("1.24.0")),
+            offers: Some(vec![]),
+            offers_error: None,
+        };
+        let offline = Online {
+            ts: Some(9000),
+            gpus: card(failed()),
+            bios: Some(failed()),
+            offers: None,
+            offers_error: Some(msg::http_offline()),
+        };
+        // The versions and the day are the ones of the last answer, beside the reason why there isn't a newer one.
+        let now = offline.clone().over(before.clone());
+        assert_eq!(now.ts, Some(1000));
+        assert_eq!(now.gpus["card"].latest, Some(latest("591.44")));
+        assert_eq!(now.gpus["card"].error, Some(msg::http_offline()));
+        assert_eq!(now.bios.unwrap().latest, Some(latest("1.24.0")));
+        assert!(now.offers.is_some() && now.offers_error.is_some());
+        // Somebody answered, so this check counts.
+        let half = Online { gpus: card(answered("596.02")), ..offline.clone() }.over(before);
+        assert_eq!((half.ts, half.gpus["card"].latest.clone()), (Some(9000), Some(latest("596.02"))));
+        // The first check has nothing to keep.
+        assert_eq!(offline.over(Online::default()).ts, None);
     }
 }

@@ -896,6 +896,20 @@ mod tests {
         assert!(!s.over(start + STAY * 9, false), "once for each change");
     }
 
+    /// The page saves the last screen once the person stops at one (`src/lib/nav.ts`).
+    #[test]
+    fn a_quick_look_around_that_ends_where_it_began_counts_as_a_change() {
+        let ctx = Ctx::new(Paths::at(crate::core::paths::temp_dir("screens")));
+        let tab = ctx.config().last_tab.clone();
+        let told = |patch| {
+            *SCREEN.lock() = Stay::default();
+            modules::app::set_config(&ctx, patch).unwrap();
+            SCREEN.lock().0.is_some()
+        };
+        assert!(told(json!({ "lastTab": tab })));
+        assert!(!told(json!({ "theme": "light" })));
+    }
+
     #[test]
     fn the_first_setup_opens_until_it_is_finished_or_skipped() {
         let c = Config::default();

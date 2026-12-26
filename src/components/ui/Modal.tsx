@@ -37,9 +37,9 @@ export function Modal({
         if (e.target === e.currentTarget) onClose()
       }}
       style={{ width }}
-      className="animate-enter m-auto max-h-[86vh] max-w-[92vw] rounded-xl border border-line-strong bg-raised p-0 text-ink shadow-pop backdrop:bg-black/50"
+      className="animate-enter m-auto max-h-[calc(100vh-64px)] max-w-[92vw] rounded-xl border border-line-strong bg-raised p-0 text-ink shadow-pop backdrop:bg-black/50"
     >
-      <div className="flex max-h-[86vh] flex-col p-5">
+      <div className="flex max-h-[calc(100vh-64px)] flex-col p-5">
         <h2 className="text-[16px] font-semibold">{title}</h2>
         <div className="scroll-aside mt-2 -ml-1 min-h-0 pl-1 text-[13.5px] text-mute">{children}</div>
         {below && <div className="mt-4 text-[13.5px] text-mute">{below}</div>}

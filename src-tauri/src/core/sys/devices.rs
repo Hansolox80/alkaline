@@ -522,6 +522,12 @@ pub fn bus_name(dev: u32) -> Option<String> {
     prop_str(dev, &DEVPKEY_Device_BusReportedDeviceDesc)
 }
 
+/// Where it's connected: "Port_#0003.Hub_#0001" for a USB device. Windows remembers it after the device leaves.
+pub fn location(instance_id: &str) -> Option<String> {
+    let dev = locate(instance_id, false).or_else(|| locate(instance_id, true))?;
+    prop_str(dev, &DEVPKEY_Device_LocationInfo)
+}
+
 /// Serial port of the entry: 3 for "COM3".
 pub fn com_port(instance_id: &str) -> Option<u32> {
     let key = format!(r"{ENUM}\{instance_id}\Device Parameters");

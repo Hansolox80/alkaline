@@ -454,7 +454,7 @@ export function answers(pc, lang, busy) {
   const problem = (code, name, kind, more = {}) => ({ id: name, name, maker: null, kind: say(`kind_${kind}`), code, what: say(`problem_${code}`), fix: say('fix_install'), software: false, disabled: false, hardwareId: 'USB\\VID_0BDA&PID_B00A&REV_0110&MI_00', link: driverLink(say('link_catalog'), 'https://www.catalog.update.microsoft.com'), ...more })
   const pack = (name, kind, provider, version, ago, devices) => ({ name, kind: say(`kind_${kind}`), provider, version, dateMs: ago === null ? null : now - ago * DAY, devices, link: devices > 1 ? driverLink(provider, 'https://www.intel.com') : null })
 
-  const group = (id, name, kind, present, more = {}) => ({ id, name, kind, manufacturer: null, present, bluetooth: false, lastSeen: present ? null : now - 200 * DAY, ports: [], parts: [{ instanceId: `USB\\${id}`, name, class: 'USB', present }, { instanceId: `HID\\${id}`, name: 'HID-compliant consumer control device', class: 'HIDClass', present }], ...more })
+  const group = (id, name, kind, present, more = {}) => ({ id, name, apart: null, kind, manufacturer: null, present, bluetooth: false, lastSeen: present ? null : now - 200 * DAY, ports: [], parts: [{ instanceId: `USB\\${id}`, name, class: 'USB', present }, { instanceId: `HID\\${id}`, name: 'HID-compliant consumer control device', class: 'HIDClass', present }], ...more })
   const effect = (e, color = '#A5C0B2') => ({ effect: e, color, brightness: 80, speed: 40 })
   const light = (key, source, name, vendor, kind, zones, ability, more = {}) => ({ key, source, name, vendor, kind, zones: zones.map(([label, leds, max = leds]) => ({ name: label, leds, min: leds === max ? leds : 0, max })), ability, native: ['fixed', 'breathing', 'rainbow'], info: [['Firmware', '1.03.17'], ['Serial', 'A1B2-C3D4-E5F6']], choice: { look: effect('fixed'), zones: {} }, now: '#A5C0B2', error: null, ...more })
 
@@ -463,6 +463,9 @@ export function answers(pc, lang, busy) {
   const service = (name, port, avg, spread, more = {}) => ({ name, host: port, ip: '104.156.250.36', tcp: false, error: null, now: avg + 2, stats: pings(avg, spread), ts: range(60, (i) => now - (60 - i) * 2000), ms: range(60, (i) => (i % 29 === 11 ? null : round(wave(i, avg - spread, avg + spread, 3), 1))), ...more })
   const found = (id, severity, title, summary, impact = '', act = null) => ({ id, severity, title, summary, impact, action: act })
   const step = (id, part, title, why, state, what, act = null, manual = false) => ({ id, group: part, title, why, state, found: what, action: act, manual, ts: state === 'done' && manual ? now - 2 * DAY : null })
+
+  /** On the desktop, the last check of the drivers had no internet: what was known stays, beside the reason. */
+  const unanswered = laptop ? null : say('http_offline')
 
   const all = {
     'system.info': () => ({
@@ -841,8 +844,8 @@ export function answers(pc, lang, busy) {
       impactNeedsAdmin: false,
     }),
     'drivers.info': () => ({
-      gpus: pc.gpus.map((name, i) => ({ id: `example-${i}`, name, vendor: card(name, i).vendor, version: i ? '31.0.101.5592' : '580.97', dateMs: now - (i ? 640 : 120) * DAY, basic: false, link: driverLink(i ? 'Intel' : 'NVIDIA', 'https://www.nvidia.com/drivers'), latest: i ? null : { version: '591.86', date: '2026-12-08', url: 'https://www.nvidia.com/drivers', size: '812 MB' }, newer: i ? null : true, note: i ? say('drivers_intel_browser') : null })),
-      board: { maker: laptop ? 'Alienware' : 'ASUS', model: laptop ? 'Alienware x15 R1' : 'ROG CROSSHAIR X870E HERO BTF', notebook: laptop, version: laptop ? '1.24.0' : '1804', date: '2026-04-11', serviceTag: laptop ? '8XK2QR3' : null, links: [driverLink(say('link_support', { name: laptop ? 'Dell' : 'ASUS' }), 'https://www.dell.com/support'), driverLink(say('link_chipset', { name: laptop ? 'Intel' : 'AMD' }), 'https://www.intel.com')], latest: { version: laptop ? '1.25.0' : '1902', date: '2026-09-12', url: 'https://www.dell.com/support', size: '24 MB' }, newer: true, note: null },
+      gpus: pc.gpus.map((name, i) => ({ id: `example-${i}`, name, vendor: card(name, i).vendor, version: i ? '31.0.101.5592' : '580.97', dateMs: now - (i ? 640 : 120) * DAY, basic: false, link: driverLink(i ? 'Intel' : 'NVIDIA', 'https://www.nvidia.com/drivers'), latest: i ? null : { version: '591.86', date: '2026-12-08', url: 'https://www.nvidia.com/drivers', size: '812 MB' }, newer: i ? null : true, note: i ? say('drivers_intel_browser') : unanswered })),
+      board: { maker: laptop ? 'Alienware' : 'ASUS', model: laptop ? 'Alienware x15 R1' : 'ROG CROSSHAIR X870E HERO BTF', notebook: laptop, version: laptop ? '1.24.0' : '1804', date: '2026-04-11', serviceTag: laptop ? '8XK2QR3' : null, links: [driverLink(say('link_support', { name: laptop ? 'Dell' : 'ASUS' }), 'https://www.dell.com/support'), driverLink(say('link_chipset', { name: laptop ? 'Intel' : 'AMD' }), 'https://www.intel.com')], latest: laptop ? null : { version: '1902', date: '2026-09-12', url: 'https://www.asus.com/support', size: '24 MB' }, newer: laptop ? null : true, note: unanswered },
       problems: [problem(28, 'Bluetooth USB Host Controller', 'bluetooth', { maker: 'Realtek Semiconductor Corp.' }), problem(43, 'Unknown USB Device (Device Descriptor Request Failed)', 'usb', { fix: say('fix_port') }), problem(10, 'Virtual Audio Cable 4', 'audio', { software: true, fix: say('fix_software'), link: null }), problem(22, 'Intel(R) Wireless Bluetooth(R)', 'bluetooth', { disabled: true, fix: say('fix_enable') })],
       packages: [
         pack('Killer(R) Wi-Fi 6E AX1675i 160MHz Wireless Network Adapter (211NGW)', 'network', 'Intel', '23.110.0.5', 210, 1),
@@ -852,7 +855,7 @@ export function answers(pc, lang, busy) {
         pack('Goodix fingerprint', 'biometric', 'Goodix', '3.4.82.310', null, 1),
       ],
       offers: [{ name: 'Realtek Semiconductor Corp. - Bluetooth - 1.10.1061.3009', provider: 'Realtek Semiconductor Corp.', kind: say('kind_bluetooth'), version: '1.10.1061.3009', dateMs: now - 60 * DAY, bytes: 41 * MB }, { name: 'Dell, Inc. - Firmware - 1.25.0', provider: 'Dell, Inc.', kind: say('kind_firmware'), version: '1.25.0', dateMs: now - 90 * DAY, bytes: 24 * MB }],
-      offersError: null,
+      offersError: unanswered,
       checkedAt: now - 20 * MIN,
     }),
     'drivers.status': () => (busy ? { running: true, step: say('drivers_windows_update'), percent: 62 } : { running: false, step: null, percent: 0 }),
@@ -861,11 +864,15 @@ export function answers(pc, lang, busy) {
         group('g1', 'USB-SERIAL CH340', 'serial', true, { ports: [7], manufacturer: 'wch.cn' }),
         group('g2', 'Silicon Labs CP210x USB to UART Bridge', 'serial', false, { ports: [3, 4, 5, 9], manufacturer: 'Silicon Laboratories Inc.' }),
         group('g3', 'SanDisk Extreme Portable SSD V2', 'storage', false),
-        group('g4', 'Kingston DataTraveler 3.0', 'storage', false),
         group('g5', 'WH-1000XM6 Hands-Free AG Audio', 'audio', false, { bluetooth: true }),
         group('g6', 'Galaxy S26 Ultra', 'phone', false),
-        group('g7', 'Xbox Wireless Controller', 'input', false, { bluetooth: true }),
         group('g8', 'Logitech BRIO Ultra HD Pro Webcam', 'camera', true),
+        group('g9', 'Kingston DataTraveler 3.0', 'storage', false, { apart: say('usb_serial', { number: '…B8E30A5C' }), manufacturer: 'Kingston' }),
+        group('g10', 'Kingston DataTraveler 3.0', 'storage', false, { apart: say('usb_serial', { number: '…41D7F0A2' }), manufacturer: 'Kingston' }),
+        group('g11', 'Razer DeathAdder V3 HyperSpeed', 'input', true, { apart: say('usb_place', { port: 3, hub: 1 }), manufacturer: 'Razer' }),
+        group('g12', 'Razer DeathAdder V3 HyperSpeed', 'input', false, { apart: say('usb_place', { port: 11, hub: 12 }), manufacturer: 'Razer' }),
+        group('g13', 'Xbox Wireless Controller', 'input', false, { bluetooth: true, apart: say('usb_address', { address: 'C8:3F:26:AA:BB:0C' }), manufacturer: 'Microsoft' }),
+        group('g14', 'Xbox Wireless Controller', 'input', false, { bluetooth: true, apart: say('usb_address', { address: 'C8:3F:26:AA:BB:0D' }), manufacturer: 'Microsoft' }),
         ...range(9, (i) => group(`p${i}`, `USB Composite Device (${i + 1})`, 'other', false)),
       ],
       ports: [[3, 'absent', 'Silicon Labs CP210x USB to UART Bridge'], [4, 'absent', 'Silicon Labs CP210x USB to UART Bridge'], [5, 'absent', 'Silicon Labs CP210x USB to UART Bridge'], [7, 'used', 'USB-SERIAL CH340'], [9, 'absent', 'Silicon Labs CP210x USB to UART Bridge'], [11, 'stuck', null], [12, 'stuck', null]].map(([number_, state, device]) => ({ number: number_, state, device })),

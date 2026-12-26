@@ -1519,6 +1519,8 @@ export type DeviceKind = 'serial' | 'storage' | 'audio' | 'camera' | 'input' | '
 export interface UsbGroup {
   id: string
   name: string
+  /** What tells it from another one with the same name: its USB port, serial number or Bluetooth address. */
+  apart: string | null
   kind: DeviceKind
   manufacturer: string | null
   present: boolean

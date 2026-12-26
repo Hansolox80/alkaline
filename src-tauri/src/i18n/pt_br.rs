@@ -70,6 +70,7 @@ super::translation! {
     ai_runtime_silent = "Ninguém responde em {address}. Abra o programa lá ou mude o endereço.";
     ai_runtime_no_llama = "O llama.cpp não está instalado. É gratuito e leva um clique.";
     ai_runtime_off = "{name} está fechado. Abra e tente de novo.";
+    ai_runtime_turns_on = "O {name} está desligado. O alkaline pode ligá-lo para você.";
     ai_turn_on_ollama = "Abra o Ollama pelo menu Iniciar.";
     ai_turn_on_lmstudio = "No LM Studio, abra a aba Developer e ligue o servidor.";
     ai_turn_on_jan = "No Jan, abra Settings, Local API Server, e clique em Start Server.";
@@ -1950,6 +1951,9 @@ super::translation! {
     usb_device = "Dispositivo USB {id}";
     usb_unnamed = "Aparelho sem nome";
     usb_unknown = "Aparelho USB {id}";
+    usb_place = "Porta {port} do hub {hub}";
+    usb_serial = "Número de série {number}";
+    usb_address = "Bluetooth {address}";
     usb_remove_admin = "Remover dispositivos";
     usb_none_gone = "Nenhum dos escolhidos está desconectado. Atualize a lista.";
     usb_removed = "{name} removido";

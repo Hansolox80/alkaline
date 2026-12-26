@@ -380,6 +380,7 @@ fn help(r: &Row) -> Option<Text> {
         State::Off if r.address.is_none() => Some(msg::ai_runtime_no_address()),
         State::Off if r.typed => Some(msg::ai_runtime_silent(at())),
         State::Off if !r.installed => Some(msg::ai_runtime_absent(name)),
+        State::Off if r.starts && serves_at_once(r.id) => Some(msg::ai_runtime_turns_on(name)),
         State::Off => Some(r.id.turn_on()),
     }
 }
@@ -655,6 +656,11 @@ fn starts(id: Id, p: &Program) -> bool {
     id != Id::Llama && p.installed && p.path.as_deref().is_some_and(exe)
 }
 
+/// Its server comes on by itself when alkaline opens it. The others wait for a click inside them.
+fn serves_at_once(id: Id) -> bool {
+    id == Id::Ollama || id == Id::Lmstudio && lms().is_some()
+}
+
 /// The command line of LM Studio, that also turns its server on.
 fn lms() -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("USERPROFILE")?);
@@ -818,6 +824,16 @@ mod tests {
         let absent = says(Row { installed: false, ..usual.clone() });
         assert!(absent.contains("LM Studio") && !absent.contains("Developer"), "{absent}");
         assert!(says(Row { typed: true, ..usual }).contains("127.0.0.1:1234"));
+    }
+
+    /// The button that turns it on is beside the advice.
+    #[test]
+    fn nobody_is_sent_to_the_start_menu_for_what_alkaline_does() {
+        let off =
+            |id, starts| help(&Row { installed: true, starts, address: Some("127.0.0.1:1".into()), ..Row::blank(id) });
+        assert_eq!(off(Id::Ollama, true), Some(msg::ai_runtime_turns_on("Ollama")));
+        assert_eq!(off(Id::Ollama, false), Some(msg::ai_turn_on_ollama()), "alkaline doesn't know where it is");
+        assert_eq!(off(Id::Jan, true), Some(msg::ai_turn_on_jan()), "its server waits for a click inside it");
     }
 
     #[test]

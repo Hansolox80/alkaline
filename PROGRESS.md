@@ -378,6 +378,10 @@ Programs and devices
 - A loose executable said "Installed", and a warning about a moved folder came up when only another copy opened with Windows. A new copy
   said that it opens with Windows when the one that does is another. The setup and the settings now say which one it is.
 - A test run with a data folder of its own changed the last options that the person had chosen in the screens of their alkaline.
+- A check of the drivers without internet erased the versions, the list of Windows Update and the day of the last check that had worked.
+- With Ollama closed, the advice was to open it from the Start menu, beside the button of alkaline that turns it on.
+- Two pen drives, mice or controllers of the same model were equal in the list of USB devices, and one of them could be removed. Each one
+  now says its serial number, its USB port or its Bluetooth address.
 
 What the screens say
 - At 125% and 150%, a chart had one pixel more or less than its place, so the browser stretched it at every reading: blur, and work for the

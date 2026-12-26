@@ -155,12 +155,12 @@ fn changes_between(old: &Value, new: &Value, at: &str, out: &mut Vec<Change>) {
 
 /// Merges only the fields that were sent, so that two screens don't overwrite each other.
 pub fn set_config(ctx: &Arc<Ctx>, patch: Value) -> Res<Config> {
-    let mut bad = None;
-    let (mut words, mut screen) = (false, false);
+    // The page saves the screen where the person stopped. It may be the same one as before, with others in between.
+    let screen = patch.get("lastTab").is_some();
+    let (mut bad, mut words) = (None, false);
     let c = ctx.update_config(|c| match patched(c, patch) {
         Ok(new) => {
             words = (new.language, new.temperature_unit) != (c.language, c.temperature_unit);
-            screen = new.last_tab != c.last_tab;
             *c = new;
         }
         Err(e) => bad = Some(e),

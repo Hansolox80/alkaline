@@ -76,6 +76,7 @@ function help(say, r) {
   if (!address) return say('ai_runtime_no_address')
   if (r.typed) return say('ai_runtime_silent', { address })
   if (!r.installed) return say('ai_runtime_absent', { name })
+  if (r.starts && id === 'ollama') return say('ai_runtime_turns_on', { name })
   return ['ollama', 'lmstudio', 'koboldcpp', 'jan', 'gpt4all', 'textgen'].includes(id) ? say(`ai_turn_on_${id}`) : say('ai_turn_on_other', { name })
 }
 

@@ -211,7 +211,7 @@ function Row({ g, checked, onCheck }: { g: UsbGroup; checked: boolean; onCheck: 
               {g.bluetooth && <Bluetooth size={13} className="shrink-0 text-mute" aria-label="Bluetooth" />}
             </div>
             <div className="truncate text-[12.5px] text-mute" data-tip={g.parts.map((p) => p.instanceId).join('\n')}>
-              {facts([g.manufacturer, t('usbcom.parts', { n: g.parts.length })])}
+              {facts([g.apart, g.manufacturer, t('usbcom.parts', { n: g.parts.length })])}
               {/* In a narrow window, without a column of its own. */}
               {g.lastSeen !== null && <span className="@2xl:hidden">{` · ${ago(g.lastSeen)}`}</span>}
             </div>

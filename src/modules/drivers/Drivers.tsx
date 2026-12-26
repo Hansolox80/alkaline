@@ -261,7 +261,12 @@ function Offers({ list, error }: { list: DriverOffer[] | null; error: string | n
         ) : undefined
       }
     >
-      {error && <Note tone="warn">{error}</Note>}
+      {/* A check that failed doesn't erase what the last one found. */}
+      {error && (
+        <div className={cn(list && 'mb-3')}>
+          <Note tone="warn">{error}</Note>
+        </div>
+      )}
       {list?.length === 0 && (
         <p className="flex items-center gap-2 text-[13px]">
           <Check size={16} className="text-ok-2" aria-hidden />

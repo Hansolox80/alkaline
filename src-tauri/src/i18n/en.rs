@@ -70,6 +70,7 @@ super::messages! {
     ai_runtime_silent(address) = "Nobody answers at {address}. Open the program there, or change the address.";
     ai_runtime_no_llama() = "llama.cpp isn't installed. It's free and takes one click.";
     ai_runtime_off(name) = "{name} is closed. Open it and try again.";
+    ai_runtime_turns_on(name) = "{name} is off. alkaline can turn it on for you.";
     ai_turn_on_ollama() = "Open Ollama from the Start menu.";
     ai_turn_on_lmstudio() = "In LM Studio, open the Developer tab and turn the server on.";
     ai_turn_on_jan() = "In Jan, open Settings, Local API Server, and press Start Server.";
@@ -1950,6 +1951,9 @@ super::messages! {
     usb_device(id) = "USB device {id}";
     usb_unnamed() = "Unnamed device";
     usb_unknown(id) = "USB device {id}";
+    usb_place(port, hub) = "Port {port} of hub {hub}";
+    usb_serial(number) = "Serial number {number}";
+    usb_address(address) = "Bluetooth {address}";
     usb_remove_admin() = "Removing devices";
     usb_none_gone() = "None of the chosen ones is disconnected. Refresh the list.";
     usb_removed(name) = "{name} removed";

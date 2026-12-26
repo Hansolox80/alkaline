@@ -20,6 +20,8 @@ const MODULE: &str = "usbcom";
 pub struct Group {
     id: String,
     name: Text,
+    /// What tells it from another one with the same name. `null` = there is no other.
+    apart: Option<Text>,
     /// `serial`, `storage`, `audio`, `camera`, `input`, `phone`, `network`, `printer` or `other`
     kind: &'static str,
     manufacturer: Option<String>,
@@ -75,8 +77,49 @@ fn groups() -> Vec<Group> {
         by.entry(key).or_default().push((d, devices::bus_name(dev)));
     }
     let mut out: Vec<Group> = by.into_iter().filter_map(|(id, parts)| group(id, parts)).collect();
+    set_apart(&mut out, devices::location);
     out.sort_by_cached_key(|g| (g.present, g.name.to_string().to_lowercase()));
     out
+}
+
+/// Two devices of the same model, or the same one in two ports: Windows keeps an entry for each port where it saw a device
+/// without a serial number.
+fn set_apart(groups: &mut [Group], location: impl Fn(&str) -> Option<String>) {
+    let mut times: HashMap<String, usize> = HashMap::new();
+    for g in groups.iter() {
+        *times.entry(g.name.to_string()).or_default() += 1;
+    }
+    for g in groups.iter_mut().filter(|g| times[&g.name.to_string()] > 1) {
+        let mut ids = g.parts.iter().rev().map(|p| p.instance_id.as_str());
+        g.apart = match ids.clone().find_map(|i| i.split_once(r"\DEV_")) {
+            Some((_, at)) => address(at).map(msg::usb_address),
+            None => ids.find(|i| bus(i) == "USB" && !i.contains("&MI_")).and_then(|i| mark(i, location(i))),
+        };
+    }
+}
+
+/// `C83F26AABB0C\...` = `C8:3F:26:AA:BB:0C`
+fn address(id: &str) -> Option<String> {
+    let digits = id.get(..12).filter(|d| d.chars().all(|c| c.is_ascii_hexdigit()))?;
+    Some(digits.as_bytes().chunks(2).map(String::from_utf8_lossy).collect::<Vec<_>>().join(":"))
+}
+
+/// The end of the ID is the serial number of the device. Without one, Windows makes it up from the port, with an `&` in the
+/// second place: https://learn.microsoft.com/windows-hardware/drivers/install/instance-ids
+fn mark(id: &str, location: Option<String>) -> Option<Text> {
+    let end = id.rsplit('\\').next()?;
+    if end.chars().nth(1) != Some('&') {
+        let all: Vec<char> = end.chars().collect();
+        // The last digits are the ones that change from one device to another.
+        return Some(msg::usb_serial(match all.len() {
+            0..=12 => end.to_string(),
+            n => format!("…{}", all[n - 8..].iter().collect::<String>()),
+        }));
+    }
+    // "Port_#0003.Hub_#0001"
+    let location = location?;
+    let number = |tag| location.split('.').find_map(|p| p.strip_prefix(tag))?.parse::<u32>().ok();
+    Some(msg::usb_place(number("Port_#")?, number("Hub_#")?))
 }
 
 /// Built-in parts of the PC (webcam, keyboard lights) don't have a device code of their own: the USB device connected
@@ -119,6 +162,7 @@ fn group(id: String, mut parts: Vec<(devices::Device, Option<String>)>) -> Optio
     let bluetooth = parts.iter().any(|(d, _)| bus(&d.instance_id).starts_with("BTH"));
     Some(Group {
         name: name(&id, &parts),
+        apart: None,
         id,
         kind: kind(&parts),
         manufacturer: manufacturer(&parts),
@@ -506,6 +550,46 @@ mod tests {
         assert_eq!(kind(&[dev(r"SWD\WPDBUSENUM\1", "WPD", "Galaxy", false, None)]), "phone");
     }
 
+    /// The same receiver used in two ports, three pen drives of one model and two controllers.
+    #[test]
+    fn devices_with_the_same_name_say_what_sets_them_apart() {
+        let one = |name: &str, id: &str| group(id.into(), vec![dev(id, "USB", "", false, Some(name))]).unwrap();
+        let paired = |id: &str| {
+            let part = |id: &str, class| dev(id, class, "Xbox Wireless Controller", false, None);
+            group(id.into(), vec![part(id, "Bluetooth"), part(r"USB\VID_045E&PID_0B13\1", "HIDClass")]).unwrap()
+        };
+        let mut all = [
+            one("Receiver", r"USB\VID_1532&PID_00B7\5&2A7F2B4D&0&3"),
+            one("Receiver", r"USB\VID_1532&PID_00B7\6&1C0A3E55&0&3"),
+            one("Pen drive", r"USB\VID_0951&PID_1666\E0D55EA574F2F3A1B8E30A5C"),
+            one("Pen drive", r"USB\VID_0951&PID_1666\0012"),
+            // Nobody knows its port anymore.
+            one("Pen drive", r"USB\VID_0951&PID_1666\7&9&0&1"),
+            paired(r"BTHLE\DEV_C83F26AABB0C\8&1"),
+            paired(r"BTHLE\DEV_C83F26AABB0D\8&1"),
+            one("Webcam", r"USB\VID_046D&PID_085E\7F1C"),
+        ];
+        set_apart(&mut all, |id| match id.rsplit('\\').next()? {
+            "5&2A7F2B4D&0&3" => Some("Port_#0003.Hub_#0001".into()),
+            "6&1C0A3E55&0&3" => Some("Port_#0003.Hub_#0012".into()),
+            _ => None,
+        });
+        let told: Vec<_> = all.into_iter().map(|g| g.apart).collect();
+        assert_eq!(
+            told,
+            [
+                Some(msg::usb_place(3, 1)),
+                Some(msg::usb_place(3, 12)),
+                Some(msg::usb_serial("…B8E30A5C")),
+                Some(msg::usb_serial("0012")),
+                None,
+                Some(msg::usb_address("C8:3F:26:AA:BB:0C")),
+                Some(msg::usb_address("C8:3F:26:AA:BB:0D")),
+                None,
+            ]
+        );
+    }
+
     #[test]
     fn unique_file_names() {
         assert_ne!(safe(r"USB\A&B"), safe(r"USB\A_B"));
@@ -517,6 +601,7 @@ mod tests {
         let g = |present, name: &str| Group {
             id: name.into(),
             name: name.into(),
+            apart: None,
             kind: "serial",
             manufacturer: None,
             present,
