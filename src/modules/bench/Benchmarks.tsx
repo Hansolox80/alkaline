@@ -328,6 +328,9 @@ function Numbers({ live, entry, before }: { live: BenchStatus | null; entry: Ben
   )
 }
 
+/** In a window of 960 px, four numbers would leave no room for the date. The details of a result have all of them. */
+const narrow = (column: number) => (column > 1 ? 'max-lg:hidden' : undefined)
+
 function History({ id, list, shown, onPick, onRemove }: { id: BenchId; list: BenchEntry[]; shown: number | null; onPick: (ts: number) => void; onRemove: (e: BenchEntry) => void }) {
   const { t } = useI18n()
   const cols = BENCHES[id].columns.filter((c) => list.some((e) => metric(e.metrics, c)))
@@ -337,8 +340,8 @@ function History({ id, list, shown, onPick, onRemove }: { id: BenchId; list: Ben
         <thead>
           <tr>
             <Th>{t('common.when')}</Th>
-            {cols.map((c) => (
-              <Th key={c} right>
+            {cols.map((c, i) => (
+              <Th key={c} right className={narrow(i)}>
                 {shortName(c)}
               </Th>
             ))}
@@ -356,10 +359,10 @@ function History({ id, list, shown, onPick, onRemove }: { id: BenchId; list: Ben
                 <Td className="num" grow sub={e.config}>
                   {dateTime(e.ts)}
                 </Td>
-                {cols.map((c) => {
+                {cols.map((c, i) => {
                   const m = metric(e.metrics, c)
                   return (
-                    <Td key={c} right className={cn(!m && 'text-mute')}>
+                    <Td key={c} right className={cn(!m && 'text-mute', narrow(i))}>
                       {m ? metricText(m) : '—'}
                     </Td>
                   )
