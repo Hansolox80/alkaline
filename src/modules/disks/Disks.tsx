@@ -94,7 +94,7 @@ function DiskCard({ d, volumes }: { d: DiskData['disks'][number]; volumes: DiskD
               tb,
             ),
             row(t('disks.read'), s.read, tb),
-            row(t('disks.hours'), s.hours, (v) => t('disks.hoursValue', { h: num(v), d: num(v / 24) })),
+            row(t('disks.hours'), s.hours, (v) => (v < 24 ? `${num(v)} h` : t('disks.hoursValue', { h: num(v), d: Math.round(v / 24) }))),
           ]}
         />
         <KV

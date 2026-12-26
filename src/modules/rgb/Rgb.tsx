@@ -236,7 +236,7 @@ function All({ s, run }: { s: RgbStatus; run: Run }) {
     setBusy(true)
     const ok = await run(() => api('rgb.set', { look }))
     setBusy(false)
-    if (ok && skipped.length) toast.info(t('rgb.skipped', { list: skipped.join(', ') }))
+    if (ok && skipped.length) toast.info(t('rgb.skipped', { n: skipped.length, list: skipped.join(', ') }))
   }
   return (
     <Card

@@ -37,6 +37,9 @@ function parts(text: string): Part[] {
   return p
 }
 
+/** A number that is already a text counts by its digits: "1.000" in Portuguese is a thousand, and "0,1" isn't one either. */
+const isOne = (value: unknown) => (typeof value === 'number' ? Math.abs(value) === 1 : String(value).replace(/\D/g, '') === '1')
+
 /**
  * Splits a message into plain text and values. `{count|game|games}` picks the word for the number, and a number used that way
  * is a count: `format` receives it to add the separators of the language. Other numbers go in exactly as they are.
@@ -45,7 +48,7 @@ export const pieces = <V>(text: string, vars: Readonly<Record<string, V>>, forma
   parts(text).map((p) => {
     if (typeof p === 'string') return p
     const value = vars[p.name]!
-    if (p.words) return p.words[Math.abs(Number(value)) === 1 ? 0 : 1]
+    if (p.words) return p.words[isOne(value) ? 0 : 1]
     return p.count && typeof value === 'number' ? format(value) : { name: p.name, value }
   })
 

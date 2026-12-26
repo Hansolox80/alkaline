@@ -81,7 +81,7 @@ function Groups({ s, refresh }: { s: AiScan; refresh: () => Promise<void> }) {
                       </span>
                       <IconButton
                         icon={Trash2}
-                        label={f?.part ? t('ai.look.part', { names: list(f.tags) }) : g.sure ? t('ai.copies.delete') : t('ai.copies.compareFirst')}
+                        label={f?.part ? t('ai.look.part', { n: f.tags.length, names: list(f.tags) }) : g.sure ? t('ai.copies.delete') : t('ai.copies.compareFirst')}
                         disabled={!g.sure || job.running || f?.part}
                         onClick={() => void removeModels(t, f?.name ?? fileName(p), [p], f).then(refresh)}
                       />

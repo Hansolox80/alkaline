@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { Badge, Button, Card, Note, TextArea } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { useFollow } from '@/lib/follow'
-import { mem, num, stamp } from '@/lib/format'
+import { mem, stamp } from '@/lib/format'
 import { useJob } from '@/lib/job'
 import { saveFile } from '@/lib/save'
 import { createStore, useStore } from '@/lib/store'
@@ -45,7 +45,7 @@ export function ArenaView() {
       [t('ai.arena.speed'), (s) => (s.stats.speed === null ? '—' : tokens(s.stats.speed))],
       [t('ai.term.ttft.name'), (s) => (s.stats.first === null ? '—' : wait(t, s.stats.first))],
       [t('ai.arena.vram'), (s) => (s.vram === null ? '—' : mem(s.vram))],
-      [t('ai.arena.length'), (s) => (s.stats.tokens === null ? '—' : t('ai.chat.usedOnly', { n: num(s.stats.tokens) }))],
+      [t('ai.arena.length'), (s) => (s.stats.tokens === null ? '—' : t('ai.chat.usedOnly', { n: s.stats.tokens }))],
     ]
     const head = `| | ${sides.map((s) => s.name).join(' | ')} |\n|---|${sides.map(() => '---:|').join('')}`
     const table = [head, ...rows.map(([name, of]) => `| ${name} | ${sides.map(of).join(' | ')} |`)].join('\n')

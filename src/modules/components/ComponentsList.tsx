@@ -51,7 +51,7 @@ export default function ComponentsList() {
     const done = names(s, (x) => x.step === 'done')
     const failed = names(s, (x) => x.step === 'failed')
     if (done.length) toast.ok(t('comp.done', { n: done.length, names: list(done) }))
-    if (failed.length) toast.error(t('comp.failed', { names: list(failed) }))
+    if (failed.length) toast.error(t('comp.failed', { n: failed.length, names: list(failed) }))
   }, [s])
 
   if (!s) return job.error ? <ErrorNote error={job.error} /> : <Loading />

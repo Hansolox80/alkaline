@@ -146,7 +146,7 @@ function On({ m, children }: { m: AiMode; children?: ReactNode }) {
     <div className="flex flex-col gap-3">
       <p className="text-[13px] text-mute">{t('ai.mode.on', { when: dateTime(m.since ?? 0) })}</p>
       {children}
-      {m.closed.length > 0 && <p className="text-[13px] text-mute">{t('ai.mode.closed', { names: list(m.closed) })}</p>}
+      {m.closed.length > 0 && <p className="text-[13px] text-mute">{t('ai.mode.closed', { n: m.closed.length, names: list(m.closed) })}</p>}
       {m.notes.map((n) => (
         <Note key={n} tone="warn">
           {n}

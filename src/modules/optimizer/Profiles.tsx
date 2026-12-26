@@ -79,7 +79,7 @@ function Preview({ id, plan, onChange, onClose }: { id: TweakProfileId; plan: Tw
       note={
         <>
           {!todo.length && !locked.length && <p className="text-ink">{t('optimizer.nothingLeft')}</p>}
-          {locked.length > 0 && <p>{t('optimizer.lockedOut', { list: names(locked) })}</p>}
+          {locked.length > 0 && <p>{t('optimizer.lockedOut', { n: locked.length, list: names(locked) })}</p>}
           {done.length > 0 && <p>{t('optimizer.already', { list: names(done) })}</p>}
           {out.map((p) => (
             <p key={p.id}>{`${name(p)}: ${p.reason}`}</p>

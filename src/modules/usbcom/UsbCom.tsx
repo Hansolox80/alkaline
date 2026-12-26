@@ -130,7 +130,7 @@ function Content({ d, busy, onAct, onChange }: { d: UsbList; busy: boolean; onAc
           <Stat label={t('usbcom.connected')} value={num(d.groups.length - absent.length)} hint={t('usbcom.connectedHint')} />
           <Stat label={t('usbcom.absent')} value={num(absent.length)} hint={t('usbcom.absentHint')} />
           <Stat label={t('usbcom.reserved')} value={num(d.ports.length)} hint={d.ports.length ? d.ports.map((p) => `COM${p.number}`).join(', ') : t('usbcom.noPorts')} />
-          <Stat label={t('usbcom.stuck')} value={num(stuck.length)} tone={stuck.length ? 'warn' : 'neutral'} hint={stuck.length ? t('usbcom.stuckHint', { list: stuck.map((p) => `COM${p.number}`).join(', ') }) : t('usbcom.noStuck')} />
+          <Stat label={t('usbcom.stuck')} value={num(stuck.length)} tone={stuck.length ? 'warn' : 'neutral'} hint={stuck.length ? t('usbcom.stuckHint', { n: stuck.length, list: stuck.map((p) => `COM${p.number}`).join(', ') }) : t('usbcom.noStuck')} />
         </Stats>
       </Card>
       {!elevated && (

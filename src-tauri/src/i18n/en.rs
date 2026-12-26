@@ -92,7 +92,7 @@ super::messages! {
     ai_move_differs() = "The copy came out different from the original, which stayed in place. The destination drive may have a defect.";
     ai_move_left(path) = "The copy is ready, but another program is using the original. Close it and delete {path}.";
     ai_open_ollama() = "Open Ollama and try again: it shares files between models, and only it knows which ones can be deleted.";
-    ai_ollama_part(names) = "This file is a part of {names}. It goes away with the model.";
+    ai_ollama_part(names) = "This file is a part of {names}. It goes away with {names|the model|the last of them}.";
     ai_ollama_kept(name) = "Ollama still has {name}. If you changed the folder of its models, close it, open it again and try once more.";
     ai_bad_repo(repo) = "{repo} isn't the name of a repository. It has two parts, as in owner/model.";
     ai_no_model() = "Choose a model first.";
@@ -123,7 +123,7 @@ super::messages! {
     ai_bench_whole(name) = "{name} only gives the answer when all of it is ready, so its speed can't be followed second by second. The speed test works with it.";
     ai_bench_small(open) = "The model is open in its program for conversations of {open} tokens. Open it there with a larger context to test more.";
     ai_bench_short(n, least) = "This model only keeps conversations of up to {n} tokens, and this test starts with {least}.";
-    ai_bench_cut(read) = "The program cut the question: it read only {read} tokens of it.";
+    ai_bench_cut(read) = "The program cut the question: it read only {read} {read|token|tokens} of it.";
     ai_step_rest() = "Measuring the PC at rest";
     ai_step_loading() = "Loading the model";
     ai_step_warming() = "Warming up";
@@ -187,7 +187,7 @@ super::messages! {
     ai_fix_layers_title() = "Layers on the card";
     ai_fix_layers_auto(name) = "On automatic: {name} counts the free memory and leaves in RAM what doesn't fit.";
     ai_fix_layers_fixed(count) = "You fixed {count} {count|layer|layers}, and they fit at this moment.";
-    ai_fix_layers_bad(count, fit) = "You fixed {count} {count|layer|layers}, and only {fit} fit at this moment. Go back to automatic.";
+    ai_fix_layers_bad(count, fit) = "You fixed {count} {count|layer|layers}, and only {fit} {fit|fits|fit} at this moment. Go back to automatic.";
     ai_fix_context_title() = "Size of the conversation";
     ai_fix_context_ok(tokens, size) = "With {tokens} tokens, the conversation takes {size}. It isn't the problem.";
     ai_fix_context_bad(tokens, size, less) = "With {tokens} tokens, the conversation alone takes {size}. In the Q8 format it would take {less}, with almost no difference in the answers.";
@@ -199,7 +199,7 @@ super::messages! {
     ai_fix_card_none() = "This PC has no dedicated card for models: the speed of the RAM sets the pace. Small models are the best choice here.";
     ai_fix_card_cpu(build) = "The server is using the CPU build of llama.cpp and the card is idle. Install the {build} build.";
     ai_fix_card_idle() = "No layer is on the card. Leave the layers on automatic.";
-    ai_fix_card_split(on_card, total) = "{on_card} of {total} layers are on the card. What stayed in RAM sets the pace: use a smaller format or free video memory.";
+    ai_fix_card_split(on_card, total) = "{on_card} of {total} layers {on_card|is|are} on the card. What stayed in RAM sets the pace: use a smaller format or free video memory.";
     ai_fix_card_ok() = "The whole model is on the card.";
     ai_fix_card_part(part) = "{part}% of the model is on the card. What stayed in RAM sets the pace: use a smaller format or free video memory.";
     ai_fix_card_ram() = "The whole model is in the RAM, and the card is idle. Choose one that fits, or free video memory and ask again.";
@@ -217,8 +217,8 @@ super::messages! {
     ai_fix_limits_ok() = "Neither heat nor voltage is holding the card back at this moment.";
     ai_fix_limits_bad(reason) = "The card is slowing down at this moment because of: {reason}.";
     ai_fix_speed_title() = "Expected speed";
-    ai_fix_speed_ok(now, low, high) = "{now} tokens per second. The estimate for this model here is {low} to {high}.";
-    ai_fix_speed_bad(now, low, high) = "{now} tokens per second, well below the estimate of {low} to {high}. Run a benchmark with the other programs closed.";
+    ai_fix_speed_ok(now, low, high) = "{now} {now|token|tokens} per second. The estimate for this model here is {low} to {high}.";
+    ai_fix_speed_bad(now, low, high) = "{now} {now|token|tokens} per second, well below the estimate of {low} to {high}. Run a benchmark with the other programs closed.";
     ai_fix_template_title() = "Rules of the conversation (chat template)";
     ai_fix_template_ok() = "The file brings its own rules, and the server uses them.";
     ai_fix_template_bad() = "The file doesn't bring them, so the server guesses, and the answers come with strange marks or never end. Get another file of the same model.";
@@ -368,7 +368,7 @@ super::messages! {
     audit_hz_at(hz, w, h) = "{hz} Hz at {w}×{h}";
     audit_pcie_why() = "Fewer PCIe lanes reduce the data exchange between CPU and GPU. The effect is larger on cards with little VRAM.";
     audit_pcie_lanes(now, max) = "PCIe x{now} out of a maximum of x{max}";
-    audit_pcie_few(name, n) = "{name} with {n} PCIe lanes";
+    audit_pcie_few(name, n) = "{name} with {n} PCIe {n|lane|lanes}";
     audit_pcie_laptop(text) = "{text}. That's how this laptop was designed.";
     audit_pcie_slot(text) = "{text}. Check that the card is in the first x16 slot and well seated.";
     audit_pcie_half(text) = "{text}. The slot may share its lanes with an M.2 SSD. In games, the loss is small.";
@@ -840,7 +840,7 @@ super::messages! {
     diskmap_bin() = "Recycle Bin";
     diskmap_files() = "Files";
     diskmap_other() = "Other";
-    diskmap_rest(n) = "{n} other folders";
+    diskmap_rest(n) = "{n} other {n|folder|folders}";
     diskmap_here() = "Files here";
 
     display_not_found(device) = "Monitor {device} not found";
@@ -914,7 +914,7 @@ super::messages! {
     export_bad_image() = "Invalid image";
 
     fact_cpu() = "Processor";
-    fact_cpu_text(name, cores, threads) = "{name} ({cores} cores, {threads} threads)";
+    fact_cpu_text(name, cores, threads) = "{name} ({cores} {cores|core|cores}, {threads} {threads|thread|threads})";
     fact_gpu() = "Graphics card";
     fact_ram(size, n) = "{size} in {n} {n|module|modules}";
     fact_board() = "Motherboard";
@@ -1449,7 +1449,7 @@ super::messages! {
     rgb_protocol(version) = "protocol {version}";
     rgb_part_gone() = "This component is no longer connected.";
     rgb_log_released() = "Control given back and connection closed.";
-    rgb_log_part(n, name, leds) = "Component {n}: {name}, {leds} LEDs";
+    rgb_log_part(n, name, leds) = "Component {n}: {name}, {leds} {leds|LED|LEDs}";
     rgb_id() = "Identifier";
     rgb_serial() = "Serial number";
     rgb_not_saved() = "Couldn't save the lights";
@@ -1465,8 +1465,8 @@ super::messages! {
     rgb_log_connected(port, version) = "Connected on port {port}, protocol {version}.";
     rgb_zone_gone() = "This zone no longer exists.";
     rgb_zone_size(min, max) = "This zone accepts from {min} to {max} LEDs.";
-    rgb_log_resize(part, zone, leds) = "RESIZEZONE {part}: zone \"{zone}\" with {leds} LEDs";
-    rgb_log_modes(n, name, leds, modes) = "Component {n}: {name}, {leds} LEDs, {modes} modes";
+    rgb_log_resize(part, zone, leds) = "RESIZEZONE {part}: zone \"{zone}\" with {leds} {leds|LED|LEDs}";
+    rgb_log_modes(n, name, leds, modes) = "Component {n}: {name}, {leds} {leds|LED|LEDs}, {modes} {modes|mode|modes}";
     rgb_original_not_saved() = "Couldn't save the original state of the lights";
     rgb_log_native(part, mode) = "UPDATEMODE {part}: the component's \"{mode}\"";
     rgb_log_back(part, mode) = "UPDATEMODE {part}: back to \"{mode}\"";
@@ -2080,7 +2080,7 @@ super::messages! {
     chat_stop() = "Stop";
     chat_reading() = "Reading the question…";
     chat_thinking() = "Thinking…";
-    chat_numbers(speed, first, tokens) = "{speed} tok/s · first word in {first} s · {tokens} tokens";
+    chat_numbers(speed, first, tokens) = "{speed} tok/s · first word in {first} s · {tokens} {tokens|token|tokens}";
     chat_long() = "it reached the maximum size of an answer";
     chat_off() = "The model is off on the PC. Open the program that runs it, or turn on the server in alkaline, under Local AI, and this page comes back by itself.";
     chat_lost() = "The PC isn't answering. Check that it's on, with alkaline open, and that this device is on the same Wi-Fi.";

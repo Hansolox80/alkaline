@@ -420,6 +420,8 @@ What the screens say
 - The result of a stress test repeated the same hardware error, once for each time that Windows had logged it. Now it says how many times.
 - In Portuguese, a space before a period in the advice of Bufferbloat, and words for one thing about several: programs that a profile closed,
   COM ports that were freed, threads of the processor with errors.
+- The other way around, in both languages: "1 days", "1 threads", "1 of 32 layers fit", and a single component under "Não instalados". Some
+  thirty sentences now follow the number, tests of both dictionaries ask it of every new one, and "1.000" in Portuguese is no longer read as one.
 - The lowest number in the chart of the mouse was cut in half, and so was the name of a phase of the Bufferbloat test that had just begun.
   A long address took two lines of its ping card and pushed the chart down.
 

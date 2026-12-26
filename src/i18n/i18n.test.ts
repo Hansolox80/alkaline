@@ -17,6 +17,12 @@ const DICTIONARIES: { name: string; english: Texts; portuguese: Texts; least: nu
   { name: 'Local AI', english: aiEn, portuguese: aiPtBR, least: 800 },
 ]
 
+/** Counts that are never one: sizes of a conversation, pixels, and the ones that have another text for one. */
+const NEVER_ONE = new Set(['ai.calc.longest', 'ai.chat.cut', 'ai.chat.cutThinking', 'ai.diag.tokens', 'ai.here.context', 'ai.look.tokens', 'ai.pick.context', 'crashes.lastDays', 'lab.framesPerSecond', 'stress.times', 'system.channels', 'time.daysAgo', 'usage.processes'])
+
+/** Texts with a list that read the same with one name and with many, in both languages. */
+const SAME_FOR_ANY = new Set(['ai.del.bigBody', 'ai.drv.old', 'ai.hist.changed', 'ai.hogs.closeBody', 'ai.hogs.kept', 'ai.rt.open', 'ai.spill.who', 'comp.restart', 'energy.missing', 'optimizer.already', 'optimizer.dns.inUse', 'optimizer.writes', 'panel.missingTip', 'profiles.sumClose'])
+
 describe.each(DICTIONARIES)('dictionaries of $name', ({ english, portuguese, least }) => {
   const keys = Object.keys(english)
   const [inEnglish, inPortuguese] = [(k: string) => english[k] ?? '', (k: string) => portuguese[k] ?? '']
@@ -59,6 +65,17 @@ describe.each(DICTIONARIES)('dictionaries of $name', ({ english, portuguese, lea
       expect(keys.filter((k) => /^\./.test(text(k)))).toEqual([])
       expect(keys.filter((k) => /\p{L}\((s|es|is|m)\)/u.test(text(k)))).toEqual([])
     }
+  })
+
+  it('tell one from many, in the words that follow a count', () => {
+    // "{n} files" says "1 files": it takes "{n} {n|file|files}".
+    const counted = /\{(?:n|d|dropped|cores|threads)\} (?:\p{Ll}+ )?(?!(?:ms|bits|pts|das|dos)\b)\p{Ll}+s(?![\p{L}/])/u
+    expect(keys.filter((k) => !NEVER_ONE.has(k) && [inEnglish(k), inPortuguese(k)].some((text) => counted.test(text)))).toEqual([])
+  })
+
+  it('tell one from many, in the words around a list of names', () => {
+    const texts = keys.filter((k) => /\{(?:names|list)\}/.test(inEnglish(k)) && !/\{\w+\|/.test(inEnglish(k)))
+    expect(texts.filter((k) => !SAME_FOR_ANY.has(k))).toEqual([])
   })
 
   it('write the name of the app in lowercase', () => {
@@ -137,6 +154,8 @@ describe('messages', () => {
     expect(fill('{n} {n|game|games}', { n: 1 }, plain)).toBe('1 game')
     expect(fill('{n} {n|game|games}', { n: 0 }, plain)).toBe('0 games')
     expect(fill('{n} {n|jogo|jogos}', { n: 2 }, plain)).toBe('2 jogos')
+    // A number that is already a text: a thousand in Portuguese isn't one, and neither is a part of it.
+    expect(['1', '1.000', '1,0', '0,1', '12'].map((n) => fill('{n} {n|jogo|jogos}', { n }, plain))).toEqual(['1 jogo', '1.000 jogos', '1,0 jogos', '0,1 jogos', '12 jogos'])
   })
   it('group the digits of counts only', () => {
     const commas = (n: number) => n.toLocaleString('en-US')

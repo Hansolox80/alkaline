@@ -149,7 +149,7 @@ function TokensView() {
               <span className={cn('h-full', share > 1 ? 'bg-crit' : share > 0.8 ? 'bg-warn' : 'bg-fill-2')} style={{ width: `${Math.min(100, share * 100)}%` }} />
             </div>
             <div className="num mt-2 text-[13px]">{t('ai.tok.taken', { pct: num(share * 100, share < 0.1 ? 1 : 0) })}</div>
-            <div className={cn('num text-[13px]', share > 1 ? 'text-crit' : 'text-mute')}>{share > 1 ? t('ai.tok.over', { n: num(n - context) }) : t('ai.tok.room', { n: num(context - n) })}</div>
+            <div className={cn('num text-[13px]', share > 1 ? 'text-crit' : 'text-mute')}>{share > 1 ? t('ai.tok.over', { n: n - context }) : t('ai.tok.room', { n: context - n })}</div>
           </div>
           <p className="text-[12.5px] text-mute">
             {count?.model ? t('ai.tok.exact', { model: count.model }) : t('ai.tok.estimate')}

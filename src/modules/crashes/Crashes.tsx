@@ -89,7 +89,7 @@ function asText(i: CrashItem): string {
     `${i.title} (${dateTime(i.ts)})`,
     [i.code, i.name].filter(Boolean).join(' '),
     i.driver && `Driver: ${i.driver}`,
-    i.stack.length > 0 && t('crashes.stack', { list: i.stack.join(', ') }),
+    i.stack.length > 0 && t('crashes.stack', { n: i.stack.length, list: i.stack.join(', ') }),
     ...i.details.map(([k, v]) => `${k}: ${v}`),
   ]
     .filter(Boolean)

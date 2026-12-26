@@ -68,7 +68,7 @@ function Memory({ ram }: { ram: BackgroundApps['ram'] }) {
 const reopen = async (apps: string[]) => {
   try {
     const failed = await api('optimizer.reopen', { apps })
-    if (failed.length) toast.error(t('optimizer.notOpened', { list: failed.join(', ') }))
+    if (failed.length) toast.error(t('optimizer.notOpened', { n: failed.length, list: failed.join(', ') }))
   } catch (e) {
     fail(e)
   }

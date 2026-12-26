@@ -201,7 +201,7 @@ function Actions({ path, name, file, job, onPath, refresh }: { path: string; nam
             <Button size="sm" icon={MoveRight} disabled={job.running} onClick={() => void move()} tip={t('ai.look.moveTip')}>
               {t('ai.look.move')}
             </Button>
-            <IconButton icon={Trash2} label={file.part ? t('ai.look.part', { names: list(file.tags) }) : t('ai.look.delete')} disabled={job.running || busy || file.part} onClick={() => void remove(file.tags)} />
+            <IconButton icon={Trash2} label={file.part ? t('ai.look.part', { n: file.tags.length, names: list(file.tags) }) : t('ai.look.delete')} disabled={job.running || busy || file.part} onClick={() => void remove(file.tags)} />
           </>
         )}
       </div>

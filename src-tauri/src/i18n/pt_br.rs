@@ -92,7 +92,7 @@ super::translation! {
     ai_move_differs = "A cópia saiu diferente do original, que ficou no lugar. A unidade de destino pode ter defeito.";
     ai_move_left = "A cópia está pronta, mas outro programa está usando o original. Feche-o e apague {path}.";
     ai_open_ollama = "Abra o Ollama e tente de novo: ele divide arquivos entre modelos, e só ele sabe quais podem ser apagados.";
-    ai_ollama_part = "Este arquivo é uma parte de {names}. Ele sai junto com o modelo.";
+    ai_ollama_part = "Este arquivo é uma parte de {names}. Ele sai junto com {names|o modelo|o último deles}.";
     ai_ollama_kept = "O Ollama ainda tem o {name}. Se você mudou a pasta dos modelos dele, feche-o, abra de novo e tente outra vez.";
     ai_bad_repo = "{repo} não é o nome de um repositório. Ele tem duas partes, como em dono/modelo.";
     ai_no_model = "Escolha um modelo primeiro.";
@@ -123,7 +123,7 @@ super::translation! {
     ai_bench_whole = "{name} só entrega a resposta quando ela está inteira, então não dá para acompanhar a velocidade segundo a segundo. O teste de velocidade funciona com ele.";
     ai_bench_small = "O modelo está aberto no programa dele para conversas de {open} tokens. Abra-o lá com um contexto maior para testar mais.";
     ai_bench_short = "Este modelo só guarda conversas de até {n} tokens, e este teste começa com {least}.";
-    ai_bench_cut = "O programa cortou a pergunta: leu só {read} tokens dela.";
+    ai_bench_cut = "O programa cortou a pergunta: leu só {read} {read|token|tokens} dela.";
     ai_step_rest = "Medindo o PC em repouso";
     ai_step_loading = "Carregando o modelo";
     ai_step_warming = "Aquecendo";
@@ -187,7 +187,7 @@ super::translation! {
     ai_fix_layers_title = "Camadas na placa";
     ai_fix_layers_auto = "No automático: o {name} conta a memória livre e deixa na RAM o que não cabe.";
     ai_fix_layers_fixed = "Você fixou {count} {count|camada|camadas}, e elas cabem neste momento.";
-    ai_fix_layers_bad = "Você fixou {count} {count|camada|camadas}, e só {fit} cabem neste momento. Volte para o automático.";
+    ai_fix_layers_bad = "Você fixou {count} {count|camada|camadas}, e só {fit} {fit|cabe|cabem} neste momento. Volte para o automático.";
     ai_fix_context_title = "Tamanho da conversa";
     ai_fix_context_ok = "Com {tokens} tokens, a conversa ocupa {size}. Não é o problema.";
     ai_fix_context_bad = "Com {tokens} tokens, só a conversa ocupa {size}. No formato Q8 ocuparia {less}, quase sem diferença nas respostas.";
@@ -199,7 +199,7 @@ super::translation! {
     ai_fix_card_none = "Este PC não tem placa dedicada para modelos: quem dita o ritmo é a velocidade da RAM. Modelos pequenos são a melhor escolha aqui.";
     ai_fix_card_cpu = "O servidor está usando a versão do llama.cpp para CPU e a placa está parada. Instale a versão {build}.";
     ai_fix_card_idle = "Nenhuma camada está na placa. Deixe as camadas no automático.";
-    ai_fix_card_split = "{on_card} de {total} camadas estão na placa. O que ficou na RAM dita o ritmo: use um formato menor ou libere memória de vídeo.";
+    ai_fix_card_split = "{on_card} de {total} camadas {on_card|está|estão} na placa. O que ficou na RAM dita o ritmo: use um formato menor ou libere memória de vídeo.";
     ai_fix_card_ok = "O modelo inteiro está na placa.";
     ai_fix_card_part = "{part}% do modelo está na placa. O que ficou na RAM dita o ritmo: use um formato menor ou libere memória de vídeo.";
     ai_fix_card_ram = "O modelo inteiro está na RAM, e a placa está parada. Escolha um que caiba, ou libere memória de vídeo e pergunte de novo.";
@@ -217,8 +217,8 @@ super::translation! {
     ai_fix_limits_ok = "Nem o calor nem a tensão estão segurando a placa neste momento.";
     ai_fix_limits_bad = "A placa está reduzindo a velocidade neste momento por causa de: {reason}.";
     ai_fix_speed_title = "Velocidade esperada";
-    ai_fix_speed_ok = "{now} tokens por segundo. A estimativa para este modelo aqui é de {low} a {high}.";
-    ai_fix_speed_bad = "{now} tokens por segundo, bem abaixo da estimativa de {low} a {high}. Faça um benchmark com os outros programas fechados.";
+    ai_fix_speed_ok = "{now} {now|token|tokens} por segundo. A estimativa para este modelo aqui é de {low} a {high}.";
+    ai_fix_speed_bad = "{now} {now|token|tokens} por segundo, bem abaixo da estimativa de {low} a {high}. Faça um benchmark com os outros programas fechados.";
     ai_fix_template_title = "Regras da conversa (chat template)";
     ai_fix_template_ok = "O arquivo traz as próprias regras, e o servidor usa essas regras.";
     ai_fix_template_bad = "O arquivo não traz essas regras, então o servidor adivinha, e as respostas vêm com marcas estranhas ou nunca terminam. Baixe outro arquivo do mesmo modelo.";
@@ -368,7 +368,7 @@ super::translation! {
     audit_hz_at = "{hz} Hz em {w}×{h}";
     audit_pcie_why = "Menos pistas PCIe reduzem a troca de dados entre CPU e GPU. O efeito é maior em placas com pouca VRAM.";
     audit_pcie_lanes = "PCIe x{now} de um máximo de x{max}";
-    audit_pcie_few = "{name} com {n} pistas PCIe";
+    audit_pcie_few = "{name} com {n} {n|pista|pistas} PCIe";
     audit_pcie_laptop = "{text}. É uma característica do projeto deste notebook.";
     audit_pcie_slot = "{text}. Confira se a placa está no primeiro slot x16 e bem encaixada.";
     audit_pcie_half = "{text}. O slot pode dividir as pistas com um SSD M.2. Em jogos, a perda é pequena.";
@@ -840,7 +840,7 @@ super::translation! {
     diskmap_bin = "Lixeira";
     diskmap_files = "Arquivos";
     diskmap_other = "Outros";
-    diskmap_rest = "Outras {n} pastas";
+    diskmap_rest = "{n|Outra|Outras} {n} {n|pasta|pastas}";
     diskmap_here = "Arquivos aqui";
 
     display_not_found = "Monitor {device} não encontrado";
@@ -914,7 +914,7 @@ super::translation! {
     export_bad_image = "Imagem inválida";
 
     fact_cpu = "Processador";
-    fact_cpu_text = "{name} ({cores} núcleos, {threads} threads)";
+    fact_cpu_text = "{name} ({cores} {cores|núcleo|núcleos}, {threads} {threads|thread|threads})";
     fact_gpu = "Placa de vídeo";
     fact_ram = "{size} em {n} {n|módulo|módulos}";
     fact_board = "Placa-mãe";
@@ -1449,7 +1449,7 @@ super::translation! {
     rgb_protocol = "protocolo {version}";
     rgb_part_gone = "Este componente não está mais conectado.";
     rgb_log_released = "Controle devolvido e conexão fechada.";
-    rgb_log_part = "Componente {n}: {name}, {leds} LEDs";
+    rgb_log_part = "Componente {n}: {name}, {leds} {leds|LED|LEDs}";
     rgb_id = "Identificador";
     rgb_serial = "Série";
     rgb_not_saved = "As luzes não foram salvas";
@@ -1465,8 +1465,8 @@ super::translation! {
     rgb_log_connected = "Conectado na porta {port}, protocolo {version}.";
     rgb_zone_gone = "Esta zona não existe mais.";
     rgb_zone_size = "Esta zona aceita de {min} a {max} LEDs.";
-    rgb_log_resize = "RESIZEZONE {part}: zona \"{zone}\" com {leds} LEDs";
-    rgb_log_modes = "Componente {n}: {name}, {leds} LEDs, {modes} modos";
+    rgb_log_resize = "RESIZEZONE {part}: zona \"{zone}\" com {leds} {leds|LED|LEDs}";
+    rgb_log_modes = "Componente {n}: {name}, {leds} {leds|LED|LEDs}, {modes} {modes|modo|modos}";
     rgb_original_not_saved = "O estado original das luzes não foi salvo";
     rgb_log_native = "UPDATEMODE {part}: \"{mode}\" do componente";
     rgb_log_back = "UPDATEMODE {part}: de volta a \"{mode}\"";
@@ -2080,7 +2080,7 @@ super::translation! {
     chat_stop = "Parar";
     chat_reading = "Lendo a pergunta…";
     chat_thinking = "Pensando…";
-    chat_numbers = "{speed} tok/s · primeira palavra em {first} s · {tokens} tokens";
+    chat_numbers = "{speed} tok/s · primeira palavra em {first} s · {tokens} {tokens|token|tokens}";
     chat_long = "chegou ao tamanho máximo de uma resposta";
     chat_off = "O modelo está desligado no PC. Abra o programa que roda o modelo, ou ligue o servidor no alkaline, em IA Local, e esta página volta sozinha.";
     chat_lost = "O PC não está respondendo. Confira se ele está ligado, com o alkaline aberto, e se este aparelho está no mesmo Wi-Fi.";

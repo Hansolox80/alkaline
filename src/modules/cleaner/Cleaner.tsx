@@ -141,7 +141,7 @@ function Item({ i, checked, disabled, onChange }: { i: CleanItem; checked: boole
         <div className="font-medium">{i.needsAdmin && i.bytes === 0 ? '—' : size(i.bytes)}</div>
         <div className="text-[12.5px] text-mute">
           {t('common.files', { n: i.files })}
-          {i.recent > 0 && t('cleaner.recent', { n: num(i.recent) })}
+          {i.recent > 0 && t('cleaner.recent', { n: i.recent })}
         </div>
       </div>
       <IconButton

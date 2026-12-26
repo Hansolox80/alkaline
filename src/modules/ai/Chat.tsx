@@ -33,7 +33,7 @@ export function numbers(t: I18n['t'], s: AiStats | undefined, context?: number |
     s.first !== null && t('ai.chat.first', { time: wait(t, s.first) }),
     // A model that was already in the memory takes a few milliseconds.
     s.load !== null && s.load >= 0.5 && t('ai.chat.opened', { time: wait(t, s.load * 1000) }),
-    used > 0 && (context ? t('ai.chat.used', { n: num(used), total: num(context) }) : t('ai.chat.usedOnly', { n: num(used) })),
+    used > 0 && (context ? t('ai.chat.used', { n: num(used), total: num(context) }) : t('ai.chat.usedOnly', { n: used })),
     vram != null && vram > 0 && t('ai.chat.vram', { size: mem(vram) }),
   ].filter((x) => x !== false)
 }

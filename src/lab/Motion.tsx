@@ -66,7 +66,7 @@ export function Motion({ step }: { step: number }) {
       ))}
       {info && (
         <span className="num absolute top-4 right-6 text-[13px] text-black/60">
-          {t('lab.motionInfo', { hz: num(info.hz, 2), px: num(info.px), dropped: num(info.dropped) })}
+          {t('lab.motionInfo', { hz: num(info.hz, 2), px: num(info.px), dropped: info.dropped })}
         </span>
       )}
     </div>

@@ -126,7 +126,7 @@ export function LiveParts({ s, running }: { s: StressStatus | undefined; running
         value={c?.temp}
         limit={running && s ? s.cpuLimit : p.cpuLimit}
         tested={!running || Boolean(s?.cpu)}
-        footer={running && s?.cpu ? t('stress.cpuFooter', { n: num(s.cpu.checks), threads: num(s.cpu.threads), errors: s.cpu.errors ? t('stress.withErrors', { n: num(s.cpu.errors) }) : t('stress.noErrors') }) : t('stress.cpuIdle')}
+        footer={running && s?.cpu ? t('stress.cpuFooter', { n: s.cpu.checks, threads: s.cpu.threads, errors: s.cpu.errors ? t('stress.withErrors', { n: s.cpu.errors }) : t('stress.noErrors') }) : t('stress.cpuIdle')}
       >
         <Reading label={t('stress.avgClock')} value={c?.clockAvgMhz} format={clock} />
         <Reading label={t('sensors.power')} value={c?.powerW} format={watts} />
@@ -139,7 +139,7 @@ export function LiveParts({ s, running }: { s: StressStatus | undefined; running
           value={g.temp}
           limit={running && s ? s.gpuLimit : p.gpuLimit}
           tested={!running || Boolean(s?.gpu)}
-          footer={running && s?.gpu?.renderer ? t('stress.gpuFooter', { fps: num(s.gpu.fps), n: num(s.gpu.checks), errors: s.gpu.artifacts ? t('stress.withErrors', { n: num(s.gpu.artifacts) }) : t('stress.noErrors') }) : t('stress.gpuIdle')}
+          footer={running && s?.gpu?.renderer ? t('stress.gpuFooter', { fps: num(s.gpu.fps), n: s.gpu.checks, errors: s.gpu.artifacts ? t('stress.withErrors', { n: s.gpu.artifacts }) : t('stress.noErrors') }) : t('stress.gpuIdle')}
         >
           <Reading label={t('sensors.clock')} value={g.coreMhz} format={clock} />
           <Reading label={t('sensors.power')} value={g.powerW} format={watts} />

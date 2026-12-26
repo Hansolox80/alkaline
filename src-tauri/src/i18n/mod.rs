@@ -614,6 +614,44 @@ mod tests {
     }
 
     #[test]
+    fn a_count_has_a_word_for_one_and_another_for_many() {
+        // Sizes of a conversation, counts that start at two, and the ones that have another text for one.
+        const NEVER_ONE: &[&str] = &[
+            "ai_too_long",
+            "ai_bench_short",
+            "ai_step_reading",
+            "ai_step_writing",
+            "ai_step_context",
+            "ai_note_slow",
+            "ai_note_size",
+            "ai_fix_context_ok",
+            "ai_fix_context_bad",
+            "ai_fix_context_long",
+            "ai_fix_drive_bad",
+            "audit_days_ago",
+            "audit_whea_many",
+            "bench_grains",
+            "fact_channels",
+        ];
+        const COUNTS: &[&str] =
+            &["n", "leds", "modes", "read", "tokens", "cores", "threads", "seconds", "now", "count", "files"];
+        let plural = |word: &str| {
+            let word = word.trim_end_matches(['.', ',', ':', ';', ')']);
+            word.ends_with('s') && word != "ms" && word.chars().all(char::is_lowercase)
+        };
+        for key in Key::ALL.iter().filter(|k| !NEVER_ONE.contains(&k.name())) {
+            for text in [Lang::En, Lang::PtBr].map(|l| key.text(l)) {
+                for (slot, after) in text.split('{').skip(1).filter_map(|s| s.split_once('}')) {
+                    // The word after the count, or the next one: "{n} files", "{n} other folders".
+                    let mut words = after.strip_prefix(' ').into_iter().flat_map(|a| a.split(' ')).take(2);
+                    let wrong = COUNTS.contains(&slot) && words.any(plural);
+                    assert!(!wrong, "\"{{{slot}}}{after}\" says it wrong for one, in {}", key.name());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn values_follow_the_language_and_the_unit() {
         let show = |lang, temp| with(lang, temp, || msg::error_context("X", num(1234.5, 1)).to_string());
         assert_eq!(show(Lang::En, TempUnit::C), "X: 1,234.5");

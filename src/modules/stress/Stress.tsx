@@ -1,7 +1,7 @@
 import { Flame, Play, Square } from 'lucide-react'
 import { Button, Card, Meter, Note, Page, Segmented, Select, SettingRow, Stat, Toggle } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { num, timer } from '@/lib/format'
+import { timer } from '@/lib/format'
 import { useStore } from '@/lib/store'
 import { primaryGpu, useReading } from '@/lib/telemetry'
 import type { LoadKind } from '@/types/ipc'
@@ -49,7 +49,7 @@ export default function StressPage() {
         </Card>
       ) : (
         <Card title={t('stress.what')}>
-          <SettingRow title="CPU" hint={cpu !== undefined ? t('stress.cpuLine', { name: cpu, n: num(cores) }) : t('system.cpu')}>
+          <SettingRow title="CPU" hint={cpu !== undefined ? t('stress.cpuLine', { name: cpu, n: cores }) : t('system.cpu')}>
             <Segmented label={t('stress.kind')} value={p.kind} onChange={(kind: LoadKind) => set({ kind })} options={(Object.keys(KINDS) as LoadKind[]).map((k) => ({ value: k, label: t(KINDS[k].label), tip: t(KINDS[k].tip), disabled: !p.cpu }))} />
             <Select
               label={t('stress.threads')}
