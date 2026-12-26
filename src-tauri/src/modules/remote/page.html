@@ -144,7 +144,7 @@ function put(e, pieces) {
   const now = JSON.stringify(list)
   if (e.now === now) return
   e.now = now
-  e.replaceChildren(...list.map((p) => (Array.isArray(p) ? el('span', p[0], p[1]) : p)))
+  e.replaceChildren(...list.map((p) => (Array.isArray(p) ? el('span', p[0], together(p[1])) : together(p))))
 }
 const dots = (...pieces) => pieces.filter(Boolean).flatMap((p, i) => (i ? [' · ', p] : [p]))
 

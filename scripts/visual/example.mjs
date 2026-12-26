@@ -204,7 +204,8 @@ export function answers(pc, lang, busy) {
   const hot = { outcome: 'failed', title: say('stress_too_hot', { what: say('stress_hotspot'), temp: '105 °C' }), text: say('stress_too_hot_text', { limit: '105 °C', time: '6 min 12 s' }) }
 
   const metric = (id, label, value, unit, lower = false) => ({ id, label, value, unit, lower })
-  const cacheCurve = range(18, (i) => [4 * 2 ** i, round(i < 4 ? 1.1 : i < 9 ? 3.4 : i < 13 ? 12.8 : 82.6, 1)])
+  // Two sizes per octave, from 16 KB to 256 MB.
+  const cacheCurve = range(29, (i) => [(i % 2 ? 24 : 16) * 2 ** Math.floor(i / 2), i < 4 ? 1.1 : i < 13 ? 3.4 : i < 21 ? 12.8 : 82.6])
   const bench = (id, ago, config, score, metrics, more = {}) => ({ ts: now - ago, id, config, key: `${id}/${config}`, score, metrics, cpu: pc.cpu, gpu, ...more })
   /** Render, disk and the others give back what `modules/bench` does: same names, same units, same order. */
   const diskName = `C: (${disks[0].model})`

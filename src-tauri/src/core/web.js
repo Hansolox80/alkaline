@@ -6,7 +6,10 @@ const code = location.hash.slice(1)
 /** Texts, language and units of the app. */
 let words = WORDS
 
-const t = (key, args = {}) => words.t[key].replace(/\{(\w+)\}/g, (_, a) => args[a])
+/** A number and its unit stay in the same line, as in the app: "850 mV" never ends one with "850". */
+const GAP = new RegExp(`(\\d) (?=(?:${words.units.join('|')})(?![\\p{L}\\d/]))|([≈~]) (?=\\d)`, 'gu')
+const together = (text) => text.replace(GAP, '$1$2\u00a0')
+const t = (key, args = {}) => together(words.t[key].replace(/\{(\w+)\}/g, (_, a) => args[a]))
 const num = (v, d = 0) => (Math.abs(v) < 0.5 / 10 ** d ? 0 : v).toLocaleString(words.lang, { minimumFractionDigits: d, maximumFractionDigits: d })
 
 function el(tag, name, text) {

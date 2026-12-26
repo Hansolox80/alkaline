@@ -75,8 +75,8 @@ let ready = false
 function line(to, text) {
   for (const part of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)) {
     if (/^`.+`$/.test(part)) to.append(el('code', '', part.slice(1, -1)))
-    else if (/^\*\*.+\*\*$/.test(part)) to.append(el('b', '', part.slice(2, -2)))
-    else if (part) to.append(part)
+    else if (/^\*\*.+\*\*$/.test(part)) to.append(el('b', '', together(part.slice(2, -2))))
+    else if (part) to.append(together(part))
   }
   return to
 }

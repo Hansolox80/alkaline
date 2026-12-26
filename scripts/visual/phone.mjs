@@ -19,6 +19,8 @@ const notch = (width, height) => (height > width * 2 ? [47, 34] : [0, 0])
 const SIZES = sizes('320x568,360x740,390x844,844x390,768x1024,1280x800')
 
 const GB = 1024 ** 3
+/** The list that keeps a number and its unit in the same line. */
+const UNITS = [...source('src-tauri/src/core/fmt.rs').match(/const UNITS: &\[&str\] = &\[([^\]]*)\]/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1])
 const now = Date.now()
 const wave = (t, a, b, period) => a + ((b - a) * (1 + Math.sin(t / period))) / 2
 const past = Array.from({ length: 900 }, (_, i) => [now - (900 - i) * 1000, [Math.round(wave(i, 58, 92, 60)), Math.round(wave(i, 50, 74, 90)), Math.round(wave(i, 60, 88, 90))]])
@@ -146,7 +148,7 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r))
 try {
   for (const lang of list('lang', 'en,pt-BR')) {
     html = Object.fromEntries(Object.entries(PAGES).map(([name, { file, prefix }]) => {
-      const own = { lang, fahrenheit: false, currency: lang === 'pt-BR' ? 'BRL' : 'USD', t: texts(lang, prefix) }
+      const own = { lang, fahrenheit: false, units: UNITS, currency: lang === 'pt-BR' ? 'BRL' : 'USD', t: texts(lang, prefix) }
       return [name, source(file).replace('/* STYLE */', () => source('src-tauri/src/core/web.css')).replace('/* SCRIPT */', () => source('src-tauri/src/core/web.js')).replace('WORDS', () => JSON.stringify(own).replaceAll('<', '\\u003c'))]
     }))
     await Promise.all(Object.entries(PAGES).flatMap(([name, { prefix, hash, states }]) => Object.entries(states(lang)).map(async ([state, { with: data, off = false, play }]) => {

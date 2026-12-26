@@ -392,10 +392,11 @@ function Needs({ a }: { a: AiAnswer }) {
   const scale = Math.max(a.need.total, total) * 1.02
   const file = t(a.exact ? 'ai.calc.exactFile' : 'ai.calc.guessFile', { size: mem(a.bytes) })
   return (
-    <div>
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+    <div className="@container">
+      {/* Side by side or one below the other by the width of the column, and not by the one of the numbers. */}
+      <div className="flex flex-col gap-3 @[480px]:flex-row @[480px]:items-end @[480px]:justify-between @[480px]:gap-6">
         <Stat size="lg" label={t('ai.calc.needs', { name: a.name })} value={mem(a.need.total)} hint={file} />
-        <div className="flex flex-col items-end gap-1.5 text-right">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 @[480px]:flex-col @[480px]:items-end">
           <FitBadge fit={a.clean.fit} />
           {a.clean.tokens && <span className="num text-[13px] text-mute">{t('ai.common.about', { speed: speedText(a.clean.tokens) })}</span>}
         </div>

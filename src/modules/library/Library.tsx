@@ -199,7 +199,7 @@ function Saves({ d }: { d: GameDetail }) {
       ) : (
         <ul className="flex flex-col">
           {d.saves.map((s) => (
-            <li key={s.path} className="flex items-center gap-3 border-b border-line-soft py-2.5 last:border-0">
+            <li key={s.path} className="flush-end flex items-center gap-3 border-b border-line-soft py-2.5 last:border-0">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="truncate text-[13px]" data-tip={s.path}>

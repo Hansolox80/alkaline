@@ -95,7 +95,8 @@ function LatencyChart({ points }: { points: [kb: number, ns: number][] }) {
     return () => ro.disconnect()
   }, [])
   const h = 300
-  const [l, r, up, b] = [52, 12, 12, 28]
+  // The widest label, "100 ns", starts where the rest of the card does.
+  const [l, r, up, b] = [48, 12, 12, 28]
   const x1 = Math.max(18, Math.ceil(Math.log2(points.at(-1)?.[0] ?? 0)))
   const top = Math.max(120, ...points.map((p) => p[1] * 1.15))
   const px = (v: number) => l + ((Math.log2(v) - 4) / (x1 - 4)) * (w - l - r)

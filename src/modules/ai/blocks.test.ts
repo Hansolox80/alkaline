@@ -46,4 +46,7 @@ describe('answers of the models', () => {
   it("doesn't invent emphasis", () => {
     for (const text of ['2 * 3 * 4', 'my_file_name.txt', 'a ** b', '<b>tag</b>', '**still open']) expect(inline(text)).toEqual([{ text }])
   })
+  it('keeps a number and its unit in the same line, except in code', () => {
+    expect(inline('Try 850 mV, **not 900 mV**, with `sleep 5 s`.')).toEqual([{ text: 'Try 850\u00a0mV, ' }, { text: 'not 900\u00a0mV', style: 'strong' }, { text: ', with ' }, { text: 'sleep 5 s', style: 'code' }, { text: '.' }])
+  })
 })

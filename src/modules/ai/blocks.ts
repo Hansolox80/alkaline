@@ -1,3 +1,5 @@
+import { together } from '@/i18n/fill'
+
 /** The part of Markdown that the models use in their answers. It becomes elements of the screen, never HTML. */
 
 export type Block =
@@ -99,18 +101,19 @@ export interface Piece {
 
 const MARKS = /(`+)(.+?)\1|\*\*(?!\s)(.+?)(?<!\s)\*\*|(?<!\w)__(?!\s)(.+?)(?<!\s)__(?!\w)|(?<![\w*])\*(?![\s*])(.+?)(?<![\s*])\*(?!\w)|(?<!\w)_(?![\s_])(.+?)(?<![\s_])_(?!\w)/gs
 
-/** Emphasis inside one text. */
+/** Emphasis inside one text. Outside of code, a number stays in the same line as its unit. */
 export function inline(text: string): Piece[] {
   const out: Piece[] = []
+  const say = (words: string, style?: 'strong' | 'em') => out.push({ text: together(words), ...(style && { style }) })
   let at = 0
   for (const m of text.matchAll(MARKS)) {
-    if (m.index > at) out.push({ text: text.slice(at, m.index) })
+    if (m.index > at) say(text.slice(at, m.index))
     const [all, , code, b1, b2, i1, i2] = m
     if (code !== undefined) out.push({ text: code, style: 'code' })
-    else if ((b1 ?? b2) !== undefined) out.push({ text: (b1 ?? b2)!, style: 'strong' })
-    else out.push({ text: (i1 ?? i2)!, style: 'em' })
+    else if ((b1 ?? b2) !== undefined) say((b1 ?? b2)!, 'strong')
+    else say((i1 ?? i2)!, 'em')
     at = m.index + all.length
   }
-  if (at < text.length) out.push({ text: text.slice(at) })
+  if (at < text.length) say(text.slice(at))
   return out
 }

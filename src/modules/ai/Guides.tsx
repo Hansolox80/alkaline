@@ -182,7 +182,7 @@ function Step({ s }: { s: AiStep }) {
   // The place where it's solved can be another card of this screen.
   const tab = s.tab && s.tab !== 'ai.guides' ? (s.tab as TabId) : null
   return (
-    <li className="flex items-start gap-3 py-3">
+    <li className="flush-end flex items-start gap-3 py-3">
       <Icon className={cn('mt-0.5 size-4 shrink-0', color)} role="img" aria-label={t(label)} />
       <div className="min-w-0 flex-1">
         <div className="font-medium">{s.title}</div>

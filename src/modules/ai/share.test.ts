@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import common from '../../../src-tauri/src/core/web.js?raw'
 import page from '../../../src-tauri/src/modules/ai/share.html?raw'
+import { UNITS } from '@/i18n/fill'
 
 /** Only what the page uses of an element. */
 class Part {
@@ -74,7 +75,7 @@ async function phone() {
     init.signal!.addEventListener('abort', () => to.error(init.signal!.reason))
     return new Response(words)
   }
-  const words = { lang: 'en', t: new Proxy({}, { get: (_, key) => String(key) }) }
+  const words = { lang: 'en', units: UNITS, t: new Proxy({}, { get: (_, key) => String(key) }) }
   const script = /<script>([\s\S]*)<\/script>/.exec(page)![1]!.replace('/* SCRIPT */', common)
   new Function('WORDS', 'document', 'location', 'fetch', 'requestAnimationFrame', 'cancelAnimationFrame', script)(words, document, { hash: '#code' }, fetch, (f: () => void) => setTimeout(f), clearTimeout)
   await settle()
@@ -132,6 +133,17 @@ describe('chat of the phone', () => {
     const [list, ...rest] = p.list.children[1]!.children[0]!.children
     expect(list!.children.map((item) => item.children.map((x) => x.textContent).join(''))).toEqual(['Open the curve.\nIt keeps the clock.', 'Test it.'])
     expect([list!.tagName, rest]).toEqual(['OL', []])
+  })
+
+  it('keeps a number and its unit in the same line, except in code and in what goes back to the model', async () => {
+    const p = await phone()
+    await p.ask('how?')
+    await p.say({ text: 'Try 850 mV, **not 900 mV**, with `sleep 5 s`.' })
+    await p.end()
+    const [text] = p.list.children[1]!.children[0]!.children
+    expect(text!.children.map((x) => x.textContent)).toEqual(['Try 850\u00a0mV, ', 'not 900\u00a0mV', ', with ', 'sleep 5 s', '.'])
+    await p.ask('and then?')
+    expect(p.asked[1]![1]!.content).toBe('Try 850 mV, **not 900 mV**, with `sleep 5 s`.')
   })
 
   it('starts a new conversation while the model still reads the question', async () => {

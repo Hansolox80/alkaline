@@ -250,14 +250,17 @@ screen. Where the test machine has no hardware to read, the readings are the one
 looking at, so a new screen is covered from its first day.
 
 - **What it opens**: every screen of the eight pillars, the setup, the command palette and every dialog, in five sizes (1040×680 to
-  1920×1080, with the two that Windows leaves at 125% and 150% on a screen of 1080 lines), two themes, two languages and five PCs: a
-  laptop, a desktop with long names, one in the middle of every test and download, an ordinary account, and one that reports nothing.
-  With `--clicks` it opens every fold, list, tab and menu, and presses every button. Nothing that a click asks for reaches the program.
+  1920×1080, two of them drawn at the 125% and 150% that Windows uses on a screen of 1080 lines), two themes, two languages and six PCs: a
+  laptop, a desktop with long names, one in the middle of every test and download, an ordinary account, one that reports nothing, and one
+  with hundreds of programs, games, sensors and drivers. With `--clicks` it opens every fold, list, tab and menu, and presses every button.
+  Nothing that a click asks for reaches the program.
 - **What it measures**: texts over texts, controls or borders; texts cut without "…" or without a tooltip; anything wider than its place;
-  cards, titles and numbers of the same row that don't end or start together; buttons, lists and switches out of the middle of their row
-  or taller than their neighbors; rows of a table with different heights; tooltips cut, squeezed or missing; the label that follows the
-  mouse over a chart; titles twice; raw keys; units twice; contrast. `check.mjs` gives each of the 31 rules a page with its problem,
-  which it has to find, and the same page put right, where nothing may be found.
+  cards, titles and numbers of the same row that don't end or start together; what starts one to four pixels away from the others of its
+  card; a number far from its label or away from its unit; buttons, lists and switches out of the middle of their row or taller than their
+  neighbors; rows of a table or of a list with different heights; charts stretched by a fraction of a pixel, and labels past their edge;
+  tooltips cut, squeezed or missing; the label that follows the mouse over a chart; titles twice; raw keys; units twice; contrast.
+  `check.mjs` gives each of the 40 rules a page with its problem, which it has to find, and the same page put right, where nothing may be
+  found.
 - The memory calculator has a walk of its own (`calculator.mjs`): every model, format and context against nine cards, from none to 96 GB.
   The pages of the phone have another (`phone.mjs`). The overlay and the mini-widget are drawn by the program, so they are measured by a
   test in Rust, in each size of the letters, both languages and every choice of readings.
@@ -284,6 +287,94 @@ looking at, so a new screen is covered from its first day.
 - The disk map wrote names that were cut after two or three letters. A block shows its name only when it can be recognized.
 - The secondary text and the red of the dark theme, and the yellow of the light one, were a little under a contrast of 4.5:1 on the
   lighter backgrounds.
+
+### Memory, processor and the long bug hunt
+
+All of it on the Alienware, without Administrator and without changing anything in it, with both versions on the same day and in the same
+way. Memory is the private working set of alkaline and of the WebView2 processes that it opens, the number of the Task Manager. The CPU is
+the share of the whole processor.
+
+| | 1.0.1 | 1.1-b1 | Goal |
+|---|---|---|---|
+| Open window, a minute after the last key or movement of the mouse | 79.6 MB, 0.191% | 45.0 and 46.1 MB, 0.139 and 0.154% | 65 to 75 MB, 0.15% |
+| Open window, first minute | 75.6 MB, 0.212% | 73.0 to 78.8 MB, 0.184 to 0.224% | the same |
+| Minimized window | 57.7 MB, 0.215% | 56.1 MB, 0.017% | none |
+| Tray, after the window | 4.9 MB, 0.072% | 3.5 MB, 0.018% | 5 to 6 MB, 0.05% |
+| Tray, opened with Windows | 10.6 MB, 0.077% | 2.1 MB, 0.015% | 5 to 6 MB, 0.05% |
+
+**Where it comes from**
+- Drawing: a chart draws only the points of its window, on the exact pixels of the screen, and leaves the sums of each point to the browser.
+  A reading of the Overview costs 13% less than before this round, and 30% less after a minute with nobody at the PC. Then the charts are
+  drawn every 5 seconds, until the first key or movement of the mouse, while the numbers go on at the chosen pace. A running test counts
+  as somebody there.
+- Threads: the profiles, the fans and the sensors of the manufacturer woke up 10 times a second to look at a flag. Now they sleep until
+  something happens (`core::bell`).
+- What a screen reads and keeps for the next look leaves at an exact time (`core::lease`), and so do the tree of the disk map and the
+  pictures of a benchmark. Each canvas gives its memory back when its screen closes.
+- Long lists start with 50 rows and grow as the end comes near, in ten screens. Sensors with 400 rows went from 5,990 to 1,071 nodes.
+- The window goes to the low level of memory of WebView2 30 s after another program takes its place, or after a minute with nobody at the PC.
+  In the tray, alkaline also gives back what it only needed to start: opened with Windows, it kept 30 MB there.
+- Tried on the laptop and left out, because they gave nothing or cost elsewhere: fewer raster threads, `--optimize-for-size`, `--lite-mode`,
+  the GPU inside the browser process and throwing compiled JavaScript away sooner.
+
+**Bugs found and fixed**, each one with a test that failed first when a test could reach it
+
+Fans and sensors
+- An order to a fan of the motherboard was lost without a word while another monitoring program was using the same bus: the sensor library
+  waits 10 ms and gives up. The fan could stay at the last speed after alkaline gave it back. The sensors program now takes the bus first,
+  holds it while the fan changes, and tries again what didn't go through.
+- A reading that hung while alkaline closed, a fan that refused an order halfway and a driver that refused to take a fan back also left it at
+  the last speed. The original state of a fan was replaced when it was taken twice.
+- With two similar graphics cards, a fan showed the reading of the first one. A damaged `fans.json` stopped the curves.
+- One refused order was told until alkaline was opened again, and "was closed" replaced the reason why the sensors program ended.
+- A processor record of an odd size stopped the reading of the CPU.
+
+Undoing and Restore
+- Undoing a scheduled task whose program was uninstalled, or going back to a power plan that was deleted, gave an error for ever.
+- Undoing only the power plan made the dedicated AI mode look off while its other parts went on.
+- "Back to the Windows default" was said about settings that Windows brings turned on. Options of a network card appeared as numbers of the
+  driver, one setting as two or three equal lines, and a list of settings was cut before the part that changed.
+- With alkaline opened again and the game still running, its profile wasn't applied.
+- The uninstaller left a file behind when asked to delete the data too.
+
+Readings and tests
+- The Memory screen didn't count what an integrated graphics card borrows: gigabytes appeared as a few KB.
+- A night asleep counted as a delay in the latency test, and went to the bill of an answer of local AI.
+- With 5 s between readings, half of the limited time was lost and a late reading broke the line of the charts.
+- A chart of the last minutes lost points, changed its old part a little at every reading, and could end before the newest value.
+- An anomaly of the Black Box left the list while it went on. After a cancelled cleaning, the next one could show the old numbers.
+- A Vulkan driver registered only as a software component didn't count, and one registered twice counted twice.
+- The test of long conversations ended without a word with a model made for short ones.
+- A model file with absurd numbers in its header gave nonsense.
+
+Programs and devices
+- A program that crashed, or that updated into another folder, stayed or came twice in the list of the microphone and the camera, and many
+  programs with the microphone hid who used the camera.
+- A helper word in the name of a game ("server", "hammer") hid its program. Two programs with the same file name swapped titles.
+- Removing a device freed a COM number that another one had. The serial display said "port in use" about its own port.
+- Deleting the last model of a folder also took away the folder that the person chose. A model that Ollama keeps in two trees came twice.
+- A command, or the name hidden by the anonymous mode, was cut in the wrong place with letters that change size, such as "İ".
+- A loose executable said "Installed", and a warning about a moved folder came up when only another copy opened with Windows.
+
+What the screens say
+- At 125% and 150%, a chart had one pixel more or less than its place, so the browser stretched it at every reading: blur, and work for the
+  processor. The moving blocks of the monitor test left the whole pixels at those scales, and the rows of the crash list had two heights.
+- Repeated labels on an axis with small values, a label past the edge of its card, two sizes for the same drive, "0 µs" before any measure,
+  watts with decimals that nobody measured, memory speed written in two ways, and numbers parted from their units at the end of a line,
+  also on the phone and in the answers of a model.
+- "Show all" while there was nothing more to show, and a list of devices cut at 40 without a word.
+- Things that start or end one to eleven pixels away from the rest of their card, in seven places: the icon of the search, the mark of a
+  finished step of the RAM test, the folders of the saved games, a link of the guides, the scale of the memory benchmark, and two rows of
+  the physics benchmark and of the memory calculator that changed place with the width of a word.
+
+**So that they don't come back**
+- `core::shake` damages good samples on purpose: 24 readers of files, devices, the network and other programs go on with whatever arrives.
+- Every call that changes Windows has a stop in front of it in test builds, and a test reads the sources to find one without it.
+- `scripts/visual/leaks.mjs` walks around every screen and tells what it leaves behind; `scripts/test-sensors.mjs` runs the sensors program
+  with a board that is slow, busy, stubborn or stuck.
+- `reads_do_not_leak` (108 questions) and `turning_on_and_off` (18 features) end with the same handles, threads and graphics objects.
+- With 42 changes applied at once in Wine, undoing them one by one in a random order, and then all of them with one click, left the Registry
+  as it was.
 
 ### Third internal build
 

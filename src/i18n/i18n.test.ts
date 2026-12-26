@@ -144,7 +144,7 @@ describe('messages', () => {
     await loadLang('en')
   })
   it('keep the same units together in the texts of the backend', () => {
-    const list = readFileSync('src-tauri/src/core/fmt.rs', 'utf8').match(/const UNITS: \[&str; \d+\] = \[([^\]]*)\]/)![1]!
+    const list = readFileSync('src-tauri/src/core/fmt.rs', 'utf8').match(/const UNITS: &\[&str\] = &\[([^\]]*)\]/)![1]!
     expect([...list.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(UNITS)
   })
   it('keep a value from being read as a placeholder', () => {

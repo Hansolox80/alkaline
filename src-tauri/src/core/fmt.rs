@@ -70,9 +70,10 @@ pub fn newer(a: &str, b: &str) -> bool {
     version(a) > version(b)
 }
 
-/// What stays in the same line as the number before it. The interface has the same list, in `i18n/fill.ts`.
+/// What stays in the same line as the number before it. The interface has the same list, in `i18n/fill.ts`, and the pages
+/// opened on the phone receive this one.
 #[rustfmt::skip]
-const UNITS: [&str; 42] = ["B", "KB", "MB", "GB", "TB", "GiB", "KB/s", "MB/s", "GB/s", "Kb/s", "Mb/s", "Gb/s", "GT/s", "MT/s", "Hz", "kHz", "MHz", "GHz", "mW", "W", "Wh", "mWh", "kWh", "mV", "V", "A", "°C", "°F", "µs", "ms", "ns", "s", "min", "h", "d", "RPM", "FPS", "tok/s", "tok/W", "TBW", "bits", "pts"];
+pub const UNITS: &[&str] = &["B", "KB", "MB", "GB", "TB", "GiB", "KB/s", "MB/s", "GB/s", "Kb/s", "Mb/s", "Gb/s", "GT/s", "MT/s", "Hz", "kHz", "MHz", "GHz", "mW", "W", "Wh", "mWh", "kWh", "mV", "V", "A", "°C", "°F", "µs", "ms", "ns", "s", "min", "h", "d", "RPM", "FPS", "tok/s", "tok/W", "TBW", "bits", "pts"];
 
 /// A number and its unit stay in the same line of the screen: "2.30 GHz" never ends one with "2.30".
 pub fn together(text: &str) -> String {

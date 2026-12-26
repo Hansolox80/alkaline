@@ -1,6 +1,7 @@
 //! What the pages opened on the phone share: the look of the app, its language and the security headers. They come in one
 //! piece, without anything from outside, and bring no data: that goes only to whoever has the code from the QR code.
 
+use super::fmt::UNITS;
 use super::httpd::{Reply, Response};
 use crate::i18n::{self, msg, Key, TempUnit, Text};
 use serde_json::{json, Value};
@@ -41,6 +42,7 @@ pub fn words(prefix: &str) -> Value {
     json!({
         "lang": lang,
         "fahrenheit": i18n::temp_unit() == TempUnit::F,
+        "units": UNITS,
         "t": own.map(|k| (k.name(), k.text(lang))).collect::<BTreeMap<_, _>>(),
     })
 }
@@ -79,6 +81,8 @@ pub mod check {
         assert_eq!((&en["lang"], &en["fahrenheit"]), (&json!("en"), &json!(true)));
         assert_eq!((&pt["lang"], &pt["fahrenheit"]), (&json!("pt-BR"), &json!(false)));
         assert_ne!(en["t"], pt["t"]);
+        // The page keeps numbers and units together with the list of the app.
+        assert_eq!(en["units"], json!(UNITS));
         let word = |s: &str| s.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<String>();
         let mut asked: Vec<String> = html.match_indices(prefix).map(|(i, _)| word(&html[i..])).collect();
         asked.sort();
