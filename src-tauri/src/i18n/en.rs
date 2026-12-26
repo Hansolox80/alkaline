@@ -1611,6 +1611,7 @@ super::messages! {
     sidecar_ended() = "The sensor component was closed.";
     sidecar_read_failed(e) = "Couldn't read the sensors: {e}";
     sidecar_refused(e) = "The sensor component refused an order: {e}";
+    sidecar_busy() = "Another monitoring program is using the bus of the fans. alkaline keeps trying the last order.";
 
     smart_not_opened() = "couldn't open the drive";
     smart_asleep() = "the drive is asleep, and a reading would wake it up";

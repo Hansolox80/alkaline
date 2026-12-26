@@ -1611,6 +1611,7 @@ super::translation! {
     sidecar_ended = "O componente de sensores foi encerrado.";
     sidecar_read_failed = "Falha ao ler os sensores: {e}";
     sidecar_refused = "O componente de sensores recusou uma ordem: {e}";
+    sidecar_busy = "Outro programa de monitoramento está usando o barramento das ventoinhas. O alkaline continua tentando a última ordem.";
 
     smart_not_opened = "não foi possível abrir o disco";
     smart_asleep = "o disco está em repouso, e uma leitura o acordaria";

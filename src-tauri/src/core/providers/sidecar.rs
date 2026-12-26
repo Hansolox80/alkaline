@@ -35,6 +35,11 @@ const PAUSE: Duration = Duration::from_secs(10);
 const TRIES: u32 = 3;
 /// After working for this long, the count starts over.
 const SETTLED: Duration = Duration::from_secs(600);
+/// How long the refusal of an order is told. A fan's order is repeated more often than this, so one that keeps failing
+/// stays.
+const TROUBLE: Duration = Duration::from_secs(30);
+/// Closing, the sidecar ends by itself within 5 seconds, and until then it may still be giving a fan back.
+const GOODBYE: Duration = Duration::from_secs(6);
 
 #[derive(Clone, Debug, Deserialize)]
 struct RawSensor {
@@ -77,6 +82,7 @@ enum Message {
     },
     Error {
         code: String,
+        #[serde(default)]
         message: String,
     },
 }
@@ -92,7 +98,10 @@ pub struct DimmTimings {
 #[derive(Default)]
 struct Shared {
     version: Option<String>,
+    /// Why it isn't working.
     error: Option<Text>,
+    /// The last order that didn't go through, with the sidecar working.
+    trouble: Option<(Text, Instant)>,
     /// When the last readings arrived.
     last: Option<Instant>,
     sensors: Vec<RawSensor>,
@@ -192,6 +201,12 @@ impl Sidecar {
             }
             Err(e) => self.failed(e.message),
         }
+    }
+
+    /// It ended by itself. The reason may have come right before.
+    fn closed(&mut self) {
+        let why = self.shared.lock().error.take().unwrap_or_else(msg::sidecar_ended);
+        self.failed(why);
     }
 
     fn failed(&mut self, why: Text) {
@@ -311,11 +326,12 @@ impl Sidecar {
         if let Some(p) = self.proc.take() {
             let Proc { mut child, stdin, job } = p;
             drop(stdin);
-            for _ in 0..60 {
+            let start = Instant::now();
+            while start.elapsed() < GOODBYE {
                 if matches!(child.try_wait(), Ok(Some(_))) {
                     return;
                 }
-                std::thread::sleep(std::time::Duration::from_millis(50));
+                std::thread::sleep(Duration::from_millis(50));
             }
             unsafe {
                 let _ = TerminateJobObject(job.raw(), 1);
@@ -337,10 +353,11 @@ fn handle_line(shared: &Mutex<Shared>, line: &str) {
     let mut s = shared.lock();
     match msg {
         Message::Hello { version } => s.version = Some(version),
-        Message::Error { code, message } => {
-            s.error =
-                Some(if code == "command" { msg::sidecar_refused(message) } else { msg::sidecar_read_failed(message) });
-        }
+        Message::Error { code, message } => match code.as_str() {
+            "busy" => s.trouble = Some((msg::sidecar_busy(), Instant::now())),
+            "command" => s.trouble = Some((msg::sidecar_refused(message), Instant::now())),
+            _ => s.error = Some(msg::sidecar_read_failed(message)),
+        },
         Message::Data { sensors, controls, limits, timings } => {
             s.last = Some(Instant::now());
             s.sensors = sensors;
@@ -379,9 +396,10 @@ impl HardwareSensorProvider for Sidecar {
             ProviderState::RequiresAdmin => msg::sidecar_needs_admin(),
             ProviderState::MissingComponent if executable().is_none() => msg::sidecar_not_bundled(),
             ProviderState::MissingComponent => msg::sidecar_no_pawnio(),
-            ProviderState::Active => match (&s.version, &s.error) {
-                (_, Some(e)) => e.clone(),
-                (Some(v), _) => msg::sidecar_active(v),
+            ProviderState::Active => match (&s.version, &s.error, &s.trouble) {
+                (_, Some(e), _) => e.clone(),
+                (_, _, Some((t, at))) if at.elapsed() < TROUBLE => t.clone(),
+                (Some(v), ..) => msg::sidecar_active(v),
                 _ => msg::sidecar_starting(),
             },
             _ => s.error.clone().unwrap_or_else(msg::sidecar_failed),
@@ -393,7 +411,7 @@ impl HardwareSensorProvider for Sidecar {
         if let Some(p) = self.proc.as_mut() {
             if let Ok(Some(_)) = p.child.try_wait() {
                 self.proc = None;
-                self.failed(msg::sidecar_ended());
+                self.closed();
             }
         } else if (1..=TRIES).contains(&self.ended) && self.since.elapsed() >= PAUSE {
             self.launch();
@@ -430,6 +448,34 @@ mod tests {
         assert_eq!(s.controls[0].max, 100.0);
         assert_eq!(s.limits, Some(vec![Limit::Power, Limit::Current]));
         assert!(s.last.is_some());
+    }
+
+    /// A refusal stayed on the screen until alkaline was opened again, even with the next orders going through.
+    #[test]
+    fn a_refused_order_is_told_only_while_it_lasts() {
+        let mut s = Sidecar::of(None);
+        s.state = ProviderState::Active;
+        handle_line(&s.shared, r#"{"type":"hello","version":"0.9.6"}"#);
+        let fine = s.status().detail;
+        handle_line(&s.shared, r#"{"type":"error","code":"busy"}"#);
+        assert_eq!(s.status().detail, msg::sidecar_busy());
+        handle_line(&s.shared, r#"{"type":"error","code":"command","message":"no"}"#);
+        assert_eq!(s.status().detail, msg::sidecar_refused("no"));
+        let long_ago = Instant::now().checked_sub(TROUBLE).unwrap();
+        s.shared.lock().trouble.as_mut().unwrap().1 = long_ago;
+        assert_eq!(s.status().detail, fine);
+    }
+
+    /// "Ended by itself" took the place of the reason, which had come right before.
+    #[test]
+    fn the_reason_of_an_ending_stays() {
+        let mut s = Sidecar::of(None);
+        handle_line(&s.shared, r#"{"type":"error","code":"read","message":"no driver"}"#);
+        s.closed();
+        assert_eq!(s.status().detail, msg::sidecar_read_failed("no driver"));
+        s.shared.lock().error = None;
+        s.closed();
+        assert_eq!(s.status().detail, msg::sidecar_ended());
     }
 
     /// With one reading every 10 seconds, the old limit of 8 left the sensors empty part of the time.

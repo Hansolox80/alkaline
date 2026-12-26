@@ -24,23 +24,30 @@ if (build.status !== 0) {
   process.exit(1)
 }
 
-/** Opens the component with a board that takes `ms` for each reading, sends the orders and returns what the fan did. */
-async function run(ms, orders) {
+/**
+ * Opens the component with a board that takes `ms` for each reading, sends the orders and returns what the fan did. How
+ * else the board behaves is in `sidecar/test/FakeBoard.cs`.
+ */
+async function run(ms, orders, board = {}) {
   const exe = join(out, 'fake-sensors.exe')
-  const p = spawn(windows ? exe : 'mono', windows ? [] : [exe], { env: { ...process.env, FAKE_READ_MS: String(ms) } })
-  let [fan, readings] = ['', 0]
+  const p = spawn(windows ? exe : 'mono', windows ? [] : [exe], { env: { ...process.env, FAKE_READ_MS: String(ms), ...board } })
+  let [fan, said] = ['', '']
   p.stderr.on('data', (b) => (fan += b))
-  p.stdout.on('data', (b) => (readings += String(b).split('"type":"data"').length - 1))
+  p.stdout.on('data', (b) => (said += b))
   const send = (order) => p.stdin.write(`${JSON.stringify(order)}\n`)
   const ended = new Promise((done) => p.on('exit', done))
   send({ cmd: 'interval', ms: 500 })
   await orders(send)
   p.stdin.end()
+  const start = Date.now()
   const code = await ended
-  return { code, readings, fan: fan.trim().split(/\r?\n/).map((l) => [Number(l.split(' ')[0]), l.slice(l.indexOf(' ') + 1)]) }
+  const lines = said.trim().split(/\r?\n/).map((l) => JSON.parse(l))
+  const errors = lines.filter((l) => l.type === 'error').map((l) => l.code)
+  return { code, end: (Date.now() - start) / 1000, readings: lines.filter((l) => l.type === 'data').length, errors, fan: fan.trim().split(/\r?\n/).map((l) => [Number(l.split(' ')[0]), l.slice(l.indexOf(' ') + 1)]) }
 }
 
-const set = (value) => ({ cmd: 'set', id: '/fake/fan', value })
+const id = '/lpc/fake/control/0'
+const set = (value) => ({ cmd: 'set', id, value })
 const names = (r) => r.fan.map((x) => x[1]).join(', ')
 const checks = []
 const check = (name, ok, r) => checks.push([name, ok, r])
@@ -50,12 +57,13 @@ const usual = async (send) => {
   await nap(1)
   send(set(55))
   await nap(2)
-  send({ cmd: 'default', id: '/fake/fan' })
+  send({ cmd: 'default', id })
   await nap(1)
   send(set(20))
   await nap(1)
 }
-const expected = 'set 55, default, set 20, default, closed'
+// The library writes the last speed again before the new one.
+const expected = 'set 0, set 55, default, set 55, set 20, default, closed'
 
 await Promise.all([
   run(20, usual).then((r) => check('a quick board follows the orders and gives the fan back', r.code === 0 && names(r) === expected && r.readings > 5, r)),
@@ -65,13 +73,27 @@ await Promise.all([
     await nap(1)
     send(set(55))
     await nap(23)
-  }).then((r) => check('an order that nobody renews ends after 20 seconds', names(r) === 'set 55, default, closed' && r.fan[1][0] - r.fan[0][0] >= 20, r)),
+  }).then((r) => check('an order that nobody renews ends after 20 seconds', names(r) === 'set 0, set 55, default, closed' && r.fan[2][0] - r.fan[1][0] >= 20, r)),
+  // The library waits 10 ms for the bus, and then does nothing without telling: the fan stayed at the last speed for good.
+  run(20, usual, { FAKE_BUSY_MS: '300' }).then((r) => check('with the bus in use by another program, no order is lost', r.code === 0 && names(r) === expected && !r.errors.length, r)),
+  run(20, async (send) => {
+    await nap(1)
+    send(set(55))
+    await nap(9)
+    send({ cmd: 'default', id })
+    await nap(9)
+  }, { FAKE_BUSY_MS: '2500' }).then((r) => check('an order that has to wait too long for the bus is told, and tried again', r.code === 0 && names(r) === 'set 0, set 55, default, closed' && r.errors.includes('busy'), r)),
+  run(20, async (send) => {
+    await nap(1)
+    send(set(55))
+    await nap(1)
+  }, { FAKE_HANG: '1' }).then((r) => check('a reading that never ends leaves no fan at the last speed', names(r) === 'set 0, set 55, default' && r.end < 6, r)),
   // The fake board refuses 13% after it took the control of the fan.
   run(20, async (send) => {
     await nap(1)
     send(set(13))
     await nap(1)
-  }).then((r) => check('a fan that the board took and then refused is given back', names(r) === 'set 13, default, closed', r)),
+  }).then((r) => check('a fan that the board took and then refused is given back', names(r) === 'set 0, set 13, default, closed', r)),
 ])
 rmSync(out, { recursive: true, force: true })
 for (const [name, ok, r] of checks) console.log(ok ? 'ok    ' : 'FAILED', name, ok ? '' : JSON.stringify(r))

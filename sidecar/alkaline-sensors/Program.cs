@@ -21,9 +21,25 @@ internal static class Program
 {
     /// A fan whose order isn't renewed for this long goes back to automatic, even if alkaline hangs.
     private static readonly TimeSpan ControlLease = TimeSpan.FromSeconds(20);
+    /// How long an order waits for a bus in each turn, and how long the closing does, which has no other turn.
+    private static readonly TimeSpan OrderPatience = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan ClosingPatience = TimeSpan.FromSeconds(3);
+
+    /// What was asked of a fan. It stays noted until the fan is given back.
+    private sealed class Order
+    {
+        public Order(IControl control) => Control = control;
+
+        public IControl Control { get; }
+        /// Without a speed, the fan goes back to automatic.
+        public float? Speed { get; set; }
+        public TimeSpan Renewed { get; set; }
+        public bool Waiting { get; set; }
+    }
 
     private static readonly BlockingCollection<Dictionary<string, object>?> Inbox = new();
-    private static readonly Dictionary<string, (IControl Control, TimeSpan Renewed)> Held = new();
+    /// Locked during the orders and the closing, because a reading that hangs is closed by another thread.
+    private static readonly Dictionary<string, Order> Held = new();
     /// Time since the start. The clock of Windows can be set back, and then nothing would happen until it caught up.
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
     private static TextWriter _out = TextWriter.Null;
@@ -57,9 +73,12 @@ internal static class Program
         }
         finally
         {
-            ReleaseAll();
-            // `Close` also restores the original registers of the Super I/O chip.
-            computer.Close();
+            lock (Held)
+            {
+                using var buses = GiveBack(ClosingPatience);
+                // This also restores the original registers of the Super I/O chip.
+                computer.Close();
+            }
         }
     }
 
@@ -78,14 +97,17 @@ internal static class Program
                 if (cmd is null)
                     return;
                 Handle(computer, cmd, ref interval);
+                if (Inbox.Count == 0)
+                    CarryOut();
                 continue;
             }
             next = Clock.Elapsed + interval;
-            ReleaseExpired();
+            CarryOut();
             Publish(computer, limits);
         }
     }
 
+    /// Only notes what is asked of a fan: `CarryOut` does it.
     private static void Handle(Computer computer, Dictionary<string, object> cmd, ref TimeSpan interval)
     {
         string id = cmd.TryGetValue("id", out object? i) ? i?.ToString() ?? "" : "";
@@ -99,51 +121,81 @@ internal static class Program
                 case "set":
                     if (Controls(computer).FirstOrDefault(x => x.Identifier.ToString() == id) is { } control)
                     {
-                        float v = Convert.ToSingle(cmd["value"]);
-                        // Noted before: a board can fail halfway, and the fan has to be given back all the same.
-                        Held[id] = (control, Clock.Elapsed);
-                        control.SetSoftware(Math.Max(control.MinSoftwareValue, Math.Min(control.MaxSoftwareValue, v)));
+                        float v = Math.Max(control.MinSoftwareValue, Math.Min(control.MaxSoftwareValue, Convert.ToSingle(cmd["value"])));
+                        lock (Held)
+                            Held[id] = new Order(control) { Speed = v, Renewed = Clock.Elapsed, Waiting = true };
                     }
                     break;
                 case "default":
-                    if (Held.TryGetValue(id, out var h))
+                    lock (Held)
                     {
-                        h.Control.SetDefault();
-                        Held.Remove(id);
+                        if (Held.TryGetValue(id, out Order? order))
+                            (order.Speed, order.Waiting) = (null, true);
                     }
                     break;
             }
         }
         catch (Exception e)
         {
-            Send(new JsonLine("error").Text("code", "command").Text("message", e.Message));
+            Refused(e);
         }
     }
 
-    private static void ReleaseExpired()
+    /// Carries out the orders to the fans, and gives back the ones that nobody renewed. What a bus in use by another
+    /// program doesn't let through stays for the next turn.
+    private static void CarryOut()
     {
-        TimeSpan limit = Clock.Elapsed - ControlLease;
-        foreach (string id in Held.Where(h => h.Value.Renewed < limit).Select(h => h.Key).ToList())
+        lock (Held)
         {
-            Held[id].Control.SetDefault();
+            TimeSpan limit = Clock.Elapsed - ControlLease;
+            foreach (Order late in Held.Values.Where(o => o.Renewed < limit))
+                (late.Speed, late.Waiting) = (null, true);
+            List<string> waiting = Held.Where(h => h.Value.Waiting).Select(h => h.Key).ToList();
+            if (waiting.Count == 0)
+                return;
+            using var buses = new Buses(waiting, OrderPatience);
+            foreach (string id in waiting.Where(buses.Has))
+                CarryOut(id, Held[id]);
+            if (!waiting.All(buses.Has))
+                Send(new JsonLine("error").Text("code", "busy"));
+        }
+    }
+
+    private static void CarryOut(string id, Order order)
+    {
+        order.Waiting = false;
+        try
+        {
+            if (order.Speed is { } speed)
+            {
+                order.Control.SetSoftware(speed);
+                return;
+            }
             Held.Remove(id);
+            order.Control.SetDefault();
+        }
+        catch (Exception e)
+        {
+            Refused(e);
+            // A board can fail halfway, with the fan already out of its own control. And the library doesn't ask for the
+            // same speed twice: from automatic, the next order starts over.
+            if (Held.Remove(id))
+                CarryOut(id, new Order(order.Control));
         }
     }
 
-    private static void ReleaseAll()
+    private static void Refused(Exception e) => Send(new JsonLine("error").Text("code", "command").Text("message", e.Message));
+
+    /// Gives all the fans back, whether the buses come or not, and returns the buses still held.
+    private static Buses GiveBack(TimeSpan patience)
     {
-        foreach (var h in Held.Values)
+        var buses = new Buses(Held.Keys.Append(Buses.Board), patience);
+        foreach (var (id, order) in Held.Select(h => (h.Key, h.Value)).ToList())
         {
-            try
-            {
-                h.Control.SetDefault();
-            }
-            catch (Exception)
-            {
-                // Goes on: the other fans still have to be given back.
-            }
+            order.Speed = null;
+            CarryOut(id, order);
         }
-        Held.Clear();
+        return buses;
     }
 
     private static IEnumerable<IHardware> All(Computer c) => c.Hardware.SelectMany(h => new[] { h }.Concat(h.SubHardware));
@@ -257,8 +309,11 @@ internal static class Program
         if (Interlocked.Exchange(ref _closing, 1) == 1)
             return;
         Inbox.Add(null);
-        // If a reading hangs, the process can't be left behind.
-        Thread.Sleep(5000);
+        // If a reading hangs, neither the process nor a fan at the last speed can be left behind. alkaline waits a little
+        // longer than this.
+        Thread.Sleep(4000);
+        if (Monitor.TryEnter(Held, 500))
+            GiveBack(TimeSpan.FromMilliseconds(500));
         Process.GetCurrentProcess().Kill();
     }
 
