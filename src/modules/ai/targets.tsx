@@ -5,7 +5,7 @@ import { fail } from '@/lib/fail'
 import { facts, size } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import type { AiRuntime, AiServer } from '@/types/ai'
-import { firstOf, idOf, listed, sameTarget, setRuntimes, speaker, useRuntime, useRuntimes, type Target } from './runtimes'
+import { firstOf, idOf, listed, noModel, sameTarget, setRuntimes, speaker, useRuntime, useRuntimes, type Target } from './runtimes'
 import { canChat, hashed, useAiSettings, useModels } from './shared'
 
 /** Asks which programs there are, once or again and again, for the screens that show something about them. */
@@ -24,6 +24,8 @@ export interface Targets {
   files: boolean
   /** Still looking for models. */
   busy: boolean
+  /** What the list says when it has no model. */
+  none: string
 }
 
 /** The models of the active engine and, for the Arena, also the ones of everybody else that is on. */
@@ -55,6 +57,7 @@ export function useTargets(everybody = false): Targets {
     options,
     files,
     busy: all === null || (files && scan.running),
+    none: noModel(t, active),
     first: active?.id !== 'llama' ? active && firstOf(active) : settings ? (file ? { file } : (options[0]?.target ?? null)) : null,
   }
 }
@@ -95,7 +98,7 @@ export function TargetSelect({ all, value, onChange, disabled, label, className 
       value={now ?? ''}
       onChange={(v) => void pick(v)}
       options={[
-        ...(now ? [] : [{ value: '', label: all.busy ? t('ai.common.searching') : t('ai.to.none') }]),
+        ...(now ? [] : [{ value: '', label: all.busy ? t('ai.common.searching') : all.none }]),
         ...(now && !known ? [{ value: now, label: all.busy && 'file' in value && hashed(value.file) ? t('ai.common.searching') : nameOf(all, value) }] : []),
         ...all.options.map(({ value, label, group }) => ({ value, label, group })),
         ...(all.files ? [{ value: OTHER, label: t('ai.common.otherFile') }] : []),

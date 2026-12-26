@@ -1519,7 +1519,7 @@ export type DeviceKind = 'serial' | 'storage' | 'audio' | 'camera' | 'input' | '
 export interface UsbGroup {
   id: string
   name: string
-  /** What tells it from another one with the same name: its USB port, serial number or Bluetooth address. */
+  /** What tells it from another one with the same name: its USB port or code, serial number or Bluetooth address. */
   apart: string | null
   kind: DeviceKind
   manufacturer: string | null
@@ -1838,7 +1838,7 @@ export interface DeviceProblem {
   /** Created by a program, not a part of the PC. */
   software: boolean
   disabled: boolean
-  hardwareId: string | null
+  hardwareId: string
   link: OfficialLink | null
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { facts } from '@/lib/format'
 import type { AiListed, AiRuntime, AiRuntimes } from '@/types/ai'
-import { choices, doing, firstOf, inMemory, listed, sameTarget, speaker, stateOf } from './runtimes'
+import { choices, doing, firstOf, inMemory, listed, noModel, sameTarget, speaker, stateOf } from './runtimes'
 
 /** The key and its values, instead of the text of a language. */
 const t = ((key: string, vars?: Record<string, string | number>) => [key, ...Object.values(vars ?? {})].join('|')) as never
@@ -55,6 +56,15 @@ describe('active engine', () => {
   it('nobody found leaves the automatic choice without a name', () => {
     const none = choices(t, { chosen: null, active: null, rows: [row('ollama'), row('llama')] })
     expect(none[0]!.label).toBe('ai.rt.auto')
+  })
+
+  it('an empty list says whether the program has no model or only is off', () => {
+    expect(noModel(t, { ...ollama, models: [] })).toBe('ai.to.none')
+    expect(noModel(t, row('ollama', { installed: true }))).toBe(facts(['Ollama', 'ai.rt.off']))
+    expect(noModel(t, row('vllm', { state: 'locked' }))).toBe(facts(['vLLM', 'ai.rt.locked']))
+    // The files of llama.cpp are found without opening it.
+    expect(noModel(t, row('llama', { installed: true }))).toBe('ai.to.none')
+    expect(noModel(t, null)).toBe('ai.to.none')
   })
 
   it('an address typed by the person counts as here', () => {

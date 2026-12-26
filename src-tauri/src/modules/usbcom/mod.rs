@@ -9,7 +9,7 @@ use crate::core::worker::{Status, Worker};
 use crate::core::{ApiError, Ctx, Res};
 use crate::i18n::{msg, Text};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
 const MODULE: &str = "usbcom";
@@ -96,6 +96,22 @@ fn set_apart(groups: &mut [Group], location: impl Fn(&str) -> Option<String>) {
             None => ids.find(|i| bus(i) == "USB" && !i.contains("&MI_")).and_then(|i| mark(i, location(i))),
         };
     }
+    // A phone has one serial number and a code for each of its modes, such as files and debugging.
+    let told = |g: &Group| (g.name.to_string(), g.apart.as_ref().map(Text::to_string));
+    let mut codes: HashMap<_, HashSet<String>> = HashMap::new();
+    for g in groups.iter() {
+        codes.entry(told(g)).or_default().extend(usb_code(g.parts.iter().map(|p| p.instance_id.as_str())));
+    }
+    for g in groups.iter_mut().filter(|g| codes[&told(g)].len() > 1) {
+        let code = usb_code(g.parts.iter().map(|p| p.instance_id.as_str()));
+        g.apart = code.map(msg::usb_code).or(g.apart.take());
+    }
+}
+
+/// Who made the device and which one it is: "04E8:6860".
+fn usb_code<'a>(ids: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let code = |i: &str| Some(format!("{:04X}:{:04X}", devices::code(i, "VID_")?, devices::code(i, "PID_")?));
+    ids.into_iter().find_map(code)
 }
 
 /// `C83F26AABB0C\...` = `C8:3F:26:AA:BB:0C`
@@ -182,8 +198,10 @@ fn manufacturer(parts: &[(devices::Device, Option<String>)]) -> Option<String> {
     by_code.map(String::from).or_else(|| {
         parts.iter().find_map(|(d, _)| {
             let m = d.manufacturer.as_deref()?.trim();
-            // Generic drivers bring the author of the driver, not the maker of the device.
-            (!m.is_empty() && !m.starts_with('(') && m != "Microsoft" && !m.contains("WinUsb")).then(|| m.to_string())
+            // Generic drivers bring their author, not the maker of the device, or describe themselves, in the language of
+            // Windows: "(Standard disk drives)", "Compatible USB storage device", "WinUsb Device".
+            let own = !m.is_empty() && !m.starts_with('(') && m != "Microsoft" && !m.to_uppercase().contains("USB");
+            own.then(|| m.to_string())
         })
     })
 }
@@ -231,10 +249,6 @@ fn name(id: &str, parts: &[(devices::Device, Option<String>)]) -> Text {
         // Windows code.
         let built_in = id.contains('\\');
         let has = |c: &str| parts.iter().any(|(d, _)| d.class == c);
-        let usb = parts
-            .iter()
-            .map(|(d, _)| d.instance_id.as_str())
-            .find_map(|i| Some(format!("{:04X}:{:04X}", devices::code(i, "VID_")?, devices::code(i, "PID_")?)));
         if has("Keyboard") {
             if built_in {
                 msg::usb_keyboard_built_in()
@@ -248,7 +262,7 @@ fn name(id: &str, parts: &[(devices::Device, Option<String>)]) -> Text {
                 msg::usb_mouse()
             }
         } else {
-            usb.map_or_else(msg::usb_unnamed, msg::usb_unknown)
+            usb_code(parts.iter().map(|(d, _)| d.instance_id.as_str())).map_or_else(msg::usb_unnamed, msg::usb_unknown)
         }
     })
 }
@@ -568,6 +582,9 @@ mod tests {
             paired(r"BTHLE\DEV_C83F26AABB0C\8&1"),
             paired(r"BTHLE\DEV_C83F26AABB0D\8&1"),
             one("Webcam", r"USB\VID_046D&PID_085E\7F1C"),
+            // One phone, as files and as a debugger: one serial number, two codes.
+            one("Phone", r"USB\VID_04E8&PID_6860\R58T30ABCDE"),
+            one("Phone", r"USB\VID_04E8&PID_6866\R58T30ABCDE"),
         ];
         set_apart(&mut all, |id| match id.rsplit('\\').next()? {
             "5&2A7F2B4D&0&3" => Some("Port_#0003.Hub_#0001".into()),
@@ -586,8 +603,24 @@ mod tests {
                 Some(msg::usb_address("C8:3F:26:AA:BB:0C")),
                 Some(msg::usb_address("C8:3F:26:AA:BB:0D")),
                 None,
+                Some(msg::usb_code("04E8:6860")),
+                Some(msg::usb_code("04E8:6866")),
             ]
         );
+    }
+
+    /// Windows gives the drives that nobody knows a driver that describes itself where the maker should be, in its own language.
+    #[test]
+    fn the_words_of_a_generic_driver_are_not_a_maker() {
+        let by = |maker: &str| {
+            let (mut d, bus) = dev(r"USB\VID_1234&PID_5678\0012", "USB", "USB Mass Storage Device", true, None);
+            d.manufacturer = Some(maker.into());
+            manufacturer(&[(d, bus)])
+        };
+        for words in ["Compatible USB storage device", "Compatible UASP (USB) storage device", "WinUsb Device"] {
+            assert_eq!(by(words), None, "{words}");
+        }
+        assert_eq!(by("Silicon Labs").as_deref(), Some("Silicon Labs"));
     }
 
     #[test]

@@ -31,8 +31,10 @@ const counted = { screens: 0, steps: 0, presses: 0, dialogs: 0 }
 const helpers = () => {
   const FIELDS = ':is(button, input, select, textarea, a[href], [role="slider"], [tabindex="0"])'
   window.said = (e) => (e ? `${e.localName}${e.getAttribute('role') ? `[${e.getAttribute('role')}]` : ''} "${(e.getAttribute('aria-label') ?? e.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 50)}"` : 'nothing')
-  const there = (e) => !e.disabled && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'
+  const there = (e) => !e.matches(':disabled') && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'
   window.controls = () => [...document.querySelectorAll(`main ${FIELDS}`)].filter(there)
+  /** A notice stays over the corner of the window for a while. */
+  window.closeNotices = () => document.querySelectorAll('[popover][aria-live] button:last-child').forEach((b) => b.click())
   /** What is over the middle of a control, when it isn't the control. */
   window.over = (e) => {
     const box = e.closest('label') ?? e
@@ -42,6 +44,15 @@ const helpers = () => {
     // What a button opens over the screen stays there until the person leaves it.
     return at && (box.contains(at) || at.contains(box) || at.closest('[aria-expanded="true"] + .absolute')) ? null : said(at)
   }
+  /** Is some of it on the screen, whatever is around it? */
+  window.inSight = (e) => {
+    const r = e.getBoundingClientRect()
+    const shows = (q) => Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 1
+    for (let p = e.parentElement; p; p = p.parentElement) if (getComputedStyle(p).overflowY !== 'visible' && !shows(p.getBoundingClientRect())) return false
+    return true
+  }
+  /** What only cuts what doesn't fit, but went along with the focus and stayed there: nobody can bring it back with the mouse. */
+  window.away = () => [...document.querySelectorAll('main *')].filter((e) => (e.scrollLeft && getComputedStyle(e).overflowX === 'hidden') || (e.scrollTop && getComputedStyle(e).overflowY === 'hidden')).map(said)
   /** What cuts the ring of the focus, which goes around the control. */
   window.ring = (e) => {
     const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(e)
@@ -78,18 +89,22 @@ async function walk(browser, [width, height], scenario, lang, part, first) {
 
   /** Under the mouse, each control has to be the one that answers. */
   const reach = async (tab) => {
+    await page.run(() => window.closeNotices())
+    await still(80)
     for (const { name, by } of await page.run(() => window.controls().map((e) => ({ name: said(e), by: over(e) })).filter((x) => x.by))) say(tab, 'covered', `${name} is under ${by}`)
   }
 
   /** From the tab of the screen, the Tab key goes through all of it, and leaves. */
   const keys = async (tab) => {
-    await page.run(() => {
+    const any = await page.run(() => {
       document.querySelector('main').scrollTop = 0
       window.reached = new Set()
       // Of a group of choices, the Tab key only stops at the chosen one.
       window.wanted = window.controls().filter((e) => e.tabIndex >= 0 && e.type !== 'radio')
       document.querySelector('[role="tab"][aria-selected="true"]').focus()
+      return window.wanted.length > 0
     })
+    if (!any) return
     let [last, inside] = [null, false]
     for (let i = 0; i < 400; i++) {
       await page.key('Tab', 'Tab')
@@ -101,8 +116,7 @@ async function walk(browser, [width, height], scenario, lang, part, first) {
         if (!e?.closest('main')) return null
         const again = window.reached.has(e)
         window.reached.add(e)
-        const [r, m] = [e.getBoundingClientRect(), document.querySelector('main').getBoundingClientRect()]
-        return { name: said(e), again, seen: r.bottom > m.top && r.top < m.bottom, ring: window.ring(e) }
+        return { name: said(e), again, seen: window.inSight(e), ring: window.ring(e) }
       })
       if (!now) {
         if (inside) break
@@ -116,7 +130,8 @@ async function walk(browser, [width, height], scenario, lang, part, first) {
       if (!now.seen) say(tab, 'keyboard', `${now.name} has the focus out of sight`)
       else if (now.ring) say(tab, 'keyboard', `${now.name}: ${now.ring}`)
     }
-    const missed = await page.run(() => window.wanted.filter((e) => e.isConnected && !e.disabled && !window.reached.has(e)).map(said))
+    for (const name of await page.run(() => window.away())) say(tab, 'keyboard', `the focus leaves ${name} out of place`)
+    const missed = await page.run(() => window.wanted.filter((e) => e.isConnected && !e.matches(':disabled') && !window.reached.has(e)).map(said))
     for (const name of missed) say(tab, 'keyboard', `the Tab key doesn't stop at ${name}`)
   }
 
@@ -142,8 +157,7 @@ async function walk(browser, [width, height], scenario, lang, part, first) {
         const name = (e) => said(e).replace(/\d+/g, '#')
         const e = window.controls().find((b) => b.localName === 'button' && !b.hasAttribute('aria-expanded') && !known.includes(name(b)))
         if (!e) return null
-        // A notice stays over the corner of the window for a while.
-        document.querySelectorAll('[popover][aria-live] button:last-child').forEach((b) => b.click())
+        window.closeNotices()
         e.scrollIntoView({ block: 'center' })
         window.target = e
         window.pressed = null
@@ -165,7 +179,7 @@ async function walk(browser, [width, height], scenario, lang, part, first) {
           arrived: !window.target.isConnected || (window.pressed !== null && window.target.contains(window.pressed)),
           dialog: Boolean(box), inside: Boolean(at?.closest('dialog[open]')), focus: said(at),
           field: field && field !== at ? said(field) : null,
-          lost: at === document.body && window.target.isConnected && !window.target.disabled,
+          lost: at === document.body && window.target.isConnected && !window.target.matches(':disabled'),
         }
       })
       if (!now.arrived) say(tab, 'press', `${name} didn't get it`)
@@ -182,7 +196,7 @@ async function walk(browser, [width, height], scenario, lang, part, first) {
           const open = document.querySelector('dialog[open]')
           open?.close()
           const { target } = window
-          return { open: Boolean(open), back: !target.isConnected || target.disabled || document.activeElement === target, focus: said(document.activeElement) }
+          return { open: Boolean(open), back: !target.isConnected || target.matches(':disabled') || document.activeElement === target, focus: said(document.activeElement) }
         })
         if (after.open) say(tab, 'dialog', `Esc doesn't close the one of ${name}`)
         else if (!after.back) say(tab, 'dialog', `after the one of ${name}, the focus goes to ${after.focus}`)
@@ -278,7 +292,7 @@ async function walk(browser, [width, height], scenario, lang, part, first) {
   for (const tab of part) {
     if (!(await go(page, tab))) say(tab, 'screen not found', tab)
     await still()
-    if (tab === part[0]) await more()
+    if (tab === part[0] && !TAKES_KEYS.includes(tab)) await more()
     await unfold(page)
     await still()
     counted.screens++

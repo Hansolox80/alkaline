@@ -302,6 +302,15 @@ export function measure(part) {
       report('text over control', `"${short(a.text)}" and ${name(c.el)}`)
     }
   }
+  // 46. Texts over boxes that aren't theirs, such as a second line over the bar below. What one covers on purpose is placed there.
+  const floats = (el) => /absolute|fixed|sticky/.test(css(el).position)
+  for (const el of elements) {
+    if (!isSurface(el) || floats(el) || controls.some((c) => c.el === el || c.el.contains(el))) continue
+    const r = meet(box(el), clip(el.parentElement))
+    if (empty(r)) continue
+    const on = shown.find((t) => !el.contains(t.el) && !t.el.contains(el) && over(t.core, r) && layer(t.el) === layer(el))
+    if (on) report('text over another box', `"${short(on.text)}" over ${name(el)}`)
+  }
   // A chart is one image: what is written in it can't be seen from here, so nothing may stand on it but its own words.
   for (const chart of elements.filter((el) => el.matches('canvas'))) {
     const r = meet(box(chart), clip(chart.parentElement))

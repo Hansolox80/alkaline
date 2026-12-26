@@ -1953,6 +1953,7 @@ super::translation! {
     usb_unknown = "Aparelho USB {id}";
     usb_place = "Porta {port} do hub {hub}";
     usb_serial = "Número de série {number}";
+    usb_code = "Código USB {code}";
     usb_address = "Bluetooth {address}";
     usb_remove_admin = "Remover dispositivos";
     usb_none_gone = "Nenhum dos escolhidos está desconectado. Atualize a lista.";

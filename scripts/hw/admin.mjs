@@ -1,9 +1,11 @@
 // Full Mode: checks on the validation PC what only works as Administrator.
 //   node scripts/hw/admin.mjs <alkaline.exe> <frames.exe> [output folder] [--allow-changes] [--only=fps]     in an Administrator terminal
 // `frames.exe` comes from `cargo build --release --example frames`.
-// With --allow-changes and the go-ahead of the owner of the PC, four changes, all undone and checked here: the limit of each GPU, one fan at a time at 100% for 6 s, HAGS in the
-// Registry (which would only take effect after a restart) and Eco Mode.
-// --only=<part> runs a single part: sensors, disks, history, events, fps, gpu, fans or changes.
+// With --allow-changes and the go-ahead of the owner of the PC, it also changes Windows, undoes each change and checks that nothing was
+// left: the limit of each GPU, one fan at a time at 100% for 6 s, each setting of the Optimization tab, Eco Mode, and the tools: DNS, a
+// service, the savings of the network card, the standby memory and TRIM on the drive of Windows. Only hibernation stays out, because
+// it deletes a file of several GB and writes it again.
+// --only=<part> runs a single part: sensors, disks, history, events, fps, gpu, fans, changes or tools.
 // It talks to the app through standard input and output: no port is open while the app runs as Admin.
 import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, rmSync, writeFileSync, writeSync } from 'node:fs'
@@ -266,7 +268,7 @@ async function trip(name, state, on, off) {
   await sleep(1000)
   const during = state()
   if (during === before) fail(`${name}: nothing changed in Windows`)
-  await read(...off)
+  await read(...(typeof off === 'function' ? await off() : off))
   await sleep(1000)
   if (state() !== before) fail(`${name}: the state did not go back to the original`)
   else log(name, 'undone, state identical to the original')
@@ -286,11 +288,54 @@ async function changes() {
     // Asked to Windows itself, not to the app.
     const keys = plan.lines.filter((l) => l.place).map((l) => ['query', l.place, '/v', l.what])
     const state = () => (keys.length ? keys.map((k) => run('reg', k)).join('\n') : [power(), ...['Mouse', 'Accessibility'].map((k) => run('reg', ['query', `HKCU\\Control Panel\\${k}`, '/s']))].join('\n'))
-    // Memory compression only changes when Windows restarts, and only WMI knows what was chosen.
-    if (r.id === 'memory_compression') continue
-    await trip(r.id, state, ['optimizer.set', { items }], ['optimizer.undo', { tweak: r.id }])
+    // Memory compression only changes when Windows restarts, and only this command knows what was chosen.
+    if (r.id === 'memory_compression') await trip(r.id, () => ps('(Get-MMAgent).MemoryCompression'), ['optimizer.set', { items }], ['optimizer.undo', { tweak: r.id }])
+    else await trip(r.id, state, ['optimizer.set', { items }], ['optimizer.undo', { tweak: r.id }])
   }
   await trip('Eco Mode', power, ['eco.set', { on: true, level: 'light' }], ['eco.set', { on: false }])
+}
+
+async function tools() {
+  log('\n== Optimization tools')
+  const memory = await read('optimizer.emptyStandby')
+  log('standby memory:', mb(memory?.before?.standby ?? 0), 'before,', mb(memory?.after?.standby ?? 0), 'after')
+  if (!(memory?.after?.standby < memory?.before?.standby)) fail('the standby memory did not shrink')
+
+  const drive = (await read('optimizer.drives'))?.drives.find((d) => !d.reason && d.letter.startsWith((process.env.SystemDrive ?? 'C:')[0]))
+  if (drive) {
+    await read('optimizer.trim', { letters: [drive.letter] })
+    let job
+    for (let i = 0; i < 600 && (!job || job.running); i++) {
+      await sleep(500)
+      job = await read('optimizer.trimJob')
+    }
+    log('TRIM:', job?.runs)
+    if (job?.runs[0]?.step !== 'done') fail('TRIM did not finish')
+  }
+
+  /** What undoes the change that a list shows now. */
+  const undo = (find) => async () => ['app.revert', { id: (await find())?.changed?.id }]
+  const dns = await read('optimizer.dns')
+  log('DNS:', dns?.connection, '|', dns?.choice, dns?.servers, dns?.reason ?? '')
+  if (dns && !dns.reason) {
+    const servers = () => ps('Get-DnsClientServerAddress | Sort-Object InterfaceIndex, AddressFamily | ForEach-Object { "$($_.InterfaceAlias) $($_.AddressFamily) $($_.ServerAddresses)" }')
+    await trip('DNS', servers, ['optimizer.setDns', { choice: dns.choice === 'quad9' ? 'cloudflare' : 'quad9' }], undo(() => read('optimizer.dns')))
+  }
+
+  const services = async () => (await read('optimizer.services'))?.services ?? []
+  const service = (await services()).find((s) => !s.running && !s.changed && s.start === 'manual')
+  if (service) {
+    const start = () => run('reg', ['query', `HKLM\\SYSTEM\\CurrentControlSet\\Services\\${service.name}`])
+    await trip(`service ${service.name}`, start, ['optimizer.setService', { name: service.name, start: 'disabled' }], undo(async () => (await services()).find((s) => s.name === service.name)))
+  }
+
+  // The card restarts to take the change, and the network with it, for a few seconds.
+  const card = (await read('optimizer.cards'))?.find((c) => c.savings.some((x) => x.on))
+  if (card) {
+    const options = card.savings.filter((x) => x.on).map((x) => x.id)
+    const state = () => run('reg', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e972-e325-11ce-bfc1-08002be10318}', '/s'])
+    await trip(`network card ${card.name}`, state, ['optimizer.setCard', { card: card.id, options, saving: false }], ['optimizer.setCard', { card: card.id, options, saving: true }])
+  }
 }
 
 console.log('Test of the Full Mode of alkaline. It takes about 3 minutes and puts everything back. Do not close this window.\n')
@@ -299,7 +344,7 @@ try {
   if (!info?.elevated) throw new Error('open the terminal as Administrator')
   log('version', info.brand.version, '|', new Date().toISOString())
   if (!allowed) log('skipped: the GPU limit, the fans and the Windows tweaks change the PC (--allow-changes)')
-  for (const part of [sensors, disks, history, events, fps, ...(allowed ? [gpu, fans, changes] : [])]) {
+  for (const part of [sensors, disks, history, events, fps, ...(allowed ? [gpu, fans, changes, tools] : [])]) {
     if (only && part.name !== only) continue
     const t = performance.now()
     await part().catch((e) => fail(e.stack ?? String(e)))

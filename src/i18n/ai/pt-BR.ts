@@ -371,7 +371,7 @@ export const aiPtBR: AiDictionary = {
   'ai.models.search': 'Procurar de novo',
   'ai.models.list': 'Modelos neste PC',
   'ai.models.looking': 'Procurando em {folder}',
-  'ai.models.found': '{n} {n|modelo|modelos}, {size} no total. Última busca {when}.',
+  'ai.models.found': '{n} {n|modelo|modelos}, {size} no total. Última busca: {when}.',
   'ai.models.never': 'Olha as pastas de cada programa de IA, sem abrir os modelos.',
   'ai.models.other': 'Outro arquivo',
   'ai.models.otherTip': 'Inspeciona um arquivo GGUF de qualquer pasta',

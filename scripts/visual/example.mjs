@@ -846,7 +846,7 @@ export function answers(pc, lang, busy) {
     'drivers.info': () => ({
       gpus: pc.gpus.map((name, i) => ({ id: `example-${i}`, name, vendor: card(name, i).vendor, version: i ? '31.0.101.5592' : '580.97', dateMs: now - (i ? 640 : 120) * DAY, basic: false, link: driverLink(i ? 'Intel' : 'NVIDIA', 'https://www.nvidia.com/drivers'), latest: i ? null : { version: '591.86', date: '2026-12-08', url: 'https://www.nvidia.com/drivers', size: '812 MB' }, newer: i ? null : true, note: i ? say('drivers_intel_browser') : unanswered })),
       board: { maker: laptop ? 'Alienware' : 'ASUS', model: laptop ? 'Alienware x15 R1' : 'ROG CROSSHAIR X870E HERO BTF', notebook: laptop, version: laptop ? '1.24.0' : '1804', date: '2026-04-11', serviceTag: laptop ? '8XK2QR3' : null, links: [driverLink(say('link_support', { name: laptop ? 'Dell' : 'ASUS' }), 'https://www.dell.com/support'), driverLink(say('link_chipset', { name: laptop ? 'Intel' : 'AMD' }), 'https://www.intel.com')], latest: laptop ? null : { version: '1902', date: '2026-09-12', url: 'https://www.asus.com/support', size: '24 MB' }, newer: laptop ? null : true, note: unanswered },
-      problems: [problem(28, 'Bluetooth USB Host Controller', 'bluetooth', { maker: 'Realtek Semiconductor Corp.' }), problem(43, 'Unknown USB Device (Device Descriptor Request Failed)', 'usb', { fix: say('fix_port') }), problem(10, 'Virtual Audio Cable 4', 'audio', { software: true, fix: say('fix_software'), link: null }), problem(22, 'Intel(R) Wireless Bluetooth(R)', 'bluetooth', { disabled: true, fix: say('fix_enable') })],
+      problems: [problem(28, 'Bluetooth USB Host Controller', 'bluetooth', { maker: 'Realtek Semiconductor Corp.' }), problem(43, 'Unknown USB Device (Device Descriptor Request Failed)', 'usb', { fix: say('fix_port') }), problem(10, 'Virtual Audio Cable 4', 'audio', { software: true, fix: say('fix_software'), link: null }), problem(48, 'Network Traffic Shaping Filter', 'network', { hardwareId: 'ms_trafficfilter', fix: say('fix_newer') }), problem(22, 'Intel(R) Wireless Bluetooth(R)', 'bluetooth', { disabled: true, fix: say('fix_enable') })],
       packages: [
         pack('Killer(R) Wi-Fi 6E AX1675i 160MHz Wireless Network Adapter (211NGW)', 'network', 'Intel', '23.110.0.5', 210, 1),
         pack('Realtek(R) Audio', 'audio', 'Realtek Semiconductor Corp.', '6.0.9797.1', 402, 2),
@@ -865,7 +865,8 @@ export function answers(pc, lang, busy) {
         group('g2', 'Silicon Labs CP210x USB to UART Bridge', 'serial', false, { ports: [3, 4, 5, 9], manufacturer: 'Silicon Laboratories Inc.' }),
         group('g3', 'SanDisk Extreme Portable SSD V2', 'storage', false),
         group('g5', 'WH-1000XM6 Hands-Free AG Audio', 'audio', false, { bluetooth: true }),
-        group('g6', 'Galaxy S26 Ultra', 'phone', false),
+        group('g6', 'Galaxy S26 Ultra', 'phone', false, { apart: say('usb_code', { code: '04E8:6860' }), manufacturer: 'Samsung' }),
+        group('g7', 'Galaxy S26 Ultra', 'phone', false, { apart: say('usb_code', { code: '04E8:6866' }), manufacturer: 'Samsung' }),
         group('g8', 'Logitech BRIO Ultra HD Pro Webcam', 'camera', true),
         group('g9', 'Kingston DataTraveler 3.0', 'storage', false, { apart: say('usb_serial', { number: '…B8E30A5C' }), manufacturer: 'Kingston' }),
         group('g10', 'Kingston DataTraveler 3.0', 'storage', false, { apart: say('usb_serial', { number: '…41D7F0A2' }), manufacturer: 'Kingston' }),

@@ -130,7 +130,7 @@ function Stat({ title, model, tab, big, line, load, part, meter, foot }: { title
         {part !== null && <span className="num hidden shrink-0 text-[13px] text-mute @max-[206px]:block">{pct(part)}</span>}
       </div>
       <div className="h-5 truncate text-[13px] text-mute">{model}</div>
-      <div className="num mt-2 flex h-9 items-baseline gap-1.5 overflow-hidden text-[30px] leading-9 font-semibold tracking-[-0.02em] whitespace-nowrap @max-[206px]:text-[26px]">{big}</div>
+      <div className="num -mx-1 mt-2 flex h-9 items-baseline gap-1.5 overflow-clip px-1 text-[30px] leading-9 font-semibold tracking-[-0.02em] whitespace-nowrap @max-[206px]:text-[26px]">{big}</div>
       <Cut className="mt-1">{line}</Cut>
       <div className="mt-3">{meter}</div>
       <Cut className="mt-2">{foot}</Cut>
@@ -138,11 +138,11 @@ function Stat({ title, model, tab, big, line, load, part, meter, foot }: { title
   )
 }
 
-/** One line of 20 px, whatever is in it. What cuts it leaves room around for the ring of the focus of its terms. */
+/** One line of 20 px, whatever is in it. What cuts it leaves room around for the ring of the focus, and never scrolls with it. */
 function Cut({ className, children }: { className: string; children: ReactNode }) {
   return (
     <div className={cn('num h-5 text-[13px] leading-5 text-mute', className)}>
-      <div className="-m-1 truncate p-1">{children}</div>
+      <div className="-m-1 h-7 truncate overflow-clip p-1">{children}</div>
     </div>
   )
 }
@@ -152,14 +152,19 @@ const short = (name: string) => name.replace(/^(NVIDIA|AMD|Intel\(R\)|Intel)\s+/
 
 const Dot = () => <span aria-hidden>·</span>
 
-/** Short facts in one line, the ones that matter most first. In a narrow card, the last ones stay out whole instead of being cut. */
+/**
+ * Short facts in one line, the ones that matter most first. In a narrow card, the last ones stay out whole instead of being cut:
+ * they go to a second line, too far below to show. The ones that explain themselves come first, where the keyboard can see them.
+ */
 function Facts({ all }: { all: ({ text: string; tip?: string; warn?: boolean } | null)[] }) {
   return (
     // Each line begins with a dot, which the edge hides.
-    <span className="-ml-[0.85em] flex flex-wrap whitespace-nowrap">
+    <span className="-ml-[0.85em] flex flex-wrap gap-y-2 whitespace-nowrap">
       {all.filter((x) => x !== null).map((x) => (
-        <span key={x.text} data-tip={x.tip} tabIndex={x.tip ? 0 : undefined} className={cn('relative pl-[0.85em] before:absolute before:left-[0.28em] before:text-mute before:content-["·"]', x.warn && 'text-warn')}>
-          {x.text}
+        <span key={x.text} className={cn('relative pl-[0.85em] before:absolute before:left-[0.28em] before:text-mute before:content-["·"]', x.warn && 'text-warn')}>
+          <span data-tip={x.tip} tabIndex={x.tip ? 0 : undefined}>
+            {x.text}
+          </span>
         </span>
       ))}
     </span>
@@ -281,7 +286,7 @@ function RamCard({ info }: { info: SystemInfo | undefined }) {
           '—'
         )
       }
-      line={<Facts all={status?.warn ? [status, ...facts] : [...facts, status ?? null]} />}
+      line={<Facts all={[status ?? null, ...facts]} />}
       load={r?.total ? t('panel.ramLoad', { p: num(r.load) }) : '—'}
       part={r?.total ? r.load : null}
       meter={<Meter value={r?.total ? r.load : null} tone={toneFor(r?.load ?? null, 90, 96)} label={t('panel.ramLabel')} />}

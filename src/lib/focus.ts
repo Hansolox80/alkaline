@@ -3,9 +3,12 @@ let last: WeakRef<HTMLElement> | undefined
 
 export const lastFocus = (): HTMLElement | undefined => last?.deref()
 
+/** A button of a dialog that closed keeps the focus until the next frame, out of sight. */
+const nobody = (): boolean => document.activeElement === document.body || !document.activeElement?.checkVisibility()
+
 /** Gives the focus to a control, now or once it can have it, unless another one has it already. */
 export function focusBack(to: HTMLElement | undefined): void {
-  if (document.activeElement !== document.body || !to?.isConnected) return
+  if (!nobody() || !to?.isConnected) return
   if (to.matches(':disabled')) last = new WeakRef(to)
   else to.focus({ preventScroll: true })
 }

@@ -58,6 +58,9 @@ export function stateOf(t: I18n['t'], r: AiRuntime): string {
   return t(`ai.rt.${r.state}`)
 }
 
+/** What an empty list of models says. A program that is off doesn't tell which ones it has. */
+export const noModel = (t: I18n['t'], r: AiRuntime | null): string => (r && r.id !== 'llama' && r.state !== 'on' ? facts([r.name, stateOf(t, r)]) : t('ai.to.none'))
+
 /** Where a model in the memory is. `null` = the program doesn't say. */
 export function inMemory(t: I18n['t'], l: AiLoaded): string | null {
   if (l.vram === null) return l.size === null ? null : mem(l.size)

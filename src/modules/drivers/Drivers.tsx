@@ -216,7 +216,6 @@ function BoardCard({ b }: { b: BoardDriver }) {
 
 function ProblemRow({ p }: { p: DeviceProblem }) {
   const { t } = useI18n()
-  const id = p.hardwareId
   return (
     <div className="flex flex-wrap items-start gap-x-4 gap-y-3 py-4 first:pt-0 last:pb-0">
       <TriangleAlert size={17} className="mt-0.5 shrink-0 text-warn" aria-hidden />
@@ -231,16 +230,9 @@ function ProblemRow({ p }: { p: DeviceProblem }) {
         <p className="mt-0.5 text-[12.5px] text-mute">{p.fix}</p>
       </div>
       <div className="flex gap-2">
-        {id && (
-          <Button
-            size="sm"
-            icon={Copy}
-            tip={id}
-            onClick={() => void copy(id, t('drivers.codeCopied'))}
-          >
-            {t('drivers.copyCode')}
-          </Button>
-        )}
+        <Button size="sm" icon={Copy} tip={p.hardwareId} onClick={() => void copy(p.hardwareId, t('drivers.codeCopied'))}>
+          {t('drivers.copyCode')}
+        </Button>
         {p.link && <Open link={p.link} />}
       </div>
     </div>

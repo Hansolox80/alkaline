@@ -292,7 +292,7 @@ pub fn screen_opened() {
 
 fn calm(app: &AppHandle, change: impl FnOnce(&mut Calm)) {
     let Some(low) = CALM.lock().now(change) else { return };
-    browser_memory(app, low);
+    browser_memory(app, false);
     if low {
         trim_memory();
     }
@@ -321,7 +321,7 @@ pub fn look_around(app: &AppHandle) -> bool {
     let alone = alone(idle_for(), open, testing);
     calm(app, |c| c.alone = alone);
     if SCREEN.lock().over(Instant::now(), testing) {
-        trim_memory();
+        give_back(app);
     }
     alone
 }
@@ -339,14 +339,20 @@ fn show_page(app: &AppHandle, on: bool) {
     });
 }
 
-fn browser_memory(app: &AppHandle, low: bool) {
+/// Tells the browser how much memory the window needs now, or for a moment the `opposite`.
+fn browser_memory(app: &AppHandle, opposite: bool) {
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use windows::core::Interface;
     let Some(w) = app.get_webview_window(MAIN) else { return };
-    let level =
-        if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
     // Old versions of WebView2 don't have this control.
     let _ = w.with_webview(move |v| unsafe {
+        // Asked here, in the thread of the window, so that the last one to arrive always brings what counts now.
+        let low = CALM.lock().low != opposite;
+        let level = if low {
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+        } else {
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+        };
         if let Ok(c) = v.controller().CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_19>()) {
             let _ = c.SetMemoryUsageTargetLevel(level);
         }
@@ -370,6 +376,18 @@ fn trim_in(time: Duration) {
     std::thread::spawn(move || {
         std::thread::sleep(time);
         trim_memory();
+    });
+}
+
+/// Gives Windows back what the last screens used and nobody touches anymore: of the program and of the browser, which only
+/// looks for it at the moment when it hears that the window needs less.
+fn give_back(app: &AppHandle) {
+    trim_memory();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        browser_memory(&app, true);
+        std::thread::sleep(Duration::from_millis(300));
+        browser_memory(&app, false);
     });
 }
 

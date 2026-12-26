@@ -1953,6 +1953,7 @@ super::messages! {
     usb_unknown(id) = "USB device {id}";
     usb_place(port, hub) = "Port {port} of hub {hub}";
     usb_serial(number) = "Serial number {number}";
+    usb_code(code) = "USB code {code}";
     usb_address(address) = "Bluetooth {address}";
     usb_remove_admin() = "Removing devices";
     usb_none_gone() = "None of the chosen ones is disconnected. Refresh the list.";

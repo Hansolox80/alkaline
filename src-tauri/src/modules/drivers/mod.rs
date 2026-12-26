@@ -71,7 +71,7 @@ pub struct Problem {
     /// Created by a program, it isn't a part of the PC.
     software: bool,
     disabled: bool,
-    hardware_id: Option<String>,
+    hardware_id: String,
     link: Option<Link>,
 }
 
@@ -237,7 +237,7 @@ fn gpus(seen: &Online) -> Vec<Gpu> {
                     msg::link_page("Intel"),
                     links::intel_graphics(&d.name, model).unwrap_or_else(links::intel),
                 ),
-                Vendor::Other => links::catalog(short_id(&id).as_deref().unwrap_or(&id)),
+                Vendor::Other => links::catalog(&short_id(&id)),
             };
             let answer = seen.gpus.get(&id).cloned().unwrap_or_default();
             let newer = answer.latest.as_ref().zip(version.as_ref()).map(|(l, v)| fmt::newer(&l.version, v));
@@ -324,7 +324,7 @@ fn scan() -> (Vec<Problem>, Vec<Package>) {
                 fix: if software { problems::SOFTWARE } else { fix },
                 software,
                 disabled: code == 22,
-                link: short.as_deref().filter(|_| code != 22 && !software).map(links::catalog),
+                link: (code != 22 && !software).then(|| links::catalog(&short)),
                 hardware_id: short,
                 id,
             });
@@ -412,14 +412,18 @@ fn package_link(class: &str, provider: &str, name: &str) -> Option<Link> {
 }
 
 /// "PCI\VEN_8086&DEV_A0F0&SUBSYS_…" becomes "PCI\VEN_8086&DEV_A0F0", which is how the catalog searches.
-fn short_id(id: &str) -> Option<String> {
-    let (bus, rest) = id.split_once('\\')?;
-    let device = rest.split('\\').next()?;
+fn short_id(id: &str) -> String {
+    let Some((bus, rest)) = id.split_once('\\') else { return id.to_string() };
+    let device = rest.split('\\').next().unwrap_or(rest);
     let keep: Vec<&str> = device
         .split('&')
         .filter(|p| ["VEN_", "DEV_", "VID_", "PID_", "MI_"].iter().any(|k| p.starts_with(k)))
         .collect();
-    Some(if keep.is_empty() { format!("{bus}\\{device}") } else { format!("{bus}\\{}", keep.join("&")) })
+    if keep.is_empty() {
+        format!("{bus}\\{device}")
+    } else {
+        format!("{bus}\\{}", keep.join("&"))
+    }
 }
 
 /* ───────────── Internet query ───────────── */
@@ -522,15 +526,11 @@ mod tests {
 
     #[test]
     fn short_codes_for_the_catalog() {
-        assert_eq!(
-            short_id(r"PCI\VEN_8086&DEV_A0F0&SUBSYS_00748086&REV_20").as_deref(),
-            Some(r"PCI\VEN_8086&DEV_A0F0")
-        );
-        assert_eq!(
-            short_id(r"USB\VID_0BDA&PID_8153&MI_00\6&1A&0&0000").as_deref(),
-            Some(r"USB\VID_0BDA&PID_8153&MI_00")
-        );
-        assert_eq!(short_id(r"ACPI\INT34BB\1").as_deref(), Some(r"ACPI\INT34BB"));
+        assert_eq!(short_id(r"PCI\VEN_8086&DEV_A0F0&SUBSYS_00748086&REV_20"), r"PCI\VEN_8086&DEV_A0F0");
+        assert_eq!(short_id(r"USB\VID_0BDA&PID_8153&MI_00\6&1A&0&0000"), r"USB\VID_0BDA&PID_8153&MI_00");
+        assert_eq!(short_id(r"ACPI\INT34BB\1"), r"ACPI\INT34BB");
+        // Without a bus, it's the code of the device all the same, and a person can copy it.
+        assert_eq!(short_id("*PNP0501"), "*PNP0501");
         assert_eq!(devices::vendor(r"PCI\VEN_10EC&DEV_8168"), Some("Realtek"));
         assert_eq!(devices::vendor(r"USBSTOR\DISK&VEN_DEAD"), None);
     }

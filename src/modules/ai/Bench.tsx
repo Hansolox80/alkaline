@@ -16,7 +16,7 @@ import { cacheName, kilo, tokens } from './format'
 import { History } from './History'
 import { bound, engineOf, shown, unread } from './runs'
 import { RuntimeBar } from './RuntimeBar'
-import { firstOf, listed, useRuntime } from './runtimes'
+import { firstOf, listed, noModel, useRuntime } from './runtimes'
 import { AiTerm, BACKENDS, Field, ModelSelect, useAiSettings, useEngine } from './shared'
 
 const KINDS = ['speed', 'context', 'sustained'] as const
@@ -149,7 +149,7 @@ function Test({ job, runs, picked, setPicked }: { job: Job<AiBench>; runs: Query
                 disabled={off || !theirs.length}
                 value={model ?? ''}
                 onChange={(m) => set({ models: { ...p.models, [other.id]: m } })}
-                options={theirs.length ? theirs.map((m) => ({ value: m.model, label: m.label })) : [{ value: model ?? '', label: model ?? t('ai.to.none') }]}
+                options={theirs.length ? theirs.map((m) => ({ value: m.model, label: m.label })) : [{ value: model ?? '', label: model ?? noModel(t, other) }]}
               />
             ) : (
               <ModelSelect label={t('ai.calc.model')} value={file} disabled={off} onChange={(model) => set({ model })} />

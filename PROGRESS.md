@@ -257,19 +257,19 @@ looking at, so a new screen is covered from its first day.
   button, moves every slider and writes a long text in every field. Nothing that a click asks for reaches the program.
 - **The mouse and the keyboard** have a walk of their own (`input.mjs`), with the real ones: a button pressed by code answers even with
   something over it. Every control has to be the one under the pointer, get its press, and be reached by the Tab key, in sight and with
-  its ring whole. The focus goes into a dialog, to its first field or to "Cancel" when the question is about deleting, and back to the
+  its ring whole, and nothing stays scrolled behind the keyboard. The focus goes into a dialog, to its first field or to "Cancel" when the question is about deleting, and back to the
   button that opened it. The tooltips, the search and the menu of the tabs are used the same way.
 - **What answers without Administrator** is a second copy of the program that runs that way (`ALKALINE_STANDARD=1`, test builds only), so
   what is locked, and why, is what an ordinary account sees.
 - **The example PCs can't say what the program never says**: what they answered (`--answers`) goes through the same contract check as the
   real commands (`scripts/check-contract.mjs`).
-- **What it measures**: texts over texts, controls or borders; texts cut without "…" or without a tooltip; anything wider than its place;
+- **What it measures**: texts over texts, controls, borders or another box, such as a second line over the bar below it; texts cut without "…" or without a tooltip; anything wider than its place;
   cards, titles and numbers of the same row that don't end or start together; what starts one to four pixels away from the others of its
   card; a number far from its label or away from its unit; buttons, lists and switches out of the middle of their row or taller than their
   neighbors; rows of a table or of a list with different heights; a list that is narrower, or that moves, because of its scroll bar; a
   button over a scroll bar; charts stretched by a fraction of a pixel, and labels past their edge; tooltips cut, squeezed or missing; the
   label that follows the mouse over a chart; a sentence whose last word is alone in a line, and an option of a command parted from its
-  hyphen; titles twice; raw keys; units twice; contrast. `check.mjs` gives each of the 45 rules a page with its problem, which it has to
+  hyphen; titles twice; raw keys; units twice; contrast. `check.mjs` gives each of the 46 rules a page with its problem, which it has to
   find, and the same page put right, where nothing may be found.
 - The memory calculator has a walk of its own (`calculator.mjs`): every model, format and context against nine cards, from none to 96 GB.
   The pages of the phone have another (`phone.mjs`). The overlay and the mini-widget are drawn by the program, so they are measured by a
@@ -347,6 +347,9 @@ the share of the whole processor.
   asks for each head of a table: `break-inside: auto` answers it. The compiled code of screens that nobody opens leaves after a minute. And
   what the last screens used goes back to Windows 20 s after the person stays on one, instead of only in the tray. A quick look around
   that ends on the screen where it began counts too.
+- Most of that is of the browser, which only looks for it when it hears that the window needs less, so alkaline says it for a moment. Of six
+  ways to ask, measured on the laptop, it was the only one that worked: 85.0 MB became 73.0, and 75.2 a minute later. The next ten screens
+  opened as fast as before. With nobody at the PC the level stays low, and 89.7 MB became 60.0, and 63.5 a minute later.
 - Tried on the laptop and left out, because they gave nothing or cost elsewhere: fewer raster threads, `--optimize-for-size`, `--lite-mode`
   and the GPU inside the browser process.
 
@@ -395,7 +398,10 @@ Programs and devices
 - A check of the drivers without internet erased the versions, the list of Windows Update and the day of the last check that had worked.
 - With Ollama closed, the advice was to open it from the Start menu, beside the button of alkaline that turns it on.
 - Two pen drives, mice or controllers of the same model were equal in the list of USB devices, and one of them could be removed. Each one
-  now says its serial number, its USB port or its Bluetooth address.
+  now says its serial number, its USB port or its Bluetooth address, and the modes of one phone, which share a serial number, say their
+  USB codes. The words with which a driver of Windows describes itself appeared as the maker of a drive.
+- With Ollama closed, the list of the Playground said that there was no model, with two of them on the drive. Now it says that Ollama is off.
+- A driver blocked by Windows was the only one without a button to copy its code.
 
 What the screens say
 - At 125% and 150%, a chart had one pixel more or less than its place, so the browser stretched it at every reading: blur, and work for the
