@@ -73,7 +73,7 @@ export function Segmented<T extends string | number>({
   className?: string
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className={cn('inline-flex w-fit rounded-lg border border-line bg-track p-0.5', className)}>
+    <div role="radiogroup" aria-label={label} className={cn('inline-flex min-h-9 w-fit rounded-lg border border-line bg-track p-0.5', className)}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -84,8 +84,7 @@ export function Segmented<T extends string | number>({
           data-tip={o.tip}
           onClick={() => onChange(o.value)}
           className={cn(
-            // With the frame, 36 px: the same height as buttons, inputs and lists.
-            'num h-[30px] rounded-md px-3 text-[13px] whitespace-nowrap transition-colors disabled:opacity-40',
+            'num min-h-[30px] rounded-md px-3 text-[13px] whitespace-nowrap transition-colors disabled:opacity-40',
             o.value === value ? 'bg-chosen font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,.12)]' : 'text-mute hover:text-ink',
           )}
         >

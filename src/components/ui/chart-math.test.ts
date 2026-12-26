@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decimate, labelLeft, monotoneTangents, nearest, niceRange, segments, spaced, stepDigits, timeStep, usualGap } from './chart-math'
+import { crisp, decimate, labelLeft, monotoneTangents, nearest, niceRange, segments, spaced, stepDigits, timeStep, usualGap } from './chart-math'
 
 describe('smooth curve', () => {
   it("doesn't go past the measured values", () => {
@@ -117,5 +117,21 @@ describe('a break in the line', () => {
     expect(usualGap(slept)).toBe(6000)
     // The pace was changed: what counts is the one of now.
     expect(usualGap([...every(1000), ...every(5000).map((t) => t + 45_000)])).toBe(20_000)
+  })
+})
+
+describe('a thin line of a chart', () => {
+  it('covers whole pixels of the screen in every scale', () => {
+    for (const scale of [1, 1.25, 1.5, 1.75, 2, 3])
+      for (let y = 8; y < 60; y += 0.37) {
+        const line = crisp(y, 1, scale)
+        const edges = [line.at - line.width / 2, line.at + line.width / 2].map((e) => e * scale)
+        for (const e of edges) expect(Math.abs(e - Math.round(e)), `${y} at ${scale}`).toBeLessThan(1e-6)
+        expect(Math.abs(line.at - y) * scale).toBeLessThanOrEqual(0.5 + 1e-6)
+      }
+  })
+
+  it('is as thick as the borders of the cards: a border of 1 px has one pixel at 125% and at 150%, and two at 200%', () => {
+    expect([1, 1.25, 1.5, 2].map((scale) => crisp(10, 1, scale).width * scale)).toEqual([1, 1, 1, 2])
   })
 })

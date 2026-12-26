@@ -6,10 +6,11 @@ import { join } from 'node:path'
 
 const CHROME = [process.env.CHROME, '/usr/bin/google-chrome', '/usr/bin/chromium', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'].find((p) => p && existsSync(p))
 
-export async function launch() {
+/** `scale` = the one of the screen in Windows: 1.25 for 125%. A page can pretend one too, but then a canvas doesn't know its real pixels. */
+export async function launch(scale = 1) {
   if (!CHROME) throw new Error('Chrome or Edge is needed. Set CHROME with the path of the program.')
   const profile = mkdtempSync(join(tmpdir(), 'alkaline-audit-'))
-  const chrome = spawn(CHROME, ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const chrome = spawn(CHROME, ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', `--force-device-scale-factor=${scale}`, '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
   const address = await new Promise((ok, fail) => {
     let said = ''
     chrome.stderr.on('data', (d) => {
@@ -59,7 +60,7 @@ export async function launch() {
         if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
         return r.result.value
       },
-      size: (width, height) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
+      size: (width, height) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 0, mobile: false }),
       /** A phone: `notch` = what the camera and the bar of the system cover, above and below. */
       async phone(width, height, notch) {
         await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true })

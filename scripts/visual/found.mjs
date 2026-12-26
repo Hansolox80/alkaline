@@ -31,5 +31,11 @@ export function options(words) {
     return i < 0 ? usual : words[i + 1]
   }
   const list = (name, usual) => option(name, usual).split(',')
-  return { option, list, sizes: (usual) => list('size', usual).map((s) => s.split('x').map(Number)) }
+  /** `1360x816@1.25` = that window, in a screen with the scale at 125%. */
+  const sizes = (usual) =>
+    list('size', usual).map((s) => {
+      const [width, height, scale = 1] = s.split(/[x@]/).map(Number)
+      return [width, height, scale]
+    })
+  return { option, list, sizes }
 }

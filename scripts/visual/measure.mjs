@@ -299,6 +299,13 @@ export function measure(part) {
     if (empty(r)) continue
     const on = [...controls.filter((c) => over(c.visible, r) && layer(c.el) === layer(chart) && !chart.parentElement.contains(c.el)).map((c) => name(c.el)), ...shown.filter((t) => over(t.core, r) && layer(t.el) === layer(chart) && !chart.parentElement.contains(t.el)).map((t) => `"${short(t.text)}"`)]
     if (on.length) report('something over a chart', `${on.slice(0, 3).join(', ')} over "${chart.getAttribute('aria-label') ?? 'canvas'}"`)
+    // It has as many pixels as it takes on the screen, or else the browser stretches it: a blur, and more work per frame.
+    const full = box(chart)
+    // The browser keeps places in 1/64 of a pixel.
+    const snap = (v) => Math.round(Math.round(v * devicePixelRatio * 64) / 64)
+    const pixels = (from, to) => snap(to) - snap(from)
+    const [w, h] = [pixels(full.left, full.right), pixels(full.top, full.bottom)]
+    if (chart.tabIndex === 0 && (chart.width !== w || chart.height !== h)) report('chart stretched', `"${short(chart.getAttribute('aria-label') ?? 'canvas')}" has ${chart.width}×${chart.height} pixels for ${w}×${h}`)
   }
   // 7. Controls over controls.
   for (let i = 0; i < controls.length; i++)
@@ -493,12 +500,12 @@ export function measure(part) {
   }
   const small = elements.filter((el) => el.matches('td svg, th svg') && !el.closest('button'))
   for (const cell of elements.filter((el) => el.matches('td, th') && css(el).verticalAlign === 'middle')) {
-    const held = [...texts.filter((t) => cell.contains(t.el)).map(lineBox), ...controls.filter((c) => cell.contains(c.el)).map((c) => c.r), ...small.filter((el) => cell.contains(el)).map(box)]
+    const held = [...texts.filter((t) => cell.contains(t.el)).map(lineBox), ...controls.filter((c) => c.kind !== 'badge' && cell.contains(c.el)).map((c) => c.r), ...small.filter((el) => cell.contains(el)).map(box)]
     if (!held.length) continue
     const [r, s] = [box(cell), css(cell)]
     const own = (r.top + parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop) + r.bottom - parseFloat(s.borderBottomWidth) - parseFloat(s.paddingBottom)) / 2
     const now = (Math.min(...held.map((h) => h.top)) + Math.max(...held.map((h) => h.bottom))) / 2
-    if (Math.abs(now - own) > 1.5) report('off center in its cell', `${words(cell) ? `"${words(cell)}"` : name(cell.querySelector('input, button, svg') ?? cell)}: ${px(now)}, and the middle is ${px(own)}`)
+    if (Math.abs(now - own) > 1) report('off center in its cell', `${words(cell) ? `"${words(cell)}"` : name(cell.querySelector('input, button, svg') ?? cell)}: ${px(now)}, and the middle is ${px(own)}`)
   }
 
   /* ── Titles ── */

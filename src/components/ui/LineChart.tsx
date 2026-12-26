@@ -5,7 +5,7 @@ import { useStore } from '@/lib/store'
 import { degrees, tempUnit, unitsStore } from '@/lib/units'
 import { token, useTheme } from '@/lib/theme'
 import { useCalm } from '@/lib/window'
-import { decimate, labelLeft, monotoneTangents, nearest, niceRange, segments, spaced, stepDigits, timeStep, usualGap } from './chart-math'
+import { crisp, decimate, labelLeft, monotoneTangents, nearest, niceRange, segments, spaced, stepDigits, timeStep, usualGap } from './chart-math'
 import { Canvas } from './Canvas'
 import { cn } from './cn'
 
@@ -103,26 +103,25 @@ export function LineChart(newest: Props) {
   const { times, label, height: wanted = 200, digits = 0, atLeast, windowMs, yAxis = true, xAxis = 'ago', names, marks, maxGap = usualGap(times), empty, className } = props
   const { series, refs, min, max, unit } = useChosenUnit(props)
   const { t, lang } = useI18n()
-  const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const tip = useRef<HTMLDivElement>(null)
   const geo = useRef<Geometry | null>(null)
-  const [width, setWidth] = useState(0)
-  const [room, setRoom] = useState(200)
-  const height = wanted === 'fill' ? room : wanted
+  /** Pixels of the screen that the canvas takes. With the scale at 125%, a rounded CSS size is one off, and the browser would stretch the picture. */
+  const [pixels, setPixels] = useState({ across: 0, down: 0 })
+  const scale = window.devicePixelRatio || 1
+  const [width, height] = [pixels.across / scale, pixels.down / scale]
   const [hover, setHover] = useState<number | null>(null)
   const theme = useTheme()
   const tipId = useId()
 
   useEffect(() => {
-    const el = wrap.current
+    const el = canvas.current
     if (!el) return
     const ro = new ResizeObserver(([e]) => {
-      if (!e) return
-      setWidth(Math.floor(e.contentRect.width))
-      setRoom(Math.max(80, Math.floor(e.contentRect.height)))
+      const box = e?.devicePixelContentBoxSize[0]
+      if (box) setPixels((was) => (was.across === box.inlineSize && was.down === box.blockSize ? was : { across: box.inlineSize, down: box.blockSize }))
     })
-    ro.observe(el)
+    ro.observe(el, { box: 'device-pixel-content-box' })
     return () => ro.disconnect()
   }, [])
 
@@ -147,15 +146,13 @@ export function LineChart(newest: Props) {
     const c = canvas.current
     const g = c?.getContext('2d')
     if (!c || !g || width < 10) return
-    const dpr = window.devicePixelRatio || 1
-    const [w, h] = [Math.round(width * dpr), Math.round(height * dpr)]
-    // A new size is a new surface on the graphics card, even when it's the same size again.
-    if (c.width !== w || c.height !== h) {
-      c.width = w
-      c.height = h
+    // A new size is a new surface, even when it's the same size again.
+    if (c.width !== pixels.across || c.height !== pixels.down) {
+      c.width = pixels.across
+      c.height = pixels.down
     }
     g.save()
-    g.setTransform(dpr, 0, 0, dpr, 0, 0)
+    g.setTransform(scale, 0, 0, scale, 0, 0)
     g.clearRect(0, 0, width, height)
     g.font = '11px Inter, "Segoe UI", sans-serif'
     const { min: y0, max: y1, step } = range
@@ -186,14 +183,14 @@ export function LineChart(newest: Props) {
       g.fillText(text, x, y)
     }
 
-    g.lineWidth = 1
     g.strokeStyle = token('line')
     g.fillStyle = token('mute')
     g.textBaseline = 'middle'
     g.textAlign = 'right'
     g.setLineDash([4, 5])
     ticks.forEach((t, i) => {
-      const y = Math.round(Y(t)) + 0.5
+      const { at: y, width } = crisp(Y(t), 1, scale)
+      g.lineWidth = width
       g.beginPath()
       g.moveTo(left, y)
       g.lineTo(right, y)
@@ -300,11 +297,12 @@ export function LineChart(newest: Props) {
 
     if (hover !== null && times[hover] !== undefined) {
       const x = X(times[hover]!)
+      const line = crisp(x, 1, scale)
       g.strokeStyle = token('line-strong')
-      g.lineWidth = 1
+      g.lineWidth = line.width
       g.beginPath()
-      g.moveTo(Math.round(x) + 0.5, top)
-      g.lineTo(Math.round(x) + 0.5, bottom)
+      g.moveTo(line.at, top)
+      g.lineTo(line.at, bottom)
       g.stroke()
       series.forEach((s, si) => {
         const v = s.values[hover]
@@ -319,7 +317,7 @@ export function LineChart(newest: Props) {
       })
     }
     g.restore()
-  }, [times, series, width, height, range, unit, windowMs, yAxis, xAxis, names, refs, marks, maxGap, hover, theme, lang])
+  }, [times, series, pixels, scale, width, height, range, unit, windowMs, yAxis, xAxis, names, refs, marks, maxGap, hover, theme, lang])
 
   const pick = (clientX: number) => {
     const r = geo.current
@@ -347,19 +345,15 @@ export function LineChart(newest: Props) {
     .join('; ')
 
   return (
-    <div
-      ref={wrap}
-      className={cn('relative w-full min-w-0', wanted === 'fill' && 'flex-1', className)}
-      style={wanted === 'fill' ? undefined : { height }}
-    >
+    <div className={cn('relative w-full min-w-0', wanted === 'fill' && 'flex-1', className)} style={wanted === 'fill' ? undefined : { height: wanted }}>
       <Canvas
         ref={canvas}
         role="img"
         aria-label={`${label}. ${last}`}
         aria-describedby={at !== undefined ? tipId : undefined}
         tabIndex={0}
-        style={{ width: '100%', height }}
-        className={cn('block rounded-md', wanted === 'fill' && 'absolute inset-0')}
+        // Round corners all the time would cost a mask in each frame, and only the ring of the focus shows them.
+        className={cn('block h-full w-full focus-visible:rounded-md', wanted === 'fill' && 'absolute inset-0 min-h-20')}
         onPointerMove={(e) => pick(e.clientX)}
         onPointerLeave={() => setHover(null)}
         onBlur={() => setHover(null)}

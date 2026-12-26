@@ -124,7 +124,7 @@ const TEMPS: [PlainKey, RegExp][] = [
 function List({ list, a, b, onPick, onEdit, onRemove }: { list: Snap[]; a: Snap | null; b: Snap | null; onPick: (side: 'a' | 'b', id: string) => void; onEdit: (s: Snap) => void; onRemove: (s: Snap) => void }) {
   const { t } = useI18n()
   const radio = (side: 'a' | 'b', x: Snap) => (
-    <input type="radio" name={`side-${side}`} aria-label={`${side === 'a' ? t('snapshots.before') : t('snapshots.after')}: ${x.name}`} checked={(side === 'a' ? a : b) === x} onChange={() => onPick(side, x.id)} className="size-4 cursor-pointer align-middle accent-(--ink)" />
+    <input type="radio" name={`side-${side}`} aria-label={`${side === 'a' ? t('snapshots.before') : t('snapshots.after')}: ${x.name}`} checked={(side === 'a' ? a : b) === x} onChange={() => onPick(side, x.id)} className="block size-4 cursor-pointer accent-(--ink)" />
   )
   // Only the measurements that exist: without Admin, for example, there is no CPU temperature.
   const columns = TEMPS.filter(([, id]) => list.some((x) => find(x, id)?.value !== undefined))

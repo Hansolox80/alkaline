@@ -53,7 +53,8 @@ export function SortTh<K extends string>({
       <button
         type="button"
         onClick={() => onSort({ key: k, desc: on ? !sort.desc : Boolean(right) })}
-        className={cn('inline-flex items-center gap-1 hover:text-ink', right && 'flex-row-reverse', on && 'text-ink')}
+        // On the baseline, it would leave room below and stand above the other headers.
+        className={cn('inline-flex items-center gap-1 align-top hover:text-ink', right && 'flex-row-reverse', on && 'text-ink')}
       >
         {children}
         <Icon size={13} className={on ? '' : 'invisible'} aria-hidden />
@@ -74,15 +75,16 @@ export function Tr({ className, onClick, selected, ...rest }: { selected?: boole
 }
 
 /**
- * The buttons and switches inside (`boxed`) don't make the row taller than the ones with only text. `grow` takes the width
- * that is left: its text stays in one line, and the tooltip shows what was cut. `sub` adds a quieter line below a name.
+ * The buttons and switches inside (`boxed`) take the place of one line of text, so they don't make the row taller. `grow`
+ * takes the width that is left: its text stays in one line, and the tooltip shows what was cut. `sub` adds a quieter line
+ * below a name.
  */
 export function Td({ className, right, grow, sub, children, ...rest }: { right?: boolean; grow?: boolean; sub?: ReactNode } & TdHTMLAttributes<HTMLTableCellElement>) {
   const line = (text: ReactNode, look?: string) => <div className={cn(grow ? 'truncate' : 'whitespace-nowrap', look)}>{text}</div>
   return (
     <td
       className={cn(
-        'border-b border-line-soft px-3 py-2 align-middle first:pl-1 last:pr-1 [&_.boxed]:-my-1',
+        'border-b border-line-soft px-3 py-2 align-middle first:pl-1 last:pr-1 [&_.boxed]:-my-1 [&_.boxed]:align-top [&_.boxed[role=switch]]:-my-px',
         right && 'num text-right whitespace-nowrap',
         grow && 'w-full max-w-0',
         // Without anything to say in the second line, the name goes to the middle, and the row keeps the height of the others.

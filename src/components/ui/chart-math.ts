@@ -126,6 +126,15 @@ export function spaced(ticks: number[], height: number): number[] {
   return ticks.filter((_, i) => i % every === 0)
 }
 
+/**
+ * Where to draw a straight line so that it covers whole pixels of the screen, in CSS px: between two pixels it would be
+ * wider and paler. It is as thick as a border of the same width.
+ */
+export function crisp(at: number, width: number, scale: number): { at: number; width: number } {
+  const pixels = Math.max(1, Math.floor(width * scale))
+  return { at: (Math.round(at * scale - pixels / 2) + pixels / 2) / scale, width: pixels / scale }
+}
+
 /** Left edge of the label of a point at `x`: on the side with more room, and never out of a chart that is `room` wide. */
 export function labelLeft(x: number, label: number, room: number): number {
   return Math.max(0, Math.min(x > room / 2 ? x - 12 - label : x + 12, room - label))

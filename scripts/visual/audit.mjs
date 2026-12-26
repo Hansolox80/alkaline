@@ -4,7 +4,7 @@
 //   VITE_BRIDGE=1 npx vite build --outDir <folder> --emptyOutDir
 //   alkaline.exe --devbridge 7110
 //   node scripts/visual/audit.mjs <folder> --bridge 7110 [--only ai.readiness,hw] [--pc laptop,desktop,busy,user,bare]
-//     [--lang en,pt-BR] [--size 1040x680,1360x880] [--theme dark,light] [--clicks] [--shots <folder>]
+//     [--lang en,pt-BR] [--size 1040x680,1360x816@1.25] [--theme dark,light] [--clicks] [--shots <folder>]
 //
 // The interface is the real one and the answers come from the real program, completed with the example PCs of `pc.mjs`
 // where the test machine has no hardware to read. Nothing that a click asks for reaches the program: only questions do.
@@ -26,7 +26,9 @@ const clicks = words.includes('--clicks')
 const shots = option('shots', '')
 const jobs = Number(option('jobs', '4'))
 // The smallest window, a screen of 1920×1080 at 150%, the first window at 125% and at 100%, and a whole screen.
-const sizes = window('1040x680,1280x672,1360x816,1360x880,1920x1080')
+const sizes = window('1040x680,1280x672@1.5,1360x816@1.25,1360x880,1920x1080')
+/** The same windows by the scale of their screen: each scale needs a browser of its own. */
+const screens = [...Map.groupBy(sizes, ([, , scale]) => scale)]
 const themes = list('theme', 'dark,light')
 const langs = list('lang', 'en,pt-BR')
 
@@ -60,8 +62,8 @@ const paint = async (theme) => {
   if (root.dataset.theme !== theme) throw new Error(`The theme is still ${root.dataset.theme}`)
 }
 
-/** One window that goes through some of the screens. */
-async function walk(scenario, lang, scenes) {
+/** One window that goes through some of the screens, in the sizes of one scale. */
+async function walk(browser, [scale, windows], scenario, lang, scenes) {
   const crashes = []
   const server = await serve(ui, bridge, scenario, lang)
   const url = `http://127.0.0.1:${server.port}/?bridge=${server.port}`
@@ -71,7 +73,8 @@ async function walk(scenario, lang, scenes) {
 
   /** Measures what is on the screen in every size and theme. */
   const look = async (scene) => {
-    for (const [i, [width, height]] of sizes.entries()) {
+    for (const [i, [width, height]] of windows.entries()) {
+      const size = `${width}x${height}${scale === 1 ? '' : `@${scale}`}`
       await page.size(width, height)
       await page.run(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))))
       // Each size starts with the theme that the one before ended with.
@@ -80,22 +83,22 @@ async function walk(scenario, lang, scenes) {
         const r = await page.run(measure)
         measured++
         texts += r.texts
-        for (const p of r.problems) note(scene, `${scenario} ${lang} ${width}x${height} ${theme}`, p)
+        for (const p of r.problems) note(scene, `${scenario} ${lang} ${size} ${theme}`, p)
         // From one screen to the other, only what is in them changes.
         const left = scene.includes('.') ? await page.run(() => document.querySelector('main h1')?.getBoundingClientRect().left) : undefined
-        const first = left === undefined ? undefined : (edges[`${scenario} ${width}x${height}`] ??= { left, scene })
-        if (first && Math.abs(first.left - left) > 0.5) note(scene, `${scenario} ${lang} ${width}x${height} ${theme}`, { rule: 'title in another place', text: `${left} px from the left, and ${first.left} in ${first.scene}` })
+        const first = left === undefined ? undefined : (edges[`${scenario} ${size}`] ??= { left, scene })
+        if (first && Math.abs(first.left - left) > 0.5) note(scene, `${scenario} ${lang} ${size} ${theme}`, { rule: 'title in another place', text: `${left} px from the left, and ${first.left} in ${first.scene}` })
         // The first screen fits in the first window, also on a laptop at 125%.
         const past = scene === 'overview.panel' && width >= 1360 && height >= 816 ? await page.run(() => ((m) => m.scrollHeight - m.clientHeight)(document.querySelector('main'))) : 0
-        if (past > 0) note(scene, `${scenario} ${lang} ${width}x${height} ${theme}`, { rule: "doesn't fit the first window", text: `${past} px more than it shows` })
+        if (past > 0) note(scene, `${scenario} ${lang} ${size} ${theme}`, { rule: "doesn't fit the first window", text: `${past} px more than it shows` })
         for (const [kind, all] of Object.entries(r.sizes)) for (const [h, sample] of Object.entries(all)) ((heights[kind] ??= {})[h] ??= { sample, scenes: new Set() }).scenes.add(scene)
-        if (shots) await page.shot(join(shots, `${scene.replace(/[^\w.-]+/g, '_')}-${scenario}-${lang}-${width}x${height}-${theme}.png`))
+        if (shots) await page.shot(join(shots, `${scene.replace(/[^\w.-]+/g, '_')}-${scenario}-${lang}-${size}-${theme}.png`))
       }
       // The smallest window is where a tooltip has less room.
-      if (width === sizes[0][0]) {
+      if (windows[i] === sizes[0]) {
         const r = await page.run(tooltips)
         tips += r.count
-        for (const p of r.problems) note(scene, `${scenario} ${lang} ${width}x${height}`, p)
+        for (const p of r.problems) note(scene, `${scenario} ${lang} ${size}`, p)
         await page.run(() => document.querySelectorAll('main, main *, dialog[open] *').forEach((e) => (e.scrollTop = 0)))
       }
     }
@@ -136,7 +139,7 @@ async function walk(scenario, lang, scenes) {
       return opened
     })
 
-  await page.size(...sizes[0])
+  await page.size(...windows[0])
   await settled(500)
   for (const tab of scenes.filter((x) => x.includes('.'))) {
     if (!(await go(tab))) note(tab, `${scenario} ${lang}`, { rule: 'screen not found', text: tab })
@@ -146,7 +149,8 @@ async function walk(scenario, lang, scenes) {
       await settled(250)
       await look(`${tab} (open)`)
     }
-    if (clicks) {
+    // A click changes the same things in every scale.
+    if (clicks && scale === screens[0][0]) {
       await pick(tab)
       await press(tab)
     }
@@ -197,7 +201,7 @@ async function walk(scenario, lang, scenes) {
     if (!state.tab) {
       await page.close()
       page = await open()
-      await page.size(...sizes[0])
+      await page.size(...windows[0])
       await settled(500)
     }
     if (state.tab !== tab || (await page.run(() => Boolean(document.querySelector('dialog[open]'))))) {
@@ -241,7 +245,7 @@ async function walk(scenario, lang, scenes) {
   await page.close()
   for (const scene of scenes.filter((x) => x.startsWith('setup'))) {
     page = await open({ setup: Number(scene.split(' ')[1]) })
-    await page.size(...sizes[0])
+    await page.size(...windows[0])
     await settled(500)
     await look(scene)
     await page.close()
@@ -251,17 +255,17 @@ async function walk(scenario, lang, scenes) {
 
 if (shots) mkdirSync(shots, { recursive: true })
 const began = Date.now()
-const browser = await launch()
+const browsers = await Promise.all(screens.map(([scale]) => launch(scale)))
 try {
   for (const lang of langs) {
     await speak(bridge, lang)
-    const queue = scenarios.flatMap((s) => PARTS.map((scenes) => [s, scenes]))
+    const queue = scenarios.flatMap((s) => PARTS.flatMap((scenes) => screens.map((screen, i) => [browsers[i], screen, s, lang, scenes])))
     await Promise.all(Array.from({ length: jobs }, async () => {
-      for (let part; (part = queue.shift()); ) await walk(part[0], lang, part[1])
+      for (let part; (part = queue.shift()); ) await walk(...part)
     }))
   }
 } finally {
-  await browser.close()
+  await Promise.all(browsers.map((b) => b.close()))
 }
 
 for (const cmd of unanswered) note(cmd, 'the audit itself', { rule: 'no example answer', text: `write one in clicks.mjs: ${GIVES.get(cmd)}` })
