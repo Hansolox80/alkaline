@@ -479,10 +479,9 @@ export function measure(part) {
   }
   // 22. The rows of a list with the same lines have the same height. A line that begins with a badge is taller than one of words,
   // and a button beside the lines isn't one of them.
-  const buttons = controls.filter((c) => c.kind === 'button').map((c) => c.el)
   const linesOf = (el) => {
-    const mine = buttons.filter((b) => b !== el && el.contains(b))
-    const all = shown.filter((t) => el.contains(t.el) && !mine.some((b) => b.contains(t.el))).map((t) => ({ y: middle(t.line), x: t.line.left, badge: Boolean(t.el.closest('span.rounded-full.inline-flex')) }))
+    const buttons = [...el.querySelectorAll('button')].filter((b) => isSurface(b) && box(b).height <= 40)
+    const all = texts.filter((t) => el.contains(t.el) && !buttons.some((b) => b.contains(t.el))).map((t) => ({ y: middle(t.line), x: t.line.left, badge: Boolean(t.el.closest('span.rounded-full.inline-flex')) }))
     const lines = []
     for (const t of all.sort((a, b) => a.y - b.y)) {
       const last = lines.at(-1)
