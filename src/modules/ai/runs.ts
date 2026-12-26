@@ -1,4 +1,6 @@
+import type { I18n } from '@/i18n'
 import type { AiMissing, AiRun } from '@/types/ai'
+import { cacheName } from './format'
 
 type Sample = NonNullable<AiRun['heat']>['samples'][number]
 
@@ -34,6 +36,28 @@ export const unread = (m: AiMissing) => [m.cpu && 'CPU', m.gpu && 'GPU'].filter(
 /** Mark of a number that is only a limit: a part without a reading spends more than what shows. */
 export const bound = (m: AiMissing, side: '≥' | '≤') => (unread(m).length ? `${side} ` : '')
 
+/** The engine that ran it. Only the server without a name has one that follows the language. */
+export const engineOf = (t: I18n['t'], r: AiRun) => (r.runtime === 'custom' ? t('ai.rt.custom') : r.label)
+
+/** Part of the model on the card, in percent. Only the program knows, and not all of them tell. */
+const share = (r: AiRun) => (r.onCard === null ? null : Math.round(r.onCard * 100))
+
+/** Everything that decides the speed of a benchmark, as far as it's known. */
+export function options(t: I18n['t'], r: AiRun): string[] {
+  const own = r.runtime === null
+  const on = Math.min(r.gpuLayers, r.layers)
+  const part = share(r)
+  const where = own ? (on ? t('ai.run.onCard', { n: on, total: r.layers }) : t('ai.run.onCpu')) : part === null ? null : part === 100 ? t('ai.run.whole') : part ? t('ai.run.part', { pct: part }) : t('ai.run.onCpu')
+  const away = !own && !r.cpu
+  return [
+    away ? t('ai.run.away') : where,
+    own && !r.flash && t('ai.run.flashOff'),
+    own && r.cache !== 'f16' && t('ai.run.cache', { format: cacheName(r.cache) }),
+    r.clock && t('ai.run.clock'),
+    !away && r.onAc === false && t('ai.run.battery'),
+  ].filter((x) => typeof x === 'string')
+}
+
 /** What the long test ends with: the words of its result (`ai.heat.*`). Only what held the clock back takes the blame. */
 export function ending(h: NonNullable<AiRun['heat']>): 'good' | 'warm' | 'warmHot' | 'throttled' | 'powered' | 'stopped' | 'unknown' {
   if (h.verdict === 'stopped') return 'stopped'
@@ -43,12 +67,12 @@ export function ending(h: NonNullable<AiRun['heat']>): 'good' | 'warm' | 'warmHo
   return h.power ? 'powered' : 'unknown'
 }
 
-/** The fastest result of each model, the larger models first. */
+/** The fastest result of each model on this PC, the larger models first. */
 export function best(runs: readonly AiRun[], most: number): AiRun[] {
   const speed = (r: AiRun) => r.speed.tg128 ?? 0
   const top = new Map<string, AiRun>()
   for (const r of runs) {
-    if (r.kind !== 'speed' || !speed(r)) continue
+    if (r.kind !== 'speed' || !speed(r) || !r.cpu) continue
     const id = `${r.model}|${r.quant ?? ''}`
     const before = top.get(id)
     if (!before || speed(r) > speed(before)) top.set(id, r)
@@ -134,27 +158,31 @@ export function compare(a: AiRun, b: AiRun): Row[] {
   })
 }
 
-export type Change = 'model' | 'quant' | 'engine' | 'tag' | 'layers' | 'context' | 'cache' | 'flash' | 'threads' | 'power' | 'sensors'
+export type Change = 'model' | 'quant' | 'engine' | 'tag' | 'layers' | 'context' | 'cache' | 'flash' | 'threads' | 'power' | 'sensors' | 'clock'
 
 /** What was different when they ran: without this, a difference of speed says nothing. */
 export function changed(a: AiRun, b: AiRun): Change[] {
-  const onCard = (r: AiRun) => Math.min(r.gpuLayers, r.layers + 1)
+  const own = a.runtime === null && b.runtime === null
+  // The other programs don't count layers, and some don't even say how much is on the card.
+  const where = own ? (r: AiRun) => Math.min(r.gpuLayers, r.layers + 1) : share
+  const told = own || (where(a) !== null && where(b) !== null)
   const counted = (e: NonNullable<AiRun['energy']>) => `${e.whole} ${unread(e.missing)}`
   const both = a.energy && b.energy
   const pairs: [Change, unknown, unknown][] = [
     ['model', a.model, b.model],
     ['quant', a.quant, b.quant],
-    ['engine', a.label, b.label],
+    ['engine', a.runtime ?? a.label, b.runtime ?? b.label],
     ['tag', a.tag, b.tag],
-    ['layers', onCard(a), onCard(b)],
+    ['layers', told && where(a), told && where(b)],
     // The test of long conversations goes through many sizes.
     ['context', a.kind === 'context' || a.context, b.kind === 'context' || b.context],
-    ['cache', a.cache, b.cache],
-    ['flash', a.flash, b.flash],
-    ['threads', a.threads, b.threads],
+    ['cache', own && a.cache, own && b.cache],
+    ['flash', own && a.flash, own && b.flash],
+    ['threads', own && a.threads, own && b.threads],
     ['power', a.onAc, b.onAc],
     // Without a reading in one of them, the consumption isn't compared.
     ['sensors', both && counted(a.energy!), both && counted(b.energy!)],
+    ['clock', a.clock, b.clock],
   ]
   return pairs.filter(([, x, y]) => x !== y).map(([id]) => id)
 }

@@ -4,7 +4,7 @@ import { TONES, type PosterContent } from '@/lib/poster'
 import type { AiHardware, AiRow, AiRun } from '@/types/ai'
 import { gbps, speedText, tokens } from './format'
 import { largest } from './hardware'
-import { best, bound } from './runs'
+import { best, bound, engineOf } from './runs'
 
 const COLORS: Record<AiHardware['score']['tier'], string> = { excellent: TONES.ok, good: TONES.ok, basic: TONES.warn, limited: TONES.crit }
 
@@ -23,7 +23,7 @@ export function posterOf(t: I18n['t'], d: { brand: string; hardware: AiHardware;
   const measured = best(d.runs, 2).map((r): PosterContent['cells'][number] => [
     t('ai.card.measured', { model: r.quant && !r.model.includes(r.quant) ? `${r.model} ${r.quant}` : r.model }),
     tokens(r.speed.tg128 ?? 0),
-    line(r.label, (r.speed.pp2048 ?? r.speed.pp512) !== null && t('ai.card.reads', { speed: tokens((r.speed.pp2048 ?? r.speed.pp512)!) }), r.energy && t('ai.eff.perWatt', { n: bound(r.energy.missing, '≤') + num(r.energy.perWatt, r.energy.perWatt < 10 ? 2 : 1) })),
+    line(engineOf(t, r), (r.speed.pp2048 ?? r.speed.pp512) !== null && t('ai.card.reads', { speed: tokens((r.speed.pp2048 ?? r.speed.pp512)!) }), r.energy && t('ai.eff.perWatt', { n: bound(r.energy.missing, '≤') + num(r.energy.perWatt, r.energy.perWatt < 10 ? 2 : 1) })),
   ])
   const ram: PosterContent['cells'][number] = [t('ai.common.ram'), line(`${mem(h.ram.total, 0)} ${h.ram.kind ?? ''}`.trim(), h.ram.mts ? `${num(h.ram.mts)} MT/s` : null), h.ram.speed ? gbps(h.ram.speed.value) : '']
   const drive: PosterContent['cells'][number] = [t('ai.card.drive'), h.drive?.model ?? t('common.notReported'), h.drive?.speed ? rate(h.drive.speed.value * 1e6) : '']

@@ -1,25 +1,64 @@
 //! Background programs: listing, closing them safely and opening them again.
 
 use super::cmdline::expand;
+use super::reg::{self, Hive};
 use super::sys::protected::is_protected;
-use super::win::{file_info, kill_process, process_path, shell_open};
+use super::win::{file_info, kill_process, process_path, processes, shell_open};
 use super::{elevation, folders, procs, store, Res};
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Where OpenRGB is installed: for everyone or only for this account.
+/// Where OpenRGB is: installed for everyone, only for this account or, unpacked in any other folder, open right now.
 pub fn openrgb() -> Option<PathBuf> {
     [r"%ProgramFiles%\OpenRGB\OpenRGB.exe", r"%LOCALAPPDATA%\Programs\OpenRGB\OpenRGB.exe"]
         .iter()
         .map(|p| PathBuf::from(expand(p)))
         .find(|p| p.is_file())
+        .or_else(|| {
+            let open = processes().into_iter().find(|p| p.name.eq_ignore_ascii_case("OpenRGB.exe"))?;
+            process_path(open.pid).map(PathBuf::from)
+        })
+}
+
+/// A row of the list of installed programs of Windows.
+#[derive(Clone, Debug, Default)]
+pub struct Installed {
+    pub title: String,
+    pub version: Option<String>,
+    pub folder: Option<String>,
+}
+
+pub fn installed() -> Vec<Installed> {
+    const KEY: &str = r"Microsoft\Windows\CurrentVersion\Uninstall";
+    let roots = [
+        (Hive::Hkcu, format!(r"SOFTWARE\{KEY}")),
+        (Hive::Hklm, format!(r"SOFTWARE\{KEY}")),
+        (Hive::Hklm, format!(r"SOFTWARE\WOW6432Node\{KEY}")),
+    ];
+    let mut out = vec![];
+    for (hive, root) in roots {
+        for sub in reg::subkeys(hive, &root) {
+            let key = format!(r"{root}\{sub}");
+            let text = |name: &str| reg::read_str(hive, &key, name).filter(|v| !v.trim().is_empty());
+            let Some(title) = text("DisplayName") else { continue };
+            // Without the folder, the icon is usually the program itself: "C:\...\app.exe,0".
+            let icon = || {
+                let i = text("DisplayIcon")?;
+                let i = i.trim_matches('"').split(',').next()?.trim_matches('"').to_string();
+                Path::new(&i).parent().map(|p| p.to_string_lossy().into_owned())
+            };
+            let folder = text("InstallLocation").map(|f| f.trim_matches('"').to_string()).or_else(icon);
+            out.push(Installed { title, version: text("DisplayVersion"), folder });
+        }
+    }
+    out
 }
 
 /// An open program that can be closed without affecting Windows.
@@ -193,7 +232,7 @@ pub fn reopen(paths: &[String]) -> Vec<String> {
 }
 
 /// When alkaline runs as Administrator, Explorer opens the program with the person's normal rights.
-fn open_as_user(path: &str) -> Res<()> {
+pub fn open_as_user(path: &str) -> Res<()> {
     if elevation::is_elevated() {
         std::process::Command::new("explorer.exe").raw_arg(format!("\"{path}\"")).spawn()?;
         return Ok(());

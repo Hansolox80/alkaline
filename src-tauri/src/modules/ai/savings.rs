@@ -1,10 +1,14 @@
 //! What the local answers cost in electricity, against the price of the online services.
 
-use super::server;
+use super::runs::Missing;
+use super::server::{self, Session};
 use super::settings::{self, Price, Prices, Totals};
+use super::talk::Stats;
 use crate::core::{Ctx, Res};
+use parking_lot::Mutex;
 use serde::Serialize;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,7 +25,7 @@ pub struct Cloud {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Savings {
-    /// Everything that the managed server has already done, including now.
+    /// Everything that the managed server has already done, including now, and what the person asked to the other programs.
     pub totals: Totals,
     /// Price of the kWh in the settings.
     pub kwh_price: f64,
@@ -64,10 +68,155 @@ fn compute(t: Totals, kwh_price: f64, p: &Prices) -> Savings {
     }
 }
 
+// ---------------------------------------------------------------- answers of the other programs
+
+/// Draw of the PC, the sensors that measured it and the parts without one.
+type Draw = (f64, &'static str, Missing);
+
+/// What an answer spent above the PC at rest, in watt-hours.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spent {
+    wh: f64,
+    missing: Missing,
+}
+
+/// The draw at rest, and when it was seen.
+#[derive(Clone, Copy)]
+struct Rest {
+    watts: f64,
+    source: &'static str,
+    seen: Instant,
+}
+
+static REST: Mutex<Option<Rest>> = Mutex::new(None);
+
+impl Rest {
+    /// Right after an answer, the draw hasn't come down yet: the lower one of the last minutes still counts.
+    fn now(before: Option<Self>, (watts, source, _): Draw, seen: Instant) -> Self {
+        let recent = before.filter(|b| b.source == source && seen - b.seen < Duration::from_secs(600));
+        recent.filter(|b| b.watts <= watts).unwrap_or(Self { watts, source, seen })
+    }
+}
+
+/// Does the work while another thread adds up the draw. `None` = without a sensor.
+fn follow<T>(
+    rest: Option<Rest>,
+    every: Duration,
+    read: impl Fn() -> Option<Draw> + Sync,
+    work: impl FnOnce() -> T,
+) -> (T, Option<Spent>) {
+    let Some(rest) = rest else { return (work(), None) };
+    std::thread::scope(|s| {
+        let (alive, end) = mpsc::channel::<()>();
+        let eyes = s.spawn(|| {
+            let end = end;
+            let (mut spent, mut last) = (None, Instant::now());
+            loop {
+                let over = end.recv_timeout(every) != Err(mpsc::RecvTimeoutError::Timeout);
+                let hours = last.elapsed().as_secs_f64() / 3600.0;
+                last = Instant::now();
+                if let Some((w, _, missing)) = read().filter(|d| d.1 == rest.source) {
+                    let s: &mut Spent = spent.get_or_insert(Spent { wh: 0.0, missing });
+                    s.wh += (w - rest.watts).max(0.0) * hours;
+                    s.missing = s.missing.or(missing);
+                }
+                if over {
+                    return spent;
+                }
+            }
+        });
+        let done = work();
+        drop(alive);
+        (done, eyes.join().ok().flatten())
+    })
+}
+
+/// Asks something to a program of this PC, and measures what the answer spends.
+pub fn measured<T>(ctx: &Ctx, work: impl FnOnce() -> T) -> (T, Option<Spent>) {
+    let read = || {
+        let p = &ctx.hub.latest().power;
+        p.measured_w.get().map(|w| (w, p.source, Missing::of(p)))
+    };
+    let rest = read().map(|now| {
+        let mut kept = REST.lock();
+        let rest = Rest::now(*kept, now, Instant::now());
+        *kept = Some(rest);
+        rest
+    });
+    follow(rest, Duration::from_secs(1), read, work)
+}
+
+/// The managed server counts by itself. The answers of the others enter here.
+pub fn count(ctx: &Ctx, s: &Stats, spent: Option<Spent>) {
+    let tokens = u64::from(s.tokens.unwrap_or(0));
+    if tokens == 0 {
+        return;
+    }
+    let prompt = u64::from(s.prompt.unwrap_or(0).saturating_sub(s.cached));
+    let seconds = |n: u64, speed: Option<f64>| speed.filter(|v| *v > 0.0).map_or(0.0, |v| n as f64 / v);
+    let done = Session {
+        prompt,
+        tokens,
+        seconds: seconds(tokens, s.speed) + seconds(prompt, s.reading),
+        wh: spent.map_or(0.0, |x| x.wh),
+        measured: if spent.is_some() { tokens } else { 0 },
+        missing: spent.map(|x| x.missing).unwrap_or_default(),
+    };
+    let _ = settings::update(ctx, |x| done.add_to(&mut x.totals));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::i18n::Currency;
+
+    #[test]
+    fn an_answer_spends_what_goes_above_the_rest() {
+        let draw = Mutex::new((50.0, "components", Missing::default()));
+        let read = || Some(*draw.lock());
+        let rest = Some(Rest::now(None, read().unwrap(), Instant::now()));
+        let every = Duration::from_millis(20);
+        let (r, spent) = follow(rest, every, read, || {
+            *draw.lock() = (150.0, "components", Missing { gpu: true, cpu: false });
+            std::thread::sleep(Duration::from_millis(300));
+            7
+        });
+        // 100 W for 0.3 s.
+        let spent = spent.unwrap();
+        assert!(r == 7 && (0.007..0.02).contains(&spent.wh) && spent.missing.gpu, "{spent:?}");
+        // Without a sensor there's nothing to invent, and two sensors can't be compared.
+        assert_eq!(follow(None, every, read, || 1), (1, None));
+        *draw.lock() = (15.0, "battery", Missing::default());
+        assert_eq!(follow(rest, every, read, || 1), (1, None));
+    }
+
+    #[test]
+    fn right_after_an_answer_the_draw_is_not_the_one_of_the_rest() {
+        let t = Instant::now();
+        let at = |before, w, source, seconds| {
+            Rest::now(before, (w, source, Missing::default()), t + Duration::from_secs(seconds))
+        };
+        let calm = at(None, 50.0, "components", 0);
+        assert_eq!(at(Some(calm), 120.0, "components", 5).watts, 50.0);
+        assert_eq!(at(Some(calm), 40.0, "components", 5).watts, 40.0);
+        assert_eq!(at(Some(calm), 120.0, "components", 700).watts, 120.0, "the PC may be doing something else now");
+        assert_eq!(at(Some(calm), 20.0, "battery", 5).source, "battery");
+    }
+
+    #[test]
+    fn the_answers_of_the_other_programs_count_too() {
+        let _server = server::sample::alone();
+        let ctx =
+            crate::core::Ctx::new(crate::core::paths::Paths::at(crate::core::paths::temp_dir("ai-savings-other")));
+        let s = Stats { prompt: Some(120), cached: 20, tokens: Some(50), speed: Some(25.0), ..Stats::default() };
+        count(&ctx, &s, Some(Spent { wh: 0.5, missing: Missing::default() }));
+        count(&ctx, &s, None);
+        // Stopped before the first word.
+        count(&ctx, &Stats::default(), None);
+        let t = status(&ctx, ()).unwrap().totals;
+        assert_eq!((t.prompt, t.tokens, t.measured, t.wh, t.seconds), (200, 100, 50, 0.5, 4.0));
+        assert!(t.since > 0);
+    }
 
     #[test]
     fn compares_the_same_tokens_on_both_sides() {

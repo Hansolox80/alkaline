@@ -38,15 +38,17 @@ src-tauri/src/
                      audio (output volume), ip (connections and ports), httpd (local HTTP and WebSocket), serial (COM ports),
                      host (native thread: hotkeys, sleep, light windows), recycle (Recycle Bin without losing a file),
                      download + signature + unzip (files from the internet: resumed, checked, extracted),
-                     child (programs opened in the background, never left behind), local (HTTP only with this same PC),
+                     child (programs opened in the background, never left behind), local (HTTP with this PC and the local network only),
+                     ai_programs (the AI programs of this PC: where they are, what is open), secret (a key kept by Windows, DPAPI),
                      runtime (builds of llama.cpp), llm (memory and speed of a model, pure math),
                      lan + web (address, QR code, firewall and the shared look of the pages opened on a phone),
                      heap (counts memory requests, only in tests)
   modules/<module>/  one directory per feature; they don't import each other, only `core`
                      (documented exception: aggregating modules `overview`, `export`, `snapshots`, `profiles`, `assistant`,
                      `ai` and `remote`)
-  modules/components/  optional components and drivers: catalog, detection, install queue and its elevated copy
-  modules/ai/        the Local AI pillar: hardware score, calculators, GGUF reader, models, engine, benchmarks, chat, sharing
+  modules/components/  optional components and drivers: catalog, detection, versions, receipts, install queue and its elevated copy
+  modules/ai/        the Local AI pillar: hardware score, calculators, GGUF reader, models, benchmarks, chat, sharing.
+                     `runtime` is the active engine (which one, its models, its state), `talk` speaks the language of each one
 src/
   components/ui/     design system (Card, Button, Toggle, Tabs, Choices, SensorText, LineChart...)
   layout/            TitleBar, Sidebar, CommandPalette, AdminBanner
@@ -199,6 +201,12 @@ and codenames: [VERSIONING.md](VERSIONING.md).
   the chat page of Local AI (`modules/ai/share.html`), and nothing from outside. On a phone it isn't https: no Wake Lock, no clipboard.
 - **Components**: `modules::components::elevated` is a copy of alkaline that runs as Administrator with a single prompt. It only accepts
   items of the catalog, by name, and checks each file again after copying it to a folder that only administrators can write.
+  A version is only compared after `version::normalize`, and `0.0.0.0` means that the program doesn't say its version. What alkaline
+  installs leaves a receipt (`receipt.rs`): with the same tag or package as the latest one, the component is up to date, whatever its
+  executable declares.
+- **AI engine**: every screen that runs a model asks `ai::runtime` who answers. Never ask for llama.cpp where another engine will do, and
+  say in the option itself what only one engine can do. Ollama reports its own times in nanoseconds: `total` and the first word include
+  `load_duration`. Its `size_vram` counts any buffer that isn't plain RAM, so on a PC without a graphics card it says nothing about a card.
 - **llama-server**: options change between builds. What isn't essential goes by environment variable (`LLAMA_ARG_…`), which an older
   build ignores, instead of an argument, which it refuses. It listens only on 127.0.0.1: a phone goes through `ai::share`, which asks
   for the code of the QR code.

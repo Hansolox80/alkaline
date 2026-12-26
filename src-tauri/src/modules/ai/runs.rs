@@ -1,7 +1,7 @@
 //! Results of the AI benchmarks kept on this PC, to compare models, formats and accelerators.
 
 use super::engine::Launch;
-use super::gguf;
+use super::{gguf, runtime};
 use crate::core::llm::Cache;
 use crate::core::runtime::Backend;
 use crate::core::telemetry::Power;
@@ -87,6 +87,9 @@ pub struct Point {
     pub shared: Option<f64>,
     /// Layers on the card with this context.
     pub layers: u32,
+    /// Part of the model on the card, from 0 to 1, in the programs that don't count layers.
+    #[serde(rename = "onCard")]
+    pub on_card: Option<f64>,
 }
 
 /// One second of the long test. Short names: there are hundreds of these.
@@ -138,6 +141,10 @@ pub struct Run {
     pub id: String,
     pub ts: u64,
     pub kind: Kind,
+    /// Program of the person that ran it. `None` = llama.cpp, opened by alkaline.
+    pub runtime: Option<runtime::Id>,
+    /// The program doesn't measure itself: the times are of a clock on this side.
+    pub clock: bool,
     pub model: String,
     pub quant: Option<String>,
     pub arch: String,
@@ -151,6 +158,8 @@ pub struct Run {
     pub layers: u32,
     pub cpu_moe: u32,
     pub threads: u32,
+    /// Part of the model on the card, from 0 to 1, in the programs that don't count layers.
+    pub on_card: Option<f64>,
     pub cache: Cache,
     pub flash: bool,
     pub gpu: Option<String>,
@@ -168,13 +177,25 @@ pub struct Run {
 }
 
 impl Run {
-    pub fn of(ctx: &Ctx, kind: Kind, l: &Launch, info: &gguf::Info) -> Self {
+    /// Only this PC and this moment.
+    pub fn blank(ctx: &Ctx, kind: Kind) -> Self {
         let s = ctx.hub.latest();
         let ts = win::now_ms();
         Self {
             id: format!("{ts:x}"),
             ts,
             kind,
+            flash: true,
+            gpu: super::card(&s).map(|g| g.name.clone()),
+            cpu: s.cpu.name.clone(),
+            on_ac: s.on_ac,
+            ..Default::default()
+        }
+    }
+
+    pub fn of(ctx: &Ctx, kind: Kind, l: &Launch, info: &gguf::Info) -> Self {
+        let blank = Self::blank(ctx, kind);
+        Self {
             model: l.name.clone(),
             quant: info.quant.clone(),
             arch: info.arch.clone(),
@@ -190,10 +211,8 @@ impl Run {
             threads: l.threads,
             cache: l.cache,
             flash: l.flash,
-            gpu: super::card(&s).filter(|_| l.gpu_layers > 0).map(|g| g.name.clone()),
-            cpu: s.cpu.name.clone(),
-            on_ac: s.on_ac,
-            ..Default::default()
+            gpu: blank.gpu.clone().filter(|_| l.gpu_layers > 0),
+            ..blank
         }
     }
 }

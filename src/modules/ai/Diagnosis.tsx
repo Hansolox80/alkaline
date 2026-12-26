@@ -5,9 +5,9 @@ import { useI18n } from '@/i18n'
 import { num } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { persisted, useStore } from '@/lib/store'
-import { target } from './Chat'
-import { Field, Needs, useEngine } from './shared'
-import { fresh, send, talk } from './talk'
+import type { Target } from './runtimes'
+import { Field } from './shared'
+import { fresh, send, target, useTalking } from './talk'
 import { nameOf, TargetSelect, useFirst, useTargets } from './targets'
 
 const PARTS = ['health', 'crashes', 'temps', 'bottleneck'] as const
@@ -18,9 +18,8 @@ export function DiagnosisView({ onSent }: { onSent: () => void }) {
   const { t } = useI18n()
   const p = useStore(parts)
   const to = useStore(target)
-  const busy = useStore(talk).phase !== 'idle'
+  const busy = useTalking()
   const all = useTargets()
-  const engine = useEngine()
   useFirst(all, to, target.set)
   const q = useApi('ai.diagnosis', p)
   const [text, setText] = useState<string | null>(null)
@@ -29,7 +28,7 @@ export function DiagnosisView({ onSent }: { onSent: () => void }) {
   // Another report replaces what was on the screen.
   useEffect(() => setText(null), [written])
   const shown = text ?? written ?? ''
-  const size = useTokens(shown)
+  const size = useTokens(shown, to)
   const go = () => {
     if (!to || !q.data) return
     fresh(q.data.system)
@@ -53,7 +52,6 @@ export function DiagnosisView({ onSent }: { onSent: () => void }) {
           )}
         </div>
         <div className="flex flex-col gap-4">
-          <Needs engine={engine} />
           <Field label={t('ai.diag.include')}>
             <div className="flex flex-col gap-2.5">
               {PARTS.map((id) => (
@@ -84,13 +82,14 @@ export function DiagnosisView({ onSent }: { onSent: () => void }) {
 }
 
 /** Counts while the person writes, without asking at every letter. */
-function useTokens(text: string): number | null {
+function useTokens(text: string, who: Target | null): number | null {
   const [n, setN] = useState<number | null>(null)
+  const to = who && 'runtime' in who ? who : null
   useEffect(() => {
     if (!text) return setN(null)
     let alive = true
     const timer = setTimeout(() => {
-      api('ai.tokens', { text }).then(
+      api('ai.tokens', { text, ...(to && { to }) }).then(
         (r) => alive && setN(r.tokens),
         () => alive && setN(null),
       )
@@ -99,6 +98,6 @@ function useTokens(text: string): number | null {
       alive = false
       clearTimeout(timer)
     }
-  }, [text])
+  }, [text, to])
   return n
 }

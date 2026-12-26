@@ -4,13 +4,17 @@
 //! themselves.
 
 use super::catalog::{item, Id, Item, Package, Proof, Setup};
+use super::detect::{Found, State};
 use super::elevated::Report;
+use super::version::newer;
 use crate::core::runtime::{self, Backend};
 use crate::core::unzip::Zip;
 use crate::core::worker::Worker;
-use crate::core::{download, fmt, win, ApiError, Res};
+use crate::core::{download, fmt, signature, win, ApiError, Res};
 use crate::i18n::{msg, Text};
+use parking_lot::Mutex;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// No official file comes close to this one.
@@ -90,6 +94,15 @@ impl Order {
 
 pub type OnBytes<'a> = &'a mut dyn FnMut(u64, Option<u64>) -> bool;
 
+/// How an installation ended.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Outcome {
+    /// Windows needs a restart to finish.
+    pub restart: bool,
+    /// Installed from the file that alkaline downloaded and checked, and not by the Windows package manager.
+    pub ours: bool,
+}
+
 /// What touches the network and Windows. The tests use others.
 pub trait Hands {
     fn elevated(&self) -> bool;
@@ -100,12 +113,14 @@ pub trait Hands {
     fn prove(&self, file: &Path, proof: Proof, on: OnBytes) -> Res<Text>;
     /// Can the Windows package manager take over?
     fn has_winget(&self) -> bool;
-    /// Runs the installer in this process. `true` = Windows needs a restart to finish.
-    fn install(&self, item: &Item, file: Option<&Path>, proof: Proof, say: &mut dyn FnMut(Text)) -> Res<bool>;
+    /// Runs the installer in this process.
+    fn install(&self, item: &Item, file: Option<&Path>, proof: Proof, say: &mut dyn FnMut(Text)) -> Res<Outcome>;
     /// Runs several with a single Windows prompt. `on` returns `false` to stop before the next one.
     fn install_as_admin(&self, folder: &Path, batch: &[(Id, Proof)], on: &mut dyn FnMut(Report) -> bool) -> Res<()>;
-    /// Is it there after the installation?
-    fn present(&self, id: Id) -> bool;
+    /// What this PC has of it, read again.
+    fn look(&self, id: Id) -> Found;
+    /// Writes the receipt of what was just installed. `asset` is the hash of the file that did it.
+    fn remember(&self, id: Id, asset: Option<&str>, restart: bool);
     /// Opens the engine once, only to know if it starts on this PC.
     fn starts(&self, dir: &Path) -> Res<()>;
 }
@@ -118,6 +133,8 @@ struct Queue<'a> {
     h: &'a dyn Hands,
     w: &'a Worker<Job>,
     folder: PathBuf,
+    /// Hash of the file of each item.
+    hashes: Mutex<HashMap<Id, String>>,
 }
 
 pub fn start(orders: &[Order]) -> Job {
@@ -135,7 +152,7 @@ pub fn start(orders: &[Order]) -> Job {
 
 /// Runs everything. The progress is in the worker; `ready` runs after each success.
 pub fn run(h: &dyn Hands, w: &Worker<Job>, runtime: &Path, orders: Vec<Order>, ready: &dyn Fn(Id)) {
-    let q = Queue { h, w, folder: runtime.join("downloads") };
+    let q = Queue { h, w, folder: runtime.join("downloads"), hashes: Mutex::default() };
     let (admin, others): (Vec<_>, Vec<_>) = orders.into_iter().partition(Order::needs_admin);
     let mut batch = vec![];
     for o in &admin {
@@ -162,7 +179,7 @@ pub fn run(h: &dyn Hands, w: &Worker<Job>, runtime: &Path, orders: Vec<Order>, r
         let id = o.id();
         match o {
             Order::Engine(e) => match q.engine(e, runtime) {
-                Ok(true) => q.end(id, Ok(false), ready),
+                Ok(true) => q.end(id, Ok(Outcome { restart: false, ours: true }), ready),
                 Ok(false) => break,
                 Err(e) => q.end(id, Err(e), ready),
             },
@@ -233,14 +250,22 @@ impl Queue<'_> {
         let s = setup(id).ok_or_else(|| ApiError::unsupported(msg::comp_not_here()))?;
         std::fs::create_dir_all(&self.folder)?;
         let file = self.folder.join(s.file);
-        let newer = match o {
+        let new = match o {
             Order::Newer(_, url, p) => Some((url.as_str(), Proof::sha256(&p.sha256))),
             _ => None,
         };
+        // An update that installs the version that is already here would end well and change nothing.
+        let here = self.h.look(id).version;
+        let useless = here.zip(item(id).tag).is_some_and(|(here, known)| !newer(known, &here));
+        let others = s.sources.iter().filter(|x| !(useless && matches!(x.proof, Proof::Sha256(_))));
         let mut why = None;
-        for (url, proof) in newer.into_iter().chain(s.sources.iter().map(|x| (x.url, x.proof.clone()))) {
+        for (url, proof) in new.into_iter().chain(others.map(|x| (x.url, x.proof.clone()))) {
             match self.get(id, url, &file, proof.clone(), None) {
-                Ok(Some(())) => return Ok(Some((Some(file), proof))),
+                Ok(Some(())) => {
+                    let hash = std::fs::File::open(&file).ok().and_then(|f| signature::sha256(f, |_| true).ok()?);
+                    self.hashes.lock().extend(hash.map(|h| (id, h)));
+                    return Ok(Some((Some(file), proof)));
+                }
                 Ok(None) => return Ok(None),
                 Err(e) => {
                     self.say(id, e.message.clone());
@@ -268,8 +293,8 @@ impl Queue<'_> {
                 Report::Ready => ids().for_each(|id| self.step(id, Step::Queued, None)),
                 Report::Start { id } => self.step(id, Step::Installing, None),
                 Report::Say { id, text } => self.say(id, text),
-                Report::End { id, restart, error } => {
-                    self.end(id, error.map_or(Ok(restart), |e| Err(ApiError::new(e))), ready)
+                Report::End { id, restart, ours, error } => {
+                    self.end(id, error.map_or(Ok(Outcome { restart, ours }), |e| Err(ApiError::new(e))), ready)
                 }
             }
             !self.w.cancelled()
@@ -284,11 +309,20 @@ impl Queue<'_> {
         }
     }
 
-    fn end(&self, id: Id, r: Res<bool>, ready: &dyn Fn(Id)) {
-        let r = r.and_then(|restart| {
-            // Some only show up after the restart.
-            let there = restart || self.h.present(id);
-            there.then_some(restart).ok_or_else(|| ApiError::new(msg::comp_not_found()))
+    /// An installer that ends well proves nothing: the PC is read again, and only what is really there counts as done.
+    fn end(&self, id: Id, r: Res<Outcome>, ready: &dyn Fn(Id)) {
+        let r = r.and_then(|o| {
+            let hash = self.hashes.lock().get(&id).cloned().filter(|_| o.ours);
+            self.h.remember(id, hash.as_deref(), o.restart);
+            let found = self.h.look(id);
+            match found.state {
+                State::Missing | State::Blocked => Err(ApiError::new(msg::comp_not_found())),
+                // The engine has several builds, and the one that was just installed may not be the best one.
+                State::Outdated if id != Id::Llama => {
+                    Err(ApiError::new(msg::comp_still_old(found.version.unwrap_or_default())))
+                }
+                _ => Ok(o.restart),
+            }
         });
         if let (Ok(_), Some(s)) = (&r, setup(id)) {
             let _ = std::fs::remove_file(self.folder.join(s.file));
@@ -353,6 +387,7 @@ impl Queue<'_> {
                 return Err(ApiError::new(msg::unzip_damaged()));
             }
             self.h.starts(&fresh)?;
+            self.hashes.lock().extend(e.packages.first().map(|p| (ID, p.sha256.clone())));
             runtime::sign(&fresh, &e.tag, e.backend, total)?;
             let _ = std::fs::remove_dir_all(&dest);
             crate::core::paths::insist(|| std::fs::rename(&fresh, &dest))?;
@@ -379,7 +414,6 @@ mod tests {
     use crate::core::paths::temp_dir;
     use crate::core::runtime::{sign, SERVER};
     use crate::core::unzip::pack;
-    use parking_lot::Mutex;
     use std::collections::HashSet;
 
     /// Nothing here touches the network or Windows: it writes down what would happen.
@@ -391,9 +425,13 @@ mod tests {
         no_net: Vec<&'static str>,
         bad_file: Vec<&'static str>,
         absent: Vec<Id>,
+        /// Installed before the queue started, with this version, and nothing that runs changes it.
+        stuck: Option<(Id, &'static str)>,
         zip: Vec<u8>,
         broken_engine: bool,
         did: Mutex<Vec<String>>,
+        /// Item, hash of the file that installed it and whether a restart is pending.
+        receipts: Mutex<Vec<(Id, Option<String>, bool)>>,
     }
 
     impl Fake {
@@ -424,9 +462,9 @@ mod tests {
         fn has_winget(&self) -> bool {
             self.winget
         }
-        fn install(&self, i: &Item, file: Option<&Path>, _: Proof, _: &mut dyn FnMut(Text)) -> Res<bool> {
+        fn install(&self, i: &Item, file: Option<&Path>, _: Proof, _: &mut dyn FnMut(Text)) -> Res<Outcome> {
             self.note(format!("run {:?}{}", i.id, if file.is_some() { "" } else { " with winget" }));
-            Ok(false)
+            Ok(Outcome { restart: false, ours: file.is_some() })
         }
         fn install_as_admin(&self, _: &Path, batch: &[(Id, Proof)], on: &mut dyn FnMut(Report) -> bool) -> Res<()> {
             self.note(format!("prompt {:?}", batch.iter().map(|b| b.0).collect::<Vec<_>>()));
@@ -438,12 +476,21 @@ mod tests {
                 if !on(Report::Start { id: *id }) {
                     break;
                 }
-                on(Report::End { id: *id, restart: *id == Id::Vcredist, error: None });
+                on(Report::End { id: *id, restart: *id == Id::Vcredist, ours: true, error: None });
             }
             Ok(())
         }
-        fn present(&self, id: Id) -> bool {
-            !self.absent.contains(&id)
+        fn look(&self, id: Id) -> Found {
+            let receipts = self.receipts.lock();
+            match (self.stuck.filter(|s| s.0 == id), receipts.iter().find(|r| r.0 == id)) {
+                (Some((_, version)), _) => Found::new(State::Outdated, Some(version.into())),
+                (_, Some((.., true))) => Found::new(State::Restart, None),
+                (_, Some(_)) if !self.absent.contains(&id) => Found::new(State::Installed, None),
+                _ => Found::new(State::Missing, None),
+            }
+        }
+        fn remember(&self, id: Id, asset: Option<&str>, restart: bool) {
+            self.receipts.lock().push((id, asset.map(Into::into), restart));
         }
         fn starts(&self, _: &Path) -> Res<()> {
             if self.broken_engine {
@@ -533,6 +580,49 @@ mod tests {
     }
 
     #[test]
+    fn everything_installed_leaves_a_receipt() {
+        let f = Fake { winget: true, no_net: vec!["aka.ms"], ..Default::default() };
+        let orders = vec![Order::Setup(Id::Pawnio), Order::Setup(Id::Webview2)];
+        go(&f, "receipts", orders);
+        let of = |text: &str| signature::sha256(text.as_bytes(), |_| true).unwrap();
+        let url = |id: Id| setup(id).unwrap().sources[0].url;
+        // The hash is the one of the file that ran, whoever proved it.
+        let expected = [(Id::Pawnio, of(url(Id::Pawnio)), false), (Id::Webview2, of(url(Id::Webview2)), false)];
+        assert_eq!(*f.receipts.lock(), expected);
+
+        // Nobody knows which file winget used, and a restart that is pending is written down.
+        let f = Fake { elevated: true, winget: true, no_net: vec!["http"], ..Default::default() };
+        go(&f, "receipts-winget", vec![Order::Setup(Id::Pawnio)]);
+        assert_eq!(*f.receipts.lock(), [(Id::Pawnio, None, false)]);
+        let f = Fake::default();
+        let (steps, job, ..) = go(&f, "receipts-restart", vec![Order::Setup(Id::Vcredist)]);
+        assert_eq!((steps[0].1, job.tasks[0].restart, f.receipts.lock()[0].2), (Step::Done, true, true));
+    }
+
+    #[test]
+    fn an_update_that_changes_nothing_is_a_failure_and_not_a_success() {
+        let f = Fake { stuck: Some((Id::Vcredist, "14.38")), ..Default::default() };
+        let (steps, job, ..) = go(&f, "still-old", vec![Order::Setup(Id::Vcredist)]);
+        assert_eq!(steps, [(Id::Vcredist, Step::Failed)]);
+        assert_eq!(job.tasks[0].error, Some(msg::comp_still_old("14.38")));
+    }
+
+    #[test]
+    fn a_failed_update_does_not_install_the_same_version_again() {
+        let package = |file: &str| Package { file: file.into(), sha256: "f".repeat(64), bytes: 1 };
+        let new = || vec![Order::Newer(Id::Openrgb, "https://x/release_1.2.msi".into(), package("o.msi"))];
+        let f = Fake { stuck: Some((Id::Openrgb, "1.1.0")), no_net: vec!["release_1.2"], ..Default::default() };
+        let (steps, job, ..) = go(&f, "same-again", new());
+        assert_eq!(steps, [(Id::Openrgb, Step::Failed)]);
+        assert_eq!(job.tasks[0].error, Some(msg::http_offline()));
+        assert_eq!(f.did.into_inner(), ["get release_1.2.msi"]);
+        // Without any version here, the one in the catalog is better than nothing.
+        let f = Fake { no_net: vec!["release_1.2"], ..Default::default() };
+        let (steps, ..) = go(&f, "older-first", new());
+        assert_eq!(steps, [(Id::Openrgb, Step::Done)]);
+    }
+
+    #[test]
     fn canceling_leaves_the_rest_as_canceled() {
         struct Stops(Fake, &'static Worker<Job>);
         impl Hands for Stops {
@@ -551,14 +641,17 @@ mod tests {
             fn has_winget(&self) -> bool {
                 false
             }
-            fn install(&self, _: &Item, _: Option<&Path>, _: Proof, _: &mut dyn FnMut(Text)) -> Res<bool> {
+            fn install(&self, _: &Item, _: Option<&Path>, _: Proof, _: &mut dyn FnMut(Text)) -> Res<Outcome> {
                 unreachable!()
             }
             fn install_as_admin(&self, _: &Path, _: &[(Id, Proof)], _: &mut dyn FnMut(Report) -> bool) -> Res<()> {
                 unreachable!("canceled before the prompt")
             }
-            fn present(&self, _: Id) -> bool {
-                true
+            fn look(&self, id: Id) -> Found {
+                self.0.look(id)
+            }
+            fn remember(&self, _: Id, _: Option<&str>, _: bool) {
+                unreachable!("nothing was installed")
             }
             fn starts(&self, _: &Path) -> Res<()> {
                 Ok(())

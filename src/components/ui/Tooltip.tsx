@@ -9,6 +9,23 @@ interface Tip {
   rect: DOMRect
 }
 
+/** A list doesn't tell whether its choice fits: its text is measured, and comes back when it was cut. */
+function cutChoice(list: HTMLSelectElement): string | null {
+  const text = list.selectedOptions[0]?.label ?? ''
+  const { font, paddingLeft, paddingRight } = getComputedStyle(list)
+  const pen = document.createElement('canvas').getContext('2d')
+  if (!pen) return null
+  pen.font = font
+  return pen.measureText(text).width > list.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight) ? text : null
+}
+
+/** What to say about an element: its explanation, or the text that didn't fit. */
+function said(el: HTMLElement): string | null {
+  if (el.dataset.tip) return el.dataset.tip
+  if (el instanceof HTMLSelectElement) return cutChoice(el)
+  return el.scrollWidth > el.clientWidth ? el.innerText : null
+}
+
 /**
  * A single tooltip for the whole app. Any element with `data-tip` gets an explanation when hovered or focused with
  * the keyboard, at no cost per component. Text cut off for lack of space shows its full version.
@@ -20,18 +37,14 @@ export function TooltipHost() {
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
-    const find = (t: EventTarget | null) => {
-      if (!(t instanceof Element)) return null
-      const cut = t.closest<HTMLElement>('.truncate')
-      return t.closest<HTMLElement>('[data-tip]') ?? (cut && cut.scrollWidth > cut.clientWidth ? cut : null)
-    }
+    const find = (t: EventTarget | null) => (t instanceof Element ? (t.closest<HTMLElement>('[data-tip]') ?? t.closest<HTMLElement>('.truncate')) : null)
     let current: HTMLElement | null = null
     const show = (e: Event) => {
       const el = find(e.target)
       if (el === current) return
       current = el
       clearTimeout(timer)
-      const text = el && (el.dataset.tip ?? el.innerText)
+      const text = el && said(el)
       if (!text) {
         setTip(null)
         return

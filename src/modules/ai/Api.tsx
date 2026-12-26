@@ -20,20 +20,27 @@ import { cost } from './BenchViews'
 import { kilo, tokens, wait } from './format'
 import { posterOf } from './poster'
 import { bound, unread } from './runs'
+import { RuntimeBar } from './RuntimeBar'
+import { SERVERS, useRuntime, useRuntimes } from './runtimes'
 import { AiTerm, Code, saveAi, setAi, useAiSettings } from './shared'
-import { SERVERS } from './targets'
 
 export default function ApiPage() {
   const { t } = useI18n()
   const server = useApi('ai.server', undefined, { every: 1000 })
+  const own = useRuntimes()?.rows.find((r) => r.id === 'llama')
+  const s = server.data
   return (
     <Page title={t('ai.api.title')} subtitle={t('ai.api.subtitle')}>
-      <Endpoints own={server.data?.launch?.port ?? null} />
+      <RuntimeBar />
+      <Endpoints own={s?.launch?.port ?? null} />
       <Share />
       <Folds>
-        <Fold id="live" title={t('ai.live.title')} hint={server.data?.phase === 'ready' ? server.data.launch?.name : t('ai.live.hint')}>
-          <Live s={server.data} />
-        </Fold>
+        {/* Without llama.cpp, this server can't be on. */}
+        {(own?.installed || (s && s.phase !== 'off')) && (
+          <Fold id="live" title={t('ai.live.title')} hint={s?.phase === 'ready' ? s.launch?.name : t('ai.live.hint')}>
+            <Live s={s} />
+          </Fold>
+        )}
         <Fold id="savings" title={t('ai.save.title')} hint={t('ai.save.hint')}>
           <Savings />
         </Fold>
@@ -231,6 +238,7 @@ function Share() {
 function Shared({ s, onAllow }: { s: AiShare; onAllow: () => void }) {
   const { t } = useI18n()
   const now = useNow(10_000)
+  const runtime = useRuntime()
   const [chosen, setChosen] = useState('')
   const a = s.addresses.find((x) => x.name === chosen) ?? s.addresses[0]
   if (!a) return <Note tone="warn">{t('remote.noLan')}</Note>
@@ -238,9 +246,10 @@ function Shared({ s, onAllow }: { s: AiShare; onAllow: () => void }) {
   return (
     <div className="flex flex-col gap-4">
       <FirewallNote state={s.firewall} onAllow={onAllow} />
-      {s.server !== 'ready' && (
-        <Note tone="warn" action={<OpenEngines />}>
-          {t('ai.share.noModel')}
+      {/* What is missing in the other programs is in the bar at the top. */}
+      {runtime?.state !== 'on' && (
+        <Note tone="warn" action={runtime?.id === 'llama' && <OpenEngines />}>
+          {runtime?.id === 'llama' ? t('ai.share.noModel') : t('ai.share.noEngine')}
         </Note>
       )}
       <div className="grid items-start gap-x-8 gap-y-6 lg:grid-cols-[auto_minmax(0,1fr)] xl:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.1fr)]">

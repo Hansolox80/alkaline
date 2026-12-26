@@ -7,40 +7,43 @@ import { num } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import { createStore, useStore } from '@/lib/store'
+import type { AiRun } from '@/types/ai'
 import type { Commands } from '@/types/ipc'
 import { ArenaView } from './Arena'
 import { ChatView } from './Chat'
 import { DiagnosisView } from './Diagnosis'
-import { kilo, wait } from './format'
-import { cacheName, Code, Field, ModelSelect, Needs, useAiSettings, useEngine } from './shared'
-
-const VIEWS = ['chat', 'arena', 'diagnosis', 'commands', 'tokens'] as const
-const view = createStore<(typeof VIEWS)[number]>('chat')
+import { cacheName, kilo, wait } from './format'
+import { RuntimeBar } from './RuntimeBar'
+import { firstOf, useRuntime } from './runtimes'
+import { Code, CONTEXTS, Field, ModelSelect, useAiSettings } from './shared'
+import { PLAY, playing, useTalking } from './talk'
 
 export default function PlaygroundPage() {
   const { t } = useI18n()
-  const v = useStore(view)
+  const v = useStore(playing)
+  const talking = useTalking()
   return (
     <Page title={t('ai.play.title')} subtitle={t('ai.play.subtitle')}>
-      <Segmented label={t('ai.play.views')} className="flex-wrap self-start" value={v} onChange={view.set} options={VIEWS.map((id) => ({ value: id, label: t(`ai.play.${id}`) }))} />
+      <RuntimeBar locked={talking} />
+      <Segmented label={t('ai.play.views')} className="flex-wrap self-start" value={v} onChange={playing.set} options={PLAY.map((id) => ({ value: id, label: t(`ai.play.${id}`) }))} />
       {v === 'chat' && <ChatView />}
       {v === 'arena' && <ArenaView />}
-      {v === 'diagnosis' && <DiagnosisView onSent={() => view.set('chat')} />}
+      {v === 'diagnosis' && <DiagnosisView onSent={() => playing.set('chat')} />}
       {v === 'commands' && <CommandsView />}
       {v === 'tokens' && <TokensView />}
     </Page>
   )
 }
 
+/** The commands are for whoever opens a file by hand: they don't depend on the engine in use. */
 function CommandsView() {
   const { t } = useI18n()
   const settings = useAiSettings()
-  const engine = useEngine()
   const [model, setModel] = useState<string | null>(null)
   const path = model ?? settings?.server.model ?? null
   const o = settings?.server
   const options = o && path ? { ...o, model: path, ...(path !== o.model && { gpuLayers: null, cpuMoe: null }) } : undefined
-  const q = useApi('ai.commands', options && { options }, { enabled: Boolean(options) && engine.ready })
+  const q = useApi('ai.commands', options && { options }, { enabled: Boolean(options) })
   const c = q.data
   const l = c?.launch
   const why = l && [
@@ -52,7 +55,6 @@ function CommandsView() {
   return (
     <Card title={t('ai.cmd.title')} info={t('ai.cmd.about')}>
       <div className="flex flex-col gap-5">
-        <Needs engine={engine} />
         <Field label={t('ai.calc.model')} className="max-w-xl">
           <ModelSelect label={t('ai.calc.model')} value={path} onChange={setModel} />
         </Field>
@@ -100,7 +102,6 @@ function Command({ name, about, text }: { name: string; about: string; text: str
 }
 
 type Count = Commands['ai.tokens']['res']
-const WINDOWS = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
 const pasted = createStore('')
 
 function TokensView() {
@@ -110,20 +111,25 @@ function TokensView() {
   const [own, setOwn] = useState<number | null>(null)
   const settings = useAiSettings()
   const runs = useApi('ai.runs')
+  const r = useRuntime()
+  // The model of the active engine counts, in the programs that know how to.
+  const model = r && r.id !== 'llama' ? firstOf(r)?.model : null
+  const id = r?.id
   useEffect(() => {
     let alive = true
-    const timer = setTimeout(() => void api('ai.tokens', { text }).then((r) => alive && setCount(r), () => undefined), 300)
+    const args = { text, ...(id && model && { to: { runtime: id, model } }) }
+    const timer = setTimeout(() => void api('ai.tokens', args).then((c) => alive && setCount(c), () => undefined), 300)
     return () => {
       alive = false
       clearTimeout(timer)
     }
-  }, [text])
+  }, [text, id, model])
   const context = own ?? count?.context ?? settings?.server.context ?? 8192
   const n = count?.tokens ?? 0
   const share = n / context
-  // Reading speed of the last benchmark with the model of the server.
-  const model = settings?.server.model
-  const speed = (runs.data ?? []).findLast((r) => r.speed.pp512 !== null && model?.includes(r.model))?.speed.pp512
+  // Reading speed of the last benchmark with the same model.
+  const same = (x: AiRun) => (model ? x.runtime === id && x.model === model : x.runtime === null && settings?.server.model?.includes(x.model))
+  const speed = (runs.data ?? []).findLast((x) => x.speed.pp512 !== null && same(x))?.speed.pp512
   return (
     <Card title={t('ai.tok.title')} info={t('ai.tok.about')}>
       <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -136,7 +142,7 @@ function TokensView() {
             <Stat label={t('ai.tok.letters')} value={num(count?.letters ?? 0)} />
           </div>
           <Field label={t('ai.tok.window')}>
-            <Select label={t('ai.tok.window')} className="w-full" value={context} onChange={setOwn} options={[...new Set([...WINDOWS, context])].sort((a, b) => a - b).map((v) => ({ value: v, label: kilo(v) }))} />
+            <Select label={t('ai.tok.window')} className="w-full" value={context} onChange={setOwn} options={[...new Set([...CONTEXTS, context])].sort((a, b) => a - b).map((v) => ({ value: v, label: kilo(v) }))} />
           </Field>
           <div>
             <div role="meter" aria-label={t('ai.tok.window')} aria-valuemin={0} aria-valuemax={context} aria-valuenow={Math.min(n, context)} className="flex h-6 overflow-hidden rounded-lg border border-line bg-track">

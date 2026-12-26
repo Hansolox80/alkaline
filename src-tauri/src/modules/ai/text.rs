@@ -1,6 +1,9 @@
-//! How many tokens a text has: counted by the model itself when the managed server is on, or estimated from the letters.
+//! How many tokens a text has: counted by the model itself, in the programs that know how to, or estimated from the letters.
 
-use super::server;
+use super::ports::Kind;
+use super::runtime::{self, Target};
+use super::talk::Server;
+use super::{ports, server};
 use crate::core::local::Call;
 use crate::core::{Ctx, Res};
 use serde::{Deserialize, Serialize};
@@ -11,6 +14,9 @@ use std::time::Duration;
 #[derive(Debug, Deserialize)]
 pub struct Args {
     pub text: String,
+    /// Who should count. `None` = the server of alkaline.
+    #[serde(default)]
+    pub to: Option<Target>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -20,28 +26,51 @@ pub struct Count {
     pub model: Option<String>,
     pub letters: u64,
     pub words: u64,
-    /// How many fit in the managed server, when it's on.
-    pub context: Option<u32>,
+    /// How many fit in the conversation, when the model is open.
+    pub context: Option<u64>,
 }
 
-pub fn count(_: &Arc<Ctx>, a: Args) -> Res<Count> {
-    let on = server::ready();
-    let exact = on.as_ref().filter(|_| !a.text.is_empty()).and_then(|l| ask(l.port, &a.text));
+pub fn count(ctx: &Arc<Ctx>, a: Args) -> Res<Count> {
+    let other = a.to.as_ref().filter(|t| t.runtime != runtime::Id::Llama).and_then(|t| runtime::resolve(ctx, t).ok());
+    let own = || server::ready().map(|l| (Server::own(l.port, &l.name), Some(u64::from(l.context))));
+    let on = match (&a.to, other) {
+        (_, Some(s)) => {
+            let model = s.model.clone().unwrap_or_default();
+            let context = ports::loaded(&s.at, s.kind, &model).and_then(|l| l.context);
+            Some((s, context))
+        }
+        (Some(t), None) if t.runtime != runtime::Id::Llama => None,
+        _ => own(),
+    };
+    let exact = on.as_ref().filter(|_| !a.text.is_empty()).and_then(|(s, _)| ask(s, &a.text));
     Ok(Count {
         tokens: exact.unwrap_or_else(|| estimate(&a.text)),
-        model: on.as_ref().filter(|_| exact.is_some()).map(|l| l.name.clone()),
+        model: on.as_ref().filter(|_| exact.is_some()).and_then(|(s, _)| s.model.clone()),
         letters: a.text.chars().count() as u64,
         words: a.text.split_whitespace().count() as u64,
-        context: on.map(|l| l.context),
+        context: on.and_then(|o| o.1),
     })
 }
 
-fn ask(port: u16, text: &str) -> Option<u64> {
-    let body = json!({ "content": text }).to_string();
-    let answer =
-        Call::post(port, "/tokenize", &body, Duration::from_secs(5)).send().ok().filter(|a| a.status == 200)?;
+/// Ollama, LM Studio and the others have no page for this.
+fn ask(to: &Server, text: &str) -> Option<u64> {
+    let model = to.model.as_deref().unwrap_or_default();
+    let (path, body) = match to.kind {
+        Kind::Llama => ("/tokenize", json!({ "content": text })),
+        Kind::Koboldcpp => ("/api/extra/tokencount", json!({ "prompt": text, "special": false })),
+        Kind::Vllm => ("/tokenize", json!({ "model": model, "prompt": text, "add_special_tokens": false })),
+        Kind::Textgen => ("/v1/internal/token-count", json!({ "text": text })),
+        _ => return None,
+    };
+    let body = body.to_string();
+    let answer = Call::post(&to.at, path, &body, Duration::from_secs(5)).send().ok().filter(|a| a.status == 200)?;
     let v: Value = serde_json::from_str(&answer.text().ok()?).ok()?;
-    v["tokens"].as_array().map(|t| t.len() as u64)
+    match to.kind {
+        Kind::Koboldcpp => v["value"].as_u64(),
+        Kind::Vllm => v["count"].as_u64(),
+        Kind::Textgen => v["length"].as_u64(),
+        _ => v["tokens"].as_array().map(|t| t.len() as u64),
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -122,8 +151,22 @@ mod tests {
     #[test]
     fn without_the_server_it_says_that_it_is_an_estimate() {
         let ctx = crate::core::Ctx::new(crate::core::paths::Paths::at(crate::core::paths::temp_dir("ai-text")));
-        let c = count(&ctx, Args { text: "Olá, mundo novo".into() }).unwrap();
+        let c = count(&ctx, Args { text: "Olá, mundo novo".into(), to: None }).unwrap();
         assert_eq!((c.model, c.letters, c.words), (None, 15, 3));
         assert!(c.tokens >= 4);
+    }
+
+    #[test]
+    fn each_program_counts_in_its_own_way() {
+        let of = |kind: Kind, page: &'static [(&'static str, &'static str)]| {
+            let at = ports::sample::server(page).into();
+            ask(&Server { at, kind, model: Some("m".into()), once: false }, "Olá")
+        };
+        assert_eq!(of(Kind::Llama, &[("/tokenize", r#"{"tokens":[1,2,3]}"#)]), Some(3));
+        assert_eq!(of(Kind::Koboldcpp, &[("/api/extra/tokencount", r#"{"value":4,"ids":[1,2,3,4]}"#)]), Some(4));
+        assert_eq!(of(Kind::Vllm, &[("/tokenize", r#"{"count":5,"max_model_len":4096,"tokens":[]}"#)]), Some(5));
+        assert_eq!(of(Kind::Textgen, &[("/v1/internal/token-count", r#"{"length":6}"#)]), Some(6));
+        // Nothing is asked of the ones that can't count.
+        assert_eq!(of(Kind::Ollama, &[("*", r#"{"tokens":[1]}"#)]), None);
     }
 }

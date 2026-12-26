@@ -1,7 +1,7 @@
 import type { I18n } from '@/i18n'
 import { dateTime, num } from '@/lib/format'
 import { gbps, tokens } from '@/modules/ai/format'
-import { bound } from '@/modules/ai/runs'
+import { bound, engineOf } from '@/modules/ai/runs'
 import type { Report } from '@/types/ipc'
 import type { Block } from './data'
 
@@ -23,7 +23,8 @@ export function aiBlocks(t: I18n['t'], s: Report['ai']): Block[] {
       ],
     },
   ]
-  const runs = s.runs.filter((r) => r.kind === 'speed' && r.speed.tg128).reverse()
+  // What ran on another PC says nothing about this one.
+  const runs = s.runs.filter((r) => r.kind === 'speed' && r.speed.tg128 && r.cpu).reverse()
   if (runs.length) {
     const speed = (v: number | null) => (v ? tokens(v) : null)
     out.push({
@@ -32,7 +33,7 @@ export function aiBlocks(t: I18n['t'], s: Report['ai']): Block[] {
         head: [t('common.model'), t('export.aiEngine'), t('export.aiReading'), t('export.aiWriting'), t('export.aiFirst'), 'tok/W', t('common.date')],
         body: runs.map((r) => [
           r.model,
-          `${r.label} ${r.tag}`,
+          `${engineOf(t, r)} ${r.tag}`.trim(),
           speed(r.speed.pp2048 ?? r.speed.pp512),
           speed(r.speed.tg128),
           r.speed.ttft ? `${num(r.speed.ttft)} ms` : null,

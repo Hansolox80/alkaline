@@ -82,6 +82,8 @@ export interface Config {
   howmanyfpsAuth: 'bearer' | 'x-api-key'
   lastTab: string
   window: { x: number; y: number; width: number; height: number; maximized: boolean } | null
+  /** Changed only by the commands of the engines (`ai.setRuntime` and `ai.saveRuntime`). */
+  ai: { runtime: string; programs: Record<string, { address: string; key: string; model: string }> }
 }
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends (infer U)[] ? U[] : T[K] extends object ? DeepPartial<T[K]> : T[K] }
@@ -1377,8 +1379,8 @@ export interface Component {
   id: ComponentId
   /** Name of the product, the same in every language. */
   name: string
-  /** `blocked`: it can't be installed from the app. */
-  state: 'installed' | 'missing' | 'outdated' | 'blocked'
+  /** `restart`: installed, and Windows only uses it after a restart. `blocked`: it can't be installed from the app. */
+  state: 'installed' | 'missing' | 'outdated' | 'restart' | 'blocked'
   version: string | null
   /** Newer version, when there is one worth installing. */
   latest: string | null
@@ -2014,6 +2016,15 @@ export interface Commands {
   'ai.measureDrive': { args: { path?: string | null } | void; res: Ai.AiDrive }
   'ai.accelerators': { args: void; res: Ai.AiAccelerators }
   'ai.programs': { args: void; res: Ai.AiProgram[] }
+  'ai.runtimes': { args: void; res: Ai.AiRuntimes }
+  /** `null` = automatic. */
+  'ai.setRuntime': { args: { id: Ai.RuntimeId | null }; res: Ai.AiRuntimes }
+  /** An empty `address` or `key` goes back to none. What isn't sent stays as it was. */
+  'ai.saveRuntime': { args: { id: Ai.RuntimeId; address?: string; key?: string; model?: string }; res: Ai.AiRuntimes }
+  'ai.testRuntime': { args: { id: Ai.RuntimeId; address?: string; key?: string }; res: Ai.AiRuntimeTest }
+  'ai.startRuntime': { args: { id: Ai.RuntimeId }; res: Ai.AiRuntimes }
+  /** Takes one model, or all of them, out of the memory of the program. */
+  'ai.unload': { args: { id: Ai.RuntimeId; model?: string }; res: Ai.AiRuntimes }
   'ai.server': { args: void; res: Ai.AiServer }
   'ai.serverLog': { args: { after: number }; res: { next: number; lines: string[] } }
   /** `message` = the chat needs the model: it closes by itself some time after the last request. */
@@ -2042,6 +2053,9 @@ export interface Commands {
   'ai.benchStart': {
     args: {
       kind: Ai.AiRun['kind']
+      /** Another program than llama.cpp, and which of its models. */
+      runtime?: Ai.RuntimeId
+      model?: string | null
       options?: Ai.AiOptions
       full?: boolean
       backends?: AiBackend[]
@@ -2053,12 +2067,12 @@ export interface Commands {
   'ai.benchStop': { args: void; res: Ai.AiBench }
   'ai.runs': { args: void; res: Ai.AiRun[] }
   'ai.deleteRun': { args: { id: string }; res: Ai.AiRun[] }
-  'ai.ask': { args: { server: Ai.AiTarget; messages: Ai.AiMessage[]; sampling?: Ai.AiSampling }; res: Ai.AiReply }
+  'ai.ask': { args: { to: Ai.AiTarget; messages: Ai.AiMessage[]; sampling?: Ai.AiSampling }; res: Ai.AiReply }
   'ai.answer': { args: { text: number; thinking: number }; res: Ai.AiReply }
   'ai.stopAnswer': { args: { text: number; thinking: number }; res: Ai.AiReply }
   'ai.arena': { args: void; res: Ai.AiArena }
   'ai.arenaStart': {
-    args: { prompt: string; sampling?: Ai.AiSampling; sides: ({ file: string } | { server: Ai.AiTarget })[] }
+    args: { prompt: string; sampling?: Ai.AiSampling; sides: ({ file: string } | Ai.AiTarget)[] }
     res: Ai.AiArena
   }
   'ai.arenaStop': { args: void; res: Ai.AiArena }
@@ -2071,7 +2085,8 @@ export interface Commands {
     res: { launch: Ai.AiLaunch; server: string; cli: string; modelfile: string; ollama: string }
   }
   'ai.tokens': {
-    args: { text: string }
+    /** `to` = who counts. Without it, the server of alkaline. */
+    args: { text: string; to?: Ai.AiTarget }
     /** `model` = who counted. `null` = estimated here. */
     res: { tokens: number; model: string | null; letters: number; words: number; context: number | null }
   }

@@ -10,10 +10,13 @@ export interface Summary {
   admin: boolean
 }
 
+/** How an item is, for its label. `optional` = it isn't here, and nothing in this PC needs it. */
+export const stateOf = (i: Component): Component['state'] | 'optional' => (i.state === 'missing' && !i.pending ? 'optional' : i.state)
+
 export function summary(items: Component[]): Summary {
   const pending = items.filter((i) => i.pending)
   return {
-    installed: items.filter((i) => i.state === 'installed' || (i.state === 'outdated' && !i.pending)).length,
+    installed: items.filter((i) => i.state === 'installed' || i.state === 'restart' || (i.state === 'outdated' && !i.pending)).length,
     total: items.length,
     pending: pending.map((i) => i.id),
     bytes: pending.reduce((sum, i) => sum + i.bytes, 0),

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { AiRun } from '@/types/ai'
-import { best, bound, changed, compare, ending, main, most, shown, unread } from './runs'
+import { best, bound, changed, compare, ending, engineOf, main, most, options, shown, unread } from './runs'
 
 const run = (r: Partial<AiRun>): AiRun => ({
   id: 'a',
   ts: 1000,
   kind: 'speed',
+  runtime: null,
+  clock: false,
   model: 'Qwen3.5-4B-Q4_K_M',
   quant: 'Q4_K_M',
   arch: 'qwen3',
@@ -19,6 +21,7 @@ const run = (r: Partial<AiRun>): AiRun => ({
   layers: 36,
   cpuMoe: 0,
   threads: 8,
+  onCard: null,
   cache: 'f16',
   flash: true,
   gpu: 'RTX 3060',
@@ -36,7 +39,11 @@ const run = (r: Partial<AiRun>): AiRun => ({
 const sample = (t: number, gpu: number | null) => ({ t, speed: 50, gpu, hotspot: null, memory: null, cpu: null, mhz: null, watts: null })
 const heat = (o: Partial<NonNullable<AiRun['heat']>>) => ({ seconds: 300, first: 60, last: 48, thermal: null, power: null, verdict: 'warm' as const, samples: [], ...o })
 const energy = (o: Partial<NonNullable<AiRun['energy']>>) => ({ watts: 60, rest: 20, whole: false, missing: { cpu: false, gpu: false }, perWatt: 1, kwhMillion: 0.2, ...o })
-const point = (context: number, writing: number, vram: number | null = null) => ({ context, reading: writing * 20, writing, vram, shared: null, layers: 37 })
+const point = (context: number, writing: number, vram: number | null = null) => ({ context, reading: writing * 20, writing, vram, shared: null, layers: 37, onCard: null })
+/** A test in a program of the person, that doesn't tell the layers, the cache or the threads. */
+const theirs = (r: Partial<AiRun> = {}) => run({ runtime: 'ollama', label: 'Ollama', tag: '0.21.3', backend: null, gpuLayers: 0, layers: 0, threads: 0, flash: false, onCard: 1, ...r })
+/** The key and its values, instead of the text of a language. */
+const t = ((key: string, vars?: Record<string, string | number>) => [key, ...Object.values(vars ?? {})].join('|')) as never
 
 describe('comparison of two benchmarks', () => {
   it('only compares what both have measured', () => {
@@ -72,6 +79,18 @@ describe('comparison of two benchmarks', () => {
     expect(changed(run({}), run({ quant: 'Q8_0', model: 'Qwen3.5-4B-Q8_0' }))).toEqual(['model', 'quant'])
   })
 
+  it('does not invent a difference in what the other programs keep to themselves', () => {
+    expect(changed(theirs(), theirs())).toEqual([])
+    expect(changed(run({}), theirs())).toEqual(['engine', 'tag'])
+    // Part of the model left the card.
+    expect(changed(theirs(), theirs({ onCard: 0.62 }))).toEqual(['layers'])
+    expect(changed(theirs(), theirs({ onCard: 0.998 }))).toEqual([])
+    expect(changed(theirs({ onCard: null }), theirs())).toEqual([])
+    expect(changed(theirs(), theirs({ clock: true }))).toEqual(['clock'])
+    // The name of a server without a name changes with the language of the app.
+    expect(changed(theirs({ runtime: 'custom', label: 'Server' }), theirs({ runtime: 'custom', label: 'Servidor' }))).toEqual([])
+  })
+
   it('warns when the consumption of the two did not count the same parts', () => {
     const all = run({ energy: energy({}) })
     expect(changed(all, run({ energy: energy({ missing: { cpu: true, gpu: false } }) }))).toEqual(['sensors'])
@@ -79,6 +98,27 @@ describe('comparison of two benchmarks', () => {
     expect(changed(all, run({ energy: energy({ watts: 80 }) }))).toEqual([])
     // Without a reading in one of them, there is no consumption to compare.
     expect(changed(all, run({ energy: null }))).toEqual([])
+  })
+})
+
+describe('how a benchmark ran, in one line', () => {
+  it('has the choices of alkaline when it opened the model', () => {
+    expect(options(t, run({}))).toEqual(['ai.run.onCard|36|36'])
+    expect(options(t, run({ gpuLayers: 0, flash: false, cache: 'q8', onAc: false }))).toEqual(['ai.run.onCpu', 'ai.run.flashOff', 'ai.run.cache|Q8_0', 'ai.run.battery'])
+  })
+
+  it('only says what the other programs tell', () => {
+    expect(options(t, theirs())).toEqual(['ai.run.whole'])
+    expect(options(t, theirs({ onCard: 0.62 }))).toEqual(['ai.run.part|62'])
+    expect(options(t, theirs({ onCard: 0 }))).toEqual(['ai.run.onCpu'])
+    expect(options(t, theirs({ onCard: null, clock: true }))).toEqual(['ai.run.clock'])
+    // On another PC, neither the card nor the battery of this one matter.
+    expect(options(t, theirs({ cpu: '', onCard: null, onAc: false }))).toEqual(['ai.run.away'])
+  })
+
+  it('names the engine in the language of the moment', () => {
+    expect([engineOf(t, run({})), engineOf(t, theirs())]).toEqual(['CUDA 13', 'Ollama'])
+    expect(engineOf(t, theirs({ runtime: 'custom', label: 'Servidor' }))).toBe('ai.rt.custom')
   })
 })
 
@@ -141,6 +181,10 @@ describe('best speeds of this PC', () => {
     ]
     expect(best(l, 2).map((r) => r.id)).toEqual(['fast', 'middle'])
     expect(best(l, 9).map((r) => r.id)).toEqual(['fast', 'middle', 'small'])
+  })
+
+  it('leave out what ran on another PC', () => {
+    expect(best([run({ id: 'here' }), run({ id: 'there', model: 'Huge', runtime: 'vllm', cpu: '' })], 3).map((r) => r.id)).toEqual(['here'])
   })
 
   it('leave out the other tests and the ones without a writing speed', () => {

@@ -1,5 +1,6 @@
 //! Shared infrastructure. Feature modules depend only on what is here.
 
+pub mod ai_programs;
 pub mod anonymize;
 pub mod apps;
 pub mod audio;
@@ -52,6 +53,7 @@ pub mod restore;
 pub mod rollback;
 pub mod runtime;
 pub mod scan;
+pub mod secret;
 pub mod serial;
 pub mod signature;
 pub mod smbios;

@@ -33,6 +33,39 @@ time. Everything they had is here, and by decision of the owner the number went 
   it says which copy is open and asks whether to close it.
 - One damaged field in `config.json` lost every other setting and opened the setup again. Now only that field goes back to its default.
 
+**The update that never ended**
+- OpenRGB asked to be updated forever. The official 1.1 installer (the file on its site, by SHA-256) leaves an `OpenRGB.exe` that declares
+  the version `0.0.0.0`, and that was compared with `1.1.0`. Windows itself lists the program as 1.1.0.
+- The same loop had two more ways to happen. For llama.cpp, "the latest" was the newest tag online, even when that tag had no package for
+  this PC. And an update that failed installed the version of the catalog again and called it a success.
+- Now every version goes through one normalizer (`release_0.9` = `0.9` = `0.9.0`, builds such as `b9950`, and `0.0.0.0` = not told), and
+  everything that alkaline installs leaves a receipt in `components_state.json`: the tag, the SHA-256 of the package and of the installed
+  file, the folder and the date. The receipt only counts while the file is there with the same hash. A program without a version says so
+  and never asks for an update by itself.
+- The other components went through the same check. One that waits for a restart says "Restart needed" and isn't offered again.
+- llama.cpp is shown as what it is, optional: only for who doesn't use Ollama or LM Studio, or wants direct control of the layers.
+
+**The AI engine that the person already has**
+- One active engine for the whole pillar, chosen at the top of Programs, Benchmarks, Playground and Local API: Ollama, LM Studio, the
+  llama.cpp server of alkaline, KoboldCpp, Jan, GPT4All, vLLM or any OpenAI-compatible address, with a key when the server asks for one.
+  Without a choice, the one that is installed or running is used. Nobody who has one of them is told to install llama.cpp.
+- With Ollama everything comes from its own API: the models, what each one takes of the card, and the speed measured with the
+  durations that it reports, in nanoseconds. It can be started, tested and told to give the memory back.
+- Chat, arena, offline diagnosis, benchmarks, sharing, savings and the guide that solves problems follow the active engine. What only
+  llama.cpp can do (forcing layers in the arena of files, the KV cache in Q8) says so in that option, and nowhere else.
+- The key of a server is kept encrypted by Windows for this account (DPAPI), and never goes to a report or to the phone.
+- Bugs found on the way, each one with a test: the chat could never work with GPT4All (it refuses an unknown field); the list of Jan
+  included online services; Ollama's embedding models were offered for a chat; the progress of the short speed test passed 100%; the
+  comparison of two runs invented differences; the time to the first word included the opening of the model; Ollama's answers were missing
+  from the savings; and on a PC without a graphics card, Ollama reports part of the model "on the card" on processors with AMX, which is
+  the memory of the processor.
+
+**Validated**
+- Two tests repeat the OpenRGB loop on the old logic, where they fail, and pass now.
+- A real Ollama 0.40.26 in the build container, on a processor, with three small models: list, chat, arena, diagnosis, speed and context
+  benchmarks, custom address, wrong address, unload. LM Studio, KoboldCpp, Jan, GPT4All and vLLM only against test servers that answer as
+  their documentation says.
+
 ### Third internal build
 
 What the owner asked for after using the first internal build. The second one had the same, and the laptop of the tests found two things in

@@ -42,7 +42,7 @@ export function Card({ title, eyebrow, subtitle, info, action, className, bodyCl
   return (
     <section className={cn('card-surface flex min-w-0 flex-col p-5', className)}>
       {(title || eyebrow || action) && (
-        <header className="mb-4 flex items-start justify-between gap-4">
+        <header className={cn('mb-4 flex justify-between gap-4', eyebrow || subtitle ? 'items-start' : 'items-center')}>
           <div className="min-w-0">
             {eyebrow && <div className="text-[13px] text-mute">{eyebrow}</div>}
             {title && (

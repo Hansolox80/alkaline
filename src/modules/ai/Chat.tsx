@@ -1,11 +1,10 @@
-import { ArrowUp, Copy, FileDown, MessageSquarePlus, RotateCcw, SlidersHorizontal, Square, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { Button, Card, cn, IconButton, Note, TextArea } from '@/components/ui'
+import { ArrowUp, Copy, FileDown, MessageSquarePlus, RotateCcw, SlidersHorizontal, Square } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { Card, cn, IconButton, Note, TextArea } from '@/components/ui'
 import { useI18n, type I18n } from '@/i18n'
 import { copy } from '@/lib/copy'
-import { fail } from '@/lib/fail'
 import { mem, num, stamp } from '@/lib/format'
-import { api, useApi } from '@/lib/ipc'
+import { useApi } from '@/lib/ipc'
 import { saveFile } from '@/lib/save'
 import { createStore, persisted, useStore } from '@/lib/store'
 import type { AiStats } from '@/types/ai'
@@ -13,13 +12,11 @@ import { ServerAlerts } from './Alerts'
 import { tokens, wait } from './format'
 import { Markdown } from './Markdown'
 import { SamplingPanel } from './Sampling'
-import { Ending, Needs, useAiSettings, useEngine } from './shared'
-import { again, fresh, send, stop, talk, type Target } from './talk'
-import { isOpen, nameOf, TargetSelect, useFirst, useTargets } from './targets'
+import { Ending, useAiSettings } from './shared'
+import { again, fresh, send, stop, talk, target } from './talk'
+import { nameOf, TargetSelect, useFirst, useIsOpen, useTargets } from './targets'
 import { taken, toJson, toMarkdown, type Turn } from './transcript'
 
-/** Who answers, shared by the views of the Playground. */
-export const target = createStore<Target | null>(null)
 const prefs = persisted('ai-chat', { panel: false })
 /** What was being written, for when the person goes to another tab and comes back. */
 const draft = createStore('')
@@ -31,6 +28,8 @@ export function numbers(t: I18n['t'], s: AiStats | undefined, context?: number |
   return [
     s.speed !== null && tokens(s.speed),
     s.first !== null && t('ai.chat.first', { time: wait(t, s.first) }),
+    // A model that was already in the memory takes a few milliseconds.
+    s.load !== null && s.load >= 0.5 && t('ai.chat.opened', { time: wait(t, s.load * 1000) }),
     used > 0 && (context ? t('ai.chat.used', { n: num(used), total: num(context) }) : t('ai.chat.usedOnly', { n: num(used) })),
     vram != null && vram > 0 && t('ai.chat.vram', { size: mem(vram) }),
   ].filter((x) => x !== false)
@@ -42,9 +41,9 @@ export function ChatView() {
   const to = useStore(target)
   const { panel } = useStore(prefs)
   const all = useTargets()
-  const engine = useEngine()
   const settings = useAiSettings()
   const server = useApi('ai.server', undefined, { every: 3000 })
+  const open = useIsOpen(to, server.data)
   useFirst(all, to, target.set)
   const name = nameOf(all, to)
   const busy = s.phase !== 'idle'
@@ -62,9 +61,10 @@ export function ChatView() {
       <Card
         title={t('ai.chat.title')}
         info={t('ai.chat.about')}
-        className="h-[calc(100vh-268px)] min-h-[460px]"
+        className="h-[calc(100vh-410px)] min-h-[460px] xl:h-[calc(100vh-366px)]"
         action={
           <>
+            <TargetSelect all={all} label={t('ai.to.label')} value={to} onChange={target.set} disabled={busy} className="w-72 2xl:w-96" />
             {s.turns.length > 0 && (
               <>
                 <IconButton icon={MessageSquarePlus} label={t('ai.chat.new')} disabled={busy} onClick={() => fresh()} />
@@ -75,13 +75,8 @@ export function ChatView() {
           </>
         }
       >
-        <div className="mb-3 flex items-center gap-2">
-          <TargetSelect all={all} label={t('ai.to.label')} value={to} onChange={target.set} disabled={busy} className="flex-1" />
-          {server.data?.phase === 'ready' && <Close busy={busy} guest={server.data.guest} refresh={server.refresh} />}
-        </div>
         <ServerAlerts s={server.data} />
-        <Needs engine={engine} />
-        <Turns turns={s.turns} phase={s.phase} reading={s.reading} onAgain={() => to && void again(to, name)} onIdea={ask} ready={Boolean(to)} open={isOpen(all, to, server.data)} />
+        <Turns turns={s.turns} phase={s.phase} reading={s.reading} onAgain={() => to && void again(to, name)} onIdea={ask} ready={Boolean(to)} open={open} />
         {s.system && <p className="mt-2 text-[12.5px] text-mute">{t('ai.chat.special')}</p>}
         {!busy && used > 0.85 && (
           <div className="mt-2">
@@ -92,23 +87,6 @@ export function ChatView() {
       </Card>
       {panel && settings && <SamplingPanel saved={settings.sampling} />}
     </div>
-  )
-}
-
-/** The model stays in the memory after the conversation. This button gives the memory back. */
-function Close({ busy, guest, refresh }: { busy: boolean; guest: boolean; refresh: () => Promise<void> }) {
-  const { t } = useI18n()
-  const [closing, setClosing] = useState(false)
-  const close = async () => {
-    setClosing(true)
-    await api('ai.serverStop').catch(fail)
-    await refresh()
-    setClosing(false)
-  }
-  return (
-    <Button icon={X} disabled={busy} busy={closing} tip={t(guest ? 'ai.chat.closeGuest' : 'ai.chat.closeTip')} onClick={() => void close()}>
-      {t('ai.chat.closeServer')}
-    </Button>
   )
 }
 

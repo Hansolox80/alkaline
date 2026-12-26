@@ -133,7 +133,8 @@ export function Select<T extends string | number>({
         if (o) onChange(o.value)
       }}
       className={cn(
-        'h-9 rounded-lg border border-line bg-track px-2.5 pr-8 text-[13.5px] text-ink hover:border-line-strong disabled:opacity-45 [&_optgroup]:bg-raised [&_option]:bg-raised',
+        // A choice that doesn't fit ends in "…", and the tooltip shows all of it.
+        'h-9 truncate rounded-lg border border-line bg-track px-2.5 pr-8 text-[13.5px] text-ink hover:border-line-strong disabled:opacity-45 [&_optgroup]:bg-raised [&_option]:bg-raised',
         className,
       )}
     >

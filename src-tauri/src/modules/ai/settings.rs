@@ -94,6 +94,10 @@ pub struct Sampling {
     /// Lets the models that reason do it before answering.
     pub think: bool,
     pub system: String,
+    /// How Ollama opens the model: size of the conversation, layers on the card and threads. `None` = Ollama chooses.
+    pub context: Option<u32>,
+    pub gpu_layers: Option<u32>,
+    pub threads: Option<u32>,
 }
 
 impl Default for Sampling {
@@ -108,6 +112,9 @@ impl Default for Sampling {
             seed: None,
             think: true,
             system: String::new(),
+            context: None,
+            gpu_layers: None,
+            threads: None,
         }
     }
 }
@@ -218,6 +225,9 @@ impl Settings {
         s.repeat_penalty = within(s.repeat_penalty, 1.0, 2.0, d.repeat_penalty);
         s.top_k = s.top_k.min(200);
         s.max_tokens = s.max_tokens.clamp(16, 32_768);
+        s.context = s.context.map(|n| n.clamp(512, 1 << 20));
+        s.gpu_layers = s.gpu_layers.map(|n| n.min(999));
+        s.threads = s.threads.map(|n| n.clamp(1, 256));
         self.ports.retain(|p| *p > 0);
         self.ports.sort_unstable();
         self.ports.dedup();

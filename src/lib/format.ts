@@ -60,6 +60,9 @@ export function mem(bytes: number, digits = 1): string {
 /** Gigabytes, always with one decimal place: a big number that changes live keeps the same width. */
 export const gb = (bytes: number) => num(bytes / 1024 ** 3, 1)
 
+/** A part of a memory, as a number in the unit that `mem` gives to the whole: "4.7 of 6.5 GB", "257 of 419 MB". */
+export const memPart = (part: number, whole: number) => (whole >= GIB ? gb(part) : num(part / 1024 ** 2, 0))
+
 /** Drive capacity as the manufacturer advertises it (base 1000). */
 export function diskSize(bytes: number): string {
   if (bytes >= 1e12) return `${num(bytes / 1e12, 2, 0)} TB`

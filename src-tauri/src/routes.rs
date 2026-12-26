@@ -211,7 +211,13 @@ routes! {
     "ai.upgrade" => ai::calc::upgrade,
     "ai.measureDrive" => ai::drive::measure,
     "ai.accelerators" => ai::accel::status,
-    "ai.programs" => ai::programs::status,
+    "ai.programs" => ai::runtime::programs,
+    "ai.runtimes" => ai::runtime::status,
+    "ai.setRuntime" => ai::runtime::set,
+    "ai.saveRuntime" => ai::runtime::save,
+    "ai.testRuntime" => ai::runtime::test,
+    "ai.startRuntime" => ai::runtime::start,
+    "ai.unload" => ai::runtime::unload,
     "ai.server" => ai::server::status,
     "ai.serverLog" => ai::server::log,
     "ai.serverStart" => ai::server::start,
@@ -328,12 +334,13 @@ mod tests {
     /// Every read command has to answer without a panic on a PC without any sensor (Wine).
     #[test]
     fn reads_answer_without_hardware() {
-        const READS: [&str; 21] = [
+        const READS: [&str; 22] = [
             "ai.settings",
             "ai.hardware",
             "ai.matrix",
             "ai.accelerators",
             "ai.programs",
+            "ai.runtimes",
             "ai.server",
             "ai.env",
             "ai.vram",

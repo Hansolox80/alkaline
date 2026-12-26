@@ -18,17 +18,29 @@ import type { AcceleratorId, AiEndpoint, AiEnv, AiLaunch, AiOptions, AiProgram, 
 import type { AiBackend } from '@/types/ipc'
 import { ServerAlerts } from './Alerts'
 import { closing } from './describe'
-import { kilo, tokens } from './format'
-import { AiTerm, BACKENDS, cacheName, Field, ModelSelect, saveAi, useAiSettings } from './shared'
+import { cacheName, kilo, tokens } from './format'
+import { RuntimeBar } from './RuntimeBar'
+import { useRuntimes } from './runtimes'
+import { AiTerm, Auto, BACKENDS, CONTEXTS, Field, ModelSelect, saveAi, useAiSettings } from './shared'
 import { VramUsers } from './VramUsers'
 
 export default function EnginesPage() {
   const { t } = useI18n()
+  const all = useRuntimes()
+  // Whoever uses another program doesn't need this one in front of everything.
+  const own = all?.rows.find((r) => r.id === 'llama')
+  const main = all !== null && (all.active === 'llama' || own?.state === 'on')
   return (
     <Page title={t('ai.eng.title')} subtitle={t('ai.eng.subtitle')}>
+      <RuntimeBar memory={false} />
       <Programs />
-      <Server />
+      {main && <Server />}
       <Folds>
+        {all !== null && !main && (
+          <Fold id="own-server" title={t('ai.server.title')} hint={t('ai.server.hint')}>
+            <Server />
+          </Fold>
+        )}
         <Fold id="builds" title={t('ai.builds.title')} hint={t('ai.builds.hint')}>
           <Builds />
         </Fold>
@@ -57,8 +69,6 @@ export function PhaseBadge({ phase }: { phase: AiServer['phase'] }) {
   const { t } = useI18n()
   return <Badge tone={PHASES[phase].tone}>{t(PHASES[phase].label)}</Badge>
 }
-
-const CONTEXTS = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
 
 /** The person who opened the other settings of the server probably wants them there next time. */
 const prefs = persisted('ai-server', { more: false })
@@ -110,43 +120,43 @@ function Server() {
     >
       <ModelSelect label={t('ai.calc.model')} value={o.model} onChange={(model) => set({ model, gpuLayers: null, cpuMoe: null })} />
       {more && (
-      <div className="mt-5 grid gap-x-8 gap-y-4 md:grid-cols-2 xl:grid-cols-3">
-        <Field label={<AiTerm k="context" />}>
-          <Select label={t('ai.term.context.name')} className="w-full" value={o.context} onChange={(context) => set({ context })} options={[...new Set([...CONTEXTS, o.context])].sort((a, b) => a - b).map((v) => ({ value: v, label: kilo(v) }))} />
-        </Field>
-        <Field label={t('ai.server.backend')}>
-          <Select
-            label={t('ai.server.backend')}
-            className="w-full"
-            value={o.backend ?? ''}
-            onChange={(v) => set({ backend: (v || null) as AiBackend | null })}
-            options={[{ value: '', label: t('ai.server.best') }, ...(Object.keys(BACKENDS) as AiBackend[]).map((b) => ({ value: b, label: BACKENDS[b] }))]}
-          />
-        </Field>
-        <Field label={<AiTerm k="offload">{t('ai.server.layers')}</AiTerm>}>
-          <Auto label={t('ai.server.layers')} value={o.gpuLayers} start={s.launch?.gpuLayers ?? 0} max={999} onChange={(gpuLayers) => set({ gpuLayers })} />
-        </Field>
-        <Field label={<AiTerm k="cores">{t('ai.server.threads')}</AiTerm>}>
-          <Auto label={t('ai.server.threads')} value={o.threads} start={s.launch?.threads ?? 4} min={1} max={256} onChange={(threads) => set({ threads })} />
-        </Field>
-        <Field label={<AiTerm k="moe">{t('ai.server.moe')}</AiTerm>}>
-          <Auto label={t('ai.server.moe')} value={o.cpuMoe} start={s.launch?.cpuMoe ?? 0} max={999} onChange={(cpuMoe) => set({ cpuMoe })} />
-        </Field>
-        <Field label={<AiTerm k="kv" />}>
-          <Segmented
-            label={t('ai.term.kv.name')}
-            value={o.cache}
-            onChange={(cache) => set({ cache })}
-            options={(['f16', 'q8', 'q4'] as const).map((v) => ({ value: v, label: cacheName(v), disabled: v !== 'f16' && !o.flash }))}
-          />
-        </Field>
-        <Field label={<AiTerm k="flash" />}>
-          <Toggle label={t('ai.term.flash.name')} checked={o.flash} onChange={(flash) => set({ flash, ...(!flash && { cache: 'f16' }) })} />
-        </Field>
-        <Field label={t('common.port')}>
-          <NumberInput label={t('ai.server.port')} width="w-24" min={1024} max={65535} value={o.port} onCommit={(port) => set({ port })} />
-        </Field>
-      </div>
+        <div className="mt-5 grid gap-x-8 gap-y-4 md:grid-cols-2 xl:grid-cols-3">
+          <Field label={<AiTerm k="context" />}>
+            <Select label={t('ai.term.context.name')} className="w-full" value={o.context} onChange={(context) => set({ context })} options={[...new Set([...CONTEXTS, o.context])].sort((a, b) => a - b).map((v) => ({ value: v, label: kilo(v) }))} />
+          </Field>
+          <Field label={t('ai.server.backend')}>
+            <Select
+              label={t('ai.server.backend')}
+              className="w-full"
+              value={o.backend ?? ''}
+              onChange={(v) => set({ backend: (v || null) as AiBackend | null })}
+              options={[{ value: '', label: t('ai.server.best') }, ...(Object.keys(BACKENDS) as AiBackend[]).map((b) => ({ value: b, label: BACKENDS[b] }))]}
+            />
+          </Field>
+          <Field label={<AiTerm k="offload">{t('ai.server.layers')}</AiTerm>}>
+            <Auto label={t('ai.server.layers')} value={o.gpuLayers} start={s.launch?.gpuLayers ?? 0} max={999} onChange={(gpuLayers) => set({ gpuLayers })} />
+          </Field>
+          <Field label={<AiTerm k="cores">{t('ai.server.threads')}</AiTerm>}>
+            <Auto label={t('ai.server.threads')} value={o.threads} start={s.launch?.threads ?? 4} min={1} max={256} onChange={(threads) => set({ threads })} />
+          </Field>
+          <Field label={<AiTerm k="moe">{t('ai.server.moe')}</AiTerm>}>
+            <Auto label={t('ai.server.moe')} value={o.cpuMoe} start={s.launch?.cpuMoe ?? 0} max={999} onChange={(cpuMoe) => set({ cpuMoe })} />
+          </Field>
+          <Field label={<AiTerm k="kv" />}>
+            <Segmented
+              label={t('ai.term.kv.name')}
+              value={o.cache}
+              onChange={(cache) => set({ cache })}
+              options={(['f16', 'q8', 'q4'] as const).map((v) => ({ value: v, label: cacheName(v), disabled: v !== 'f16' && !o.flash }))}
+            />
+          </Field>
+          <Field label={<AiTerm k="flash" />}>
+            <Toggle label={t('ai.term.flash.name')} checked={o.flash} onChange={(flash) => set({ flash, ...(!flash && { cache: 'f16' }) })} />
+          </Field>
+          <Field label={t('common.port')}>
+            <NumberInput label={t('ai.server.port')} width="w-24" min={1024} max={65535} value={o.port} onCommit={(port) => set({ port })} />
+          </Field>
+        </div>
       )}
       <div className="mt-3 flex min-h-8 flex-wrap items-center gap-x-6 gap-y-2 text-[13px] text-mute">
         <button type="button" className="hover:text-ink" aria-expanded={more} onClick={() => prefs.set({ more: !more })}>
@@ -198,25 +208,6 @@ function Server() {
       {s.phase === 'ready' && s.launch && <Opened s={s} l={s.launch} />}
       {log && s.phase !== 'off' && <Log key={s.since} live={on} />}
     </Card>
-  )
-}
-
-/** A number that alkaline chooses, unless the person does. */
-function Auto({ label, value, start, min = 0, max, onChange }: { label: string; value: number | null; start: number; min?: number; max: number; onChange: (v: number | null) => void }) {
-  const { t } = useI18n()
-  return (
-    <div className="flex items-center gap-2">
-      <Segmented
-        label={label}
-        value={value === null ? 'auto' : 'own'}
-        onChange={(v) => onChange(v === 'auto' ? null : Math.max(min, start))}
-        options={[
-          { value: 'auto', label: t('ai.common.auto') },
-          { value: 'own', label: t('ai.common.manual') },
-        ]}
-      />
-      {value !== null && <NumberInput label={label} width="w-20" min={min} max={max} value={value} onCommit={onChange} />}
-    </div>
   )
 }
 

@@ -1,7 +1,8 @@
 //! Newest versions, asked to the official pages only when the person clicks on "Check again".
 
-use super::catalog::{llama_names, Package, LLAMA};
-use crate::core::fmt::newer;
+use super::catalog::{item, llama_names, Id, Package, LLAMA};
+use super::receipt::Newest;
+use super::version::newer;
 use crate::core::http::fetch;
 use crate::core::runtime::{number, Backend};
 use crate::core::{ApiError, Res};
@@ -21,7 +22,7 @@ pub struct Release {
 /// A newer file, with the hash that the project publishes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Newer {
-    pub version: String,
+    pub tag: String,
     pub url: String,
     pub package: Package,
 }
@@ -36,7 +37,7 @@ pub struct Online {
     #[serde(skip)]
     pub openrgb: Option<Newer>,
     #[serde(skip)]
-    pub pawnio: Option<String>,
+    pub pawnio: Option<Newest>,
 }
 
 #[derive(Deserialize)]
@@ -75,8 +76,14 @@ pub fn ask(now_ms: u64) -> Online {
     let pawnio = release("namazso/PawnIO.Setup", "latest").map_err(&mut failed).ok();
     out.llama = engine;
     out.openrgb = rgb;
-    out.pawnio = pawnio.map(|a| a.tag_name.trim_start_matches('v').to_string());
+    out.pawnio = pawnio.map(newest_pawnio);
     out
+}
+
+/// Its address always gives the newest file, signed by the author: the hash is only to recognize it later.
+fn newest_pawnio(a: Answer) -> Newest {
+    let file = a.assets.iter().find(|x| x.name.eq_ignore_ascii_case("PawnIO_setup.exe"));
+    Newest { sha256: file.and_then(Asset::package).map(|p| p.sha256), tag: a.tag_name }
 }
 
 pub fn newer_openrgb() -> Res<Option<Newer>> {
@@ -122,15 +129,14 @@ impl Release {
 }
 
 fn openrgb(a: &Answer) -> Option<Newer> {
-    let version = a.tag_name.trim_start_matches("release_").to_string();
-    let known = super::catalog::item(super::catalog::Id::Openrgb).version?;
+    let known = item(Id::Openrgb).tag?;
     let from = "https://github.com/CalcProgrammer1/OpenRGB/releases/download/";
     a.assets
         .iter()
         .filter(|x| x.name.contains("Windows_64") && x.name.ends_with(".msi"))
-        .filter(|x| x.browser_download_url.starts_with(from) && newer(&version, known))
+        .filter(|x| x.browser_download_url.starts_with(from) && newer(&a.tag_name, known))
         .find_map(|x| {
-            Some(Newer { version: version.clone(), url: x.browser_download_url.clone(), package: x.package()? })
+            Some(Newer { tag: a.tag_name.clone(), url: x.browser_download_url.clone(), package: x.package()? })
         })
 }
 
@@ -175,9 +181,16 @@ mod tests {
     fn a_newer_openrgb_comes_with_its_hash() {
         let file = "OpenRGB_1.2_Windows_64_abc.msi";
         let new = openrgb(&answer("release_1.2", &[("OpenRGB_1.2_Windows_64_abc.zip", true), (file, true)])).unwrap();
-        assert_eq!((new.version.as_str(), new.package.file.as_str()), ("1.2", file));
+        assert_eq!((new.tag.as_str(), new.package.file.as_str()), ("release_1.2", file));
         assert_eq!(openrgb(&answer("release_1.1", &[("OpenRGB_1.1_Windows_64_8e16de2.msi", true)])), None);
         assert_eq!(openrgb(&answer("release_1.2", &[(file, false)])), None);
+    }
+
+    #[test]
+    fn pawnio_is_recognized_by_its_hash() {
+        let got = newest_pawnio(answer("2.3.0", &[("PawnIO_setup.exe", true)]));
+        assert_eq!(got, Newest { tag: "2.3.0".into(), sha256: Some("a".repeat(64)) });
+        assert_eq!(newest_pawnio(answer("2.3.0", &[("PawnIO_setup.exe", false), ("x.zip", true)])).sha256, None);
     }
 
     /// Only reads the official pages.

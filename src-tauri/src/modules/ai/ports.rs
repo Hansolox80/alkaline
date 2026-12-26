@@ -1,10 +1,11 @@
-//! Servers of AI programs on this PC: who answers in each port, what they have loaded and whether other devices of the
-//! network can reach them. Nothing here leaves the PC: the questions go only to 127.0.0.1.
+//! Servers of AI programs: who answers in each port, which models they offer, what they have loaded and whether other devices
+//! of the network can reach them. The questions go to this PC, or to the address that the person typed.
 
 use super::programs::{self, KNOWN};
 use super::settings;
+use crate::core::local::{self, Place};
 use crate::core::sys::firewall::{self, Access, Look};
-use crate::core::{ip, local, win, ApiError, Ctx, Res};
+use crate::core::{ip, win, ApiError, Ctx, Res};
 use crate::i18n::{msg, Key, Text};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -29,6 +30,8 @@ pub enum Kind {
     Lemonade,
     Invokeai,
     Sillytavern,
+    Gpt4all,
+    Vllm,
     /// Answers like the OpenAI API, but doesn't say which program it is.
     Openai,
     Other,
@@ -37,26 +40,44 @@ pub enum Kind {
 impl Kind {
     /// Understands `/v1/chat/completions`.
     pub fn chats(self) -> bool {
-        matches!(
-            self,
-            Self::Ollama
-                | Self::Lmstudio
-                | Self::Llama
-                | Self::Koboldcpp
-                | Self::Textgen
-                | Self::Lemonade
-                | Self::Openai
-        )
+        use Kind::*;
+        matches!(self, Ollama | Lmstudio | Llama | Koboldcpp | Textgen | Lemonade | Gpt4all | Vllm | Openai)
     }
+}
+
+/// A model that a server offers.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Model {
+    /// What goes in the question.
+    pub name: String,
+    /// Bytes of the file.
+    pub size: Option<f64>,
+    /// As the program writes them: "8.0B", "Q4_K_M".
+    pub params: Option<String>,
+    pub quant: Option<String>,
+    /// Largest conversation that the model accepts.
+    pub context: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Loaded {
     pub name: String,
+    /// Name of this copy in the memory, in the programs that can open the same model twice.
+    #[serde(skip)]
+    pub copy: Option<String>,
     /// Bytes in total and on the card, when the server says.
     pub size: Option<f64>,
     pub vram: Option<f64>,
     pub context: Option<u64>,
+}
+
+impl Loaded {
+    /// Corrects the program with what is known about the PC where it runs. Ollama counts as video memory everything that
+    /// isn't in the plain buffers of the processor, and the ones with AMX have another kind: in a PC without any graphics
+    /// chip, it says that part of the model is on the card (seen in 0.40.26).
+    pub fn in_a_pc(self, has_gpu: bool) -> Self {
+        Self { vram: self.vram.map(|v| if has_gpu { v } else { 0.0 }), ..self }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -71,7 +92,7 @@ pub struct Endpoint {
     pub latency: Option<f64>,
     pub healthy: bool,
     pub loaded: Vec<Loaded>,
-    pub models: Vec<String>,
+    pub models: Vec<Model>,
     pub chats: bool,
     /// Work going on and waiting, in the programs that have a queue.
     pub queue: Option<[usize; 2]>,
@@ -93,39 +114,67 @@ pub fn all(ctx: &Ctx) -> Vec<u16> {
 /// Port where Ollama answers now.
 pub fn ollama() -> Option<u16> {
     let is = |pid: u32| win::process_path(pid).is_some_and(|p| p.to_lowercase().ends_with(r"\ollama.exe"));
-    server_of(&ip::listeners(), is, |port| ask(port, "/api/version").is_some_and(|v| v["version"].is_string()))
+    server_of(&ip::listeners(), 11434, is, |port| {
+        ask(&port.into(), "/api/version").is_some_and(|v| v["version"].is_string())
+    })
 }
 
-/// Ollama opens another port, with the same program, for each model that it runs. Only the one of its server says a version.
-fn server_of(open: &[ip::Listener], is: impl Fn(u32) -> bool, answers: impl Fn(u16) -> bool) -> Option<u16> {
-    let usual = open.iter().filter(|l| l.port == 11434);
-    usual.chain(open.iter().filter(|l| l.port != 11434 && is(l.pid))).map(|l| l.port).find(|p| answers(*p))
+/// The port of the server of a program. Ollama, for one, opens another port, with the same program, for each model that it
+/// runs: only the one of its server answers as such.
+pub fn server_of(
+    open: &[ip::Listener],
+    usual: u16,
+    is: impl Fn(u32) -> bool,
+    answers: impl Fn(u16) -> bool,
+) -> Option<u16> {
+    let first = open.iter().filter(|l| l.port == usual);
+    first.chain(open.iter().filter(|l| l.port != usual && is(l.pid))).map(|l| l.port).find(|p| answers(*p))
 }
 
-fn ask(port: u16, path: &str) -> Option<Value> {
-    let (status, text) = local::get(port, path, WAIT).ok()?;
+pub fn ask(at: &Place, path: &str) -> Option<Value> {
+    let (status, text) = local::get(at, path, WAIT).ok()?;
     (status == 200).then(|| serde_json::from_str(&text).ok()).flatten()
 }
 
-fn names(v: &Value, list: &str, key: &str) -> Vec<String> {
-    let items = v[list].as_array().map(Vec::as_slice).unwrap_or_default();
-    items.iter().filter_map(|m| m[key].as_str()).map(str::to_string).collect()
+fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
+    v[key].as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
 fn text(v: &Value) -> Option<String> {
-    v.as_str().map(str::to_string).filter(|s| !s.is_empty())
+    v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-/// Models that Ollama runs on this PC. It also lists models of its online service, which receive everything that the
-/// person writes: those stay out.
-pub fn ollama_models(port: u16) -> Vec<String> {
-    let tags = ask(port, "/api/tags").unwrap_or_default();
-    let all = tags["models"].as_array().map(Vec::as_slice).unwrap_or_default();
-    all.iter()
-        .filter(|m| text(&m["remote_host"]).is_none())
-        .filter_map(|m| text(&m["name"]))
-        .filter(|n| !online(n))
+/// Models of the page that every server like OpenAI's has. The ones that Jan only passes on to an online service receive
+/// everything that the person writes: those stay out.
+fn openai_models(v: &Value) -> Vec<Model> {
+    let here = list(v, "data").iter().filter(|m| m["owned_by"] != "remote");
+    here.filter_map(|m| Some(Model { name: text(&m["id"])?, context: m["max_model_len"].as_u64(), ..Model::default() }))
         .collect()
+}
+
+/// Models that Ollama runs on this PC. It also lists models of its online service: those stay out, for the same reason. And
+/// the ones that only turn text into numbers can't answer a question.
+fn ollama_list(tags: &Value) -> Vec<Model> {
+    let talks = |m: &Value| m["capabilities"].as_array().is_none_or(|c| c.iter().any(|x| x == "completion"));
+    list(tags, "models")
+        .iter()
+        .filter(|m| text(&m["remote_host"]).is_none() && talks(m))
+        .filter_map(|m| {
+            let (name, d) = (text(&m["name"])?, &m["details"]);
+            Some(Model {
+                size: m["size"].as_f64().filter(|b| *b > 0.0),
+                params: text(&d["parameter_size"]),
+                quant: text(&d["quantization_level"]).filter(|q| q != "unknown"),
+                context: d["context_length"].as_u64().filter(|n| *n > 0),
+                name,
+            })
+        })
+        .filter(|m| !online(&m.name))
+        .collect()
+}
+
+pub fn ollama_models(at: &Place) -> Vec<String> {
+    ollama_list(&ask(at, "/api/tags").unwrap_or_default()).into_iter().map(|m| m.name).collect()
 }
 
 /// Same rule as Ollama's: the tag is "cloud" or ends with "-cloud".
@@ -134,11 +183,57 @@ fn online(model: &str) -> bool {
     tag == "cloud" || (!tag.contains('/') && tag.ends_with("-cloud"))
 }
 
-/// What a server is, by the pages that only it has. The order matters: KoboldCpp also answers as Ollama and as llama.cpp,
-/// and LM Studio answers any page, with an error inside.
-fn identify(port: u16) -> Endpoint {
-    let e = |kind: Kind| Endpoint {
-        port,
+/// What Ollama has in the memory, with the part that is really on the card.
+fn ollama_loaded(ps: &Value) -> Vec<Loaded> {
+    let one = |m: &Value| {
+        Some(Loaded {
+            name: text(&m["name"]).or(text(&m["model"]))?,
+            copy: None,
+            size: m["size"].as_f64(),
+            vram: m["size_vram"].as_f64(),
+            context: m["context_length"].as_u64().filter(|n| *n > 0),
+        })
+    };
+    list(ps, "models").iter().filter_map(one).collect()
+}
+
+/// The list of LM Studio since its version 0.4, with the copies of each model that are open.
+fn studio(v: &Value) -> (Vec<Model>, Vec<Loaded>) {
+    let (mut models, mut loaded) = (vec![], vec![]);
+    for m in list(v, "models").iter().filter(|m| m["type"] == "llm") {
+        let Some(name) = text(&m["key"]) else { continue };
+        for copy in list(m, "loaded_instances") {
+            let context = copy["config"]["context_length"].as_u64();
+            loaded.push(Loaded { name: name.clone(), copy: text(&copy["id"]), context, ..Loaded::default() });
+        }
+        models.push(Model {
+            size: m["size_bytes"].as_f64().filter(|b| *b > 0.0),
+            params: text(&m["params_string"]),
+            quant: text(&m["quantization"]["name"]),
+            context: m["max_context_length"].as_u64(),
+            name,
+        });
+    }
+    (models, loaded)
+}
+
+/// The same in the versions before it.
+fn old_studio(v: &Value) -> (Vec<Model>, Vec<Loaded>) {
+    let all = || list(v, "data").iter().filter(|m| m["type"] != "embeddings");
+    let models = all().filter_map(|m| {
+        let (quant, context) = (text(&m["quantization"]), m["max_context_length"].as_u64());
+        Some(Model { name: text(&m["id"])?, quant, context, ..Model::default() })
+    });
+    let loaded = all().filter(|m| m["state"] == "loaded").filter_map(|m| {
+        let context = m["loaded_context_length"].as_u64().or(m["max_context_length"].as_u64());
+        Some(Loaded { name: text(&m["id"])?, context, ..Loaded::default() })
+    });
+    (models.collect(), loaded.collect())
+}
+
+fn endpoint(at: &Place, kind: Kind) -> Endpoint {
+    Endpoint {
+        port: at.port,
         kind,
         process: None,
         version: None,
@@ -150,134 +245,150 @@ fn identify(port: u16) -> Endpoint {
         program: None,
         queue: None,
         frees: false,
-    };
-    if let Some(v) = ask(port, "/api/extra/version").filter(|v| v["result"] == "KoboldCpp") {
-        let model = ask(port, "/api/v1/model").and_then(|m| text(&m["result"]));
-        return Endpoint {
-            version: text(&v["version"]),
-            loaded: model.iter().map(|m| Loaded { name: m.clone(), ..Default::default() }).collect(),
-            models: model.into_iter().collect(),
-            ..e(Kind::Koboldcpp)
-        };
     }
-    // It also answers as Ollama.
-    if let Some(v) = ask(port, "/v1/health").filter(|v| v["all_models_loaded"].is_array()) {
-        let loaded = v["all_models_loaded"].as_array().map(Vec::as_slice).unwrap_or_default();
-        return Endpoint {
-            version: text(&v["version"]),
-            loaded: loaded
-                .iter()
-                .map(|m| Loaded {
-                    name: text(&m["model_name"]).unwrap_or_default(),
-                    size: m["memory_used_bytes"].as_f64(),
-                    vram: None,
-                    context: m["max_context_window"].as_u64(),
-                })
-                .collect(),
-            models: names(&ask(port, "/v1/models").unwrap_or_default(), "data", "id"),
-            ..e(Kind::Lemonade)
-        };
-    }
-    if let Some(ps) = ask(port, "/api/ps").filter(|v| v["models"].is_array()) {
-        let loaded = ps["models"].as_array().map(Vec::as_slice).unwrap_or_default();
-        return Endpoint {
-            version: ask(port, "/api/version").and_then(|v| text(&v["version"])),
-            loaded: loaded
-                .iter()
-                .map(|m| Loaded {
-                    name: text(&m["name"]).unwrap_or_default(),
-                    size: m["size"].as_f64(),
-                    vram: m["size_vram"].as_f64(),
-                    context: m["context_length"].as_u64(),
-                })
-                .collect(),
-            models: ollama_models(port),
-            ..e(Kind::Ollama)
-        };
-    }
-    if let Some(p) =
-        ask(port, "/props").filter(|p| !p["default_generation_settings"].is_null() || !p["build_info"].is_null())
-    {
-        let models = ask(port, "/v1/models").unwrap_or_default();
-        let ids = names(&models, "data", "id");
-        let path = text(&p["model_path"]).filter(|p| p != "none");
-        let name = text(&p["model_alias"]).or(path).or(ids.first().cloned());
-        return Endpoint {
-            version: text(&p["build_info"]),
-            loaded: name
-                .map(|name| Loaded {
-                    name: name.rsplit(['/', '\\']).next().unwrap_or_default().to_string(),
-                    size: models["data"][0]["meta"]["size"].as_f64(),
-                    vram: None,
-                    context: p["default_generation_settings"]["n_ctx"].as_u64(),
-                })
-                .into_iter()
-                .collect(),
-            models: ids,
-            ..e(Kind::Llama)
-        };
-    }
-    if let Some(v) = ask(port, "/system_stats").filter(|v| !v["system"].is_null()) {
-        let queue = ask(port, "/queue")
-            .and_then(|q| Some([q["queue_running"].as_array()?.len(), q["queue_pending"].as_array()?.len()]));
-        return Endpoint { version: text(&v["system"]["comfyui_version"]), queue, ..e(Kind::Comfyui) };
-    }
-    if let Some(v) = ask(port, "/v1/internal/model/info").filter(|v| v["model_name"].is_string()) {
-        // Without a model, it says the word "None".
-        let name = text(&v["model_name"]).filter(|n| n != "None");
-        return Endpoint {
-            loaded: name.map(|name| Loaded { name, ..Default::default() }).into_iter().collect(),
-            models: names(&ask(port, "/v1/models").unwrap_or_default(), "data", "id"),
-            ..e(Kind::Textgen)
-        };
-    }
-    if let Some(v) = ask(port, "/api/v1/app/version").filter(|v| v["version"].is_string()) {
-        return Endpoint { version: text(&v["version"]), ..e(Kind::Invokeai) };
-    }
-    if let Some(v) = ask(port, "/version").filter(|v| v["agent"].as_str().is_some_and(|a| a.starts_with("SillyTavern")))
-    {
-        return Endpoint { version: text(&v["pkgVersion"]), ..e(Kind::Sillytavern) };
-    }
-    if let Some(v) = ask(port, "/api/v0/models").filter(|v| v["data"].is_array()) {
-        let items = v["data"].as_array().cloned().unwrap_or_default();
-        let on = items.iter().filter(|m| m["state"] == "loaded");
-        return Endpoint {
-            loaded: on
-                .map(|m| Loaded {
-                    name: text(&m["id"]).unwrap_or_default(),
-                    context: m["loaded_context_length"].as_u64().or(m["max_context_length"].as_u64()),
-                    ..Default::default()
-                })
-                .collect(),
-            models: names(&v, "data", "id"),
-            ..e(Kind::Lmstudio)
-        };
-    }
-    if ask(port, "/sdapi/v1/progress?skip_current_image=true").is_some_and(|v| !v["progress"].is_null()) {
-        let model = ask(port, "/sdapi/v1/options").and_then(|v| text(&v["sd_model_checkpoint"]));
-        let loaded = model.map(|name| Loaded { name, ..Default::default() });
-        return Endpoint { loaded: loaded.into_iter().collect(), ..e(Kind::Webui) };
-    }
-    if let Some(v) = ask(port, "/api/config").filter(|v| v["name"].as_str().is_some_and(|n| n.contains("Open WebUI"))) {
-        return Endpoint { version: text(&v["version"]), ..e(Kind::Openwebui) };
-    }
-    if let Some(v) = ask(port, "/v1/models").filter(|v| v["data"].is_array()) {
-        return Endpoint { models: names(&v, "data", "id"), ..e(Kind::Openai) };
-    }
-    Endpoint { healthy: false, ..e(Kind::Other) }
+}
+
+/// The pages that only this kind of server has, and what they say. `None` = whoever answers there is something else.
+pub fn read(at: &Place, kind: Kind) -> Option<Endpoint> {
+    let e = endpoint(at, kind);
+    let ask = |path: &str| ask(at, path);
+    let models = || ask(&at.page("/models")).map(|v| openai_models(&v)).unwrap_or_default();
+    let alone = |name: String| vec![Loaded { name, ..Loaded::default() }];
+    Some(match kind {
+        Kind::Koboldcpp => {
+            let v = ask("/api/extra/version").filter(|v| v["result"] == "KoboldCpp")?;
+            // Without a model, it says the word "inactive". With a password, the name stays hidden.
+            let hidden = |n: &String| n == "inactive" || n == "koboldcpp/protected-model";
+            let name = ask("/api/v1/model").and_then(|m| text(&m["result"])).filter(|n| !hidden(n));
+            let context = ask("/api/extra/true_max_context_length").and_then(|c| c["value"].as_u64());
+            let mut models = models();
+            models.retain(|m| m.name != "inactive");
+            if let (true, Some(name)) = (models.is_empty(), &name) {
+                models.push(Model { name: name.clone(), ..Model::default() });
+            }
+            let loaded = name.map(|name| Loaded { name, context, ..Loaded::default() });
+            Endpoint { version: text(&v["version"]), loaded: loaded.into_iter().collect(), models, ..e }
+        }
+        Kind::Lemonade => {
+            let v = ask("/v1/health").filter(|v| v["all_models_loaded"].is_array())?;
+            let loaded = list(&v, "all_models_loaded").iter().map(|m| Loaded {
+                name: text(&m["model_name"]).unwrap_or_default(),
+                size: m["memory_used_bytes"].as_f64(),
+                context: m["max_context_window"].as_u64(),
+                ..Loaded::default()
+            });
+            Endpoint { version: text(&v["version"]), loaded: loaded.collect(), models: models(), ..e }
+        }
+        Kind::Ollama => {
+            let ps = ask("/api/ps").filter(|v| v["models"].is_array())?;
+            Endpoint {
+                version: ask("/api/version").and_then(|v| text(&v["version"])),
+                loaded: ollama_loaded(&ps),
+                models: ollama_list(&ask("/api/tags").unwrap_or_default()),
+                ..e
+            }
+        }
+        Kind::Llama => {
+            let mine = |p: &Value| !p["default_generation_settings"].is_null() || !p["build_info"].is_null();
+            let p = ask("/props").filter(mine)?;
+            let all = ask("/v1/models").unwrap_or_default();
+            let models = openai_models(&all);
+            let path = text(&p["model_path"]).filter(|p| p != "none");
+            let name = text(&p["model_alias"]).or(path).or(models.first().map(|m| m.name.clone()));
+            let loaded = name.map(|name| Loaded {
+                name: name.rsplit(['/', '\\']).next().unwrap_or_default().to_string(),
+                size: all["data"][0]["meta"]["size"].as_f64(),
+                context: p["default_generation_settings"]["n_ctx"].as_u64(),
+                ..Loaded::default()
+            });
+            Endpoint { version: text(&p["build_info"]), loaded: loaded.into_iter().collect(), models, ..e }
+        }
+        Kind::Comfyui => {
+            let v = ask("/system_stats").filter(|v| !v["system"].is_null())?;
+            let queue = |q: Value| Some([q["queue_running"].as_array()?.len(), q["queue_pending"].as_array()?.len()]);
+            Endpoint { version: text(&v["system"]["comfyui_version"]), queue: ask("/queue").and_then(queue), ..e }
+        }
+        Kind::Textgen => {
+            let v = ask("/v1/internal/model/info").filter(|v| v["model_name"].is_string())?;
+            // Without a model, it says the word "None".
+            let name = text(&v["model_name"]).filter(|n| n != "None");
+            Endpoint { loaded: name.map(alone).unwrap_or_default(), models: models(), ..e }
+        }
+        Kind::Invokeai => {
+            let v = ask("/api/v1/app/version").filter(|v| v["version"].is_string())?;
+            Endpoint { version: text(&v["version"]), ..e }
+        }
+        Kind::Sillytavern => {
+            let mine = |v: &Value| v["agent"].as_str().is_some_and(|a| a.starts_with("SillyTavern"));
+            Endpoint { version: text(&ask("/version").filter(mine)?["pkgVersion"]), ..e }
+        }
+        Kind::Lmstudio => {
+            let new = || ask("/api/v1/models").filter(|v| v["models"].is_array()).map(|v| studio(&v));
+            let old = || ask("/api/v0/models").filter(|v| v["data"].is_array()).map(|v| old_studio(&v));
+            let (models, loaded) = new().or_else(old)?;
+            Endpoint { loaded, models, ..e }
+        }
+        Kind::Webui => {
+            ask("/sdapi/v1/progress?skip_current_image=true").filter(|v| !v["progress"].is_null())?;
+            let name = ask("/sdapi/v1/options").and_then(|v| text(&v["sd_model_checkpoint"]));
+            Endpoint { loaded: name.map(alone).unwrap_or_default(), ..e }
+        }
+        Kind::Openwebui => {
+            let mine = |v: &Value| v["name"].as_str().is_some_and(|n| n.contains("Open WebUI"));
+            Endpoint { version: text(&ask("/api/config").filter(mine)?["version"]), ..e }
+        }
+        Kind::Gpt4all | Kind::Vllm | Kind::Openai => {
+            let v = ask(&at.page("/models")).filter(|v| v["data"].is_array())?;
+            let owner = match kind {
+                Kind::Gpt4all => Some("humanity"),
+                Kind::Vllm => Some("vllm"),
+                _ => None,
+            };
+            if owner.is_some_and(|o| !list(&v, "data").iter().any(|m| m["owned_by"] == o)) {
+                return None;
+            }
+            let version = || ask("/version").and_then(|v| text(&v["version"]));
+            Endpoint { version: (kind == Kind::Vllm).then(version).flatten(), models: openai_models(&v), ..e }
+        }
+        Kind::Other => Endpoint { healthy: false, ..e },
+    })
+}
+
+/// The order matters: KoboldCpp also answers as Ollama, as llama.cpp and as ComfyUI, and LM Studio answers any page, with an
+/// error inside.
+const ORDER: [Kind; 14] = [
+    Kind::Koboldcpp,
+    Kind::Lemonade,
+    Kind::Ollama,
+    Kind::Llama,
+    Kind::Comfyui,
+    Kind::Textgen,
+    Kind::Invokeai,
+    Kind::Sillytavern,
+    Kind::Lmstudio,
+    Kind::Webui,
+    Kind::Openwebui,
+    Kind::Gpt4all,
+    Kind::Vllm,
+    Kind::Openai,
+];
+
+/// What a server is, by the pages that only it has.
+pub fn identify(at: &Place) -> Endpoint {
+    ORDER.iter().find_map(|k| read(at, *k)).unwrap_or(Endpoint { healthy: false, ..endpoint(at, Kind::Other) })
 }
 
 /// What the server says about the model that is answering.
-pub fn loaded(port: u16, model: &str) -> Option<Loaded> {
-    let e = identify(port);
+pub fn loaded(at: &Place, kind: Kind, model: &str) -> Option<Loaded> {
+    let e = read(at, kind)?;
     let i = e.loaded.iter().position(|l| l.name == model).or((e.loaded.len() == 1).then_some(0))?;
     e.loaded.into_iter().nth(i)
 }
 
 /// What to ask so that a program takes its models out of the memory and stays open. Empty = it has no way, or nothing to free.
-fn letting_go(kind: Kind, loaded: &[Loaded]) -> Vec<(&'static str, String)> {
+pub fn letting_go(kind: Kind, loaded: &[Loaded]) -> Vec<(&'static str, String)> {
     let each = |path: &'static str, body: &dyn Fn(&str) -> Value| -> Vec<(&'static str, String)> {
-        loaded.iter().map(|l| (path, body(&l.name).to_string())).collect()
+        loaded.iter().map(|l| (path, body(l.copy.as_ref().unwrap_or(&l.name)).to_string())).collect()
     };
     let once = |path: &'static str, body: Value| match loaded {
         [] => vec![],
@@ -302,9 +413,14 @@ pub struct Port {
 
 /// Frees the memory that an AI program holds, without closing it. The next question opens the model again.
 pub fn free(_: &Arc<Ctx>, a: Port) -> Res<()> {
-    let e = identify(a.port);
-    for (path, body) in letting_go(e.kind, &e.loaded) {
-        let answer = local::Call::post(a.port, path, &body, Duration::from_secs(30)).send()?;
+    let at = a.port.into();
+    let e = identify(&at);
+    let_go(&at, e.kind, &e.loaded)
+}
+
+pub fn let_go(at: &Place, kind: Kind, loaded: &[Loaded]) -> Res<()> {
+    for (path, body) in letting_go(kind, loaded) {
+        let answer = local::Call::post(at, path, &body, Duration::from_secs(30)).send()?;
         if answer.status != 200 {
             return Err(ApiError::new(msg::local_refused(answer.status)));
         }
@@ -315,15 +431,16 @@ pub fn free(_: &Arc<Ctx>, a: Port) -> Res<()> {
 }
 
 /// Time of a complete question and answer, in milliseconds.
-fn latency(port: u16, kind: Kind) -> Option<f64> {
+pub fn latency(at: &Place, kind: Kind) -> Option<f64> {
     let path = match kind {
-        Kind::Ollama => "/api/version",
-        Kind::Llama => "/health",
+        Kind::Ollama => "/api/version".into(),
+        Kind::Llama => "/health".into(),
+        Kind::Koboldcpp => "/api/extra/version".into(),
         Kind::Other => return None,
-        _ => "/v1/models",
+        _ => at.page("/models"),
     };
     let t = Instant::now();
-    local::get(port, path, WAIT).ok().map(|_| t.elapsed().as_secs_f64() * 1000.0)
+    local::get(at, &path, WAIT).ok().map(|_| t.elapsed().as_secs_f64() * 1000.0)
 }
 
 /// Asks every port that has someone listening, at the same time.
@@ -338,14 +455,17 @@ pub fn endpoints(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Endpoint>> {
         .collect();
     open.sort_unstable();
     open.dedup_by_key(|o| o.0);
+    let has_gpu = super::has_gpu(ctx);
     let found = std::thread::scope(|s| {
         let asked: Vec<_> = open
             .into_iter()
             .map(|(port, pid)| {
                 s.spawn(move || {
-                    let mut e = identify(port);
+                    let at = port.into();
+                    let mut e = identify(&at);
                     e.frees = !letting_go(e.kind, &e.loaded).is_empty();
-                    e.latency = latency(port, e.kind);
+                    e.loaded = e.loaded.into_iter().map(|l| l.in_a_pc(has_gpu)).collect();
+                    e.latency = latency(&at, e.kind);
                     let path = win::process_path(pid).unwrap_or_default();
                     let name = path.rsplit('\\').next().unwrap_or_default();
                     e.program = by_kind(e.kind).or_else(|| Some(programs::of_process(name, &path)?.id));
@@ -373,8 +493,9 @@ fn by_kind(kind: Kind) -> Option<programs::Id> {
         Kind::Lemonade => Id::Lemonade,
         Kind::Invokeai => Id::Invokeai,
         Kind::Sillytavern => Id::Sillytavern,
+        Kind::Gpt4all => Id::Gpt4all,
         // SD.Next answers in the same way.
-        Kind::Webui | Kind::Openai | Kind::Other => return None,
+        Kind::Webui | Kind::Vllm | Kind::Openai | Kind::Other => return None,
     })
 }
 
@@ -470,6 +591,8 @@ pub fn title(kind: Kind) -> Text {
         Kind::Lemonade => Text::plain("Lemonade"),
         Kind::Invokeai => Text::plain("InvokeAI"),
         Kind::Sillytavern => Text::plain("SillyTavern"),
+        Kind::Gpt4all => Text::plain("GPT4All"),
+        Kind::Vllm => Text::plain("vLLM"),
         Kind::Openai => msg::ai_kind_openai(),
         Kind::Other => msg::ai_kind_other(),
     }
@@ -478,7 +601,28 @@ pub fn title(kind: Kind) -> Text {
 #[cfg(test)]
 pub mod sample {
     use std::io::{Read, Write};
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
+
+    /// The whole request, or the part that arrived. A server that closes with something still to read resets the
+    /// connection, and the answer is lost on the way.
+    fn request(s: &mut TcpStream) -> String {
+        let (mut all, mut buf) = (vec![], [0u8; 4096]);
+        loop {
+            let head = all.windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4);
+            if let Some(start) = head {
+                let text = String::from_utf8_lossy(&all[..start]).to_lowercase();
+                let body = text.split("content-length:").nth(1).and_then(|v| v.lines().next()?.trim().parse().ok());
+                if all.len() >= start + body.unwrap_or(0) {
+                    break;
+                }
+            }
+            match s.read(&mut buf) {
+                Ok(n) if n > 0 => all.extend_from_slice(&buf[..n]),
+                _ => break,
+            }
+        }
+        String::from_utf8_lossy(&all).into_owned()
+    }
 
     /// A server that answers these pages and says 404 to the others. The page "*" answers in place of that 404.
     pub fn server(pages: &'static [(&'static str, &'static str)]) -> u16 {
@@ -487,10 +631,8 @@ pub mod sample {
         std::thread::spawn(move || {
             for s in l.incoming() {
                 let Ok(mut s) = s else { break };
-                let mut buf = [0u8; 4096];
-                let n = s.read(&mut buf).unwrap_or(0);
-                let head = String::from_utf8_lossy(&buf[..n]).into_owned();
-                let path = head.split_whitespace().nth(1).unwrap_or_default();
+                let asked = request(&mut s);
+                let path = asked.split_whitespace().nth(1).unwrap_or_default();
                 let page = |name: &str| pages.iter().find(|p| p.0 == name);
                 let (status, body) = page(path).or(page("*")).map_or(("404 Not Found", "{}"), |p| ("200 OK", p.1));
                 let len = body.len();
@@ -506,6 +648,14 @@ mod tests {
     use super::sample::server;
     use super::*;
 
+    fn identify(port: u16) -> Endpoint {
+        super::identify(&port.into())
+    }
+
+    fn names(e: &Endpoint) -> Vec<&str> {
+        e.models.iter().map(|m| m.name.as_str()).collect()
+    }
+
     #[test]
     fn recognizes_ollama_and_what_it_has_loaded() {
         let port = server(&[
@@ -514,14 +664,27 @@ mod tests {
                 r#"{"models":[{"name":"qwen3.5:9b","size":7000000000,"size_vram":5000000000,"context_length":8192}]}"#,
             ),
             ("/api/version", r#"{"version":"0.21.3"}"#),
-            ("/api/tags", r#"{"models":[{"name":"qwen3.5:9b"},{"name":"gemma4:12b"}]}"#),
+            (
+                "/api/tags",
+                r#"{"models":[
+                    {"name":"qwen3.5:9b","model":"qwen3.5:9b","size":6594474711,"digest":"64","details":{"parent_model":"",
+                     "format":"gguf","family":"qwen35","families":["qwen35"],"parameter_size":"9.7B","quantization_level":"Q4_K_M"}},
+                    {"name":"gemma4:12b","size":0,"details":{"parameter_size":"","quantization_level":"unknown"}},
+                    {"name":"nomic-embed-text:latest","size":274302450,"capabilities":["embedding"]},
+                    {"model":"without a name"}]}"#,
+            ),
         ]);
         let e = identify(port);
         assert_eq!((e.kind, e.version.as_deref(), e.chats), (Kind::Ollama, Some("0.21.3"), true));
-        assert_eq!(e.models, ["qwen3.5:9b", "gemma4:12b"]);
+        assert_eq!(names(&e), ["qwen3.5:9b", "gemma4:12b"]);
+        let m = &e.models[0];
+        let said = (m.size, m.params.as_deref(), m.quant.as_deref());
+        assert_eq!(said, (Some(6594474711.0), Some("9.7B"), Some("Q4_K_M")));
+        // What it doesn't say isn't made up.
+        assert_eq!(e.models[1], Model { name: "gemma4:12b".into(), ..Model::default() });
         let on = &e.loaded[0];
         assert_eq!((on.size, on.vram, on.context), (Some(7e9), Some(5e9), Some(8192)));
-        assert!(latency(port, e.kind).unwrap() >= 0.0);
+        assert!(latency(&port.into(), e.kind).unwrap() >= 0.0);
     }
 
     #[test]
@@ -549,7 +712,66 @@ mod tests {
         );
         let other = identify(server(&[("/", "hello")]));
         assert_eq!((other.kind, other.healthy, other.chats), (Kind::Other, false, false));
-        assert_eq!(latency(1, Kind::Other), None);
+        assert_eq!(latency(&1.into(), Kind::Other), None);
+    }
+
+    #[test]
+    fn reads_the_list_of_lm_studio_with_the_copies_that_are_open() {
+        // From the documentation of LM Studio.
+        let studio = server(&[
+            (
+                "/api/v1/models",
+                r#"{"models":[
+                {"type":"llm","publisher":"google","key":"google/gemma-4-26b-a4b","display_name":"Gemma 4 26B A4B",
+                 "architecture":"gemma4","quantization":{"name":"Q4_K_M","bits_per_weight":4},"size_bytes":17990911801,
+                 "params_string":"26B-A4B","loaded_instances":[{"id":"google/gemma-4-26b-a4b:2","config":{"context_length":4096}}],
+                 "max_context_length":262144,"format":"gguf"},
+                {"type":"llm","publisher":"deepseek","key":"deepseek-r1","quantization":null,"size_bytes":40492610355,
+                 "params_string":null,"loaded_instances":[],"max_context_length":131072},
+                {"type":"embedding","key":"text-embedding-nomic","quantization":{"name":"F16"},"size_bytes":274290560,
+                 "params_string":null,"loaded_instances":[],"max_context_length":2048}]}"#,
+            ),
+            ("*", r#"{"error":"Unexpected endpoint or method."}"#),
+        ]);
+        let e = identify(studio);
+        // A model that only turns text into numbers can't talk.
+        assert_eq!((e.kind, names(&e)), (Kind::Lmstudio, vec!["google/gemma-4-26b-a4b", "deepseek-r1"]));
+        let m = &e.models[0];
+        let said = (m.size, m.params.as_deref(), m.quant.as_deref(), m.context);
+        assert_eq!(said, (Some(17990911801.0), Some("26B-A4B"), Some("Q4_K_M"), Some(262_144)));
+        assert_eq!((e.loaded.len(), e.loaded[0].context), (1, Some(4096)));
+        // It frees one copy, by the name of the copy.
+        assert_eq!(
+            letting_go(e.kind, &e.loaded),
+            [("/api/v1/models/unload", r#"{"instance_id":"google/gemma-4-26b-a4b:2"}"#.to_string())]
+        );
+    }
+
+    #[test]
+    fn tells_the_servers_that_speak_like_openai_apart() {
+        let gpt4all =
+            server(&[("/v1/models", r#"{"object":"list","data":[{"id":"Llama 3 8B","owned_by":"humanity"}]}"#)]);
+        assert_eq!(identify(gpt4all).kind, Kind::Gpt4all);
+        let vllm = server(&[
+            ("/v1/models", r#"{"data":[{"id":"Qwen/Qwen3-8B","owned_by":"vllm","max_model_len":32768}]}"#),
+            ("/version", r#"{"version":"0.11.0"}"#),
+        ]);
+        let e = identify(vllm);
+        assert_eq!((e.kind, e.version.as_deref(), e.models[0].context), (Kind::Vllm, Some("0.11.0"), Some(32_768)));
+        // Jan also lists what it only passes on to an online service.
+        let e = identify(server(&[(
+            "/v1/models",
+            r#"{"data":[{"id":"Jan-v3-4B","owned_by":"llama.cpp"},{"id":"gpt-5","owned_by":"remote"}]}"#,
+        )]));
+        assert_eq!((e.kind, names(&e)), (Kind::Openai, vec!["Jan-v3-4B"]));
+    }
+
+    #[test]
+    fn the_address_and_the_key_of_the_person_go_in_every_question() {
+        let port = server(&[("/api/oai/models", r#"{"data":[{"id":"m"}]}"#)]);
+        let at = Place { api: "/api/oai".into(), ..port.into() };
+        assert_eq!(names(&super::identify(&at)), ["m"]);
+        assert_eq!(super::identify(&port.into()).kind, Kind::Other);
     }
 
     #[test]
@@ -570,9 +792,20 @@ mod tests {
             ("/props", r#"{"default_generation_settings":{"n_ctx":4096}}"#),
             ("/api/extra/version", r#"{"result":"KoboldCpp","version":"1.98"}"#),
             ("/api/v1/model", r#"{"result":"koboldcpp/x"}"#),
+            ("/api/extra/true_max_context_length", r#"{"value":8192}"#),
+            ("/v1/models", r#"{"data":[{"id":"koboldcpp/x","owned_by":"koboldcpp"}]}"#),
         ]);
         let e = identify(kobold);
-        assert_eq!((e.kind, e.version.as_deref()), (Kind::Koboldcpp, Some("1.98")));
+        assert_eq!((e.kind, e.version.as_deref(), names(&e)), (Kind::Koboldcpp, Some("1.98"), vec!["koboldcpp/x"]));
+        assert_eq!((e.loaded[0].name.as_str(), e.loaded[0].context), ("koboldcpp/x", Some(8192)));
+        // Open without a model, it has nothing to talk to.
+        let empty = server(&[
+            ("/api/extra/version", r#"{"result":"KoboldCpp","version":"1.98"}"#),
+            ("/api/v1/model", r#"{"result":"inactive"}"#),
+            ("/v1/models", r#"{"data":[{"id":"inactive","owned_by":"koboldcpp"}]}"#),
+        ]);
+        let e = identify(empty);
+        assert!(e.loaded.is_empty() && e.models.is_empty(), "{e:?}");
     }
 
     #[test]
@@ -652,11 +885,11 @@ mod tests {
         let l = |port: u16, pid: u32| ip::Listener { port, pid, open: false };
         let open = [l(53_211, 7), l(11_500, 7), l(80, 4)];
         let mine = |pid: u32| pid == 7;
-        assert_eq!(server_of(&open, mine, |p| p == 11_500), Some(11_500));
-        assert_eq!(server_of(&open, mine, |_| false), None);
+        assert_eq!(server_of(&open, 11_434, mine, |p| p == 11_500), Some(11_500));
+        assert_eq!(server_of(&open, 11_434, mine, |_| false), None);
         // From Docker or from the Linux of Windows, the port belongs to another program.
-        assert_eq!(server_of(&[l(53_211, 7), l(11_434, 9)], mine, |_| true), Some(11_434));
-        assert_eq!(server_of(&[l(80, 4)], mine, |_| true), None);
+        assert_eq!(server_of(&[l(53_211, 7), l(11_434, 9)], 11_434, mine, |_| true), Some(11_434));
+        assert_eq!(server_of(&[l(80, 4)], 11_434, mine, |_| true), None);
     }
 
     #[test]

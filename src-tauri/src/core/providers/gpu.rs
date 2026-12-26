@@ -96,10 +96,10 @@ pub struct GpuLive {
     pub idle: bool,
 }
 
-impl GpuLive {
-    #[cfg(test)]
+#[cfg(test)]
+impl Adapter {
     pub fn for_test() -> Self {
-        let a = Adapter {
+        Adapter {
             id: "test".into(),
             luid: LUID::default(),
             name: "Test GPU".into(),
@@ -118,8 +118,14 @@ impl GpuLive {
             nvml: None,
             nvapi: None,
             adl: None,
-        };
-        Self::blank(&a, SensorValue::Unsupported)
+        }
+    }
+}
+
+impl GpuLive {
+    #[cfg(test)]
+    pub fn for_test() -> Self {
+        Self::blank(&Adapter::for_test(), SensorValue::Unsupported)
     }
 
     fn blank(a: &Adapter, fill: SensorValue) -> Self {

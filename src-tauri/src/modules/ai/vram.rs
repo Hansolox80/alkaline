@@ -117,10 +117,17 @@ fn recognize(users: &mut [User], open: &[apps::App]) {
     }
 }
 
+/// What the programs that run models have on the card, added up.
+pub fn of_engines(s: &Status) -> f64 {
+    s.users.iter().filter(|u| is_engine(&u.exe)).map(|u| u.dedicated).sum()
+}
+
 /// The program that is going to use the memory: closing it to free space makes no sense.
 fn is_engine(exe: &str) -> bool {
     let n = exe.to_lowercase();
-    ["llama-", "ollama", "lm studio", "koboldcpp", "alkaline"].iter().any(|p| n.starts_with(p))
+    ["llama-", "ollama", "lm studio", "lms.", "koboldcpp", "jan.", "textgen", "lemonade", "alkaline"]
+        .iter()
+        .any(|p| n.starts_with(p))
 }
 
 #[derive(Debug, Deserialize)]
@@ -145,31 +152,46 @@ pub fn close(ctx: &Arc<Ctx>, a: Args) -> Res<Closed> {
     Ok(Closed { closed: c.closed, kept: c.kept })
 }
 
-/// Follows the video memory of a single process.
+/// Follows the video memory of a process, or of all the processes of a program.
 pub struct Meter {
     query: Query,
     dedicated: Option<Counter>,
     shared: Option<Counter>,
+    /// Empty = the counters already have a single process.
+    pids: Vec<u32>,
 }
 
 impl Meter {
     /// The process has to be already using the card.
     pub fn of(pid: u32) -> Option<Self> {
+        Self::new(&format!("pid_{pid}_*"), vec![])
+    }
+
+    pub fn of_all(pids: &[u32]) -> Option<Self> {
+        (!pids.is_empty()).then(|| Self::new("*", pids.to_vec())).flatten()
+    }
+
+    fn new(which: &str, pids: Vec<u32>) -> Option<Self> {
         let mut query = Query::new()?;
-        let mut add = |what: &str| query.add(&format!(r"\GPU Process Memory(pid_{pid}_*)\{what} Usage"));
+        let mut add = |what: &str| query.add(&format!(r"\GPU Process Memory({which})\{what} Usage"));
         let (dedicated, shared) = (add("Dedicated"), add("Shared"));
         dedicated?;
-        Some(Self { query, dedicated, shared })
+        Some(Self { query, dedicated, shared, pids })
     }
 
     /// Bytes on the cards, and bytes of RAM that the cards are using.
     pub fn read(&mut self) -> Option<(f64, f64)> {
         self.query.collect();
-        let on_card = self.query.array(self.dedicated);
+        let on_card = sum_of(&self.query.array(self.dedicated), &self.pids);
         // Without instances, the process still hasn't touched the card or has already closed.
-        let sum = |rows: &[(String, f64)]| rows.iter().map(|r| r.1).sum();
-        (!on_card.is_empty()).then(|| (sum(&on_card), sum(&self.query.array(self.shared))))
+        on_card.map(|b| (b, sum_of(&self.query.array(self.shared), &self.pids).unwrap_or(0.0)))
     }
+}
+
+/// `None` = none of these processes is in the list. No process = all the rows count.
+fn sum_of(rows: &[(String, f64)], pids: &[u32]) -> Option<f64> {
+    let mine = |r: &&(String, f64)| pids.is_empty() || instance(&r.0).is_some_and(|(pid, _)| pids.contains(&pid));
+    rows.iter().filter(mine).map(|r| r.1).reduce(|a, b| a + b)
 }
 
 /// Free video memory on the dedicated card at this moment, in bytes.
@@ -182,6 +204,16 @@ pub fn free(ctx: &Ctx) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adds_up_only_the_processes_that_were_asked() {
+        let row = |pid: u32, v: f64| (format!("pid_{pid}_luid_0x00000000_0x0000D1A2_phys_0"), v);
+        let rows = [row(10, 100.0), row(11, 50.0), row(12, 300.0)];
+        assert_eq!(
+            (sum_of(&rows, &[10, 12]), sum_of(&rows, &[]), sum_of(&rows, &[9])),
+            (Some(400.0), Some(450.0), None)
+        );
+    }
 
     #[test]
     fn adds_up_the_processes_of_each_program() {

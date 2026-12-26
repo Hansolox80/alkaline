@@ -9,6 +9,8 @@ mod detect;
 mod elevated;
 mod install;
 mod online;
+mod receipt;
+mod version;
 
 pub use elevated::{main as elevated_main, FLAG as ELEVATED};
 
@@ -16,14 +18,15 @@ use crate::core::child::Child;
 use crate::core::runtime::{self, Backend, Build};
 use crate::core::win::now_ms;
 use crate::core::worker::{self, Worker};
-use crate::core::{signature, ApiError, Ctx, Res};
+use crate::core::{signature, win, ApiError, Ctx, Res};
 use crate::i18n::{msg, Text};
 use catalog::{Id, Item, Proof, ITEMS};
-use detect::State;
+use detect::{Found, State};
 use elevated::Report;
-use install::{Engine, Hands, Job, OnBytes, Order};
+use install::{Engine, Hands, Job, OnBytes, Order, Outcome};
 use online::Online;
 use parking_lot::Mutex;
+use receipt::Receipt;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
@@ -82,7 +85,11 @@ fn row(ctx: &Ctx, item: &Item, online: &Online) -> Row {
     Row {
         id: item.id,
         name: item.name,
-        latest: detect::latest(item.id, online).filter(|_| found.state == State::Outdated),
+        latest: match &engine {
+            _ if found.state != State::Outdated => None,
+            Some(e) => Some(e.tag.clone()),
+            None => detect::newest(item.id, online, Backend::Cpu).map(|n| version::plain(&n.tag)),
+        },
         state: found.state,
         version: found.version,
         pending: found.pending,
@@ -231,6 +238,16 @@ fn prove(file: &Path, proof: Proof, on: OnBytes) -> Res<Text> {
     proved.ok_or_else(|| ApiError { code: "wrong_file", message: msg::comp_wrong_file() })
 }
 
+/// The release that a file came from. `None` for a file newer than what alkaline knows, signed by its author.
+fn tag_of(id: Id, asset: &str, online: &Online, engines: &[Build]) -> Option<String> {
+    if id == Id::Llama {
+        return engines.iter().max_by_key(|b| b.dir.metadata().and_then(|m| m.modified()).ok()).map(|b| b.tag.clone());
+    }
+    let new = detect::newest(id, online, Backend::Cpu).filter(|n| n.sha256.as_deref() == Some(asset));
+    let ours = || catalog::item(id).tag.filter(|_| catalog::item(id).sha256() == Some(asset)).map(str::to_string);
+    new.map(|n| n.tag).or_else(ours)
+}
+
 struct Windows<'a> {
     ctx: &'a Ctx,
 }
@@ -248,7 +265,7 @@ impl Hands for Windows<'_> {
         elevated::winget().is_some() || !self.ctx.elevated
     }
 
-    fn install(&self, item: &Item, file: Option<&Path>, proof: Proof, say: &mut dyn FnMut(Text)) -> Res<bool> {
+    fn install(&self, item: &Item, file: Option<&Path>, proof: Proof, say: &mut dyn FnMut(Text)) -> Res<Outcome> {
         elevated::install(item, file, &[proof], say)
     }
 
@@ -256,8 +273,19 @@ impl Hands for Windows<'_> {
         elevated::ask(folder, batch, on)
     }
 
-    fn present(&self, id: Id) -> bool {
-        detect::look(self.ctx, id, &ONLINE.lock()).state != State::Missing
+    fn look(&self, id: Id) -> Found {
+        let online = ONLINE.lock().clone();
+        detect::look(self.ctx, id, &online)
+    }
+
+    fn remember(&self, id: Id, asset: Option<&str>, restart: bool) {
+        let online = ONLINE.lock().clone();
+        let tag = asset.and_then(|a| tag_of(id, a, &online, &runtime::builds(&self.ctx.paths)));
+        let file = detect::file(self.ctx, id);
+        let mut r = Receipt::new(id, tag.as_deref(), asset, file.as_deref(), now_ms());
+        r.restart = restart.then(win::boot_id);
+        // Without it, the versions that the programs declare are what is left to compare.
+        let _ = receipt::save(&self.ctx.paths, &r);
     }
 
     fn starts(&self, dir: &Path) -> Res<()> {
@@ -274,6 +302,7 @@ impl Hands for Windows<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::ai_programs;
     use crate::core::paths::{temp_dir, Paths};
 
     fn ctx(tag: &str) -> Arc<Ctx> {
@@ -287,7 +316,9 @@ mod tests {
         assert_eq!(s.items.len(), 7);
         assert!(!s.job.running && s.online.checked_ms.is_none());
         let engine = &s.items[2];
-        assert_eq!((engine.id, engine.state, engine.pending), (Id::Llama, State::Missing, true));
+        // With Ollama or another program like it on this PC, it's optional.
+        let alone = ai_programs::engines(&ai_programs::recent(&ctx)).is_empty();
+        assert_eq!((engine.id, engine.state, engine.pending), (Id::Llama, State::Missing, alone));
         assert!(engine.backend.is_some() && engine.bytes > 20_000_000);
         // What can't be installed from here doesn't enter the queue.
         assert!(install(&ctx, InstallArgs { ids: vec![], backend: None }).is_err());
@@ -302,7 +333,7 @@ mod tests {
                 tag: "b99999".into(),
                 packages: vec![package("llama-b99999-bin-win-cpu-x64.zip")],
             }),
-            openrgb: Some(online::Newer { version: "1.2".into(), url: "u".into(), package: package("o.msi") }),
+            openrgb: Some(online::Newer { tag: "release_1.2".into(), url: "u".into(), package: package("o.msi") }),
             ..Default::default()
         };
         let got = orders(&args(&[Id::Llama, Id::Openrgb, Id::Llama, Id::Vcredist]), &online);

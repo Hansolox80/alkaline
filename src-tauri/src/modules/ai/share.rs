@@ -1,14 +1,13 @@
-//! The managed server for the other devices of the house: a chat page for the phone, opened by QR code, and the same
-//! address for programs of another PC. It starts turned off, serves only the local network and only whoever has the code.
+//! The program that runs the models, for the other devices of the house: a chat page for the phone, opened by QR code, and
+//! the same address for programs of another PC. It starts turned off, serves only the local network and only whoever has the
+//! code.
 //!
-//! llama-server keeps answering only this PC. What goes out passes through here, and only what is on the list below.
+//! The program itself keeps answering only this PC. What goes out passes through here, and only what is on the list below.
 
 use super::chat::with_system;
-use super::engine::Launch;
-use super::ports::Kind;
-use super::server::{self, Phase};
-use super::settings;
-use super::talk::{self, Message, Piece};
+use super::ports::{Kind, Model};
+use super::talk::{self, Message, Piece, Server};
+use super::{runtime, server, settings};
 use crate::core::httpd::{self, Reply, Request, Response};
 use crate::core::lan::{self, Address};
 use crate::core::local::Call;
@@ -18,7 +17,7 @@ use crate::core::{web, win, ApiError, Ctx, Res};
 use crate::i18n::{msg, Text};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::cell::Cell;
 use std::io::{ErrorKind, Write};
 use std::net::{IpAddr, TcpStream};
@@ -33,6 +32,8 @@ const PAGE: &str = include_str!("share.html");
 const MAX_BODY: usize = 2 << 20;
 /// A long conversation on a slow CPU takes minutes before the first word.
 const SILENCE: Duration = Duration::from_secs(900);
+/// Who answers now, and every model that it offers.
+type Host = Option<(Server, Vec<Model>)>;
 /// What a program of another PC can ask, as in the OpenAI API.
 const API: [(&str, &str); 5] = [
     ("GET", "/health"),
@@ -70,15 +71,11 @@ pub struct Status {
     pub guests: Vec<Guest>,
     /// `null` = turned off, or Windows didn't say.
     pub firewall: Option<Access>,
-    /// State of the server that answers, and its model.
-    pub server: Phase,
-    pub model: Option<String>,
 }
 
 pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
     let s = settings::read(ctx).share;
     let on = RUN.lock().is_some();
-    let now = server::status(ctx, ())?;
     Ok(Status {
         on,
         port: s.port,
@@ -86,8 +83,6 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
         firewall: on.then(|| lan::firewall_now(s.port, false)).flatten(),
         key: on.then_some(s.code),
         guests: GUESTS.lock().clone(),
-        server: now.phase,
-        model: now.launch.map(|l| l.name),
     })
 }
 
@@ -153,7 +148,7 @@ fn open(ctx: &Arc<Ctx>, port: u16) -> Res<()> {
     let (ctx, end, s) = (ctx.clone(), stop.clone(), stop.clone());
     let thread = std::thread::Builder::new()
         .name("ai-share".into())
-        .spawn(move || httpd::serve(l, s, MAX_BODY, move |r, s| answer(&ctx, &r, s, &end, server::ready())))?;
+        .spawn(move || httpd::serve(l, s, MAX_BODY, move |r, s| answer(&ctx, &r, s, &end, &|| runtime::ready(&ctx))))?;
     *run = Some(Running { port, stop, thread });
     Ok(())
 }
@@ -172,8 +167,8 @@ fn refuse(status: u16, kind: &str, message: Text) -> Reply {
     web::reply(Response { status, ..Response::json(body.to_string()) })
 }
 
-/// `to` = the managed server, when it can answer.
-fn answer(ctx: &Arc<Ctx>, r: &Request, s: &TcpStream, stop: &AtomicBool, to: Option<Launch>) -> Reply {
+/// `host` = who can answer, looked up only when the question needs it.
+fn answer(ctx: &Arc<Ctx>, r: &Request, s: &TcpStream, stop: &AtomicBool, host: &dyn Fn() -> Host) -> Reply {
     let Ok(peer) = s.peer_addr() else { return refuse(400, "invalid", msg::ai_share_neighbors()) };
     if !lan::is_neighbor(peer.ip()) {
         return refuse(403, "network", msg::ai_share_neighbors());
@@ -192,20 +187,44 @@ fn answer(ctx: &Arc<Ctx>, r: &Request, s: &TcpStream, stop: &AtomicBool, to: Opt
     // It ends with the sharing, with the code and with whoever asked.
     let quit = || stop.load(Ordering::Relaxed) || !valid() || left(s);
     if ask == ("GET", "/state") {
-        let state = json!({ "ready": to.is_some(), "model": to.map(|l| l.name) });
+        let to = host();
+        let state = json!({ "ready": to.is_some(), "model": to.and_then(|h| h.0.model) });
         return web::reply(Response::json(state.to_string()));
     }
     if ask != ("POST", "/chat") && !API.contains(&ask) {
         return refuse(404, "path", msg::ai_share_path());
     }
-    let Some(l) = to else { return refuse(503, "off", msg::ai_share_off()) };
+    let Some((to, models)) = host() else { return refuse(503, "off", msg::ai_share_off()) };
     if r.method == "POST" {
         remember(peer.ip(), web::device(r.headers.get("user-agent").map_or("", String::as_str)));
     }
     if ask == ("POST", "/chat") {
-        talk(ctx, r, s, &talk::Server { port: l.port, kind: Kind::Llama, model: Some(l.name), once: false }, &quit)
-    } else {
-        forward(r, s, l.port, &quit)
+        return talk(ctx, r, s, &to, &quit);
+    }
+    // The server of alkaline has one model, whatever name comes in the question.
+    if to.kind == Kind::Llama {
+        return forward(r, s, &to, &r.path, &r.body, &quit);
+    }
+    match ask {
+        ("GET", "/health") => web::reply(Response::json(r#"{"status":"ok"}"#.into())),
+        // Its own list may have models of an online service, paid by the person or that keep what is written.
+        ("GET", _) => {
+            let data: Vec<Value> = models.iter().map(|m| json!({ "id": m.name, "object": "model" })).collect();
+            web::reply(Response::json(json!({ "object": "list", "data": data }).to_string()))
+        }
+        _ => {
+            let Ok(mut body) = serde_json::from_slice::<Value>(&r.body) else {
+                return refuse(400, "invalid", msg::ai_empty_question());
+            };
+            let wanted = body["model"].as_str().filter(|m| !m.is_empty()).map(str::to_string).or(to.model.clone());
+            let Some(m) = wanted.filter(|w| models.iter().any(|m| m.name == *w)) else {
+                return refuse(404, "model_not_found", msg::ai_share_model());
+            };
+            let Some(b) = body.as_object_mut() else { return refuse(400, "invalid", msg::ai_empty_question()) };
+            b.insert("model".into(), m.into());
+            let path = to.at.page(r.path.trim_start_matches("/v1"));
+            forward(r, s, &to, &path, body.to_string().as_bytes(), &quit)
+        }
     }
 }
 
@@ -264,9 +283,9 @@ fn talk(ctx: &Arc<Ctx>, r: &Request, mut s: &TcpStream, to: &talk::Server, quit:
     Reply::Taken
 }
 
-/// Passes the question to llama-server and the answer back, as each piece arrives.
-fn forward(r: &Request, mut s: &TcpStream, port: u16, quit: &dyn Fn() -> bool) -> Reply {
-    let call = Call { method: &r.method, body: &r.body, cancelled: quit, ..Call::get(port, &r.path, SILENCE) };
+/// Passes the question to the program and the answer back, as each piece arrives.
+fn forward(r: &Request, mut s: &TcpStream, to: &Server, path: &str, body: &[u8], quit: &dyn Fn() -> bool) -> Reply {
+    let call = Call { method: &r.method, body, cancelled: quit, ..Call::get(&to.at, path, SILENCE) };
     match call.send() {
         Ok(mut a) => {
             if begin(s, a.status, &a.kind).is_ok() {
@@ -297,6 +316,10 @@ mod tests {
 
     impl House {
         fn new(tag: &str, model: Option<u16>) -> Self {
+            Self::with(tag, model.map(|port| (Server::own(port, "m"), vec![])))
+        }
+
+        fn with(tag: &str, host: Host) -> Self {
             let ctx = Ctx::new(Paths::at(temp_dir(tag)));
             settings::update(&ctx, |s| s.share.code = "secret".into()).unwrap();
             let l = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -304,10 +327,7 @@ mod tests {
             let stop = Arc::new(AtomicBool::new(false));
             let (c, s, end) = (ctx.clone(), stop.clone(), stop.clone());
             std::thread::spawn(move || {
-                httpd::serve(l, s, MAX_BODY, move |r, s| {
-                    let to = model.map(|port| Launch { port, ..engine::sample::launch() });
-                    answer(&c, &r, s, &end, to)
-                })
+                httpd::serve(l, s, MAX_BODY, move |r, s| answer(&c, &r, s, &end, &|| host.clone()))
             });
             Self { ctx, port, stop }
         }
@@ -399,6 +419,26 @@ mod tests {
         assert!(asked.starts_with("POST /v1/completions HTTP/1.1") && asked.ends_with(r#"{"prompt":"a"}"#));
         // The code of this PC doesn't go to the program that answers.
         assert!(!asked.contains("secret"));
+    }
+
+    #[test]
+    fn whoever_uses_ollama_shares_it_without_the_online_models() {
+        let (port, asked) = program(vec!["HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n", "{}"], 20);
+        let model = |name: &str| Model { name: name.into(), ..Model::default() };
+        let to = Server { at: port.into(), kind: Kind::Ollama, model: Some("qwen3.5:9b".into()), once: false };
+        let h = House::with("ai-share-ollama", Some((to, vec![model("llama3.1:8b"), model("qwen3.5:9b")])));
+        assert!(h.ask("GET", "/state", "secret", "").ends_with(r#"{"model":"qwen3.5:9b","ready":true}"#));
+        assert!(h.ask("GET", "/health", "secret", "").ends_with(r#"{"status":"ok"}"#));
+        let list = h.ask("GET", "/v1/models", "secret", "");
+        assert!(list.contains("llama3.1:8b") && list.contains("qwen3.5:9b"), "{list}");
+        let body = r#"{"model":"big:120b-cloud","messages":[]}"#;
+        assert!(h.ask("POST", "/v1/chat/completions", "secret", body).starts_with("HTTP/1.1 404"));
+        assert!(h.ask("POST", "/v1/chat/completions", "secret", "[]").starts_with("HTTP/1.1 400"));
+        // Without a name, it's the model that the person uses.
+        let out = h.ask("POST", "/v1/chat/completions", "secret", r#"{"messages":[],"stream":true}"#);
+        assert!(out.starts_with("HTTP/1.1 200"), "{out}");
+        let asked = asked.join().unwrap();
+        assert!(asked.starts_with("POST /v1/chat/completions") && asked.contains(r#""model":"qwen3.5:9b""#), "{asked}");
     }
 
     #[test]

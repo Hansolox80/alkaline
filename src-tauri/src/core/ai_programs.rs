@@ -1,10 +1,12 @@
 //! AI programs on this PC: where they are, which version, whether they are open and in which port they answer.
 
-use crate::core::reg::{self, Hive};
-use crate::core::{folders, ip, runtime, win, Ctx, Res};
+use super::apps::installed;
+use super::sys::storage;
+use super::{folders, ip, runtime, win, Ctx};
+use parking_lot::Mutex;
 use serde::Serialize;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -29,6 +31,14 @@ pub enum Id {
     Pinokio,
     Sillytavern,
     Msty,
+}
+
+impl Id {
+    /// It opens language models and answers other programs by itself: nobody needs another engine next to it.
+    pub fn answers(self) -> bool {
+        use Id::*;
+        matches!(self, Ollama | Lmstudio | Llama | Jan | Gpt4all | Koboldcpp | Textgen | Lemonade)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -276,44 +286,16 @@ pub struct Program {
     pub page: &'static str,
 }
 
+impl Program {
+    pub fn has(&self, port: u16) -> bool {
+        self.ports.iter().any(|p| p.port == port)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Port {
     pub port: u16,
     pub open: bool,
-}
-
-/// A row of the list of installed programs of Windows.
-#[derive(Clone, Debug, Default)]
-struct Installed {
-    title: String,
-    version: Option<String>,
-    folder: Option<String>,
-}
-
-fn installed() -> Vec<Installed> {
-    const KEY: &str = r"Microsoft\Windows\CurrentVersion\Uninstall";
-    let roots = [
-        (Hive::Hkcu, format!(r"SOFTWARE\{KEY}")),
-        (Hive::Hklm, format!(r"SOFTWARE\{KEY}")),
-        (Hive::Hklm, format!(r"SOFTWARE\WOW6432Node\{KEY}")),
-    ];
-    let mut out = vec![];
-    for (hive, root) in roots {
-        for sub in reg::subkeys(hive, &root) {
-            let key = format!(r"{root}\{sub}");
-            let text = |name: &str| reg::read_str(hive, &key, name).filter(|v| !v.trim().is_empty());
-            let Some(title) = text("DisplayName") else { continue };
-            // Without the folder, the icon is usually the program itself: "C:\...\app.exe,0".
-            let icon = || {
-                let i = text("DisplayIcon")?;
-                let i = i.trim_matches('"').split(',').next()?.trim_matches('"').to_string();
-                Path::new(&i).parent().map(|p| p.to_string_lossy().into_owned())
-            };
-            let folder = text("InstallLocation").map(|f| f.trim_matches('"').to_string()).or_else(icon);
-            out.push(Installed { title, version: text("DisplayVersion"), folder });
-        }
-    }
-    out
 }
 
 fn base(b: Base) -> Option<PathBuf> {
@@ -331,7 +313,7 @@ fn loose_folders() -> Vec<PathBuf> {
     if let Some(p) = base(Base::Profile) {
         out.extend(["", "Desktop", "Documents", "Downloads", "AI", "IA"].iter().map(|d| p.join(d)));
     }
-    let fixed = crate::core::sys::storage::volumes().into_iter().filter(|v| v.kind == "fixed");
+    let fixed = storage::volumes().into_iter().filter(|v| v.kind == "fixed");
     for v in fixed {
         out.extend(["", "AI", "IA"].iter().map(|d| PathBuf::from(format!(r"{}\{d}", v.letter))));
     }
@@ -467,8 +449,31 @@ pub fn list(ctx: &Ctx) -> Vec<Program> {
     KNOWN.iter().map(of).collect()
 }
 
-pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Vec<Program>> {
-    Ok(list(ctx))
+/// Looking for the programs reads many folders and the whole list of Windows. They don't come and go in seconds.
+const RECENT: Duration = Duration::from_secs(20);
+static LAST: Mutex<Option<(Instant, Vec<Program>)>> = Mutex::new(None);
+
+/// The list of a moment ago, for the screens that ask again and again.
+pub fn recent(ctx: &Ctx) -> Vec<Program> {
+    let mut last = LAST.lock();
+    if let Some((at, all)) = &*last {
+        if at.elapsed() < RECENT {
+            return all.clone();
+        }
+    }
+    let all = list(ctx);
+    *last = Some((Instant::now(), all.clone()));
+    all
+}
+
+/// Forgets the list: something was just opened or installed.
+pub fn changed() {
+    LAST.lock().take();
+}
+
+/// Names of the programs that already run language models here, llama.cpp left out.
+pub fn engines(all: &[Program]) -> Vec<&'static str> {
+    all.iter().filter(|p| p.installed && p.id.answers() && p.id != Id::Llama).map(|p| p.name).collect()
 }
 
 #[cfg(test)]
@@ -536,6 +541,25 @@ mod tests {
         let all = entries(with_launchers(vec![dir.clone()]));
         assert_eq!(unpacked(known(Id::Comfyui), &all), Some(dir.join(r"StabilityMatrix\Data\Packages\ComfyUI")));
         assert_eq!(unpacked(known(Id::Fooocus), &all), Some(dir.join(r"pinokio\api\fooocus.git")));
+    }
+
+    #[test]
+    fn programs_that_answer_by_themselves_make_llama_cpp_optional() {
+        let here = |id: Id| Program {
+            id,
+            name: known(id).name,
+            installed: true,
+            running: false,
+            version: None,
+            path: None,
+            ports: vec![],
+            page: "",
+        };
+        assert_eq!(engines(&[here(Id::Ollama), here(Id::Comfyui), here(Id::Lmstudio)]), ["Ollama", "LM Studio"]);
+        // Only a window for other programs, or pictures: they can't answer a question on their own.
+        assert!(engines(&[here(Id::Comfyui), here(Id::Openwebui), here(Id::Sillytavern)]).is_empty());
+        // llama.cpp itself doesn't make llama.cpp unnecessary, and neither does something that isn't installed.
+        assert!(engines(&[here(Id::Llama), Program { installed: false, ..here(Id::Ollama) }]).is_empty());
     }
 
     #[test]

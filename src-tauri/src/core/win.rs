@@ -181,6 +181,17 @@ pub fn decode_oem(bytes: &[u8]) -> String {
 
 /// Runs a Windows utility without opening a console window, with a time limit.
 pub fn run_hidden(program: &str, args: &[&str], timeout: Duration) -> Res<String> {
+    let (code, said) = run_code(program, args, timeout)?;
+    if code == 0 {
+        return Ok(said);
+    }
+    let msg = said.trim();
+    let denied = code == 5 || msg.contains("cesso negado") || msg.contains("Access is denied");
+    Err(ApiError { code: if denied { denied_code() } else { "error" }, message: msg::error_context(program, msg) })
+}
+
+/// The same, with the exit code. The text is what it answered or, in a failure, the reason that it gave.
+pub fn run_code(program: &str, args: &[&str], timeout: Duration) -> Res<(i32, String)> {
     let mut child = Command::new(program)
         .args(args)
         .creation_flags(CREATE_NO_WINDOW)
@@ -211,15 +222,9 @@ pub fn run_hidden(program: &str, args: &[&str], timeout: Duration) -> Res<String
         std::thread::sleep(Duration::from_millis(15));
     };
     let stdout = decode_oem(&to.join().unwrap_or_default());
-    if status.success() {
-        Ok(stdout)
-    } else {
-        let stderr = decode_oem(&te.join().unwrap_or_default());
-        let msg = if stderr.trim().is_empty() { stdout } else { stderr };
-        let msg = msg.trim();
-        let denied = status.code() == Some(5) || msg.contains("cesso negado") || msg.contains("Access is denied");
-        Err(ApiError { code: if denied { denied_code() } else { "error" }, message: msg::error_context(program, msg) })
-    }
+    let stderr = decode_oem(&te.join().unwrap_or_default());
+    let failed = !status.success() && !stderr.trim().is_empty();
+    Ok((status.code().unwrap_or(-1), if failed { stderr } else { stdout }))
 }
 
 /// Opens a file, folder or URL in the default program.

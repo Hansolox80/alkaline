@@ -165,7 +165,8 @@ impl Pace {
     /// or was still in the RAM, so it gives a range, and the usual pace only changes when it's outside.
     pub fn of(runs: &[Run], drive: Option<&Drive>) -> Self {
         let within = |whole: bool, usual: f64| {
-            let same = |r: &&Run| (r.gpu_layers >= r.layers && r.cpu_moe == 0) == whole;
+            // The other programs start in their own way and don't count layers.
+            let same = |r: &&Run| r.runtime.is_none() && (r.gpu_layers >= r.layers && r.cpu_moe == 0) == whole;
             // A small model says more about the start of the engine than about the rest.
             let large = || runs.iter().filter(same).filter(|r| r.bytes > 5e8 && r.load > START + 0.3);
             let read = |r: &Run| drive.and_then(|d| d.seconds(r.bytes)).unwrap_or(0.0);
@@ -518,6 +519,9 @@ mod tests {
         assert_eq!(Pace::of(&[run(2.5, 3.6, 33)], Some(&d)), Pace::default(), "the drive explains the difference");
         let twice = Pace::of(&[run(2.5, 3.6, 33), run(2.5, 3.5, 33)], Some(&d)).whole / GB;
         assert!((0.9..1.0).contains(&twice), "the second one no longer waits for the drive: {twice}");
+        // A model that took long to open in another program says nothing about the engine of alkaline.
+        let theirs = Run { runtime: Some(super::super::runtime::Id::Ollama), layers: 0, ..run(4.0, 40.0, 0) };
+        assert_eq!(Pace::of(&[theirs], None), Pace::default());
         let slow = Pace::of(&[run(2.5, 12.0, 33)], Some(&d)).whole / GB;
         assert!((0.2..0.3).contains(&slow), "the drive doesn't explain this one: {slow}");
     }

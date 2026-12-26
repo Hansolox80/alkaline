@@ -13,7 +13,9 @@ import type { AiMedia, AiMediaFormat, AiPicked, AiStep, AiTask } from '@/types/a
 import type { TabId } from '../registry'
 import { kilo } from './format'
 import { example, TYPICAL, WHERE, type Facts } from './glossary'
+import { useRuntime } from './runtimes'
 import { Code, Field, FitCell, TERMS, type TermId } from './shared'
+import { useLiveRuntimes } from './targets'
 
 const VIEWS = ['choose', 'solve', 'images', 'speech', 'words'] as const
 const view = createStore<(typeof VIEWS)[number]>('choose')
@@ -46,14 +48,17 @@ const APPS = [
 interface Wish {
   task: (typeof TASKS)[number]
   priority: (typeof PRIORITIES)[number]
-  app: (typeof APPS)[number]['value']
+  /** Where the model is going to run. `null` = in the active engine. */
+  app: (typeof APPS)[number]['value'] | null
 }
-const wish = persisted<Wish>('aiPick', { task: 'chat', priority: 'balance', app: 'alkaline' })
+const wish = persisted<Wish>('aiPick', { task: 'chat', priority: 'balance', app: null })
 const setWish = (patch: Partial<Wish>) => wish.set((w) => ({ ...w, ...patch }))
 
 function Picker() {
   const { t } = useI18n()
   const w = useStore(wish)
+  useLiveRuntimes()
+  const app = w.app ?? (useRuntime()?.id === 'ollama' ? 'ollama' : 'alkaline')
   const q = useApi('ai.pick', { task: w.task, priority: w.priority })
   return (
     <Card title={t('ai.pick.title')} info={t('ai.pick.about')}>
@@ -65,15 +70,15 @@ function Picker() {
           <Segmented label={t('ai.pick.priority')} value={w.priority} onChange={(priority) => setWish({ priority })} options={PRIORITIES.map((value) => ({ value, label: t(`ai.pick.${value}`) }))} />
         </Field>
         <Field label={t('ai.pick.app')}>
-          <Segmented label={t('ai.pick.app')} value={w.app} onChange={(app) => setWish({ app })} options={APPS} />
+          <Segmented label={t('ai.pick.app')} value={app} onChange={(to) => setWish({ app: to })} options={APPS} />
         </Field>
       </div>
-      <Resolve q={q}>{(d) => <Suggestions d={d} app={w.app} />}</Resolve>
+      <Resolve q={q}>{(d) => <Suggestions d={d} app={app} />}</Resolve>
     </Card>
   )
 }
 
-function Suggestions({ d, app }: { d: AiPicked; app: Wish['app'] }) {
+function Suggestions({ d, app }: { d: AiPicked; app: NonNullable<Wish['app']> }) {
   const { t } = useI18n()
   if (!d.list.length)
     return (

@@ -1,4 +1,4 @@
-import { Copy, ExternalLink, FileSearch, FolderOpen, MoveRight, Play, ShieldCheck, Trash2 } from 'lucide-react'
+import { Copy, ExternalLink, FileSearch, FolderOpen, MessageSquare, MoveRight, Play, ShieldCheck, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { ask, Badge, Button, Card, Empty, IconButton, KV, Loading, Meter, Note, TextInput, type Row } from '@/components/ui'
 import { useI18n, type I18n } from '@/i18n'
@@ -14,7 +14,10 @@ import type { AiFile, AiFileTask, AiInspection, AiIntegrity, AiSource } from '@/
 import type { Commands } from '@/types/ipc'
 import { attention } from './describe'
 import { kilo, million } from './format'
+import { useRuntime } from './runtimes'
 import { AiTerm, canChat, fileName, hashed, saveAi, sourceName, useAiSettings } from './shared'
+import { talkTo } from './talk'
+import { useLiveRuntimes } from './targets'
 
 type Published = Commands['ai.official']['res']
 
@@ -135,10 +138,14 @@ function Actions({ path, name, file, job, onPath, refresh }: { path: string; nam
   const { t } = useI18n()
   const settings = useAiSettings()
   const [busy, setBusy] = useState(false)
+  useLiveRuntimes()
+  const engine = useRuntime()
+  // Ollama opens its own models by their name.
+  const model = engine?.id === 'ollama' && !engine.remote && file?.source === 'ollama' ? file.tags[0] : undefined
   const use = async () => {
     if (!settings) return
     await saveAi({ server: { ...settings.server, model: path, gpuLayers: null, cpuMoe: null } })
-    go('ai.engines')
+    go('ai.engines', 'own-server')
   }
   const move = async () => {
     try {
@@ -176,11 +183,16 @@ function Actions({ path, name, file, job, onPath, refresh }: { path: string; nam
         </div>
       )}
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line-soft pt-4">
-        {(!file || canChat(file)) && (
-          <Button size="sm" icon={Play} onClick={() => void use()}>
-            {t('ai.look.use')}
-          </Button>
-        )}
+        {(!file || canChat(file)) &&
+          (model ? (
+            <Button size="sm" icon={MessageSquare} onClick={() => talkTo({ runtime: 'ollama', model })}>
+              {t('ai.look.talk')}
+            </Button>
+          ) : (
+            <Button size="sm" icon={Play} onClick={() => void use()}>
+              {t('ai.look.use')}
+            </Button>
+          ))}
         <Button size="sm" icon={ShieldCheck} disabled={job.running} onClick={() => void job.start({ action: 'check', path })} tip={t('ai.look.checkTip')}>
           {t('ai.look.check')}
         </Button>

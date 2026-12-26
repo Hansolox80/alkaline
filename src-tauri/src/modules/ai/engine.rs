@@ -75,20 +75,33 @@ pub fn prepare(ctx: &Arc<Ctx>, o: &Options) -> Res<Launch> {
 
 /// Fills in what the person left to alkaline, with the memory that is free at this moment.
 pub fn resolve(ctx: &Arc<Ctx>, o: &Options) -> Res<Launch> {
+    outline(ctx, o, build(ctx, o.backend).map(Some))
+}
+
+/// The same numbers for whoever only copies them, even without llama.cpp on this PC: then there's no tag nor folder.
+pub fn draft(ctx: &Arc<Ctx>, o: &Options) -> Res<Launch> {
+    outline(ctx, o, Ok(build(ctx, o.backend).ok()))
+}
+
+fn outline(ctx: &Arc<Ctx>, o: &Options, build: Res<Option<Build>>) -> Res<Launch> {
     let path = o.model.clone().ok_or_else(|| ApiError::invalid(msg::ai_no_model()))?;
     let info = calc::file_info(&path)?;
     let name = super::models::name_of(&path);
     if info.role != Role::Text {
         return Err(ApiError::invalid(msg::ai_cannot_talk(name)));
     }
-    let build = build(ctx, o.backend)?;
+    let build = build?;
+    let backend = build.as_ref().map_or_else(|| o.backend.unwrap_or_else(accel::build), |b| b.backend);
     let h = hardware::read(ctx);
-    let mut l = decide(&info.model, info.bytes as f64, o, build.backend, &h)?;
+    let mut l = decide(&info.model, info.bytes as f64, o, backend, &h)?;
     l.asked.1 = super::mode::is_quiet(ctx);
     if o.threads.is_none() && l.asked.1 {
         (l.threads, l.batch_threads) = ((l.threads / 2).max(1), (l.batch_threads / 2).max(1));
     }
-    (l.name, l.model, l.tag, l.exe) = (name, path, build.tag.clone(), build.exe(runtime::SERVER));
+    (l.name, l.model) = (name, path);
+    if let Some(b) = build {
+        (l.tag, l.exe) = (b.tag.clone(), b.exe(runtime::SERVER));
+    }
     Ok(l)
 }
 

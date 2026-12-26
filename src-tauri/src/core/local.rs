@@ -1,9 +1,10 @@
-//! HTTP with other programs of this same PC, such as language model servers. Only the loopback address: nothing here
-//! leaves the PC.
+//! HTTP with other programs of this same PC, such as language model servers. It also reaches another PC of the same network
+//! when the person types its address. Nothing here goes to the internet: a public address is refused.
 
 use super::{ip, ApiError, Res};
 use crate::i18n::msg;
 use serde::de::DeserializeOwned;
+use std::fmt;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
@@ -12,6 +13,128 @@ use std::time::{Duration, Instant};
 const MAX: u64 = 32 << 20;
 /// How long a read waits before looking at whether the person gave up.
 const STEP: Duration = Duration::from_millis(100);
+
+/// The password of a server. It never shows up in a log or in a message.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Key(String);
+
+impl Key {
+    /// `None` when there is nothing in it, or something that can't go in a header.
+    pub fn new(text: &str) -> Option<Self> {
+        let t = text.trim();
+        (!t.is_empty() && t.len() <= 500 && t.bytes().all(|b| b.is_ascii_graphic())).then(|| Self(t.into()))
+    }
+}
+
+impl fmt::Debug for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Key(…)")
+    }
+}
+
+/// Where a server answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub host: String,
+    pub port: u16,
+    /// What comes before the pages of the OpenAI API. Almost always "/v1".
+    pub api: String,
+    pub key: Option<Key>,
+}
+
+const HERE: &str = "127.0.0.1";
+const API: &str = "/v1";
+
+impl From<u16> for Place {
+    fn from(port: u16) -> Self {
+        Self { host: HERE.into(), port, api: API.into(), key: None }
+    }
+}
+
+impl From<&Place> for Place {
+    fn from(p: &Place) -> Self {
+        p.clone()
+    }
+}
+
+impl Place {
+    /// Reads what a person types: "11434", "localhost:1234", "192.168.0.9" or "http://127.0.0.1:8000/v1". `usual` is the
+    /// port of an address without one.
+    pub fn parse(text: &str, usual: u16) -> Res<Self> {
+        let bad = || ApiError::invalid(msg::local_bad_address());
+        let t = text.trim();
+        let rest = match t.split_once("://") {
+            Some((scheme, rest)) if scheme.eq_ignore_ascii_case("http") => rest,
+            Some((scheme, _)) if scheme.eq_ignore_ascii_case("https") => {
+                return Err(ApiError::invalid(msg::local_no_https()));
+            }
+            Some(_) => return Err(bad()),
+            None => t,
+        };
+        let (place, path) = rest.split_once('/').map_or((rest, ""), |(a, b)| (a, b));
+        let (host, port) = match place.rsplit_once(':') {
+            Some((h, p)) => (h, p.parse().ok().filter(|p| *p != 0).ok_or_else(bad)?),
+            None => match place.parse::<u16>() {
+                Ok(port) if port != 0 => (HERE, port),
+                _ => (place, usual),
+            },
+        };
+        let host = match host.to_ascii_lowercase().as_str() {
+            "" | "localhost" | "0.0.0.0" | "[::1]" => HERE.into(),
+            h => h.to_string(),
+        };
+        let name = |c: char| c.is_ascii_alphanumeric() || "-._".contains(c);
+        let page = |c: char| c.is_ascii_alphanumeric() || "-._/~".contains(c);
+        let path = path.trim_matches('/');
+        if host.len() > 253 || !host.chars().all(name) || path.len() > 200 || !path.chars().all(page) {
+            return Err(bad());
+        }
+        // Four numbers that aren't an address would be looked up as a name.
+        if host.chars().all(|c| c.is_ascii_digit() || c == '.') && host.parse::<Ipv4Addr>().is_err() {
+            return Err(bad());
+        }
+        let api = if path.is_empty() { API.into() } else { format!("/{path}") };
+        Ok(Self { host, port, api, key: None })
+    }
+
+    /// The same PC, and not another one of the network.
+    pub fn is_here(&self) -> bool {
+        self.host.parse::<Ipv4Addr>().is_ok_and(|ip| ip.is_loopback())
+    }
+
+    pub fn address(&self) -> String {
+        format!("{}:{}", self.host, self.port)
+    }
+
+    /// The address that other programs use for the OpenAI API.
+    pub fn url(&self) -> String {
+        format!("http://{}{}", self.address(), self.api)
+    }
+
+    /// A page of the OpenAI API: "/models" → "/v1/models".
+    pub fn page(&self, path: &str) -> String {
+        format!("{}{path}", self.api)
+    }
+
+    fn find(&self) -> Res<SocketAddr> {
+        let ip = ip::resolve(&self.host)?;
+        if !is_private(ip) {
+            return Err(ApiError::invalid(msg::local_public(&self.host)));
+        }
+        // Trying to connect to a closed port of this PC takes over a second on Windows.
+        if ip.is_loopback() && !ip::is_listening(self.port) {
+            return Err(ApiError::new(msg::local_closed(self.port)));
+        }
+        Ok((ip, self.port).into())
+    }
+}
+
+/// This PC, the network of the house or a private network between the person's own devices.
+fn is_private(ip: Ipv4Addr) -> bool {
+    let [a, b, ..] = ip.octets();
+    // 100.64.0.0/10 is what Tailscale and others like it use.
+    ip.is_loopback() || ip.is_private() || ip.is_link_local() || (a == 100 && (64..128).contains(&b))
+}
 
 /// A connection that gives up when the other side goes quiet for too long, or when it's told to.
 struct Patient<'a> {
@@ -55,7 +178,7 @@ pub struct Answer<'a> {
 }
 
 pub struct Call<'a> {
-    pub port: u16,
+    pub to: Place,
     pub method: &'a str,
     pub path: &'a str,
     pub headers: &'a [(&'a str, &'a str)],
@@ -66,32 +189,38 @@ pub struct Call<'a> {
 }
 
 impl<'a> Call<'a> {
-    pub fn get(port: u16, path: &'a str, wait: Duration) -> Self {
-        Self { port, method: "GET", path, headers: &[], body: &[], wait, cancelled: &|| false }
+    pub fn get(to: impl Into<Place>, path: &'a str, wait: Duration) -> Self {
+        Self { to: to.into(), method: "GET", path, headers: &[], body: &[], wait, cancelled: &|| false }
     }
 
-    pub fn post(port: u16, path: &'a str, json: &'a str, wait: Duration) -> Self {
-        Self { method: "POST", body: json.as_bytes(), ..Self::get(port, path, wait) }
+    pub fn post(to: impl Into<Place>, path: &'a str, json: &'a str, wait: Duration) -> Self {
+        Self { method: "POST", body: json.as_bytes(), ..Self::get(to, path, wait) }
     }
 
     pub fn send(self) -> Res<Answer<'a>> {
-        // Trying to connect to a closed port takes over a second on Windows.
-        if !ip::is_listening(self.port) {
-            return Err(ApiError::new(msg::local_closed(self.port)));
-        }
-        self.exchange().map_err(lost)
+        let to = self.to.find()?;
+        let address = self.to.address();
+        self.exchange(to).map_err(|e| match e.kind() {
+            // Only another PC gets here without an answer: the ports of this one were already looked at.
+            ErrorKind::HostUnreachable => ApiError::new(msg::local_unreachable(address)),
+            _ => lost(e),
+        })
     }
 
-    fn exchange(self) -> std::io::Result<Answer<'a>> {
-        let to = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
-        let mut s = TcpStream::connect_timeout(&to, Duration::from_secs(3))?;
+    fn exchange(self, to: SocketAddr) -> std::io::Result<Answer<'a>> {
+        let mut s = TcpStream::connect_timeout(&to, Duration::from_secs(3)).map_err(|_| ErrorKind::HostUnreachable)?;
         s.set_nodelay(true)?;
         s.set_read_timeout(Some(STEP))?;
         s.set_write_timeout(Some(Duration::from_secs(30)))?;
         let mut head = format!(
-            "{} {} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\nAccept: */*\r\n",
-            self.method, self.path, self.port
+            "{} {} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nAccept: */*\r\n",
+            self.method,
+            self.path,
+            self.to.address()
         );
+        if let Some(Key(key)) = &self.to.key {
+            head.push_str(&format!("Authorization: Bearer {key}\r\n"));
+        }
         if !self.body.is_empty() {
             head.push_str(&format!("Content-Length: {}\r\n", self.body.len()));
             if !self.headers.iter().any(|h| h.0.eq_ignore_ascii_case("content-type")) {
@@ -213,13 +342,13 @@ impl Answer<'_> {
 }
 
 /// Status and body of a page.
-pub fn get(port: u16, path: &str, wait: Duration) -> Res<(u16, String)> {
-    let a = Call::get(port, path, wait).send()?;
+pub fn get(to: impl Into<Place>, path: &str, wait: Duration) -> Res<(u16, String)> {
+    let a = Call::get(to, path, wait).send()?;
     Ok((a.status, a.text()?))
 }
 
-pub fn json<T: DeserializeOwned>(port: u16, path: &str, wait: Duration) -> Res<T> {
-    let (status, text) = get(port, path, wait)?;
+pub fn json<T: DeserializeOwned>(to: impl Into<Place>, path: &str, wait: Duration) -> Res<T> {
+    let (status, text) = get(to, path, wait)?;
     if status != 200 {
         return Err(ApiError::new(msg::local_refused(status)));
     }
@@ -270,10 +399,58 @@ pub mod sample {
 mod tests {
     use super::sample::server;
     use super::*;
+    use crate::i18n::Key;
     use std::net::TcpListener;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     const WAIT: Duration = Duration::from_secs(20);
+
+    #[test]
+    fn understands_the_addresses_that_people_type() {
+        let of = |t: &str| Place::parse(t, 11434).map(|p| p.url()).map_err(|e| e.message);
+        for (typed, url) in [
+            ("", "http://127.0.0.1:11434/v1"),
+            ("1234", "http://127.0.0.1:1234/v1"),
+            (" localhost:8000 ", "http://127.0.0.1:8000/v1"),
+            ("LOCALHOST", "http://127.0.0.1:11434/v1"),
+            ("http://", "http://127.0.0.1:11434/v1"),
+            ("0.0.0.0:11434", "http://127.0.0.1:11434/v1"),
+            ("http://127.0.0.1:8000", "http://127.0.0.1:8000/v1"),
+            ("HTTP://192.168.0.9:5001/v1/", "http://192.168.0.9:5001/v1"),
+            ("http://other-pc:1337/api/v3", "http://other-pc:1337/api/v3"),
+        ] {
+            assert_eq!(of(typed).as_deref(), Ok(url), "{typed}");
+        }
+        for wrong in ["ftp://x:1", "a b:80", "x:99999", "x:0", "300.1.1.1:80", "x:80/\r\nHost: y", "x\r\n:80"] {
+            assert!(of(wrong).is_err(), "{wrong}");
+        }
+        assert!(of("https://x:443").unwrap_err().is(Key::local_no_https));
+        assert_eq!(Place::from(7).page("/models"), "/v1/models");
+        assert!(Place::from(7).is_here() && !Place::parse("192.168.0.9", 1).unwrap().is_here());
+    }
+
+    #[test]
+    fn nothing_goes_to_a_public_address() {
+        for ip in ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.9", "169.254.3.3", "100.100.1.1"] {
+            assert!(is_private(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in ["8.8.8.8", "172.32.0.1", "100.128.0.1", "192.169.0.1", "1.1.1.1"] {
+            assert!(!is_private(ip.parse().unwrap()), "{ip}");
+        }
+        let e = get(Place::parse("8.8.8.8:80", 80).unwrap(), "/", WAIT).unwrap_err();
+        assert!(e.message.is(Key::local_public), "{e}");
+    }
+
+    #[test]
+    fn the_key_goes_in_the_question_and_nowhere_else() {
+        let (port, t) = server(vec!["HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"], 0);
+        let place = Place { key: super::Key::new(" secret-123 "), ..port.into() };
+        get(&place, "/v1/models", WAIT).unwrap();
+        assert!(t.join().unwrap().contains("Authorization: Bearer secret-123\r\n"));
+        assert!(!format!("{place:?}").contains("secret"), "{place:?}");
+        // A line break would start another header.
+        assert!(super::Key::new("a\r\nX: y").is_none() && super::Key::new("  ").is_none());
+    }
 
     #[test]
     fn reads_an_answer_of_known_size() {

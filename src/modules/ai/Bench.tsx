@@ -5,17 +5,19 @@ import { useI18n } from '@/i18n'
 import { useConfig } from '@/lib/app'
 import { ago, list, money, num, watts } from '@/lib/format'
 import { useApi, type Query } from '@/lib/ipc'
-import { useJob } from '@/lib/job'
+import { useJob, type Job } from '@/lib/job'
 import { metricText } from '@/lib/measure'
 import { go } from '@/lib/nav'
 import { persisted, useStore } from '@/lib/store'
-import type { AiBench, AiCache, AiRun } from '@/types/ai'
+import type { AiBench, AiCache, AiRun, RuntimeId } from '@/types/ai'
 import type { AiBackend, BenchEntry } from '@/types/ipc'
 import { ContextView, cost, HeatView, RunLine, SpeedView } from './BenchViews'
-import { kilo, tokens } from './format'
+import { cacheName, kilo, tokens } from './format'
 import { History } from './History'
-import { bound, shown, unread } from './runs'
-import { AiTerm, BACKENDS, cacheName, Field, ModelSelect, Needs, useAiSettings, useEngine } from './shared'
+import { bound, engineOf, shown, unread } from './runs'
+import { RuntimeBar } from './RuntimeBar'
+import { firstOf, listed, useRuntime } from './runtimes'
+import { AiTerm, BACKENDS, Field, ModelSelect, useAiSettings, useEngine } from './shared'
 
 const KINDS = ['speed', 'context', 'sustained'] as const
 type Kind = AiRun['kind']
@@ -23,6 +25,8 @@ type Kind = AiRun['kind']
 const prefs = persisted('aiBench', {
   kind: 'speed' as Kind,
   model: null as string | null,
+  /** The model of each one of the other programs. */
+  models: {} as Partial<Record<RuntimeId, string>>,
   /** `''` = the best one, `'all'` = one after the other. */
   engine: '' as AiBackend | '' | 'all',
   flash: true,
@@ -38,6 +42,7 @@ const set = (p: Partial<ReturnType<typeof prefs.get>>) => prefs.set((s) => ({ ..
 export default function BenchPage() {
   const { t } = useI18n()
   const runs = useApi('ai.runs')
+  const job = useJob('ai.bench', 'ai.benchStart', 'ai.benchStop', 500)
   const [picked, setPicked] = useState<string | null>(null)
   const show = (r: AiRun) => {
     set({ kind: r.kind })
@@ -45,7 +50,8 @@ export default function BenchPage() {
   }
   return (
     <Page title={t('ai.bench.title')} subtitle={t('ai.bench.subtitle')}>
-      <Test runs={runs} picked={picked} setPicked={setPicked} />
+      <RuntimeBar locked={job.running} />
+      <Test job={job} runs={runs} picked={picked} setPicked={setPicked} />
       <Folds>
         {(runs.data?.length ?? 0) > 0 && (
           <Fold id="history" title={t('ai.hist.title')} hint={t('ai.hist.hint', { n: runs.data!.length })}>
@@ -63,12 +69,14 @@ export default function BenchPage() {
   )
 }
 
-function Test({ runs, picked, setPicked }: { runs: Query<AiRun[]>; picked: string | null; setPicked: (id: string | null) => void }) {
+function Test({ job, runs, picked, setPicked }: { job: Job<AiBench>; runs: Query<AiRun[]>; picked: string | null; setPicked: (id: string | null) => void }) {
   const { t } = useI18n()
   const p = useStore(prefs)
-  const job = useJob('ai.bench', 'ai.benchStart', 'ai.benchStop', 500)
   const settings = useAiSettings()
   const engine = useEngine()
+  const runtime = useRuntime()
+  // Without another program, the test is with a file, in the llama.cpp of alkaline.
+  const other = runtime !== null && runtime.id !== 'llama' ? runtime : null
   const s = job.data
   const running = job.running
   // Shows the running test when the screen opens, and brings the history up to date when one ends.
@@ -82,21 +90,27 @@ function Test({ runs, picked, setPicked }: { runs: Query<AiRun[]>; picked: strin
     void refresh()
   }, [saved, running, refresh])
 
-  const model = p.model ?? settings?.server.model ?? null
+  const file = p.model ?? settings?.server.model ?? null
+  const theirs = other ? listed(other) : []
+  const chosen = other && p.models[other.id]
+  const model = !other ? file : theirs.some((m) => m.model === chosen) ? chosen! : (firstOf(other)?.model ?? null)
+  const ready = other ? other.state === 'on' : engine.ready
   const mine = running && s?.kind === p.kind
   const run = mine ? s!.run : shown(runs.data ?? [], p.kind, picked)
   const start = async () => {
     if (!settings || !model) return
     setPicked(null)
+    const common = { kind: p.kind, full: p.full, largest: p.largest, minutes: p.minutes }
+    if (other) {
+      await job.start({ ...common, runtime: other.id, model, options: settings.server })
+      return
+    }
     const same = model === settings.server.model
-    const own = p.engine === '' || p.engine === 'all' ? null : p.engine
+    const backend = p.engine === '' || p.engine === 'all' ? null : p.engine
     await job.start({
-      kind: p.kind,
-      options: { ...settings.server, model, flash: p.flash, cache: p.flash ? p.cache : 'f16', backend: own, ...(!same && { gpuLayers: null, cpuMoe: null }) },
-      full: p.full,
+      ...common,
+      options: { ...settings.server, model, flash: p.flash, cache: p.flash ? p.cache : 'f16', backend, ...(!same && { gpuLayers: null, cpuMoe: null }) },
       backends: p.kind === 'speed' && p.engine === 'all' ? engine.builds : [],
-      largest: p.largest,
-      minutes: p.minutes,
     })
   }
   const off = running || !settings
@@ -108,7 +122,6 @@ function Test({ runs, picked, setPicked }: { runs: Query<AiRun[]>; picked: strin
     >
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_280px]">
         <div className="flex min-w-0 flex-col gap-5">
-          <Needs engine={engine} />
           {mine && s && <Running s={s} />}
           {!running && s?.kind === p.kind && <Ended s={s} />}
           {run ? (
@@ -129,7 +142,18 @@ function Test({ runs, picked, setPicked }: { runs: Query<AiRun[]>; picked: strin
         </div>
         <div className="flex flex-col gap-4">
           <Field label={t('ai.calc.model')}>
-            <ModelSelect label={t('ai.calc.model')} value={model} disabled={off} onChange={(model) => set({ model })} />
+            {other ? (
+              <Select
+                label={t('ai.calc.model')}
+                className="w-full"
+                disabled={off || !theirs.length}
+                value={model ?? ''}
+                onChange={(m) => set({ models: { ...p.models, [other.id]: m } })}
+                options={theirs.length ? theirs.map((m) => ({ value: m.model, label: m.label })) : [{ value: model ?? '', label: model ?? t('ai.to.none') }]}
+              />
+            ) : (
+              <ModelSelect label={t('ai.calc.model')} value={file} disabled={off} onChange={(model) => set({ model })} />
+            )}
           </Field>
           {p.kind === 'context' && (
             <Field label={t('ai.bench.largest')}>
@@ -146,38 +170,40 @@ function Test({ runs, picked, setPicked }: { runs: Query<AiRun[]>; picked: strin
               {t('common.stop')}
             </Button>
           ) : (
-            <Button variant="primary" icon={Play} busy={job.busy} disabled={!model || !engine.ready} onClick={() => void start()}>
+            <Button variant="primary" icon={Play} busy={job.busy} disabled={!model || !ready || !settings} onClick={() => void start()}>
               {t('common.start')}
             </Button>
           )}
           <button type="button" className="self-start text-[13px] text-mute hover:text-ink" aria-expanded={p.more} onClick={() => set({ more: !p.more })}>
             {p.more ? t('ai.common.lessOptions') : t('ai.common.options')}
           </button>
-          {p.more && (
+          {p.more && !other && (
             <>
-          <Field label={t('ai.bench.engine')}>
-            <Select
-              label={t('ai.bench.engine')}
-              className="w-full"
-              disabled={off}
-              value={p.engine === 'all' && (p.kind !== 'speed' || engine.builds.length < 2) ? '' : p.engine}
-              onChange={(engine) => set({ engine })}
-              options={[
-                { value: '' as typeof p.engine, label: t('ai.server.best') },
-                ...engine.builds.map((b) => ({ value: b as typeof p.engine, label: BACKENDS[b] })),
-                ...(p.kind === 'speed' && engine.builds.length > 1 ? [{ value: 'all' as typeof p.engine, label: t('ai.bench.every') }] : []),
-              ]}
-            />
-          </Field>
-          <div className="flex items-center justify-between gap-3 text-[13px]">
-            <AiTerm k="flash" />
-            <Toggle label={t('ai.term.flash.name')} checked={p.flash} disabled={off} onChange={(flash) => set({ flash })} />
-          </div>
-          <div className="flex items-center justify-between gap-3 text-[13px]">
-            <AiTerm k="kv" />
-            <Segmented label={t('ai.term.kv.name')} value={p.flash ? p.cache : 'f16'} onChange={(cache) => set({ cache })} options={(['f16', 'q8', 'q4'] as const).map((v) => ({ value: v, label: cacheName(v), disabled: off || (v !== 'f16' && !p.flash) }))} />
-          </div>
-          {p.kind === 'speed' && (
+              <Field label={t('ai.bench.engine')}>
+                <Select
+                  label={t('ai.bench.engine')}
+                  className="w-full"
+                  disabled={off}
+                  value={p.engine === 'all' && (p.kind !== 'speed' || engine.builds.length < 2) ? '' : p.engine}
+                  onChange={(engine) => set({ engine })}
+                  options={[
+                    { value: '' as typeof p.engine, label: t('ai.server.best') },
+                    ...engine.builds.map((b) => ({ value: b as typeof p.engine, label: BACKENDS[b] })),
+                    ...(p.kind === 'speed' && engine.builds.length > 1 ? [{ value: 'all' as typeof p.engine, label: t('ai.bench.every') }] : []),
+                  ]}
+                />
+              </Field>
+              <div className="flex items-center justify-between gap-3 text-[13px]">
+                <AiTerm k="flash" />
+                <Toggle label={t('ai.term.flash.name')} checked={p.flash} disabled={off} onChange={(flash) => set({ flash })} />
+              </div>
+              <div className="flex items-center justify-between gap-3 text-[13px]">
+                <AiTerm k="kv" />
+                <Segmented label={t('ai.term.kv.name')} value={p.flash ? p.cache : 'f16'} onChange={(cache) => set({ cache })} options={(['f16', 'q8', 'q4'] as const).map((v) => ({ value: v, label: cacheName(v), disabled: off || (v !== 'f16' && !p.flash) }))} />
+              </div>
+            </>
+          )}
+          {p.more && p.kind === 'speed' && (
             <div className="flex items-center justify-between gap-3 text-[13px]">
               <span tabIndex={0} data-tip={t('ai.bench.fullTip')} className="underline decoration-faint decoration-dotted underline-offset-[3px]">
                 {t('ai.bench.full')}
@@ -185,8 +211,7 @@ function Test({ runs, picked, setPicked }: { runs: Query<AiRun[]>; picked: strin
               <Toggle label={t('ai.bench.full')} checked={p.full} disabled={off} onChange={(full) => set({ full })} />
             </div>
           )}
-            </>
-          )}
+          {p.more && other && <p className="text-[12.5px] text-mute">{t(other.id === 'ollama' ? 'ai.bench.theirsOllama' : 'ai.bench.theirs', { name: other.name })}</p>}
         </div>
       </div>
     </Card>
@@ -330,7 +355,7 @@ function Efficiency({ runs }: { runs: AiRun[] }) {
   const price = useConfig()?.kwhPrice ?? 0
   const rows = useMemo(() => {
     const last = new Map<string, AiRun>()
-    for (const r of runs) if (r.energy) last.set(`${r.model}|${r.backend}`, r)
+    for (const r of runs) if (r.energy) last.set(`${r.model}|${r.runtime ?? r.backend}`, r)
     return [...last.values()].sort((a, b) => b.energy!.perWatt - a.energy!.perWatt)
   }, [runs])
   const tested = runs.some((r) => r.kind === 'speed')
@@ -358,7 +383,7 @@ function Efficiency({ runs }: { runs: AiRun[] }) {
                     <div className="truncate font-medium" data-tip={r.model}>
                       {r.model}
                     </div>
-                    <div className="text-[12.5px] text-mute">{r.label}</div>
+                    <div className="text-[12.5px] text-mute">{engineOf(t, r)}</div>
                   </Td>
                   <Td right data-tip={e.whole ? t('ai.eff.whole') : unread(e.missing).length ? t('energy.missing', { list: list(unread(e.missing)) }) : t('ai.eff.parts')}>
                     {bound(e.missing, '≥')}

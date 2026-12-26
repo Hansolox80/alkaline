@@ -456,6 +456,17 @@ pub fn tags(path: &Path) -> Vec<String> {
     manifests(root).0.into_iter().filter(|m| m.has(&hash)).map(|m| m.tag).collect()
 }
 
+/// The file with the weights of a model of Ollama.
+pub fn weights_of(name: &str) -> Option<PathBuf> {
+    weights_in(&ollama_folder()?, name)
+}
+
+fn weights_in(root: &Path, name: &str) -> Option<PathBuf> {
+    let m = manifests(root).0.into_iter().find(|m| m.tag == name)?;
+    let (hash, _) = m.files.iter().find(|f| f.1)?;
+    Some(root.join("blobs").join(format!("sha256-{hash}")))
+}
+
 /// After Ollama deletes a name: the files that it shared with others lose the name, and its own leave the list.
 pub fn renamed(path: &Path) {
     let Some((root, _)) = stored(path) else { return };
@@ -995,6 +1006,13 @@ mod tests {
         let mut tags = of(&a).tags.clone();
         tags.sort();
         assert_eq!(tags, ["hf.co/someone/Tiny-GGUF:Q8_0", "tiny:1b"]);
+        let weights =
+            |name: &str| weights_in(&root, name).map(|p| p.file_name().unwrap().to_string_lossy().into_owned());
+        assert_eq!(
+            (weights("tiny:1b"), weights("newer:latest")),
+            (Some(format!("sha256-{a}")), Some(format!("sha256-{b}")))
+        );
+        assert_eq!(weights("gone:1b"), None);
         let head = of(&a).head.as_ref().unwrap();
         assert_eq!((head.arch.as_str(), head.role, head.template), ("llama", Role::Text, true));
         assert_eq!(s.leftovers.len(), 2, "{:?}", s.leftovers);

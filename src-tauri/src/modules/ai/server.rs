@@ -252,6 +252,11 @@ pub fn is_on() -> bool {
     matches!(STATE.lock().phase, Phase::Loading | Phase::Ready)
 }
 
+/// Bytes of the open model on the card, when there's a card.
+pub fn vram() -> Option<f64> {
+    STATE.lock().live.vram
+}
+
 /// Port and model of the server, when it can answer.
 pub fn ready() -> Option<Launch> {
     let s = STATE.lock();

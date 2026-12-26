@@ -21,8 +21,9 @@ pub mod media;
 pub mod mode;
 pub mod models;
 pub mod ports;
-pub mod programs;
+pub mod rounds;
 pub mod runs;
+pub mod runtime;
 pub mod savings;
 pub mod server;
 pub mod settings;
@@ -30,6 +31,8 @@ pub mod share;
 pub mod talk;
 pub mod text;
 pub mod vram;
+
+pub use crate::core::ai_programs as programs;
 
 use crate::core::providers::gpu::GpuLive;
 use crate::core::telemetry::Snapshot;
@@ -58,6 +61,11 @@ pub fn shutdown() {
 /// The dedicated card that runs the models.
 pub fn card(s: &Snapshot) -> Option<&GpuLive> {
     s.gpu().filter(|g| !g.integrated)
+}
+
+/// This PC has some graphics chip, even one that is asleep now.
+pub fn has_gpu(ctx: &Ctx) -> bool {
+    !ctx.hub.gpus.lock().adapters.is_empty()
 }
 
 /// The part of the report of the PC about AI.

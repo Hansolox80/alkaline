@@ -82,6 +82,7 @@
   {"cmd": "ai.upgrade", "args": {"gpu": ["GeForce RTX 5090", 32], "ram": 64}},
   {"cmd": "ai.accelerators"},
   {"cmd": "ai.programs"},
+  {"cmd": "ai.runtimes"},
   {"cmd": "ai.server"},
   {"cmd": "ai.serverLog", "args": {"after": 0}},
   {"cmd": "ai.env"},

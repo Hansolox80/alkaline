@@ -22,7 +22,7 @@ const answer = (work: number, longest: number | null): AiAnswer =>
 const hardware = (gpu: boolean): AiHardware =>
   ({ gpus: gpu ? [{ total: 6 * GB, integrated: false, speed: { value: 336 } }] : [], ram: { free: 7.5 * GB }, cpu: { name: 'i7-11800H', best: 8 } }) as never
 const run = (tg128: number, model: string): AiRun =>
-  ({ kind: 'speed', model, quant: 'Q4_K_M', params: 4e9, ts: 1, speed: { tg128, ttft: 210, tpot: 17.2 } }) as never
+  ({ kind: 'speed', model, quant: 'Q4_K_M', params: 4e9, ts: 1, cpu: 'i7-11800H', speed: { tg128, ttft: 210, tpot: 17.2 } }) as never
 const file = (bytes: number, template: boolean, format = 'gguf'): AiFile => ({ format, bytes, problem: null, head: format === 'gguf' ? { role: 'text', template } : null }) as never
 
 const all: Facts = {

@@ -1,15 +1,17 @@
 //! What is already on this PC. It only reads: files, the registry and what the programs say about themselves.
 
-use super::catalog::{item, Id, LLAMA};
+use super::catalog::{item, Id};
 use super::online::Online;
-use crate::core::fmt::newer;
+use super::receipt::{self, Newest, Receipt};
+use super::version::{newer, plain};
 use crate::core::providers::sidecar::{self, FIRST_PAWNIO};
 use crate::core::providers::ProviderState;
 use crate::core::reg::{self, Hive, RegValue};
 use crate::core::runtime::{self, Backend, Build};
-use crate::core::{apps, win, Ctx};
+use crate::core::{ai_programs, apps, folders, win, Ctx};
 use crate::i18n::{msg, Text};
 use serde::Serialize;
+use std::path::PathBuf;
 
 /// The AI programs built with recent compilers close by themselves with an older runtime.
 const VC_FLOOR: &str = "14.40";
@@ -26,6 +28,8 @@ pub enum State {
     Missing,
     /// It works, and there is a newer one.
     Outdated,
+    /// Installed, and Windows needs a restart to finish.
+    Restart,
     /// It can't be installed from here.
     Blocked,
 }
@@ -41,14 +45,21 @@ pub struct Found {
 }
 
 impl Found {
-    fn new(state: State, version: Option<String>) -> Self {
+    pub fn new(state: State, version: Option<String>) -> Self {
         Self { state, version, note: None, pending: state == State::Missing }
     }
 
-    /// Installed, and outdated if `latest` is newer.
-    fn installed(version: String, latest: Option<&str>) -> Self {
-        let old = latest.is_some_and(|l| newer(l, &version));
-        Self::new(if old { State::Outdated } else { State::Installed }, Some(version))
+    /// It's here. The receipt of alkaline counts first, and then what the program declares.
+    fn judge(declared: &[Option<String>], receipt: Option<&Receipt>, newest: Option<&Newest>) -> Self {
+        let told = |v: &&String| super::version::normalize_component_version(v).is_some();
+        let tag = receipt.and_then(|r| r.installed_tag.as_ref());
+        let Some(here) = tag.filter(told).or_else(|| declared.iter().flatten().find(told)) else {
+            // There is nothing to compare: an update offered now would be offered again after installing it.
+            return Self::new(State::Installed, None).note(Some(msg::comp_no_version()));
+        };
+        let same = receipt.zip(newest).is_some_and(|(r, n)| r.is(n));
+        let old = !same && newest.is_some_and(|n| newer(&n.tag, here));
+        Self::new(if old { State::Outdated } else { State::Installed }, Some(plain(here)))
     }
 
     fn too_old(version: String) -> Self {
@@ -60,37 +71,72 @@ impl Found {
     }
 }
 
-/// Newest version known: what the official pages said, or what this alkaline already knew.
-pub fn latest(id: Id, online: &Online) -> Option<String> {
-    let ours = item(id).version.map(str::to_string);
+/// The newest release that the button can really install: the one of the official page or the one in the catalog.
+pub fn newest(id: Id, online: &Online, engine: Backend) -> Option<Newest> {
+    if id == Id::Llama {
+        let e = super::engine(engine, online);
+        return Some(Newest { sha256: e.packages.first().map(|p| p.sha256.clone()), tag: e.tag });
+    }
+    let ours = item(id);
+    let ours = ours.tag.map(|t| Newest { tag: t.into(), sha256: ours.sha256().map(Into::into) });
     let theirs = match id {
         Id::Pawnio => online.pawnio.clone(),
-        Id::Openrgb => online.openrgb.as_ref().map(|n| n.version.clone()),
-        Id::Llama => return Some(online.llama.as_ref().map_or_else(|| LLAMA.to_string(), |r| r.tag.clone())),
+        Id::Openrgb => {
+            online.openrgb.as_ref().map(|n| Newest { tag: n.tag.clone(), sha256: Some(n.package.sha256.clone()) })
+        }
         _ => None,
     };
-    theirs.filter(|t| ours.as_ref().is_none_or(|o| newer(t, o))).or(ours)
+    theirs.filter(|t| ours.as_ref().is_none_or(|o| newer(&t.tag, &o.tag))).or(ours)
+}
+
+/// The main file of a component, to recognize later the one that alkaline installed.
+pub fn file(ctx: &Ctx, id: Id) -> Option<PathBuf> {
+    let system = |name: &str| Some(folders::windows()?.join("System32").join(name));
+    let path = match id {
+        Id::Pawnio => sidecar::pawnio_folder()?.join("PawnIOLib.dll"),
+        Id::Llama => runtime::builds(&ctx.paths).first()?.exe(runtime::SERVER),
+        Id::Openrgb => apps::openrgb()?,
+        Id::Vcredist => system("vcruntime140.dll")?,
+        Id::Sensors => folders::windows()?.join(r"Microsoft.NET\Framework64\v4.0.30319\clr.dll"),
+        Id::Vulkan => runtime::vulkan_loader()?,
+        // It updates itself, and moves to another folder each time.
+        Id::Webview2 => return None,
+    };
+    path.is_file().then_some(path)
 }
 
 pub fn look(ctx: &Ctx, id: Id, online: &Online) -> Found {
-    let latest = latest(id, online);
-    let latest = latest.as_deref();
+    let receipt = receipt::find(&ctx.paths, id);
+    if let Some(r) = receipt.as_ref().filter(|r| r.restart == Some(win::boot_id())) {
+        let version = r.installed_tag.as_deref().map(plain);
+        return Found::new(State::Restart, version).note(Some(msg::comp_restart()));
+    }
+    let receipt = receipt.filter(|r| r.install_path.is_some() && file(ctx, id).is_some_and(|f| r.describes(&f)));
+    let receipt = receipt.as_ref();
     match id {
         Id::Pawnio => {
             let state = ctx.hub.sidecar.lock().state();
-            pawnio(sidecar::pawnio_version(), latest, ctx.elevated, state)
+            let newest = newest(id, online, Backend::Cpu);
+            pawnio(sidecar::pawnio_version(), receipt, newest.as_ref(), ctx.elevated, state)
         }
         Id::Webview2 => {
-            tauri::webview_version().map_or(Found::new(State::Missing, None), |v| Found::installed(v, None))
+            tauri::webview_version().map_or(Found::new(State::Missing, None), |v| Found::judge(&[Some(v)], None, None))
         }
-        Id::Llama => llama(&runtime::builds(&ctx.paths), super::best(), latest),
-        Id::Openrgb => match apps::openrgb() {
-            Some(exe) => {
-                let version = win::file_info(&exe.to_string_lossy()).version;
-                version.map_or(Found::new(State::Installed, None), |v| Found::installed(clean(&v), latest))
+        Id::Llama => {
+            let best = super::best();
+            let others = ai_programs::engines(&ai_programs::recent(ctx));
+            llama(&runtime::builds(&ctx.paths), best, newest(id, online, best).as_ref(), &others)
+        }
+        Id::Openrgb => {
+            let exe = apps::openrgb();
+            let listed = apps::installed().into_iter().find(|p| p.title.eq_ignore_ascii_case("OpenRGB"));
+            if exe.is_none() && listed.is_none() {
+                return Found::new(State::Missing, None);
             }
-            None => Found::new(State::Missing, None),
-        },
+            let own = exe.and_then(|e| win::file_info(&e.to_string_lossy()).version);
+            let newest = newest(id, online, Backend::Cpu);
+            openrgb(own, listed.and_then(|p| p.version), receipt, newest.as_ref())
+        }
         Id::Vcredist => vcredist(vc_version()),
         Id::Sensors => {
             const KEY: &str = r"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full";
@@ -100,14 +146,16 @@ pub fn look(ctx: &Ctx, id: Id, online: &Online) -> Found {
     }
 }
 
-/// "14.44.35211.00" and "v1.1" without what isn't the version.
-fn clean(v: &str) -> String {
-    v.trim_start_matches(['v', 'V']).split([' ', '+', '-']).next().unwrap_or_default().to_string()
-}
-
-fn pawnio(version: Option<String>, latest: Option<&str>, elevated: bool, sidecar: ProviderState) -> Found {
+fn pawnio(
+    version: Option<String>,
+    receipt: Option<&Receipt>,
+    newest: Option<&Newest>,
+    elevated: bool,
+    sidecar: ProviderState,
+) -> Found {
     let Some(v) = version else { return Found::new(State::Missing, None) };
-    if newer(FIRST_PAWNIO, &v) {
+    let found = Found::judge(&[Some(v.clone())], receipt, newest);
+    if newer(FIRST_PAWNIO, found.version.as_deref().unwrap_or(&v)) {
         return Found::too_old(v);
     }
     let note = match sidecar {
@@ -115,14 +163,32 @@ fn pawnio(version: Option<String>, latest: Option<&str>, elevated: bool, sidecar
         _ if !elevated => Some(msg::comp_needs_full_mode()),
         _ => Some(msg::comp_not_reading()),
     };
-    Found::installed(v, latest).note(note)
+    match note {
+        Some(n) => found.note(Some(n)),
+        None => found,
+    }
 }
 
-fn llama(builds: &[Build], best: Backend, latest: Option<&str>) -> Found {
+/// `own` is what the program declares and `listed` is what Windows wrote down when it was installed. The official
+/// releases declare "0.0.0.0" in the program, and only the list of Windows has the real one.
+fn openrgb(own: Option<String>, listed: Option<String>, receipt: Option<&Receipt>, newest: Option<&Newest>) -> Found {
+    Found::judge(&[own, listed], receipt, newest)
+}
+
+fn names(all: &[&str]) -> Vec<Text> {
+    all.iter().map(|n| Text::plain(*n)).collect()
+}
+
+/// `others` = programs of this PC that already run AI models. With one of them, nothing here depends on llama.cpp.
+fn llama(builds: &[Build], best: Backend, newest: Option<&Newest>, others: &[&str]) -> Found {
     let Some(b) = builds.iter().find(|b| b.backend == best).or(builds.first()) else {
-        return Found::new(State::Missing, None);
+        let missing = Found::new(State::Missing, None);
+        return match others {
+            [] => missing,
+            _ => Found { pending: false, ..missing }.note(Some(msg::comp_llama_optional(names(others), others.len()))),
+        };
     };
-    let old = latest.and_then(runtime::number).is_some_and(|n| n > b.number());
+    let old = newest.is_some_and(|n| newer(&n.tag, &b.tag));
     let note = (b.backend != best).then(|| msg::comp_llama_better(best.label(), b.backend.label()));
     Found::new(if old { State::Outdated } else { State::Installed }, Some(format!("{} · {}", b.tag, b.backend.label())))
         .note(note)
@@ -139,11 +205,11 @@ fn vc_version() -> Option<String> {
 }
 
 fn vcredist(version: Option<String>) -> Found {
-    let Some(v) = version.map(|v| clean(&v)) else { return Found::new(State::Missing, None) };
+    let Some(v) = version else { return Found::new(State::Missing, None) };
     if newer(VC_FLOOR, &v) {
-        return Found::too_old(v).note(Some(msg::comp_vc_old(VC_FLOOR)));
+        return Found::too_old(plain(&v)).note(Some(msg::comp_vc_old(VC_FLOOR)));
     }
-    Found::installed(v, None)
+    Found::judge(&[Some(v)], None, None)
 }
 
 fn sensors(release: Option<u32>, bundled: bool) -> Found {
@@ -180,12 +246,12 @@ fn vulkan_drivers() -> usize {
 }
 
 fn vulkan(version: Option<String>, drivers: usize) -> Found {
-    let Some(v) = version.map(|v| clean(&v)) else { return Found::new(State::Missing, None) };
+    let Some(v) = version else { return Found::new(State::Missing, None) };
     if newer(VULKAN_FLOOR, &v) {
-        return Found::too_old(v);
+        return Found::too_old(plain(&v));
     }
     // Newer ones come with the graphics driver, and there is no gain in having the last one.
-    Found::installed(v, None).note(Some(match drivers {
+    Found::judge(&[Some(v)], None, None).note(Some(match drivers {
         0 => msg::comp_vulkan_no_driver(),
         n => msg::comp_vulkan_drivers(n),
     }))
@@ -193,12 +259,56 @@ fn vulkan(version: Option<String>, drivers: usize) -> Found {
 
 #[cfg(test)]
 mod tests {
+    use super::super::catalog::{Package, LLAMA};
+    use super::super::online::{Newer, Release};
     use super::*;
-    use std::path::PathBuf;
+
+    fn tag(tag: &str) -> Newest {
+        Newest { tag: tag.into(), sha256: Some(format!("hash of {tag}")) }
+    }
+
+    /// The receipt of a release that alkaline installed.
+    fn receipt(tag: &str) -> Receipt {
+        Receipt::new(Id::Openrgb, Some(tag), Some(&format!("hash of {tag}")), None, 1)
+    }
+
+    /// The official OpenRGB 1.1 installs a program that declares the version 0.0.0.0. Compared with 1.1, it was always
+    /// old, and the same update came back after every installation.
+    #[test]
+    fn openrgb_without_a_version_does_not_ask_for_the_same_update_forever() {
+        let zeros = || Some("0.0.0.0".to_string());
+        // Installed by alkaline, by hand with the entry of Windows, and by hand from a .zip, without any entry.
+        let ours = openrgb(zeros(), None, Some(&receipt("release_0.9")), Some(&tag("release_0.9")));
+        assert_eq!((ours.state, ours.version.as_deref(), ours.note), (State::Installed, Some("0.9"), None));
+        let listed = openrgb(zeros(), Some("1.1.0".into()), None, Some(&tag("release_1.1")));
+        assert_eq!((listed.state, listed.version.as_deref()), (State::Installed, Some("1.1.0")));
+        for own in [zeros(), None, Some(String::new())] {
+            let unknown = openrgb(own, None, None, Some(&tag("release_1.1")));
+            assert_eq!((unknown.state, unknown.version, unknown.pending), (State::Installed, None, false));
+            assert_eq!(unknown.note, Some(msg::comp_no_version()));
+        }
+    }
+
+    #[test]
+    fn a_real_update_is_offered_and_ends_after_installing_it() {
+        let zeros = || Some("0.0.0.0".to_string());
+        let (old, new) = (receipt("release_1.1"), tag("release_1.2"));
+        let before = openrgb(zeros(), Some("1.1.0".into()), Some(&old), Some(&new));
+        assert_eq!((before.state, before.version.as_deref(), before.pending), (State::Outdated, Some("1.1"), false));
+        // Even if the entry of Windows still tells the old version, what alkaline installed is the new one.
+        let after = openrgb(zeros(), Some("1.1.0".into()), Some(&receipt("release_1.2")), Some(&new));
+        assert_eq!((after.state, after.version.as_deref()), (State::Installed, Some("1.2")));
+        // The same file with another name of release.
+        let same = Newest { tag: "release_9".into(), sha256: old.asset_sha256.clone() };
+        assert_eq!(openrgb(zeros(), None, Some(&old), Some(&same)).state, State::Installed);
+        // Without a receipt, an old version that says so is still found.
+        assert_eq!(openrgb(zeros(), Some("1.0".into()), None, Some(&new)).state, State::Outdated);
+    }
 
     #[test]
     fn pawnio_needs_a_version_that_the_sensors_understand() {
-        let of = |v: Option<&str>, elevated, state| pawnio(v.map(Into::into), Some("2.2.0"), elevated, state);
+        let of =
+            |v: Option<&str>, elevated, state| pawnio(v.map(Into::into), None, Some(&tag("2.2.0")), elevated, state);
         assert_eq!(of(None, true, ProviderState::MissingComponent), Found::new(State::Missing, None));
         let old = of(Some("2.0.1"), true, ProviderState::Failed);
         assert_eq!((old.state, old.pending), (State::Outdated, true));
@@ -206,6 +316,10 @@ mod tests {
         assert_eq!((previous.state, previous.pending, previous.note), (State::Outdated, false, None));
         let standard = of(Some("2.2.0"), false, ProviderState::RequiresAdmin);
         assert_eq!((standard.state, standard.note), (State::Installed, Some(msg::comp_needs_full_mode())));
+        // An installer that keeps the old number in Windows doesn't come back forever either.
+        let late =
+            pawnio(Some("2.2.0".into()), Some(&receipt("2.3.0")), Some(&tag("2.3.0")), true, ProviderState::Active);
+        assert_eq!((late.state, late.version.as_deref()), (State::Installed, Some("2.3.0")));
     }
 
     #[test]
@@ -238,23 +352,53 @@ mod tests {
     #[test]
     fn the_ai_engine_says_when_another_build_would_be_faster() {
         let b = |tag: &str, backend| Build { tag: tag.into(), backend, bytes: 1, dir: PathBuf::new() };
-        assert!(llama(&[], Backend::Cpu, Some("b13368")).pending);
-        let cpu = llama(&[b("b13368", Backend::Cpu)], Backend::Cuda13, Some("b13368"));
+        assert!(llama(&[], Backend::Cpu, Some(&tag("b13368")), &[]).pending);
+        let cpu = llama(&[b("b13368", Backend::Cpu)], Backend::Cuda13, Some(&tag("b13368")), &[]);
         assert_eq!((cpu.state, cpu.version.as_deref()), (State::Installed, Some("b13368 · CPU")));
         assert!(cpu.note.is_some());
         let both = [b("b13400", Backend::Cpu), b("b13368", Backend::Vulkan)];
-        let old = llama(&both, Backend::Vulkan, Some("b13400"));
+        let old = llama(&both, Backend::Vulkan, Some(&tag("b13400")), &["Ollama"]);
         assert_eq!((old.state, old.pending, old.note), (State::Outdated, false, None));
     }
 
     #[test]
+    fn whoever_already_has_ollama_is_not_told_to_install_llama_cpp() {
+        let optional = llama(&[], Backend::Cpu, Some(&tag("b13368")), &["Ollama", "LM Studio"]);
+        // It can still be installed, but nothing counts it as missing.
+        assert_eq!((optional.state, optional.pending), (State::Missing, false));
+        assert!(optional.note.is_some_and(|n| n.has("Ollama") && n.has("LM Studio")));
+    }
+
+    /// The newest release may still have no package for this PC. Offering it, the button would install the one of the
+    /// catalog again and again.
+    #[test]
+    fn the_engine_never_promises_a_build_that_the_button_does_not_install() {
+        let cpu = Package { file: "llama-b99999-bin-win-cpu-x64.zip".into(), sha256: "c1".into(), bytes: 1 };
+        let online =
+            Online { llama: Some(Release { tag: "b99999".into(), packages: vec![cpu] }), ..Default::default() };
+        let of = |b| newest(Id::Llama, &online, b).unwrap();
+        assert_eq!((of(Backend::Cuda13).tag.as_str(), of(Backend::Cpu).tag.as_str()), (LLAMA, "b99999"));
+        assert_eq!(of(Backend::Cpu).sha256.as_deref(), Some("c1"));
+        for b in Backend::ALL {
+            assert_eq!(of(b).tag, super::super::engine(b, &online).tag);
+        }
+    }
+
+    #[test]
     fn the_newest_version_known_wins() {
-        let online = Online { pawnio: Some("2.3.0".into()), ..Default::default() };
-        assert_eq!(latest(Id::Pawnio, &online).as_deref(), Some("2.3.0"));
-        assert_eq!(latest(Id::Pawnio, &Online::default()).as_deref(), Some("2.2.0"));
-        let older = Online { pawnio: Some("2.1.0".into()), ..Default::default() };
-        assert_eq!(latest(Id::Pawnio, &older).as_deref(), Some("2.2.0"));
-        assert_eq!(latest(Id::Webview2, &online), None);
-        assert_eq!(latest(Id::Llama, &online).as_deref(), Some(LLAMA));
+        let of = |id, online: &Online| newest(id, online, Backend::Cpu).map(|n| n.tag);
+        let pawnio = |v: &str| Online { pawnio: Some(tag(v)), ..Default::default() };
+        assert_eq!(of(Id::Pawnio, &pawnio("2.3.0")).as_deref(), Some("2.3.0"));
+        assert_eq!(of(Id::Pawnio, &Online::default()).as_deref(), Some("2.2.0"));
+        assert_eq!(of(Id::Pawnio, &pawnio("2.1.0")).as_deref(), Some("2.2.0"));
+        assert_eq!(of(Id::Webview2, &Online::default()), None);
+        assert_eq!(of(Id::Llama, &Online::default()).as_deref(), Some(LLAMA));
+        let package = Package { file: "o.msi".into(), sha256: "o1".into(), bytes: 1 };
+        let online = Online {
+            openrgb: Some(Newer { tag: "release_1.2".into(), url: "u".into(), package }),
+            ..Default::default()
+        };
+        let new = newest(Id::Openrgb, &online, Backend::Cpu).unwrap();
+        assert_eq!((new.tag.as_str(), new.sha256.as_deref()), ("release_1.2", Some("o1")));
     }
 }

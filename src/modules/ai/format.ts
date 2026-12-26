@@ -1,6 +1,6 @@
 import type { I18n } from '@/i18n'
 import { num } from '@/lib/format'
-import type { Range } from '@/types/ai'
+import type { AiCache, Range } from '@/types/ai'
 
 const digits = (v: number) => (v < 10 ? 1 : 0)
 /** "23 to 36" becomes "23–36 tok/s". An estimate is always a range. */
@@ -13,3 +13,5 @@ export const million = (v: number) => (v >= 1e9 ? `${num(v / 1e9, 1, 0)} B` : `$
 export const gbps = (v: number) => `${num(v, v < 10 ? 1 : 0)} GB/s`
 /** Milliseconds as a person reads them. */
 export const wait = (t: I18n['t'], ms: number) => (ms < 1000 ? t('ai.ms', { n: num(ms, ms < 10 ? 1 : 0) }) : t('ai.seconds', { n: num(ms / 1000, ms < 10_000 ? 2 : 1) }))
+/** Names of the formats of the conversation in the memory. */
+export const cacheName = (c: AiCache) => ({ f16: 'FP16', q8: 'Q8_0', q4: 'Q4_0' })[c]

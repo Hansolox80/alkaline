@@ -1,22 +1,19 @@
-//! Benchmarks with a real model, in a server that exists only during the test: reading and writing speed, energy, long
-//! conversations, and minutes without a pause.
+//! Benchmarks with a real model, in the program that the person uses or in a llama-server that exists only during the test:
+//! reading and writing speed, energy, long conversations, and minutes without a pause.
 
-use super::engine::{self, Engine};
+use super::rounds::{self, Ask, Program, Round, Subject, Watch};
 use super::runs::{self, Energy, Heat, Kind, Missing, Point, Run, Sample, Verdict};
 use super::settings::{self, Options};
-use super::vram::Meter;
-use super::{calc, gguf, server};
+use super::{calc, runtime, server};
 use crate::core::fmt::{num, temp};
 use crate::core::heavy::Heavy;
-use crate::core::local::Call;
 use crate::core::providers::Limit;
 use crate::core::runtime::Backend;
 use crate::core::telemetry::Snapshot;
 use crate::core::worker::{Status, Worker};
-use crate::core::{win, ApiError, Ctx, Res};
+use crate::core::{ApiError, Ctx, Res};
 use crate::i18n::{msg, Text};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
@@ -24,19 +21,23 @@ use std::time::{Duration, Instant};
 const SIZES: [u32; 5] = [2048, 4096, 8192, 16384, 32768];
 /// A slow PC would take many minutes to read one of the sizes. It stops before that one.
 const PATIENCE: f64 = 300.0;
-const STORY: &str = "Write a long story about a small robot that learns to paint in an old workshop by the sea.";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Args {
     pub kind: Kind,
-    /// How to open the model. `None` = as in the managed server.
+    /// Program that runs the model, and which one. `None` or llama.cpp = `options`, in a server of the test.
+    #[serde(default)]
+    pub runtime: Option<runtime::Id>,
+    #[serde(default)]
+    pub model: Option<String>,
+    /// How to open the file. `None` = as in the managed server.
     #[serde(default)]
     pub options: Option<Options>,
     /// Also the longer rounds.
     #[serde(default)]
     pub full: bool,
-    /// One result for each of these builds.
+    /// One result for each of these builds of llama.cpp.
     #[serde(default)]
     pub backends: Vec<Backend>,
     /// Largest conversation.
@@ -66,11 +67,64 @@ pub struct State {
 static W: LazyLock<Worker<State>> = LazyLock::new(Default::default);
 type Job = &'static Worker<State>;
 
-pub fn start(ctx: &Arc<Ctx>, a: Args) -> Res<Status<State>> {
-    let o = a.options.clone().unwrap_or_else(|| settings::read(ctx).server);
-    if o.model.is_none() {
-        return Err(ApiError::invalid(msg::ai_no_model()));
+/// Who runs the model of the test.
+#[derive(Clone)]
+enum Source {
+    Own(Box<Options>),
+    Program(Program),
+}
+
+impl Source {
+    fn of(ctx: &Arc<Ctx>, a: &Args) -> Res<Self> {
+        let s = settings::read(ctx);
+        let Some(id) = a.runtime.filter(|id| *id != runtime::Id::Llama) else {
+            let o = a.options.clone().unwrap_or(s.server);
+            return if o.model.is_none() {
+                Err(ApiError::invalid(msg::ai_no_model()))
+            } else {
+                Ok(Self::Own(o.into()))
+            };
+        };
+        let which = runtime::Target { runtime: id, model: a.model.clone() };
+        let to = runtime::resolve(ctx, &which)?;
+        let p = Program { id, to, gpu_layers: s.sampling.gpu_layers, threads: s.sampling.threads };
+        if let Some(why) = p.unfit(a.kind) {
+            return Err(ApiError::invalid(why));
+        }
+        runtime::remember(ctx, &which);
+        Ok(Self::Program(p))
     }
+
+    /// Opens the model with room for a conversation of this size. `None` = canceled.
+    fn open(&self, ctx: &Arc<Ctx>, w: Job, kind: Kind, size: u32) -> Res<Option<Subject>> {
+        w.update(|s| (s.step, s.live) = (Some(msg::ai_step_loading()), None));
+        let quit = || w.cancelled();
+        match self {
+            Self::Own(o) => Subject::own(ctx, kind, &Options { context: size, ..(**o).clone() }, &quit),
+            Self::Program(p) => Subject::program(ctx, kind, p, size, &quit),
+        }
+    }
+
+    /// Size of the conversations of the person, or this one if it's larger.
+    fn at_least(&self, ctx: &Ctx, size: u32) -> u32 {
+        let usual = match self {
+            Self::Own(o) => o.context,
+            Self::Program(_) => settings::read(ctx).sampling.context.unwrap_or(0),
+        };
+        usual.max(size)
+    }
+
+    /// Largest conversation that the model accepts. Zero = nobody said.
+    fn trained(&self) -> Res<u32> {
+        match self {
+            Self::Own(o) => Ok(calc::file_info(&o.model.clone().unwrap_or_default())?.model.context),
+            Self::Program(p) => Ok(p.trained()),
+        }
+    }
+}
+
+pub fn start(ctx: &Arc<Ctx>, a: Args) -> Res<Status<State>> {
+    let source = Source::of(ctx, &a)?;
     let heavy = Heavy::begin(msg::ai_bench())?;
     let c = ctx.clone();
     let first = State { kind: a.kind, step: Some(msg::ai_step_rest()), total: 1, ..Default::default() };
@@ -79,9 +133,9 @@ pub fn start(ctx: &Arc<Ctx>, a: Args) -> Res<Status<State>> {
         let _paused = server::pause(&c);
         let _fast = c.hub.fast();
         let r = match a.kind {
-            Kind::Speed => every_backend(&c, w, &o, &a),
-            Kind::Context => context(&c, w, &o, a.largest.unwrap_or(16384)),
-            Kind::Sustained => sustained(&c, w, &o, a.minutes.unwrap_or(5).clamp(1, 60)),
+            Kind::Speed => every_backend(&c, w, &source, &a),
+            Kind::Context => context(&c, w, &source, a.largest.unwrap_or(16384)),
+            Kind::Sustained => sustained(&c, w, &source, a.minutes.unwrap_or(5).clamp(1, 60)),
         };
         w.update(|s| {
             s.live = None;
@@ -107,94 +161,12 @@ pub fn shutdown() {
     W.stop_and_wait(Duration::from_secs(10));
 }
 
-// ---------------------------------------------------------------- one request
+// ---------------------------------------------------------------- the numbers
 
-/// What one request measured.
-#[derive(Clone, Debug, Default)]
-struct Round {
-    /// Milliseconds until the first token.
-    first: f64,
-    /// Tokens per second.
-    reading: f64,
-    writing: f64,
-    /// Milliseconds between the tokens.
-    gaps: Vec<f64>,
-}
-
-/// Always the same tokens, so that every test reads the same thing. The first ones of a vocabulary and the last ones are
-/// usually signals and not words.
-fn tokens(n: u32, vocab: u64) -> Vec<u64> {
-    let (low, high) = if vocab > 4000 { (1000, vocab * 6 / 10) } else { (vocab / 4, vocab.max(8)) };
-    let mut x = 0x2545_F491_4F6C_DD1Du64;
-    (0..n)
-        .map(|_| {
-            x ^= x << 13;
-            x ^= x >> 7;
-            x ^= x << 17;
-            low + x % (high - low).max(1)
-        })
-        .collect()
-}
-
-/// `None` = canceled. `each` runs with every token.
-fn request(port: u16, prompt: Value, n: u32, w: Job, each: &mut dyn FnMut()) -> Res<Option<Round>> {
-    let body = json!({
-        "prompt": prompt, "n_predict": n, "ignore_eos": true, "cache_prompt": false, "stream": true,
-        "temperature": 0.8, "seed": 42, "return_tokens": true,
-    })
-    .to_string();
-    let cancelled = || w.cancelled();
-    let began = Instant::now();
-    let call = Call { cancelled: &cancelled, ..Call::post(port, "/completion", &body, Duration::from_secs(900)) };
-    let answer = match call.send() {
-        Err(_) if w.cancelled() => return Ok(None),
-        r => r?,
-    };
-    let status = answer.status;
-    if status != 200 {
-        let said = answer.text().unwrap_or_default();
-        let v: Value = serde_json::from_str(&said).unwrap_or_default();
-        let why = v["error"]["message"].as_str().unwrap_or("?").to_string();
-        return Err(ApiError::new(msg::ai_server_refused(why)));
-    }
-    let (mut r, mut last, mut end) = (Round::default(), None::<Instant>, None);
-    let read = answer.lines(&mut |l| {
-        let Some(v) = l.strip_prefix("data:").and_then(|l| serde_json::from_str::<Value>(l).ok()) else { return true };
-        if v["stop"] == true || !v["error"].is_null() {
-            end = Some(v);
-            return false;
-        }
-        let now = Instant::now();
-        // Letters that need more than one token arrive together.
-        let count = v["tokens"].as_array().map_or(1, Vec::len).max(1);
-        match last {
-            None => r.first = (now - began).as_secs_f64() * 1000.0,
-            Some(l) => {
-                let each = (now - l).as_secs_f64() * 1000.0 / count as f64;
-                r.gaps.extend(std::iter::repeat_n(each, count));
-            }
-        }
-        last = Some(now);
-        each();
-        true
-    });
-    if w.cancelled() {
-        return Ok(None);
-    }
-    read?;
-    let end = end.ok_or_else(|| ApiError::new(msg::ai_no_answer()))?;
-    if let Some(e) = end["error"]["message"].as_str() {
-        return Err(ApiError::new(msg::ai_server_refused(e.to_string())));
-    }
-    let t = &end["timings"];
-    let ms = |k: &str| t[k].as_f64().unwrap_or(0.0);
-    r.reading = ms("prompt_per_second");
-    r.writing = ms("predicted_per_second");
-    if r.first == 0.0 {
-        // A single token can arrive already with the end.
-        r.first = ms("prompt_ms");
-    }
-    Ok(Some(r))
+/// Average of what was really measured. A program that says nothing gives zero.
+fn mean(v: &[f64]) -> Option<f64> {
+    let good: Vec<f64> = v.iter().copied().filter(|x| *x > 0.0).collect();
+    (!good.is_empty()).then(|| good.iter().sum::<f64>() / good.len() as f64)
 }
 
 /// The value that p% of the list doesn't exceed.
@@ -204,17 +176,16 @@ fn percentile(sorted: &[f64], p: f64) -> Option<f64> {
 }
 
 fn median(mut v: Vec<f64>) -> Option<f64> {
+    v.retain(|x| *x > 0.0);
     v.sort_by(f64::total_cmp);
     percentile(&v, 50.0)
 }
 
 // ---------------------------------------------------------------- readings during the test
 
-/// Memory and energy while the server works.
+/// Memory and speed while the model works.
 struct Eyes {
-    ctx: Arc<Ctx>,
-    pid: u32,
-    meter: Option<Meter>,
+    watch: Watch,
     looked: Option<Instant>,
     vram: Option<f64>,
     shared: Option<f64>,
@@ -223,22 +194,13 @@ struct Eyes {
 }
 
 impl Eyes {
-    fn new(ctx: &Arc<Ctx>, e: &Engine) -> Self {
-        Self {
-            ctx: ctx.clone(),
-            pid: e.pid(),
-            meter: (e.launch.gpu_layers > 0).then(|| Meter::of(e.pid())).flatten(),
-            looked: None,
-            vram: None,
-            shared: None,
-            ram: None,
-            count: 0,
-        }
+    fn new(watch: Watch) -> Self {
+        Self { watch, looked: None, vram: None, shared: None, ram: None, count: 0 }
     }
 
-    /// At each token: counts and, twice a second, looks at the memory.
-    fn token(&mut self, w: Job) {
-        self.count += 1;
+    /// At each piece of the answer: counts the tokens and, twice a second, looks at the memory.
+    fn tokens(&mut self, n: u32, w: Job) {
+        self.count += n;
         if self.looked.is_some_and(|t| t.elapsed() < Duration::from_millis(500)) {
             return;
         }
@@ -249,14 +211,10 @@ impl Eyes {
         }
         (self.looked, self.count) = (Some(Instant::now()), 0);
         let most = |a: Option<f64>, b: Option<f64>| a.into_iter().chain(b).reduce(f64::max);
-        if let Some((on_card, shared)) = self.meter.as_mut().and_then(Meter::read) {
+        if let Some((on_card, shared)) = self.watch.card() {
             (self.vram, self.shared) = (most(self.vram, Some(on_card)), most(self.shared, Some(shared)));
         }
-        self.ram = most(self.ram, win::working_set(self.pid).map(|b| b as f64));
-    }
-
-    fn snapshot(&self) -> Arc<Snapshot> {
-        self.ctx.hub.latest()
+        self.ram = most(self.ram, self.watch.ram());
     }
 }
 
@@ -334,42 +292,78 @@ fn energy(rest: &Draw, busy: &Draw, speed: f64) -> Option<Energy> {
 
 // ---------------------------------------------------------------- the tests
 
-/// Opens the model. `None` = canceled.
-fn open(ctx: &Arc<Ctx>, w: Job, o: &Options) -> Res<Option<(Engine, Arc<gguf::Info>, f64)>> {
-    w.update(|s| (s.step, s.live) = (Some(msg::ai_step_loading()), None));
-    let o = Options { port: engine::free_port()?, ..o.clone() };
-    let launch = engine::prepare(ctx, &o)?;
-    let info = calc::file_info(&launch.model)?;
-    let began = Instant::now();
-    let e = Engine::start(launch)?;
-    let ready = e.wait_ready(&|| w.cancelled())?;
-    Ok(ready.then(|| (e, info, began.elapsed().as_secs_f64())))
+/// Who is being measured, and what was seen of it.
+struct Test {
+    x: Subject,
+    eyes: Eyes,
+    on_card: bool,
+    w: Job,
 }
 
-/// If the program closed in the middle, its own words explain more than "the connection was lost".
-fn reason(e: ApiError, engine: &Engine) -> ApiError {
-    std::thread::sleep(Duration::from_millis(200));
-    if engine.is_running() {
-        return e;
+impl Test {
+    fn new(mut x: Subject, w: Job) -> Self {
+        let mut watch = x.watch();
+        let on_card = x.on_card(&mut watch);
+        if !on_card {
+            x.run.gpu = None;
+        }
+        Self { x, eyes: Eyes::new(watch), on_card, w }
     }
-    ApiError::new(engine.failure())
+
+    /// `None` = canceled.
+    fn ask(&mut self, ask: Ask) -> Res<Option<Round>> {
+        self.watched(ask, &|| false, &mut |_| ())
+    }
+
+    /// The same, for whoever also follows each piece of the answer and can stop it.
+    fn watched(&mut self, ask: Ask, stop: &dyn Fn() -> bool, each: &mut dyn FnMut(u32)) -> Res<Option<Round>> {
+        let (w, eyes) = (self.w, &mut self.eyes);
+        let quit = || w.cancelled() || stop();
+        let r = self.x.round(ask, &quit, &mut |n| {
+            eyes.tokens(n, w);
+            each(n);
+        });
+        r.map_err(|e| self.x.reason(e))
+    }
+
+    /// Longest answer that fits in the conversation.
+    fn room(&self) -> u32 {
+        // Without knowing the size, an answer that fits in any conversation.
+        if self.x.context > 0 {
+            self.x.context.saturating_sub(64)
+        } else {
+            1024
+        }
+    }
+
+    /// The result, with the memory that was seen.
+    fn result(&self) -> Run {
+        let r = &self.x.run;
+        Run { vram: self.eyes.vram.or(r.vram), ram: self.eyes.ram, ..r.clone() }
+    }
 }
 
-fn every_backend(ctx: &Arc<Ctx>, w: Job, o: &Options, a: &Args) -> Res<()> {
-    let list: Vec<Option<Backend>> =
-        if a.backends.is_empty() { vec![o.backend] } else { a.backends.iter().copied().map(Some).collect() };
-    let each = if a.full { 11 } else { 7 };
+fn every_backend(ctx: &Arc<Ctx>, w: Job, source: &Source, a: &Args) -> Res<()> {
+    let list: Vec<(Option<Backend>, Source)> = match source {
+        Source::Own(o) if !a.backends.is_empty() => {
+            let with = |b: &Backend| Source::Own(Options { backend: Some(*b), ..(**o).clone() }.into());
+            a.backends.iter().map(|b| (Some(*b), with(b))).collect()
+        }
+        _ => vec![(None, source.clone())],
+    };
+    let each = if a.full { 11 } else { 8 };
     w.update(|s| s.total = each * list.len() as u32);
     let mut failure = None;
-    for (i, backend) in list.iter().enumerate() {
+    for (i, (backend, source)) in list.iter().enumerate() {
         if w.cancelled() {
             return Ok(());
         }
         w.update(|s| (s.done, s.step) = (each * i as u32, Some(msg::ai_step_rest())));
-        match speed(ctx, w, &Options { backend: *backend, ..o.clone() }, a.full) {
+        match speed(ctx, w, source, a.full) {
             Ok(Some(run)) => {
                 let run = runs::add(ctx, run)?;
                 w.update(|s| {
+                    s.done = each * (i as u32 + 1);
                     s.saved.push(run.id.clone());
                     s.run = Some(run);
                 });
@@ -390,115 +384,95 @@ fn every_backend(ctx: &Arc<Ctx>, w: Job, o: &Options, a: &Args) -> Res<()> {
     }
 }
 
-fn speed(ctx: &Arc<Ctx>, w: Job, o: &Options, full: bool) -> Res<Option<Run>> {
+/// `None` = canceled.
+fn speed(ctx: &Arc<Ctx>, w: Job, source: &Source, full: bool) -> Res<Option<Run>> {
     let rest = at_rest(ctx, w);
-    let step = |t: Text| {
-        w.update(|s| (s.done, s.step, s.live) = (s.done + 1, Some(t), None));
-        !w.cancelled()
-    };
     // The longest round needs 2,048 tokens of reading.
-    let Some((e, info, load)) = open(ctx, w, &Options { context: o.context.max(4096), ..o.clone() })? else {
-        return Ok(None);
-    };
-    let mut run = Run { load, ..Run::of(ctx, Kind::Speed, &e.launch, &info) };
-    let mut eyes = Eyes::new(ctx, &e);
-    let r = (|| -> Res<Option<()>> {
-        let port = e.launch.port;
-        let mut ask = |prompt: Value, n: u32| request(port, prompt, n, w, &mut || eyes.token(w));
-        macro_rules! ask {
-            ($prompt:expr, $n:expr) => {
-                match ask($prompt, $n)? {
-                    Some(r) => r,
-                    None => return Ok(None),
-                }
-            };
-        }
-        if !step(msg::ai_step_warming()) {
-            return Ok(None);
-        }
-        // The first question also pays for the opening of the card and of the file.
-        ask!(json!(STORY), 16);
-        let words = |n: u32| json!(tokens(n, u64::from(info.model.vocab.max(64))));
-        let (mut firsts, mut speeds) = (vec![], vec![]);
-        for i in 1..=3 {
-            if !step(msg::ai_step_reading(num(512.0, 0), i, 3)) {
-                return Ok(None);
-            }
-            let r = ask!(words(512), 1);
-            firsts.push(r.first);
-            speeds.push(r.reading);
-        }
-        (run.speed.ttft, run.speed.pp512) = (median(firsts), median(speeds));
-        w.update(|s| s.run = Some(run.clone()));
-        if full && e.launch.context >= 2048 + 64 {
-            let mut speeds = vec![];
-            for i in 1..=2 {
-                if !step(msg::ai_step_reading(num(2048.0, 0), i, 2)) {
-                    return Ok(None);
-                }
-                speeds.push(ask!(words(2048), 1).reading);
-            }
-            run.speed.pp2048 = Some(speeds.iter().sum::<f64>() / speeds.len() as f64);
-        }
-        let (mut gaps, mut speeds) = (vec![], vec![]);
-        for i in 1..=2 {
-            if !step(msg::ai_step_writing(num(128.0, 0), i, 2)) {
-                return Ok(None);
-            }
-            let r = ask!(json!(STORY), 128);
-            speeds.push(r.writing);
-            gaps.extend(r.gaps);
-        }
-        let writing = speeds.iter().sum::<f64>() / speeds.len() as f64;
-        run.speed.tg128 = Some(writing);
-        w.update(|s| s.run = Some(run.clone()));
-        if full {
-            if !step(msg::ai_step_writing(num(512.0, 0), 1, 1)) {
-                return Ok(None);
-            }
-            let r = ask!(json!(STORY), 512);
-            run.speed.tg512 = Some(r.writing);
-            gaps.extend(r.gaps);
-        }
-        gaps.sort_by(f64::total_cmp);
-        run.speed.tpot = (!gaps.is_empty()).then(|| gaps.iter().sum::<f64>() / gaps.len() as f64);
-        (run.speed.p95, run.speed.p99) = (percentile(&gaps, 95.0), percentile(&gaps, 99.0));
-        if rest.average().is_some() {
-            if !step(msg::ai_step_energy()) {
-                return Ok(None);
-            }
-            // About 9 seconds: the sensors take one or two to show the load.
-            let n = ((writing * 9.0) as u32).clamp(24, e.launch.context - 64);
-            let (began, mut busy) = (Instant::now(), Draw::default());
-            let c = ctx.clone();
-            let r = request(port, json!(STORY), n, w, &mut || {
-                eyes.token(w);
-                if began.elapsed() > Duration::from_secs(2) {
-                    busy.add(&c.hub.latest());
-                }
-            })?;
-            match r {
-                Some(r) => run.energy = energy(&rest, &busy, r.writing),
-                None => return Ok(None),
-            }
-        }
-        Ok(Some(()))
-    })();
-    e.stop();
-    let done = r.map_err(|x| reason(x, &e))?;
-    (run.vram, run.ram) = (eyes.vram, eyes.ram);
-    w.update(|s| s.done += 1);
-    Ok(done.map(|()| run))
+    let Some(x) = source.open(ctx, w, Kind::Speed, source.at_least(ctx, 4096))? else { return Ok(None) };
+    let mut t = Test::new(x, w);
+    let done = rounds_of_speed(ctx, &mut t, &rest, full)?;
+    Ok(done.map(|()| t.result()))
 }
 
-/// The same model with longer and longer conversations, each in a server of the right size.
-fn context(ctx: &Arc<Ctx>, w: Job, o: &Options, largest: u32) -> Res<()> {
-    let path = o.model.clone().unwrap_or_default();
-    let trained = calc::file_info(&path)?.model.context;
+fn rounds_of_speed(ctx: &Arc<Ctx>, t: &mut Test, rest: &Draw, full: bool) -> Res<Option<()>> {
+    let w = t.w;
+    let step = |text: Text| w.update(|s| (s.done, s.step, s.live) = (s.done + 1, Some(text), None));
+    macro_rules! ask {
+        ($step:expr, $ask:expr) => {{
+            step($step);
+            match t.ask($ask)? {
+                Some(r) => r,
+                None => return Ok(None),
+            }
+        }};
+    }
+    // The first question also pays for the opening of the card and of the file.
+    ask!(msg::ai_step_warming(), Ask::Write(16));
+    let (mut firsts, mut speeds) = (vec![], vec![]);
+    for i in 1..=3 {
+        let r = ask!(msg::ai_step_reading(num(512.0, 0), i, 3), Ask::Read(512));
+        firsts.push(r.first);
+        speeds.push(r.reading);
+    }
+    (t.x.run.speed.ttft, t.x.run.speed.pp512) = (median(firsts), median(speeds));
+    w.update(|s| s.run = Some(t.x.run.clone()));
+    if full && t.x.context >= 2048 + 64 {
+        let mut speeds = vec![];
+        for i in 1..=2 {
+            speeds.push(ask!(msg::ai_step_reading(num(2048.0, 0), i, 2), Ask::Read(2048)).reading);
+        }
+        t.x.run.speed.pp2048 = mean(&speeds);
+    }
+    let (mut gaps, mut speeds) = (vec![], vec![]);
+    for i in 1..=2 {
+        let r = ask!(msg::ai_step_writing(num(128.0, 0), i, 2), Ask::Write(128));
+        speeds.push(r.writing);
+        gaps.extend(r.gaps);
+    }
+    let writing = mean(&speeds);
+    t.x.run.speed.tg128 = writing;
+    w.update(|s| s.run = Some(t.x.run.clone()));
+    if full {
+        let r = ask!(msg::ai_step_writing(num(512.0, 0), 1, 1), Ask::Write(512));
+        t.x.run.speed.tg512 = mean(&[r.writing]);
+        gaps.extend(r.gaps);
+    }
+    gaps.sort_by(f64::total_cmp);
+    let speed = &mut t.x.run.speed;
+    speed.tpot = (!gaps.is_empty()).then(|| gaps.iter().sum::<f64>() / gaps.len() as f64);
+    (speed.p95, speed.p99) = (percentile(&gaps, 95.0), percentile(&gaps, 99.0));
+    let Some(writing) = writing.filter(|_| rest.average().is_some() && t.x.is_here()) else { return Ok(Some(())) };
+    step(msg::ai_step_energy());
+    // About 9 seconds: the sensors take one or two to show the load. Some models end the story before that.
+    let (began, mut busy) = (Instant::now(), Draw::default());
+    let (mut wrote, mut seconds) = (0.0, 0.0);
+    while began.elapsed() < Duration::from_secs(8) {
+        let left = 9.0 - began.elapsed().as_secs_f64();
+        let n = ((writing * left) as u32).min(t.room()).max(24);
+        let r = t.watched(Ask::Write(n), &|| false, &mut |_| {
+            if began.elapsed() > Duration::from_secs(2) {
+                busy.add(&ctx.hub.latest());
+            }
+        })?;
+        let Some(r) = r else { return Ok(None) };
+        if r.writing <= 0.0 {
+            break;
+        }
+        (wrote, seconds) = (wrote + f64::from(r.wrote), seconds + f64::from(r.wrote) / r.writing);
+    }
+    if seconds > 0.0 {
+        t.x.run.energy = energy(rest, &busy, wrote / seconds);
+    }
+    Ok(Some(()))
+}
+
+/// The same model with longer and longer conversations.
+fn context(ctx: &Arc<Ctx>, w: Job, source: &Source, largest: u32) -> Res<()> {
+    let trained = source.trained()?;
     let sizes: Vec<u32> =
         SIZES.into_iter().filter(|s| *s <= largest.max(SIZES[0]) && (trained == 0 || *s <= trained)).collect();
     w.update(|s| s.total = sizes.len() as u32);
-    let mut run: Option<Run> = None;
+    let (mut run, mut kept): (Option<Run>, Option<Subject>) = (None, None);
     let mut failure = None;
     for (i, size) in sizes.iter().enumerate() {
         w.update(|s| s.done = i as u32);
@@ -511,8 +485,7 @@ fn context(ctx: &Arc<Ctx>, w: Job, o: &Options, largest: u32) -> Res<()> {
                 break;
             }
         }
-        let r = longer(ctx, w, &Options { context: *size, ..o.clone() });
-        match r {
+        match longer(ctx, w, source, &mut kept, *size) {
             Ok(None) => return Ok(()),
             Ok(Some((mut one, p))) => {
                 let mut all = run.take().map_or(vec![], |r| r.curve);
@@ -539,58 +512,69 @@ fn context(ctx: &Arc<Ctx>, w: Job, o: &Options, largest: u32) -> Res<()> {
     }
 }
 
-/// Fills almost the whole conversation and writes 128 tokens at the end of it.
-fn longer(ctx: &Arc<Ctx>, w: Job, o: &Options) -> Res<Option<(Run, Point)>> {
-    let Some((e, info, load)) = open(ctx, w, o)? else { return Ok(None) };
-    w.update(|s| (s.step, s.live) = (Some(msg::ai_step_context(num(f64::from(o.context), 0))), None));
-    let mut eyes = Eyes::new(ctx, &e);
-    let context = e.launch.context;
-    let prompt = json!(tokens(context.saturating_sub(128 + 32), u64::from(info.model.vocab.max(64))));
-    let r = request(e.launch.port, prompt, 128, w, &mut || eyes.token(w));
-    e.stop();
-    let Some(r) = r.map_err(|x| reason(x, &e))? else { return Ok(None) };
+/// Fills almost the whole conversation and writes at the end of it. llama.cpp gets a new server for each size, and the other
+/// programs stay in `kept`.
+fn longer(ctx: &Arc<Ctx>, w: Job, source: &Source, kept: &mut Option<Subject>, size: u32) -> Res<Option<(Run, Point)>> {
+    let mut x = match kept.take() {
+        Some(mut x) => {
+            if !x.resize(size, &|| w.cancelled())? {
+                return Ok(None);
+            }
+            x
+        }
+        None => match source.open(ctx, w, Kind::Context, size)? {
+            Some(x) => x,
+            None => return Ok(None),
+        },
+    };
+    if x.context > 0 && x.context < size {
+        return Err(ApiError::new(msg::ai_bench_small(num(f64::from(x.context), 0))));
+    }
+    w.update(|s| (s.step, s.live) = (Some(msg::ai_step_context(num(f64::from(size), 0))), None));
+    x.run.context = size;
+    let mut t = Test::new(x, w);
+    // The format of a conversation and the words of the story also take some room.
+    let spare = if t.x.lasts() { 128 + size / 50 } else { 32 };
+    let Some(r) = t.ask(Ask::Fill(size.saturating_sub(rounds::AFTER + spare)))? else { return Ok(None) };
+    let run = t.result();
     let p = Point {
-        context,
+        context: size,
         reading: r.reading,
         writing: r.writing,
-        vram: eyes.vram,
-        shared: eyes.shared,
-        layers: e.launch.gpu_layers,
+        vram: run.vram,
+        shared: t.eyes.shared,
+        layers: run.gpu_layers,
+        on_card: run.on_card,
     };
-    let run = Run { load, vram: eyes.vram, ram: eyes.ram, ..Run::of(ctx, Kind::Context, &e.launch, &info) };
+    if t.x.lasts() {
+        *kept = Some(t.x);
+    }
     Ok(Some((run, p)))
 }
 
 /// Writes without a pause and follows the temperatures.
-fn sustained(ctx: &Arc<Ctx>, w: Job, o: &Options, minutes: u32) -> Res<()> {
-    let Some((e, info, load)) = open(ctx, w, &Options { context: o.context.max(2048), ..o.clone() })? else {
-        return Ok(());
-    };
+fn sustained(ctx: &Arc<Ctx>, w: Job, source: &Source, minutes: u32) -> Res<()> {
+    let Some(x) = source.open(ctx, w, Kind::Sustained, source.at_least(ctx, 2048))? else { return Ok(()) };
+    let mut t = Test::new(x, w);
     let total = minutes * 60;
     w.update(|s| (s.total, s.done, s.step) = (total, 0, Some(msg::ai_step_sustained())));
-    let mut run = Run { load, ..Run::of(ctx, Kind::Sustained, &e.launch, &info) };
-    let mut eyes = Eyes::new(ctx, &e);
-    let on_card = e.launch.gpu_layers > 0;
+    let mut run = t.x.run.clone();
+    let (on_card, n) = (t.on_card, t.room().min(1024));
     let guard = settings::read(ctx).guard;
     let (began, mut log) = (Instant::now(), Log::default());
     let mut hot = None;
     let mut last = (Instant::now(), 0u32);
-    let r = loop {
-        if w.cancelled() || hot.is_some() || began.elapsed().as_secs() >= u64::from(total) {
-            break Ok(());
-        }
-        let n = 1024.min(e.launch.context - 64);
-        let stop_now = std::cell::Cell::new(false);
-        let r = steady(e.launch.port, n, w, &stop_now, &mut || {
-            last.1 += 1;
-            eyes.token(w);
+    let stop = std::cell::Cell::new(false);
+    while !w.cancelled() && !stop.get() {
+        t.watched(Ask::Write(n), &|| stop.get(), &mut |count| {
+            last.1 += count;
             let passed = last.0.elapsed().as_secs_f64();
             if passed < 1.0 {
                 return;
             }
             let speed = f64::from(last.1) / passed;
             last = (Instant::now(), 0);
-            let s = eyes.snapshot();
+            let s = ctx.hub.latest();
             let t = began.elapsed().as_secs_f64();
             log.add(t, speed, &s, on_card);
             hot = hot.take().or_else(|| too_hot(&s, &guard, on_card));
@@ -599,48 +583,23 @@ fn sustained(ctx: &Arc<Ctx>, w: Job, o: &Options, minutes: u32) -> Res<()> {
                 run.heat = Some(log.heat(t, false));
                 x.run = Some(run.clone());
             });
-            stop_now.set(hot.is_some() || t >= f64::from(total));
-        });
-        if let Err(x) = r {
-            break Err(reason(x, &e));
+            stop.set(hot.is_some() || t >= f64::from(total));
+        })?;
+        if began.elapsed().as_secs() >= u64::from(total) {
+            break;
         }
-    };
-    let t = began.elapsed().as_secs_f64();
-    e.stop();
-    r?;
-    if w.cancelled() && t < 60.0 {
+    }
+    let seconds = began.elapsed().as_secs_f64();
+    if w.cancelled() && seconds < 60.0 {
         return Ok(());
     }
     // What was measured until the interruption still counts.
-    (run.vram, run.ram, run.heat) = (eyes.vram, eyes.ram, Some(log.heat(t, hot.is_some())));
-    let run = runs::add(ctx, run)?;
+    let run = runs::add(ctx, Run { heat: Some(log.heat(seconds, hot.is_some())), ..t.result() })?;
     w.update(|s| {
         s.notes.extend(hot);
         (s.saved, s.run) = (vec![run.id.clone()], Some(run));
     });
     Ok(())
-}
-
-/// One long answer that also stops when the time is up.
-fn steady(port: u16, n: u32, w: Job, stop: &std::cell::Cell<bool>, each: &mut dyn FnMut()) -> Res<()> {
-    let body = json!({
-        "prompt": STORY, "n_predict": n, "ignore_eos": true, "cache_prompt": false, "stream": true, "temperature": 0.8,
-    })
-    .to_string();
-    let cancelled = || w.cancelled() || stop.get();
-    let call = Call { cancelled: &cancelled, ..Call::post(port, "/completion", &body, Duration::from_secs(300)) };
-    let r = call.send().and_then(|a| {
-        a.lines(&mut |l| {
-            if l.starts_with("data:") {
-                each();
-            }
-            !cancelled()
-        })
-    });
-    if cancelled() {
-        return Ok(());
-    }
-    r
 }
 
 /// A temperature above the limit that the person set for the server also stops the test.
@@ -734,7 +693,7 @@ fn thin(all: &[Sample], most: usize) -> Vec<Sample> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::local::sample::server;
+    use crate::core::paths::{temp_dir, Paths};
     use crate::core::providers::gpu::GpuLive;
     use crate::core::SensorValue;
 
@@ -758,39 +717,6 @@ mod tests {
     }
 
     #[test]
-    fn the_same_words_every_time_and_inside_the_vocabulary() {
-        let a = tokens(512, 151_936);
-        assert_eq!(a, tokens(512, 151_936));
-        assert!(a.iter().all(|t| (1000..91_161).contains(t)));
-        assert!(a.iter().collect::<std::collections::HashSet<_>>().len() > 400);
-        for vocab in [64, 300, 4001] {
-            assert!(tokens(2000, vocab).iter().all(|t| *t < vocab), "{vocab}");
-        }
-    }
-
-    #[test]
-    fn measures_one_request() {
-        static J: LazyLock<Worker<State>> = LazyLock::new(Default::default);
-        let (port, asked) = server(
-            vec![
-                "HTTP/1.1 200 OK\r\n\r\n",
-                "data: {\"index\":0,\"content\":\"a\",\"tokens\":[5],\"stop\":false}\n\n",
-                "data: {\"index\":0,\"content\":\"b\",\"tokens\":[5],\"stop\":false}\n\n",
-                "data: {\"index\":0,\"content\":\"ã\",\"tokens\":[6,7],\"stop\":false}\n\n",
-                "data: {\"index\":0,\"content\":\"\",\"stop\":true,\"timings\":{\"prompt_per_second\":496.0,\"predicted_per_second\":78.8,\"prompt_ms\":10.0}}\n\n",
-            ],
-            60,
-        );
-        let mut count = 0;
-        let r = request(port, json!([1, 2, 3]), 4, &J, &mut || count += 1).unwrap().unwrap();
-        assert_eq!((r.reading, r.writing, count, r.gaps.len()), (496.0, 78.8, 3, 3));
-        assert!(r.first >= 50.0 && r.gaps[0] > r.gaps[1], "{r:?}");
-        assert_eq!(r.gaps[1], r.gaps[2], "two tokens share the time of one piece");
-        let asked = asked.join().unwrap();
-        assert!(asked.contains("\"prompt\":[1,2,3]") && asked.contains("\"ignore_eos\":true"), "{asked}");
-    }
-
-    #[test]
     fn percentiles_are_real_values_of_the_list() {
         let v: Vec<f64> = (1..=100).map(f64::from).collect();
         assert_eq!(
@@ -799,6 +725,30 @@ mod tests {
         );
         assert_eq!((percentile(&[7.0], 99.0), percentile(&[], 99.0)), (Some(7.0), None));
         assert_eq!(median(vec![9.0, 1.0, 5.0]), Some(5.0));
+        // A program that doesn't say something doesn't count as slow.
+        assert_eq!((median(vec![0.0, 8.0, 0.0]), median(vec![0.0])), (Some(8.0), None));
+        assert_eq!((mean(&[0.0, 30.0, 40.0]), mean(&[0.0]), mean(&[])), (Some(35.0), None, None));
+    }
+
+    #[test]
+    fn whoever_uses_another_program_does_not_need_a_file() {
+        let ctx = Ctx::new(Paths::at(temp_dir("ai-bench-source")));
+        let args = |v: serde_json::Value| serde_json::from_value::<Args>(v).unwrap();
+        // llama.cpp without a model chosen has nothing to open.
+        for a in [serde_json::json!({"kind": "speed"}), serde_json::json!({"kind": "speed", "runtime": "llama"})] {
+            assert!(matches!(Source::of(&ctx, &args(a)), Err(e) if e.message.has("model")));
+        }
+        let port = super::super::ports::sample::server(&[
+            ("/api/ps", r#"{"models":[]}"#),
+            ("/api/tags", r#"{"models":[{"name":"m:4b","details":{"context_length":8192}}]}"#),
+        ]);
+        let mine = crate::core::config::AiProgram { address: format!("127.0.0.1:{port}"), ..Default::default() };
+        ctx.update_config(|c| _ = c.ai.programs.insert("ollama".into(), mine)).unwrap();
+        let a = args(serde_json::json!({"kind": "context", "runtime": "ollama", "model": "m:4b"}));
+        let s = Source::of(&ctx, &a).unwrap();
+        assert!(matches!(&s, Source::Program(p) if p.to.model.as_deref() == Some("m:4b")));
+        assert_eq!((s.trained().unwrap(), s.at_least(&ctx, 4096)), (8192, 4096));
+        assert_eq!(ctx.config().ai.programs["ollama"].model, "m:4b", "the next time starts with the same one");
     }
 
     #[test]

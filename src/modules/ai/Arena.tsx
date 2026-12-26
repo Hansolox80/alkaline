@@ -7,11 +7,12 @@ import { useJob } from '@/lib/job'
 import { saveFile } from '@/lib/save'
 import { createStore, useStore } from '@/lib/store'
 import type { AiArena } from '@/types/ai'
-import { Export, target } from './Chat'
+import { Export } from './Chat'
 import { tokens, wait } from './format'
 import { Markdown } from './Markdown'
-import { Ending, Field, Needs, useEngine } from './shared'
-import type { Target } from './talk'
+import { sameTarget, type Target } from './runtimes'
+import { Ending, Field } from './shared'
+import { target } from './talk'
 import { TargetSelect, useFirst, useTargets } from './targets'
 import { toJson } from './transcript'
 
@@ -24,13 +25,12 @@ export function ArenaView() {
   const { t } = useI18n()
   const { prompt, b } = useStore(form)
   const a = useStore(target)
-  const all = useTargets()
-  const engine = useEngine()
+  const all = useTargets(true)
   const job = useJob('ai.arena', 'ai.arenaStart', 'ai.arenaStop', 250)
   useFirst(all, a, target.set)
   const r = job.data
   // The first visit suggests a different opponent.
-  const other = all.options.find((o) => JSON.stringify(o.target) !== JSON.stringify(a))?.target
+  const other = all.options.find((o) => !sameTarget(o.target, a))?.target
   const missing = b === null && other !== undefined && a !== null
   useEffect(() => {
     if (missing) form.set((f) => ({ ...f, b: other! }))
@@ -55,7 +55,6 @@ export function ArenaView() {
   return (
     <Card title={t('ai.arena.title')} info={t('ai.arena.about')} action={!job.running && sides.some((s) => s.text) && <Export disabled={false} onMd={saveMd} onJson={saveJson} />}>
       <div className="flex flex-col gap-4">
-        <Needs engine={engine} />
         <Field label={t('ai.arena.question')}>
           <TextArea aria-label={t('ai.arena.question')} rows={3} maxLength={20_000} placeholder={t('ai.arena.placeholder')} value={prompt} disabled={job.running} onChange={(e) => form.set((f) => ({ ...f, prompt: e.target.value }))} />
         </Field>

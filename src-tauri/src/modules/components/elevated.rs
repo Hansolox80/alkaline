@@ -5,10 +5,11 @@
 //! administrators can change, checks it again there and runs that copy. It tells what happens through a named pipe.
 
 use super::catalog::{item, Id, Item, Proof};
+use super::install::Outcome;
+use super::version::newer;
 use super::{online, prove};
 use crate::core::elevation::{self, is_elevated};
 use crate::core::error::{ApiError, Res};
-use crate::core::fmt::newer;
 use crate::core::providers::sidecar::{pawnio_folder, pawnio_version, FIRST_PAWNIO};
 use crate::core::win::{self, random, wide, Handle, CREATE_NO_WINDOW};
 use crate::core::{cmdline::quote, folders, signature};
@@ -46,6 +47,8 @@ const RESTART_NEEDED: [i32; 2] = [3010, 1641];
 const REFUSED: i32 = 1602;
 /// Another installer is running.
 const BUSY: i32 = 1618;
+/// winget: no newer version, not newer than the one here, already installed, another version already installed.
+const NOTHING_NEWER: [u32; 4] = [0x8A15_002B, 0x8A15_004F, 0x8A15_0061, 0x8A15_010D];
 
 /// What the elevated copy tells.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -64,6 +67,8 @@ pub enum Report {
     End {
         id: Id,
         restart: bool,
+        /// Done with the file that alkaline downloaded, and not by the Windows package manager.
+        ours: bool,
         error: Option<Text>,
     },
 }
@@ -198,8 +203,8 @@ pub fn main(args: &[String]) -> i32 {
 /// Tells one step to who asked.
 type Say<'a> = &'a mut dyn FnMut(Text);
 
-/// Goes through the list, telling each step and asking before each one. `install` answers whether Windows needs a restart.
-fn serve(pipe: File, list: &[Wanted], install: &mut dyn FnMut(&Wanted, Say) -> Res<bool>) -> i32 {
+/// Goes through the list, telling each step and asking before each one.
+fn serve(pipe: File, list: &[Wanted], install: &mut dyn FnMut(&Wanted, Say) -> Res<Outcome>) -> i32 {
     let mut lines = BufReader::new(pipe);
     fn tell(to: &mut BufReader<File>, r: &Report) -> bool {
         // As messages, so that the app shows them in its language.
@@ -219,8 +224,8 @@ fn serve(pipe: File, list: &[Wanted], install: &mut dyn FnMut(&Wanted, Say) -> R
             tell(&mut lines, &Report::Say { id: w.id, text });
         });
         let end = match r {
-            Ok(restart) => Report::End { id: w.id, restart, error: None },
-            Err(e) => Report::End { id: w.id, restart: false, error: Some(e.message) },
+            Ok(o) => Report::End { id: w.id, restart: o.restart, ours: o.ours, error: None },
+            Err(e) => Report::End { id: w.id, restart: false, ours: false, error: Some(e.message) },
         };
         tell(&mut lines, &end);
     }
@@ -276,15 +281,15 @@ impl Drop for Shelter {
     }
 }
 
-/// Runs the installer, or winget when there is no file or the installer fails. `true` = Windows needs a restart.
-pub fn install(item: &Item, file: Option<&Path>, proofs: &[Proof], say: &mut dyn FnMut(Text)) -> Res<bool> {
+/// Runs the installer, or winget when there is no file or the installer fails.
+pub fn install(item: &Item, file: Option<&Path>, proofs: &[Proof], say: &mut dyn FnMut(Text)) -> Res<Outcome> {
     let direct = match file {
         Some(f) => run(item, f, proofs, say),
         None => Err(ApiError::new(msg::comp_not_here())),
     };
     let e = match direct {
         Err(e) if !matches!(e.code, "canceled" | "wrong_file") => e,
-        done => return done,
+        done => return done.map(|restart| Outcome { restart, ours: true }),
     };
     let (Some(id), Some(exe)) = (item.setup.as_ref().and_then(|s| s.winget), winget()) else { return Err(e) };
     if file.is_some() {
@@ -301,7 +306,13 @@ pub fn install(item: &Item, file: Option<&Path>, proofs: &[Proof], say: &mut dyn
         "--disable-interactivity",
     ];
     let args: Vec<&str> = ["install", "--id", id].into_iter().chain(ARGS).collect();
-    win::run_hidden(&exe.to_string_lossy(), &args, PATIENCE).map(|_| false)
+    let (code, said) = win::run_code(&exe.to_string_lossy(), &args, PATIENCE)?;
+    // It has nothing better than what is here. Whether that is enough is read from the PC later.
+    if code == 0 || NOTHING_NEWER.contains(&(code as u32)) {
+        return Ok(Outcome::default());
+    }
+    let last = said.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
+    Err(ApiError::new(msg::error_context("winget", format!("{} {last}", code_text(code)))))
 }
 
 fn run(item: &Item, file: &Path, proofs: &[Proof], say: &mut dyn FnMut(Text)) -> Res<bool> {
@@ -444,7 +455,7 @@ mod tests {
                         if w.id == Id::Vcredist {
                             return Err(ApiError::new(msg::comp_busy()));
                         }
-                        Ok(w.id == Id::Openrgb)
+                        Ok(Outcome { restart: w.id == Id::Openrgb, ours: true })
                     });
                     tx.send(ran).unwrap();
                 });
@@ -464,8 +475,9 @@ mod tests {
         assert_eq!(got[0], Report::Ready);
         // The message arrives as a message, to be shown in the language of the app.
         assert_eq!(got[2], Report::Say { id: Id::Pawnio, text: msg::comp_log_code("x.exe", "0") });
-        assert_eq!(got[6], Report::End { id: Id::Vcredist, restart: false, error: Some(msg::comp_busy()) });
-        assert_eq!(got[9], Report::End { id: Id::Openrgb, restart: true, error: None });
+        let refused = Report::End { id: Id::Vcredist, restart: false, ours: false, error: Some(msg::comp_busy()) };
+        assert_eq!(got[6], refused);
+        assert_eq!(got[9], Report::End { id: Id::Openrgb, restart: true, ours: true, error: None });
     }
 
     #[test]

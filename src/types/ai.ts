@@ -196,6 +196,78 @@ export interface AiProgram {
   page: string
 }
 
+/** A model in the list of a program. */
+export interface AiListed {
+  /** What goes in the question. */
+  name: string
+  size: number | null
+  /** As the program writes them: "8.0B", "Q4_K_M". */
+  params: string | null
+  quant: string | null
+  /** Largest conversation that it accepts. */
+  context: number | null
+}
+
+/** A model in the memory. `size` = in total, `vram` = on the card. */
+export interface AiLoaded {
+  name: string
+  size: number | null
+  vram: number | null
+  context: number | null
+}
+
+/** The programs that can run the models for alkaline. `custom` = any other with the API of OpenAI. */
+export type RuntimeId = 'ollama' | 'lmstudio' | 'koboldcpp' | 'jan' | 'gpt4all' | 'vllm' | 'textgen' | 'lemonade' | 'custom' | 'llama'
+
+export interface AiRuntime {
+  id: RuntimeId
+  name: string
+  /** `locked` = it asks for a key. `stranger` = something else answers at its address. */
+  state: 'off' | 'on' | 'locked' | 'stranger'
+  installed: boolean
+  /** The program is open, even if its server is off. */
+  running: boolean
+  /** Where it answers and the usual place. `null` = nobody knows yet. */
+  address: string | null
+  usual: string | null
+  /** The person typed this address. */
+  typed: boolean
+  /** On another PC of the network. */
+  remote: boolean
+  /** For the programs that speak the API of OpenAI. */
+  url: string | null
+  version: string | null
+  models: AiListed[]
+  loaded: AiLoaded[]
+  /** The model of the next question: the last one used, or the one in the memory. */
+  model: string | null
+  hasKey: boolean
+  /** alkaline can open it, and can take its models out of the memory. */
+  starts: boolean
+  frees: boolean
+  /** What is missing for it to answer. `null` = nothing. */
+  help: string | null
+  page: string | null
+}
+
+export interface AiRuntimes {
+  /** `null` = automatic. */
+  chosen: RuntimeId | null
+  /** The one in use. `null` = this PC has none. */
+  active: RuntimeId | null
+  rows: AiRuntime[]
+}
+
+export interface AiRuntimeTest {
+  ok: boolean
+  address: string | null
+  /** Milliseconds. */
+  latency: number | null
+  version: string | null
+  models: number
+  problem: string | null
+}
+
 export interface AiOptions {
   model: string | null
   port: number
@@ -443,6 +515,10 @@ export interface AiRun {
   id: string
   ts: number
   kind: 'speed' | 'context' | 'sustained'
+  /** Program of the person that ran it. `null` = llama.cpp, opened by alkaline for the test. */
+  runtime: RuntimeId | null
+  /** The program doesn't measure itself: the times are of a clock of alkaline. */
+  clock: boolean
   model: string
   quant: string | null
   arch: string
@@ -456,9 +532,12 @@ export interface AiRun {
   layers: number
   cpuMoe: number
   threads: number
+  /** Part of the model on the card, from 0 to 1, in the programs that don't count layers. */
+  onCard: number | null
   cache: AiCache
   flash: boolean
   gpu: string | null
+  /** Empty = the model ran on another PC. */
   cpu: string
   onAc: boolean | null
   load: number
@@ -477,7 +556,15 @@ export interface AiRun {
   }
   /** `rest` = consumption before the test. `whole` = of the whole PC, from the battery. */
   energy: { watts: number; rest: number; whole: boolean; missing: AiMissing; perWatt: number; kwhMillion: number | null } | null
-  curve: { context: number; reading: number; writing: number; vram: number | null; shared: number | null; layers: number }[]
+  curve: {
+    context: number
+    reading: number
+    writing: number
+    vram: number | null
+    shared: number | null
+    layers: number
+    onCard: number | null
+  }[]
   heat: {
     seconds: number
     first: number
@@ -521,11 +608,26 @@ export interface AiMessage {
   content: string
 }
 
-export type ServerKind = 'ollama' | 'lmstudio' | 'llama' | 'koboldcpp' | 'comfyui' | 'webui' | 'openwebui' | 'textgen' | 'lemonade' | 'invokeai' | 'sillytavern' | 'openai' | 'other'
+export type ServerKind =
+  | 'ollama'
+  | 'lmstudio'
+  | 'llama'
+  | 'koboldcpp'
+  | 'comfyui'
+  | 'webui'
+  | 'openwebui'
+  | 'textgen'
+  | 'lemonade'
+  | 'invokeai'
+  | 'sillytavern'
+  | 'gpt4all'
+  | 'vllm'
+  | 'openai'
+  | 'other'
 
+/** Who answers. Without a model, the one that the program has open. */
 export interface AiTarget {
-  port: number
-  kind: ServerKind
+  runtime: RuntimeId
   model: string | null
 }
 
@@ -540,6 +642,10 @@ export interface AiSampling {
   seed: number | null
   think: boolean
   system: string
+  /** How Ollama opens the model: size of the conversation, layers on the card and threads. `null` = Ollama chooses. */
+  context: number | null
+  gpuLayers: number | null
+  threads: number | null
 }
 
 export interface AiStats {
@@ -664,8 +770,8 @@ export interface AiEndpoint {
   /** Milliseconds. */
   latency: number | null
   healthy: boolean
-  loaded: { name: string; size: number | null; vram: number | null; context: number | null }[]
-  models: string[]
+  loaded: AiLoaded[]
+  models: AiListed[]
   /** It answers conversations. */
   chats: boolean
   /** Work going on and waiting, in the programs that have a queue. */
@@ -681,8 +787,6 @@ export interface AiShare {
   addresses: { name: string; kind: string; url: string; qr: { size: number; path: string } | null }[]
   guests: { ip: string; device: string; last: number; questions: number }[]
   firewall: 'open' | 'blocked' | 'ask' | null
-  server: AiServer['phase']
-  model: string | null
 }
 
 export interface AiSavings {

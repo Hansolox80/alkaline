@@ -1,16 +1,18 @@
 import { useEffect, type ReactNode } from 'react'
-import { Badge, Button, cn, Note, Select, type BadgeTone } from '@/components/ui'
+import { Badge, cn, NumberInput, Segmented, Select, type BadgeTone } from '@/components/ui'
 import { useI18n, type I18n, type PlainKey } from '@/i18n'
 import { fail } from '@/lib/fail'
 import { num, size } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { useJob, type Job } from '@/lib/job'
-import { go } from '@/lib/nav'
 import { createStore, useStore } from '@/lib/store'
 import type { AiFile, AiFit, AiPlan, AiScan, AiSettings, AiSource } from '@/types/ai'
 import type { AiBackend, Commands } from '@/types/ipc'
 import { speedText } from './format'
+import { fileName } from './runtimes'
 import { ending } from './transcript'
+
+export { fileName }
 
 /** Terms of this pillar, explained in the tooltips and in the glossary of the Guides tab. */
 export const TERMS = ['token', 'gguf', 'quant', 'kv', 'context', 'flash', 'batch', 'offload', 'moe', 'spill', 'cores', 'ttft', 'tpot', 'mmap', 'template'] as const
@@ -101,9 +103,9 @@ export const setAi = (s: AiSettings) => settings.set(s)
 let searched = false
 
 /** Models on the drives of this PC. The first screen that needs the list starts the search. */
-export function useModels(): Job<AiScan> {
+export function useModels(needed = true): Job<AiScan> {
   const job = useJob('ai.scan', 'ai.scanStart', 'ai.scanStop', 400)
-  const never = job.data?.at === 0 && !job.running
+  const never = needed && job.data?.at === 0 && !job.running
   const { start } = job
   useEffect(() => {
     if (!never || searched) return
@@ -136,7 +138,6 @@ const SOURCES: Record<Exclude<AiSource, 'downloads' | 'custom'>, string> = {
 /** The program that a model belongs to. */
 export const sourceName = (t: I18n['t'], s: AiSource) => (s === 'downloads' ? t('ai.from.downloads') : s === 'custom' ? t('ai.from.custom') : SOURCES[s])
 
-export const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path
 /** Ollama names its files by their hash. Their real names only come with the search. */
 export const hashed = (path: string) => /^sha256-[0-9a-f]{64}$/.test(fileName(path))
 
@@ -191,25 +192,27 @@ export function useEngine(): EngineState {
   return { ready: builds.length > 0, known: q.data !== undefined, builds: (Object.keys(BACKENDS) as AiBackend[]).filter((b) => builds.includes(b)) }
 }
 
-/** What is still missing to run a model here, with the way to solve it. */
-export function Needs({ engine }: { engine: EngineState }) {
+/** A number that somebody else chooses, unless the person does. */
+export function Auto({ label, value, start, min = 0, max, onChange }: { label: string; value: number | null; start: number; min?: number; max: number; onChange: (v: number | null) => void }) {
   const { t } = useI18n()
-  const scan = useModels()
-  const none = (scan.data?.at ?? 0) > 0 && !scan.running && !scan.data!.items.some(canChat)
-  if (engine.known && !engine.ready)
-    return (
-      <Note tone="warn" action={<Button size="sm" onClick={() => go('ai.engines', 'builds')}>{t('ai.need.engineGo')}</Button>}>
-        {t('ai.need.engine')}
-      </Note>
-    )
-  if (none)
-    return (
-      <Note tone="warn" action={<Button size="sm" onClick={() => go('ai.models')}>{t('ai.need.modelGo')}</Button>}>
-        {t('ai.need.model')}
-      </Note>
-    )
-  return null
+  return (
+    <div className="flex items-center gap-2">
+      <Segmented
+        label={label}
+        value={value === null ? 'auto' : 'own'}
+        onChange={(v) => onChange(v === 'auto' ? null : Math.max(min, start))}
+        options={[
+          { value: 'auto', label: t('ai.common.auto') },
+          { value: 'own', label: t('ai.common.manual') },
+        ]}
+      />
+      {value !== null && <NumberInput label={label} width="w-20" min={min} max={max} value={value} onCommit={onChange} />}
+    </div>
+  )
 }
+
+/** Sizes of conversation that the person can choose. */
+export const CONTEXTS = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
 
 /** Text of a value that may not exist. */
 export const or = (v: string | null | undefined | false) => v || '—'
@@ -218,5 +221,3 @@ export const or = (v: string | null | undefined | false) => v || '—'
 export function Code({ children, className }: { children: string; className?: string }) {
   return <pre className={cn('selectable overflow-x-auto rounded-lg border border-line bg-track px-3 py-2.5 font-mono text-[12px] leading-5 wrap-anywhere whitespace-pre-wrap', className)}>{children}</pre>
 }
-
-export const cacheName = (c: 'f16' | 'q8' | 'q4') => ({ f16: 'FP16', q8: 'Q8_0', q4: 'Q4_0' })[c]

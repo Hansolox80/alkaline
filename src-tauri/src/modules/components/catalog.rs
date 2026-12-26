@@ -70,8 +70,8 @@ pub struct Item {
     /// Name of the product, the same in every language.
     pub name: &'static str,
     pub page: &'static str,
-    /// Newest version known when this alkaline was made.
-    pub version: Option<&'static str>,
+    /// Newest release known when this alkaline was made, with the name that the project gives it.
+    pub tag: Option<&'static str>,
     pub setup: Option<Setup>,
 }
 
@@ -86,7 +86,7 @@ pub static ITEMS: [Item; 7] = [
         id: Id::Pawnio,
         name: "PawnIO",
         page: "https://pawnio.eu",
-        version: Some("2.2.0"),
+        tag: Some("2.2.0"),
         setup: Some(Setup {
             file: "PawnIO_setup.exe",
             args: &["-install", "-silent"],
@@ -110,7 +110,7 @@ pub static ITEMS: [Item; 7] = [
         id: Id::Webview2,
         name: "Microsoft Edge WebView2 Runtime",
         page: "https://developer.microsoft.com/microsoft-edge/webview2/",
-        version: None,
+        tag: None,
         setup: Some(Setup {
             file: "MicrosoftEdgeWebview2Setup.exe",
             args: &["/silent", "/install"],
@@ -125,14 +125,14 @@ pub static ITEMS: [Item; 7] = [
         id: Id::Llama,
         name: "llama.cpp",
         page: "https://github.com/ggml-org/llama.cpp/releases",
-        version: Some(LLAMA),
+        tag: Some(LLAMA),
         setup: None,
     },
     Item {
         id: Id::Openrgb,
         name: "OpenRGB",
         page: "https://openrgb.org/releases.html",
-        version: Some("1.1.0"),
+        tag: Some("release_1.1"),
         setup: Some(Setup {
             file: "OpenRGB.msi",
             args: &[],
@@ -156,7 +156,7 @@ pub static ITEMS: [Item; 7] = [
         id: Id::Vcredist,
         name: "Microsoft Visual C++ Redistributable (x64)",
         page: "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist",
-        version: None,
+        tag: None,
         setup: Some(Setup {
             file: "vc_redist.x64.exe",
             args: &["/install", "/quiet", "/norestart"],
@@ -172,7 +172,7 @@ pub static ITEMS: [Item; 7] = [
         id: Id::Sensors,
         name: "alkaline-sensors + .NET Framework 4.7.2",
         page: "https://dotnet.microsoft.com/download/dotnet-framework/net48",
-        version: None,
+        tag: None,
         setup: Some(Setup {
             file: "ndp48-web.exe",
             args: &["/q", "/norestart"],
@@ -188,7 +188,7 @@ pub static ITEMS: [Item; 7] = [
         id: Id::Vulkan,
         name: "Vulkan Runtime",
         page: "https://vulkan.lunarg.com/sdk/home#windows",
-        version: Some("1.4.370"),
+        tag: Some("1.4.370.0"),
         setup: Some(Setup {
             file: "VulkanRT-Installer.exe",
             args: &["/S"],
@@ -212,6 +212,17 @@ pub static ITEMS: [Item; 7] = [
 
 pub fn item(id: Id) -> &'static Item {
     ITEMS.iter().find(|i| i.id == id).expect("every id is in the catalog")
+}
+
+impl Item {
+    /// Hash of the file of the release in `tag`.
+    pub fn sha256(&self) -> Option<&str> {
+        self.setup.as_ref()?.sources.iter().find_map(|s| match &s.proof {
+            Proof::Sha256(hash) => Some(hash.as_ref()),
+            Proof::Either(hash, _) => Some(hash),
+            Proof::Signed(_) => None,
+        })
+    }
 }
 
 /// Official build of llama.cpp that this alkaline was tested with (release 1.2.0).
@@ -278,6 +289,9 @@ mod tests {
         assert!(LLAMA_FILES.starts_with(OFFICIAL[6]));
         for i in &ITEMS {
             assert!(std::ptr::eq(item(i.id), i));
+            // A release that can be compared has a name with numbers and, except for the engine, the hash of its file.
+            assert!(i.tag.is_none_or(|t| super::super::version::normalize_component_version(t).is_some()));
+            assert_eq!(i.sha256().is_some(), i.tag.is_some() && i.id != Id::Llama, "{}", i.name);
             assert!(i.page.starts_with("https://"), "{}", i.name);
             let Some(s) = &i.setup else { continue };
             assert!(!s.sources.is_empty() && s.bytes > 0);

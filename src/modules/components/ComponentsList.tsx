@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ask, Badge, Button, cn, ErrorNote, IconButton, Loading, Meter, Note, type BadgeTone } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { openExternal, useApp } from '@/lib/app'
-import { ended, names, speed, summary, taskOf } from '@/lib/components'
+import { ended, names, speed, stateOf, summary, taskOf } from '@/lib/components'
 import { copy } from '@/lib/copy'
 import { fail } from '@/lib/fail'
 import { duration, list, rate, size } from '@/lib/format'
@@ -12,10 +12,12 @@ import { useJob } from '@/lib/job'
 import { toast } from '@/lib/toast'
 import type { Component, ComponentId, ComponentTask } from '@/types/ipc'
 
-const STATE: Record<Component['state'], { label: PlainKey; tone: BadgeTone }> = {
+const STATE: Record<ReturnType<typeof stateOf>, { label: PlainKey; tone: BadgeTone }> = {
   installed: { label: 'comp.state.installed', tone: 'ok' },
   missing: { label: 'comp.state.missing', tone: 'neutral' },
+  optional: { label: 'comp.state.optional', tone: 'neutral' },
   outdated: { label: 'comp.state.outdated', tone: 'warn' },
+  restart: { label: 'comp.state.restart', tone: 'warn' },
   blocked: { label: 'comp.state.blocked', tone: 'neutral' },
 }
 
@@ -70,7 +72,7 @@ export default function ComponentsList() {
       setChecking(false)
     }
   }
-  const all = sum.installed === sum.total
+  const complete = sum.pending.length === 0
   const restart = names(s, (x) => x.restart)
 
   return (
@@ -85,7 +87,7 @@ export default function ComponentsList() {
               </span>
             )}
           </div>
-          <Meter label={t('comp.title')} value={sum.installed} max={sum.total} tone={all ? 'ok' : 'neutral'} />
+          <Meter label={t('comp.title')} value={sum.installed} max={sum.total} tone={complete ? 'ok' : 'neutral'} />
         </div>
         <div className="flex items-center gap-2">
           <Button variant="ghost" icon={RefreshCw} busy={checking} disabled={s.running} tip={t('comp.checkTip')} onClick={() => void check()}>
@@ -95,12 +97,12 @@ export default function ComponentsList() {
             <Button icon={Square} onClick={() => void job.stop()}>
               {t('common.cancel')}
             </Button>
-          ) : all ? (
+          ) : complete ? (
             <Badge tone="ok" icon={Check}>
-              {t('comp.all')}
+              {t(sum.installed === sum.total ? 'comp.all' : 'comp.nothing')}
             </Badge>
           ) : (
-            <Button variant="primary" icon={Download} busy={job.busy} disabled={sum.pending.length === 0} onClick={() => install(sum.pending)}>
+            <Button variant="primary" icon={Download} busy={job.busy} onClick={() => install(sum.pending)}>
               {t('comp.installAll', { n: sum.pending.length })}
             </Button>
           )}
@@ -141,7 +143,7 @@ function Item({ item: i, task, locked, onInstall, onChanged }: ItemProps) {
   const running = task && !ended(task)
   const waiting = task?.step === 'queued'
   const done = task?.step === 'done'
-  const state = STATE[done ? 'installed' : i.state]
+  const state = STATE[done ? 'installed' : stateOf(i)]
   const build = i.builds?.[0]
 
   const remove = async () => {
@@ -222,6 +224,7 @@ interface ActionProps {
 
 function Action({ state, failed, running, locked, asks, onInstall }: ActionProps) {
   const { t } = useI18n()
+  if (state === 'restart' && !failed && !running) return null
   if (state === 'installed' && !failed && !running) {
     return (
       <span className="flex h-9 min-w-28 items-center justify-center gap-1.5 text-[13px] text-mute">

@@ -59,6 +59,24 @@ super::messages! {
     ai_not_closable(name) = "{name} can't be closed from here.";
     ai_kind_openai() = "Server with the OpenAI API";
     ai_kind_other() = "Another program";
+    ai_runtime_locked(name) = "{name} asks for a key. Type it next to its address.";
+    ai_runtime_stranger(address, name) = "What answers at {address} isn't {name}.";
+    ai_runtime_not_chat(address, what) = "{what} answers at {address}, and it doesn't run language models.";
+    ai_runtime_missing(name) = "alkaline didn't find {name} on this PC.";
+    ai_runtime_absent(name) = "{name} wasn't found on this PC. If it runs on another one, type its address in Connection.";
+    ai_runtime_no_address() = "Type the address of the server first.";
+    ai_runtime_bad_key() = "A key has only letters, numbers and signs, without spaces.";
+    ai_runtime_empty(name) = "{name} is on, but has no model yet.";
+    ai_runtime_silent(address) = "Nobody answers at {address}. Open the program there, or change the address.";
+    ai_runtime_no_llama() = "llama.cpp isn't installed. It's free and takes one click.";
+    ai_runtime_off(name) = "{name} is closed. Open it and try again.";
+    ai_turn_on_ollama() = "Open Ollama from the Start menu.";
+    ai_turn_on_lmstudio() = "In LM Studio, open the Developer tab and turn the server on.";
+    ai_turn_on_jan() = "In Jan, open Settings, Local API Server, and press Start Server.";
+    ai_turn_on_gpt4all() = "In GPT4All, open Settings, Application, and turn on Enable Local API Server.";
+    ai_turn_on_koboldcpp() = "In the window of KoboldCpp, choose a model and press Launch.";
+    ai_turn_on_textgen() = "Open TextGen with the --api option.";
+    ai_turn_on_other(name) = "Open {name} and turn on its server.";
     ai_close_ollama() = "In the Ollama settings, turn off the option that exposes it to the network, or remove the OLLAMA_HOST variable, and open it again.";
     ai_close_lmstudio() = "In LM Studio, open the server settings and turn off the option that serves on the local network.";
     ai_close_llama() = "Open llama-server without --host 0.0.0.0. By default it only answers this PC.";
@@ -100,6 +118,10 @@ super::messages! {
     ai_empty_question() = "Write a question first.";
     ai_arena() = "AI arena";
     ai_bench() = "AI benchmark";
+    ai_bench_far() = "This test follows the temperatures of this PC, and the model runs on another one.";
+    ai_bench_whole(name) = "{name} only gives the answer when all of it is ready, so its speed can't be followed second by second. The speed test works with it.";
+    ai_bench_small(open) = "The model is open in its program for conversations of {open} tokens. Open it there with a larger context to test more.";
+    ai_bench_cut(read) = "The program cut the question: it read only {read} tokens of it.";
     ai_step_rest() = "Measuring the PC at rest";
     ai_step_loading() = "Loading the model";
     ai_step_warming() = "Warming up";
@@ -142,6 +164,12 @@ super::messages! {
 
     ai_fix_choose_model() = "Choose a model for the server and check again.";
     ai_fix_server_off() = "Turn on the server, ask something and check again.";
+    ai_fix_model_closed(model) = "{model} isn't in the memory now. Ask it something in the Playground and check again.";
+    ai_fix_files_elsewhere(model) = "The file of {model} isn't in the folder of Ollama in this Windows. That is normal when Ollama runs in WSL, in Docker or on another PC. Without the file, alkaline can't check the model.";
+    ai_fix_no_file() = "alkaline only reads the files of Ollama and its own. For this program, look at the model in its own window.";
+    ai_fix_engine_title() = "Active engine";
+    ai_fix_engine_ok(name, address) = "{name} is on and answers at {address}.";
+    ai_fix_engine_none() = "No program that runs language models was found on this PC. Ollama, LM Studio and llama.cpp are free, and any one of them is enough.";
     ai_fix_apps_title() = "Video memory taken by other programs";
     ai_fix_apps_ok(used, total) = "Only {used} of {total} are taken. There is almost nothing to free.";
     ai_fix_apps_bad(used, total) = "{used} of {total} are already taken by the browser and other programs. Close what you can before opening the model.";
@@ -154,7 +182,7 @@ super::messages! {
     ai_fix_size_ram_ok(name, need, free) = "{name} needs {need} and there are {free} of RAM free. On this PC the processor does the work.";
     ai_fix_size_ram_bad(name, need, free) = "{name} needs {need} and only {free} of RAM are free. Choose a smaller format or a smaller model.";
     ai_fix_layers_title() = "Layers on the card";
-    ai_fix_layers_auto() = "On automatic: alkaline counts the free memory and leaves in RAM what doesn't fit.";
+    ai_fix_layers_auto(name) = "On automatic: {name} counts the free memory and leaves in RAM what doesn't fit.";
     ai_fix_layers_fixed(count) = "You fixed {count} {count|layer|layers}, and they fit at this moment.";
     ai_fix_layers_bad(count, fit) = "You fixed {count} {count|layer|layers}, and only {fit} fit at this moment. Go back to automatic.";
     ai_fix_context_title() = "Size of the conversation";
@@ -170,6 +198,9 @@ super::messages! {
     ai_fix_card_idle() = "No layer is on the card. Leave the layers on automatic.";
     ai_fix_card_split(on_card, total) = "{on_card} of {total} layers are on the card. What stayed in RAM sets the pace: use a smaller format or free video memory.";
     ai_fix_card_ok() = "The whole model is on the card.";
+    ai_fix_card_part(part) = "{part}% of the model is on the card. What stayed in RAM sets the pace: use a smaller format or free video memory.";
+    ai_fix_card_ram() = "The whole model is in the RAM, and the card is idle. Choose one that fits, or free video memory and ask again.";
+    ai_fix_card_untold(name) = "{name} doesn't tell where it put the model. See how much video memory it takes in Programs.";
     ai_fix_spill_title() = "Video memory overflowing into the RAM";
     ai_fix_spill_ok() = "Nothing overflowed: everything that belongs to the card is on it.";
     ai_fix_spill_bad(size) = "The card is full and {size} went to the RAM through the driver, which is much slower than leaving layers there on purpose. Free video memory or use fewer layers.";
@@ -205,8 +236,7 @@ super::messages! {
     ai_fix_full_ok(part) = "The conversation fills {part}% of the context.";
     ai_fix_full_bad(part) = "The conversation fills {part}% of the context. Start a new one or increase the context.";
     ai_fix_error_title() = "What the last try said";
-    ai_fix_runtime_title() = "llama.cpp";
-    ai_fix_runtime_ok(build, tag) = "{build} build ready to use ({tag}).";
+    ai_fix_runtime_ok(build, tag) = "llama.cpp: {build} build ready to use ({tag}).";
     ai_fix_drive_title() = "Speed of the drive";
     ai_fix_drive_ok(letter, seconds) = "The first load from {letter} takes about {seconds} {seconds|second|seconds}.";
     ai_fix_drive_bad(letter, seconds) = "The first load from {letter} takes about {seconds} seconds: it seems stuck, but it's reading. Move the model to a faster drive.";
@@ -228,6 +258,7 @@ super::messages! {
     ai_share_code() = "The access code is missing or is no longer valid.";
     ai_share_path() = "This address doesn't exist here.";
     ai_share_off() = "The model is off on the PC.";
+    ai_share_model() = "This model isn't on the PC.";
 
     ai_drive_no_file() = "Search for models or choose one first: the test reads a real model from the drive.";
     ai_drive_unknown() = "Windows didn't say which drive this folder is on.";
@@ -241,6 +272,10 @@ super::messages! {
     gguf_in_cloud() = "This file is only in the cloud, and reading it would download all of it. To use it, choose “Always keep on this device” in its menu in File Explorer.";
 
     local_closed(port) = "No program answers on port {port} of this PC.";
+    local_bad_address() = "That isn't an address. Examples: 11434, 127.0.0.1:8000 or http://192.168.0.9:8000/v1.";
+    local_no_https() = "Only http:// addresses work here. Programs of this PC and of the home network don't use https.";
+    local_public(host) = "{host} is an address of the internet. alkaline only talks to AI programs of this PC and of your own network.";
+    local_unreachable(address) = "Nobody answers at {address}. Check that the other PC is on, that the program accepts the network and that its firewall lets it through.";
     local_silent() = "The program stopped answering.";
     local_lost() = "The conversation with the program was interrupted";
     local_cancelled() = "Stopped by you.";
@@ -1674,6 +1709,10 @@ super::messages! {
     comp_odd_answer(name) = "The official page of {name} answered something unexpected.";
     comp_not_here() = "This one can't be installed from here.";
     comp_no_answer() = "The installer was closed before answering. Try again.";
+    comp_llama_optional(names, n) = "{names} already {n|runs|run} AI models on this PC.";
+    comp_no_version() = "Installed. The program doesn't say which version it is, so updates can't be compared.";
+    comp_restart() = "Restart Windows to finish the installation.";
+    comp_still_old(version) = "The installer finished, but this PC still has the version {version}. Restart Windows and check again, or use the official page.";
     comp_not_found() = "The installer finished, but the component isn't there. Restart Windows and check again.";
     comp_wrong_file() = "The file isn't the one its author published. It was deleted and didn't run.";
     comp_engine_broken() = "The engine doesn't start on this PC. Installing the Visual C++ Redistributable usually solves it.";
@@ -1820,7 +1859,7 @@ super::messages! {
     chat_thinking() = "Thinking…";
     chat_numbers(speed, first, tokens) = "{speed} tok/s · first word in {first} s · {tokens} tokens";
     chat_long() = "it reached the maximum size of an answer";
-    chat_off() = "The model is off on the PC. Turn on the server in alkaline, under Local AI, and this page comes back by itself.";
+    chat_off() = "The model is off on the PC. Open the program that runs it, or turn on the server in alkaline, under Local AI, and this page comes back by itself.";
     chat_lost() = "The PC isn't answering. Check that it's on, with alkaline open, and that this device is on the same Wi-Fi.";
     chat_expired() = "This code is no longer valid. On the PC, open Local AI in alkaline and scan the QR code again.";
     chat_no_code() = "Open this page with the QR code that alkaline shows on the PC, under Local AI.";

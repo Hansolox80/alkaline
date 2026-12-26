@@ -73,6 +73,7 @@ Everything below is in `1.1.0-beta.1`, a beta (Reagent channel).
 - [x] The whole Overview in the default window, with cards that keep their size
 - [x] "Always start as Administrator", next to "Open with Windows"
 - [x] Components & Drivers: seven optional components, one by one or all at once, with a single permission request
+- [x] A receipt of what was installed, so that no component asks for the same update twice
 - [x] Setup Wizard in six steps, with the components
 - [x] Dashboard on the phone with the look of the app: RAM, storage, power, the game in focus and the local AI server
 
@@ -89,6 +90,7 @@ Everything below is in `1.1.0-beta.1`, a beta (Reagent channel).
 
 **Programs**
 - [x] (9) CUDA, Vulkan, DirectML, OpenCL, ROCm, NPU and CPU instructions
+- [x] The active engine, chosen once for the whole pillar: Ollama, LM Studio, llama.cpp, KoboldCpp, Jan, GPT4All, vLLM or another address
 - [x] (10) AI programs installed and open: 20 of them, what each one is doing and a button to free its memory
 - [x] (11) Local model server, with live logs
 - [x] (12) One-click llama.cpp
@@ -115,7 +117,7 @@ Everything below is in `1.1.0-beta.1`, a beta (Reagent channel).
 - [x] (29) History and comparison of two runs
 
 **Playground & Offline Diagnosis**
-- [x] (30) Chat with llama-server, Ollama, LM Studio or any OpenAI-compatible server of this PC
+- [x] (30) Chat with the active engine, or with a server of another PC
 - [x] (31) Report of this PC for a local model to explain, shown and editable before it goes
 - [x] (32) Arena: one question, two models
 - [x] (33) Sampling controls and system prompts

@@ -8,9 +8,9 @@ import { fail } from '@/lib/fail'
 import { ago, dateTime, list } from '@/lib/format'
 import { api } from '@/lib/ipc'
 import type { AiRun } from '@/types/ai'
-import { measureText, runOptions } from './BenchViews'
+import { measureText } from './BenchViews'
 import { kilo, tokens } from './format'
-import { bound, changed, compare, main, type MeasureId } from './runs'
+import { bound, changed, compare, engineOf, main, options, type MeasureId } from './runs'
 
 /** Everything measured on this PC. Two results of the same test can be put side by side. */
 export function History({ runs, shown, onShow, refresh }: { runs: AiRun[]; shown: string | null; onShow: (r: AiRun) => void; refresh: () => Promise<void> }) {
@@ -66,7 +66,7 @@ export function History({ runs, shown, onShow, refresh }: { runs: AiRun[]; shown
                   <button type="button" className="block w-full truncate text-left font-medium" data-tip={r.model} onClick={() => onShow(r)}>
                     {r.model}
                   </button>
-                  <span className="block text-[12.5px] text-mute">{`${r.label} · ${runOptions(t, r)}`}</span>
+                  <span className="block text-[12.5px] text-mute">{[engineOf(t, r), ...options(t, r)].join(' · ')}</span>
                 </Td>
                 <Td right>
                   {v === null ? '—' : tokens(v)}
@@ -98,7 +98,7 @@ function Pair({ a: one, b: two }: { a: AiRun; b: AiRun }) {
   }
   const head = (r: AiRun) => (
     <>
-      <div className="font-medium text-ink">{r.label}</div>
+      <div className="font-medium text-ink">{engineOf(t, r)}</div>
       <div className="max-w-64 truncate font-normal" data-tip={r.model}>
         {r.model}
       </div>

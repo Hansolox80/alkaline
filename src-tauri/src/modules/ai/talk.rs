@@ -1,9 +1,9 @@
-//! A question to a local model and the answer as it's written, in the two languages that the servers understand: the one of
-//! OpenAI (llama.cpp, LM Studio, KoboldCpp...) and the one of Ollama.
+//! A question to a local model and the answer as it's written, in the languages that the servers understand: the one of
+//! OpenAI (llama.cpp, LM Studio, KoboldCpp...), the one of Ollama, and the little that GPT4All accepts of the first.
 
 use super::ports::{self, Kind};
 use super::settings::Sampling;
-use crate::core::local::Call;
+use crate::core::local::{Call, Place};
 use crate::core::{fmt, ApiError, Res};
 use crate::i18n::msg;
 use serde::{Deserialize, Serialize};
@@ -28,14 +28,20 @@ pub struct Message {
 }
 
 /// Who answers.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct Server {
-    pub port: u16,
+    pub at: Place,
     pub kind: Kind,
     pub model: Option<String>,
     /// Ollama frees the memory right after the answer, instead of keeping the model for the next question.
-    #[serde(skip)]
     pub once: bool,
+}
+
+impl Server {
+    /// A llama-server that alkaline opened.
+    pub fn own(port: u16, model: &str) -> Self {
+        Self { at: port.into(), kind: Kind::Llama, model: Some(model.into()), once: false }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -51,7 +57,7 @@ pub enum End {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 pub struct Stats {
-    /// Milliseconds until the first word.
+    /// Milliseconds until the first word, without the time of opening the model.
     pub first: Option<f64>,
     /// Tokens per second of writing and of reading the question.
     pub speed: Option<f64>,
@@ -59,6 +65,9 @@ pub struct Stats {
     /// Tokens of the question and of the answer.
     pub prompt: Option<u32>,
     pub tokens: Option<u32>,
+    /// Tokens of the question that were still in the memory from the previous one.
+    #[serde(skip)]
+    pub cached: u32,
     /// Seconds loading the model, when the server says.
     pub load: Option<f64>,
     /// The server doesn't count the tokens: they are the pieces that arrived.
@@ -83,17 +92,19 @@ pub fn ask(
 ) -> Res<Stats> {
     let native = to.kind == Kind::Ollama;
     let model = to.model.clone().unwrap_or_default();
-    if native && !ports::ollama_models(to.port).contains(&model) {
+    if native && !ports::ollama_models(&to.at).contains(&model) {
         return Err(ApiError::invalid(msg::ai_online_model()));
     }
-    let (path, body) = if native {
-        ("/api/chat", ollama(&model, messages, s, to.once))
-    } else {
-        ("/v1/chat/completions", openai(&model, messages, s, to.kind == Kind::Llama))
+    let chat = to.at.page("/chat/completions");
+    let (path, body) = match to.kind {
+        Kind::Ollama => ("/api/chat", ollama(&model, messages, s, to.once)),
+        Kind::Gpt4all => (chat.as_str(), gpt4all(&model, messages, s)),
+        kind => (chat.as_str(), openai(&model, messages, s, kind == Kind::Llama)),
     };
     let body = body.to_string();
-    let mut r = Reader { began: Instant::now(), first: None, pieces: 0, stats: Stats::default(), done: false };
-    let call = Call { cancelled, ..Call::post(to.port, path, &body, SILENCE) };
+    let (began, stats) = (Instant::now(), Stats::default());
+    let mut r = Reader { began, first: None, pieces: 0, stats, done: false, opens: native };
+    let call = Call { cancelled, ..Call::post(&to.at, path, &body, SILENCE) };
     let answer = match call.send() {
         Err(_) if cancelled() => return Ok(r.stopped()),
         r => r?,
@@ -102,6 +113,15 @@ pub fn ask(
         let status = answer.status;
         let v: Value = answer.text().ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         return Err(refusal(&v).unwrap_or_else(|| ApiError::new(msg::local_refused(status))));
+    }
+    if to.kind == Kind::Gpt4all {
+        return match answer.text() {
+            Err(_) if cancelled() => Ok(r.stopped()),
+            t => {
+                r.whole(&serde_json::from_str(&t?)?, each);
+                Ok(r.stats)
+            }
+        };
     }
     let mut failure = None;
     let read = answer.lines(&mut |l| {
@@ -174,8 +194,11 @@ fn ollama(model: &str, messages: &[Message], s: &Sampling, once: bool) -> Value 
     set("min_p", s.min_p.into());
     set("repeat_penalty", s.repeat_penalty.into());
     set("num_predict", s.max_tokens.into());
-    if let Some(seed) = s.seed {
-        set("seed", seed.into());
+    let open = [("num_ctx", s.context), ("num_gpu", s.gpu_layers), ("num_thread", s.threads)];
+    for (k, v) in open.into_iter().chain([("seed", s.seed)]) {
+        if let Some(v) = v {
+            set(k, v.into());
+        }
     }
     let mut b = json!({ "model": model, "messages": messages, "stream": true, "options": options });
     if !s.think {
@@ -188,8 +211,20 @@ fn ollama(model: &str, messages: &[Message], s: &Sampling, once: bool) -> Value 
     b
 }
 
+/// GPT4All refuses a question with anything that it doesn't know, and only answers when the whole text is ready.
+fn gpt4all(model: &str, messages: &[Message], s: &Sampling) -> Value {
+    json!({
+        "model": model,
+        "messages": messages,
+        "temperature": s.temperature,
+        "top_p": s.top_p,
+        "min_p": s.min_p,
+        "max_tokens": s.max_tokens,
+    })
+}
+
 /// The error that a server describes, if there is one.
-fn refusal(v: &Value) -> Option<ApiError> {
+pub fn refusal(v: &Value) -> Option<ApiError> {
     let e = v.get("error").filter(|e| !e.is_null())?;
     let n = |k: &str| e[k].as_u64();
     if let (Some("exceed_context_size_error"), Some(tokens), Some(context)) =
@@ -213,6 +248,8 @@ struct Reader {
     pieces: u32,
     stats: Stats,
     done: bool,
+    /// The wait may include the opening of the model, and only the last piece tells how long that took.
+    opens: bool,
 }
 
 impl Reader {
@@ -222,7 +259,9 @@ impl Reader {
         }
         let now = Instant::now();
         let first = *self.first.get_or_insert(now);
-        self.stats.first.get_or_insert((now - self.began).as_secs_f64() * 1000.0);
+        if !self.opens {
+            self.stats.first.get_or_insert((now - self.began).as_secs_f64() * 1000.0);
+        }
         self.pieces += 1;
         if self.stats.tokens.is_none() || self.stats.approx {
             // Until the server counts them, each piece is about one token.
@@ -245,7 +284,8 @@ impl Reader {
             // The first token doesn't have a speed yet.
             s.speed = rate(&t["predicted_per_second"]).filter(|_| tokens > 1).or(s.speed);
             s.reading = rate(&t["prompt_per_second"]).or(s.reading);
-            s.prompt = u32(&t["prompt_n"]).map(|n| n + u32(&t["cache_n"]).unwrap_or(0));
+            s.cached = u32(&t["cache_n"]).unwrap_or(0);
+            s.prompt = u32(&t["prompt_n"]).map(|n| n + s.cached);
         } else if let Some(tokens) = u32(&v["usage"]["completion_tokens"]) {
             let s = &mut self.stats;
             (s.tokens, s.prompt, s.approx) = (Some(tokens), u32(&v["usage"]["prompt_tokens"]), false);
@@ -283,15 +323,27 @@ impl Reader {
         let count = |k: &str| v[k].as_u64().map(|n| n as u32);
         let rate = |n: Option<u32>, t: Option<f64>| Some(f64::from(n?) / t?);
         s.load = seconds("load_duration");
+        let waited = self.first.map(|f| (f - self.began).as_secs_f64() - s.load.unwrap_or(0.0));
+        s.first = waited.map(|t| t.max(0.0) * 1000.0);
         s.prompt = count("prompt_eval_count");
-        let read =
-            s.prompt.map(|p| p.saturating_sub(count("prompt_eval_cached_count").unwrap_or(0))).filter(|n| *n > 0);
+        s.cached = count("prompt_eval_cached_count").unwrap_or(0);
+        let read = s.prompt.map(|p| p.saturating_sub(s.cached)).filter(|n| *n > 0);
         s.reading = rate(read, seconds("prompt_eval_duration"));
         if let Some(n) = count("eval_count") {
             (s.tokens, s.approx) = (Some(n), false);
             s.speed = rate(Some(n), seconds("eval_duration")).or(s.speed);
         }
         s.end = Some(if v["done_reason"] == "length" { End::Length } else { End::Done });
+    }
+
+    /// An answer that arrives all at once. Nobody knows when its first word was ready.
+    fn whole(&mut self, v: &Value, each: &mut dyn FnMut(Piece, &Stats)) {
+        let count = |k: &str| v["usage"][k].as_u64().map(|n| n as u32);
+        let choice = &v["choices"][0];
+        let end = if choice["finish_reason"] == "length" { End::Length } else { End::Done };
+        self.stats =
+            Stats { tokens: count("completion_tokens"), prompt: count("prompt_tokens"), end: Some(end), ..self.stats };
+        each(Piece::Text(choice["message"]["content"].as_str().unwrap_or_default().trim_start()), &self.stats);
     }
 
     fn stopped(mut self) -> Stats {
@@ -334,7 +386,8 @@ mod tests {
             ],
             20,
         );
-        let (r, text, thinking, reading) = all(&Server { port, kind: Kind::Llama, model: None, once: false });
+        let (r, text, thinking, reading) =
+            all(&Server { at: port.into(), kind: Kind::Llama, model: None, once: false });
         let s = r.unwrap();
         assert_eq!((text.as_str(), thinking.as_str(), reading), ("Olá", "Hmm", vec![(0, 8)]));
         assert_eq!((s.speed, s.reading, s.prompt, s.tokens), (Some(21.5), Some(70.0), Some(8), Some(2)));
@@ -359,32 +412,54 @@ mod tests {
             ],
             150,
         );
-        let (r, text, ..) = all(&Server { port, kind: Kind::Openai, model: Some("m".into()), once: false });
+        let (r, text, ..) = all(&Server { at: port.into(), kind: Kind::Openai, model: Some("m".into()), once: false });
         let s = r.unwrap();
         assert_eq!((text.as_str(), s.tokens, s.approx, s.end), ("ab", Some(2), true, Some(End::Done)));
+    }
+
+    #[test]
+    fn asks_gpt4all_only_what_it_accepts() {
+        let (port, asked) = server(
+            vec![
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+                "{\"choices\":[{\"finish_reason\":\"length\",\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\" Olá, mundo\"}}],",
+                "\"usage\":{\"completion_tokens\":4,\"prompt_tokens\":9,\"total_tokens\":13}}",
+            ],
+            10,
+        );
+        let to = Server { at: port.into(), kind: Kind::Gpt4all, model: Some("Llama 3 8B".into()), once: false };
+        let (r, text, ..) = all(&to);
+        let s = r.unwrap();
+        assert_eq!((text.as_str(), s.tokens, s.prompt, s.end), ("Olá, mundo", Some(4), Some(9), Some(End::Length)));
+        // The answer came all at once: there is no time of the first word and no speed to tell.
+        assert_eq!((s.first, s.speed, s.approx), (None, None, false));
+        let asked = asked.join().unwrap();
+        for wrong in ["stream", "seed", "top_k", "repeat_penalty", "chat_template_kwargs"] {
+            assert!(!asked.contains(wrong), "{wrong} in {asked}");
+        }
     }
 
     #[test]
     fn explains_a_refusal_and_a_cut() {
         let long = "HTTP/1.1 400 Bad Request\r\n\r\n{\"error\":{\"code\":400,\"message\":\"request (60010 tokens) exceeds\",\"type\":\"exceed_context_size_error\",\"n_prompt_tokens\":60010,\"n_ctx\":4096}}";
         let (port, _t) = server(vec![long], 0);
-        let e = all(&Server { port, kind: Kind::Llama, model: None, once: false }).0.unwrap_err();
+        let e = all(&Server { at: port.into(), kind: Kind::Llama, model: None, once: false }).0.unwrap_err();
         assert!(e.message.has("60,010") && e.message.has("4,096"), "{e}");
         // Right after opening, llama-server answers before the model is in the memory.
         let busy = "HTTP/1.1 503 Service Unavailable\r\n\r\n{\"error\":{\"message\":\"Loading model\",\"type\":\"unavailable_error\",\"code\":503}}";
         let (port, _t) = server(vec![busy], 0);
-        let e = all(&Server { port, kind: Kind::Llama, model: None, once: false }).0.unwrap_err();
+        let e = all(&Server { at: port.into(), kind: Kind::Llama, model: None, once: false }).0.unwrap_err();
         assert!(e.message.is(Key::ai_still_loading), "{e}");
         let (port, _t) =
             server(vec!["HTTP/1.1 200 OK\r\n\r\n", "data: {\"error\":{\"message\":\"broken\\nthing\"}}\n\n"], 0);
-        assert!(all(&Server { port, kind: Kind::Llama, model: None, once: false })
+        assert!(all(&Server { at: port.into(), kind: Kind::Llama, model: None, once: false })
             .0
             .unwrap_err()
             .message
             .has("brokenthing"));
         let (port, _t) =
             server(vec!["HTTP/1.1 200 OK\r\n\r\n", "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n"], 0);
-        assert!(all(&Server { port, kind: Kind::Llama, model: None, once: false }).0.is_err());
+        assert!(all(&Server { at: port.into(), kind: Kind::Llama, model: None, once: false }).0.is_err());
     }
 
     #[test]
@@ -393,16 +468,20 @@ mod tests {
             "/api/tags",
             r#"{"models":[{"name":"here:4b"},{"name":"big:120b-cloud"},{"name":"x:cloud"},{"name":"odd:latest","remote_host":"https://ollama.com"}]}"#,
         )]);
-        assert_eq!(ports::ollama_models(port), ["here:4b"]);
+        assert_eq!(ports::ollama_models(&port.into()), ["here:4b"]);
         for model in ["big:120b-cloud", "x:cloud", "odd:latest", "unknown"] {
-            let e = all(&Server { port, kind: Kind::Ollama, model: Some(model.into()), once: false }).0.unwrap_err();
+            let e = all(&Server { at: port.into(), kind: Kind::Ollama, model: Some(model.into()), once: false })
+                .0
+                .unwrap_err();
             assert_eq!(e.message.to_string(), msg::ai_online_model().to_string(), "{model}");
         }
     }
 
     #[test]
     fn reads_the_answer_of_ollama() {
-        let mut r = Reader { began: Instant::now(), first: None, pieces: 0, stats: Stats::default(), done: false };
+        // The question went out 2.3 s ago, and 2 s of them were for opening the model.
+        let began = Instant::now() - Duration::from_millis(2300);
+        let mut r = Reader { began, first: None, pieces: 0, stats: Stats::default(), done: false, opens: true };
         let (mut text, mut thinking) = (String::new(), String::new());
         let mut each = |p: Piece, _: &Stats| match p {
             Piece::Text(t) => text.push_str(t),
@@ -414,6 +493,7 @@ mod tests {
             &mut each,
         );
         r.ollama(&json!({ "message": { "role": "assistant", "content": "Oi" }, "done": false }), &mut each);
+        assert_eq!(r.stats.first, None, "until the end, nobody knows how much of the wait was the opening");
         r.ollama(
             &json!({ "message": { "content": "" }, "done": true, "done_reason": "stop", "load_duration": 2_000_000_000u64,
                      "prompt_eval_count": 30, "prompt_eval_cached_count": 10, "prompt_eval_duration": 100_000_000,
@@ -424,6 +504,8 @@ mod tests {
         let s = r.stats;
         assert_eq!((s.speed, s.tokens, s.prompt, s.load), (Some(20.0), Some(50), Some(30), Some(2.0)));
         assert!((s.reading.unwrap() - 200.0).abs() < 1e-6 && !s.approx && r.done);
+        let first = s.first.unwrap();
+        assert!((300.0..800.0).contains(&first), "{first}");
     }
 
     #[test]
@@ -432,6 +514,11 @@ mod tests {
         let o = ollama("m:4b", &user("Hi"), &s, true);
         assert_eq!((&o["options"]["num_predict"], &o["options"]["seed"]), (&json!(99), &json!(7)));
         assert_eq!((&o["think"], &o["keep_alive"]), (&json!(false), &json!(0)));
+        // Without a choice of the person, Ollama decides how to open the model.
+        assert!(["num_ctx", "num_gpu", "num_thread"].iter().all(|k| o["options"].get(k).is_none()), "{o}");
+        let s = Sampling { context: Some(16_384), gpu_layers: Some(0), threads: Some(6), ..s };
+        let o = &ollama("m:4b", &user("Hi"), &s, false)["options"];
+        assert_eq!((&o["num_ctx"], &o["num_gpu"], &o["num_thread"]), (&json!(16_384), &json!(0), &json!(6)));
         let o = openai("", &user("Hi"), &s, true);
         assert_eq!((&o["max_tokens"], &o["chat_template_kwargs"]["enable_thinking"]), (&json!(99), &json!(false)));
         assert_eq!(o["messages"][0], json!({ "role": "user", "content": "Hi" }));

@@ -30,9 +30,8 @@ pub struct Commands {
 pub fn status(ctx: &Arc<Ctx>, a: Args) -> Res<Commands> {
     let s = settings::read(ctx);
     let o = a.options.unwrap_or(s.server);
-    let l = engine::resolve(ctx, &o)?;
-    let folder = l.exe.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-    let program = |name: &str| format!("& {}", quote(&folder.join(name).to_string_lossy()));
+    let l = engine::draft(ctx, &o)?;
+    let program = |name: &str| program(&l, name);
     // A model that Ollama already has keeps its name there.
     let tag = models::find(&l.model).filter(|i| i.source == Source::Ollama).and_then(|i| i.tags.into_iter().next());
     let name = tag.clone().map_or_else(|| short(&l.name), |t| format!("{}-alkaline", t.replace([':', '/'], "-")));
@@ -44,6 +43,14 @@ pub fn status(ctx: &Arc<Ctx>, a: Args) -> Res<Commands> {
         ollama: ollama(&name, &l),
         launch: l,
     })
+}
+
+/// Without llama.cpp installed by alkaline, the name alone runs the one that the person has.
+fn program(l: &Launch, name: &str) -> String {
+    match l.exe.parent().filter(|f| !f.as_os_str().is_empty()) {
+        Some(folder) => format!("& {}", quote(&folder.join(name).to_string_lossy())),
+        None => name.to_string(),
+    }
 }
 
 /// Single quotes: PowerShell doesn't change anything inside them.
@@ -145,6 +152,13 @@ mod tests {
         );
         assert_eq!(quote(r"C:\x\llama-server.exe"), r"C:\x\llama-server.exe");
         assert!(common(&Launch { cpu_moe: 5, ..l }).contains("-ncmoe 5"));
+    }
+
+    #[test]
+    fn whoever_only_uses_ollama_also_gets_the_commands() {
+        let mine = Launch { exe: r"C:\My tools\b9000\llama-server.exe".into(), ..launch() };
+        assert_eq!(program(&mine, "llama-cli.exe"), r"& 'C:\My tools\b9000\llama-cli.exe'");
+        assert_eq!(program(&Launch { exe: Default::default(), ..launch() }, "llama-cli.exe"), "llama-cli.exe");
     }
 
     #[test]

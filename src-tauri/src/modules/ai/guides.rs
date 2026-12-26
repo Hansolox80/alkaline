@@ -6,7 +6,7 @@ use super::gguf::{Info, Integrity};
 use super::hardware::{self, Drive, Hardware};
 use super::server::{self, Phase};
 use super::settings::{self, Options, Sampling};
-use super::{accel, calc, files, models, runs};
+use super::{accel, calc, env, files, models, ports, runs, runtime as engines, vram};
 use crate::core::llm::{self, Cache, Fit, Plan, Room, Setup};
 use crate::core::providers::Limit;
 use crate::core::runtime::{self, Backend};
@@ -174,8 +174,52 @@ pub struct Step {
     pub tab: Option<&'static str>,
 }
 
+/// The active engine, when it isn't the server of alkaline.
+struct Theirs {
+    row: engines::Row,
+    /// The model that answers, when it's in the memory now.
+    open: Option<ports::Loaded>,
+}
+
+impl Theirs {
+    fn of(row: engines::Row) -> Option<Self> {
+        let open = row.loaded.iter().find(|l| Some(&l.name) == row.model.as_ref()).cloned();
+        (row.id != engines::Id::Llama).then_some(Self { row, open })
+    }
+
+    fn is_ollama(&self) -> bool {
+        self.row.id == engines::Id::Ollama
+    }
+
+    /// The options that Ollama uses to open a model: the ones of the Playground, its own settings and what it chooses by
+    /// itself, from the memory of all the cards together. The other programs don't tell theirs.
+    fn options(&self, s: &Sampling, memory: f64, set: impl Fn(&str) -> Option<String>) -> Options {
+        let gib = 1024f64.powi(3);
+        let by_itself = match memory / gib {
+            m if m >= 47.0 => 262_144,
+            m if m >= 23.0 => 32_768,
+            _ => 4096,
+        };
+        let number = |name: &str| set(name)?.trim().parse().ok().filter(|n| *n > 0);
+        let open = self.open.as_ref().and_then(|l| l.context).and_then(|c| u32::try_from(c).ok());
+        Options {
+            context: open.or(s.context).or_else(|| number("OLLAMA_CONTEXT_LENGTH")).unwrap_or(by_itself),
+            cache: match set("OLLAMA_KV_CACHE_TYPE").as_deref() {
+                Some("q8_0") => Cache::Q8,
+                Some("q4_0") => Cache::Q4,
+                _ => Cache::F16,
+            },
+            flash: set("OLLAMA_FLASH_ATTENTION").as_deref() != Some("0"),
+            gpu_layers: s.gpu_layers,
+            threads: s.threads,
+            ..Options::default()
+        }
+    }
+}
+
 /// What was read from the PC, from the server and from the file.
 struct Facts {
+    theirs: Option<Theirs>,
     h: Hardware,
     phase: Phase,
     error: Option<Text>,
@@ -191,6 +235,8 @@ struct Facts {
     /// How fast this PC opens models.
     pace: calc::Pace,
     port_busy: bool,
+    /// Bytes of the card with the programs that run models. They aren't a problem.
+    mine: f64,
     on_battery: Option<bool>,
     /// Why the card is slowing down at this moment.
     limits: Vec<Limit>,
@@ -205,10 +251,15 @@ struct Loaded {
 
 fn facts(ctx: &Arc<Ctx>) -> Facts {
     let s = settings::read(ctx);
-    let now = server::status(ctx, ()).ok();
+    let theirs = engines::active(ctx).ok().flatten().and_then(Theirs::of);
+    let now = server::status(ctx, ()).ok().filter(|_| theirs.is_none());
     let launch = now.as_ref().and_then(|n| n.launch.clone());
     // The model in use counts more than the one chosen for next time.
-    let path = launch.as_ref().map(|l| l.model.clone()).or(s.server.model.clone());
+    let path = match &theirs {
+        Some(e) if e.is_ollama() && !e.row.remote => e.row.model.as_deref().and_then(models::weights_of),
+        Some(_) => None,
+        None => launch.as_ref().map(|l| l.model.clone()).or(s.server.model.clone()),
+    };
     let model = path.and_then(|p| {
         let info = calc::file_info(&p).ok()?;
         let name = models::name_of(&p);
@@ -219,8 +270,16 @@ fn facts(ctx: &Arc<Ctx>) -> Facts {
     let snap = ctx.hub.latest();
     let phase = now.as_ref().map_or(Phase::Off, |n| n.phase);
     let h = hardware::read(ctx);
+    let told: f64 = theirs.iter().flat_map(|e| &e.row.loaded).filter_map(|l| l.vram).sum();
+    let measured = vram::status(ctx, ()).map_or(0.0, |v| vram::of_engines(&v));
+    let options = match &theirs {
+        Some(e) => e.options(&s.sampling, h.gpus.iter().map(|g| g.total).sum(), env::value),
+        None => s.server,
+    };
     Facts {
         pace: calc::Pace::of(&runs::read(ctx), h.drive.as_ref()),
+        mine: measured.max(told),
+        theirs,
         h,
         error: now.as_ref().and_then(|n| n.error.clone()),
         launch,
@@ -229,10 +288,10 @@ fn facts(ctx: &Arc<Ctx>) -> Facts {
         model,
         builds: runtime::builds(&ctx.paths).into_iter().map(|b| (b.backend, b.tag)).collect(),
         best: accel::build(),
-        port_busy: matches!(phase, Phase::Off | Phase::Failed) && ip::is_listening(s.server.port),
+        port_busy: matches!(phase, Phase::Off | Phase::Failed) && ip::is_listening(options.port),
         on_battery: snap.on_ac.map(|ac| !ac),
         limits: snap.gpu().filter(|g| !g.integrated).map(|g| g.limits.clone()).unwrap_or_default(),
-        options: s.server,
+        options,
         sampling: s.sampling,
         phase,
     }
@@ -265,8 +324,18 @@ fn size(v: f64) -> fmt::Size {
 }
 
 impl Facts {
+    /// The model is in the memory now.
     fn is_on(&self) -> bool {
-        self.phase == Phase::Ready
+        self.theirs.as_ref().map_or(self.phase == Phase::Ready, |e| e.open.is_some())
+    }
+
+    /// Where the options of the opening of a model are.
+    fn options_tab(&self) -> &'static str {
+        if self.theirs.is_some() {
+            "ai.playground"
+        } else {
+            "ai.engines"
+        }
     }
 
     /// The card that holds the models, if there is one.
@@ -286,7 +355,46 @@ impl Facts {
     }
 
     fn no_model(&self, title: Key) -> Step {
-        unknown(title, msg::ai_fix_choose_model(), Some("ai.engines"))
+        match &self.theirs {
+            Some(e) if e.is_ollama() && e.row.models.is_empty() => {
+                unknown(title, msg::ai_runtime_empty(&e.row.name), Some("ai.models"))
+            }
+            // In WSL, in Docker, in another PC, or a model of its cloud.
+            Some(e) if e.is_ollama() => {
+                let name = e.row.model.clone().unwrap_or_else(|| e.row.name.to_string());
+                unknown(title, msg::ai_fix_files_elsewhere(name), None)
+            }
+            Some(_) => unknown(title, msg::ai_fix_no_file(), Some("ai.engines")),
+            None => unknown(title, msg::ai_fix_choose_model(), Some("ai.engines")),
+        }
+    }
+
+    /// What answers in the place of the server of alkaline, and if it answers.
+    fn engine(&self) -> Step {
+        let title = Key::ai_fix_engine_title;
+        match (&self.theirs, self.builds.first()) {
+            (Some(Theirs { row, .. }), _) => match &row.help {
+                Some(help) => bad(title, help.clone(), "ai.engines"),
+                None => ok(title, msg::ai_fix_engine_ok(&row.name, row.address.as_deref().unwrap_or_default())),
+            },
+            (None, Some((b, tag))) => ok(title, msg::ai_fix_runtime_ok(b.label(), tag)),
+            (None, None) => bad(title, msg::ai_fix_engine_none(), "ai.engines"),
+        }
+    }
+
+    /// Where the model of another program is. `None` = the server of alkaline says more than this.
+    fn on_card(&self) -> Option<Step> {
+        let title = Key::ai_fix_card_title;
+        let Theirs { row, open } = self.theirs.as_ref()?;
+        let name = row.model.clone().unwrap_or_else(|| row.name.to_string());
+        let Some(l) = open else { return Some(unknown(title, msg::ai_fix_model_closed(name), Some("ai.playground"))) };
+        Some(match l.vram.zip(l.size).filter(|(_, all)| *all > 0.0).map(|(card, all)| card / all) {
+            // Ollama counts a little differently in each of the two numbers.
+            Some(part) if part > 0.99 => ok(title, msg::ai_fix_card_ok()),
+            Some(part) if part > 0.0 => bad(title, msg::ai_fix_card_part(fmt::num(part * 100.0, 0)), "ai.readiness"),
+            Some(_) => bad(title, msg::ai_fix_card_ram(), "ai.readiness"),
+            None => unknown(title, msg::ai_fix_card_untold(&row.name), Some("ai.engines")),
+        })
     }
 }
 
@@ -297,7 +405,7 @@ fn memory(f: &Facts) -> Vec<Step> {
         steps.push(match g.free.filter(|_| !g.asleep) {
             // The model that is open now also takes memory, and it isn't a problem.
             Some(free) => {
-                let used = (g.total - free - f.live.vram.unwrap_or(0.0)).max(0.0);
+                let used = (g.total - free - f.live.vram.unwrap_or(0.0).max(f.mine)).max(0.0);
                 let (used_text, total) = (size(used), size(g.total));
                 if used > g.total * 0.15 {
                     bad(title, msg::ai_fix_apps_bad(used_text, total), "ai.engines")
@@ -336,9 +444,12 @@ fn memory(f: &Facts) -> Vec<Step> {
         });
         let title = Key::ai_fix_layers_title;
         steps.push(match f.options.gpu_layers {
-            Some(n) if n > plan.on_gpu => bad(title, msg::ai_fix_layers_bad(n, plan.on_gpu), "ai.engines"),
+            Some(n) if n > plan.on_gpu => bad(title, msg::ai_fix_layers_bad(n, plan.on_gpu), f.options_tab()),
             Some(n) => ok(title, msg::ai_fix_layers_fixed(n)),
-            None => ok(title, msg::ai_fix_layers_auto()),
+            None => {
+                let name = f.theirs.as_ref().map_or_else(|| Text::plain("alkaline"), |e| e.row.name.clone());
+                ok(title, msg::ai_fix_layers_auto(name))
+            }
         });
     }
     let cache = model.cache(&s);
@@ -368,6 +479,7 @@ fn slow(f: &Facts) -> Vec<Step> {
     let card = f.card();
     match (&f.launch, card) {
         (_, None) => steps.push(bad(title, msg::ai_fix_card_none(), "ai.guides")),
+        _ if f.theirs.is_some() => steps.extend(f.on_card()),
         (Some(l), Some(_)) if f.is_on() => steps.push(if l.backend == Backend::Cpu {
             bad(title, msg::ai_fix_card_cpu(f.best.label()), "settings.components")
         } else if l.gpu_layers == 0 {
@@ -379,7 +491,8 @@ fn slow(f: &Facts) -> Vec<Step> {
         }),
         _ => steps.push(unknown(title, msg::ai_fix_server_off(), Some("ai.engines"))),
     }
-    if card.is_some() {
+    // The memory of the other programs isn't watched from the beginning.
+    if card.is_some() && f.theirs.is_none() {
         let title = Key::ai_fix_spill_title;
         steps.push(match f.spill {
             _ if !f.is_on() => unknown(title, msg::ai_fix_server_off(), Some("ai.engines")),
@@ -388,13 +501,17 @@ fn slow(f: &Facts) -> Vec<Step> {
         });
     }
     let fast = f.h.cpu.best;
-    let used = f.launch.as_ref().map(|l| l.threads).or(f.options.threads).unwrap_or(fast);
-    let title = Key::ai_fix_threads_title;
-    steps.push(if used > fast {
-        bad(title, msg::ai_fix_threads_bad(used, fast), "ai.optimize")
-    } else {
-        ok(title, msg::ai_fix_threads_ok(used, fast))
-    });
+    // On automatic, alkaline uses the fast cores, and nobody knows how many the other programs use.
+    let own = f.theirs.is_none().then_some(fast);
+    if let Some(used) = f.launch.as_ref().map(|l| l.threads).or(f.options.threads).or(own) {
+        let title = Key::ai_fix_threads_title;
+        steps.push(if used > fast {
+            let tab = if f.theirs.is_some() { "ai.playground" } else { "ai.optimize" };
+            bad(title, msg::ai_fix_threads_bad(used, fast), tab)
+        } else {
+            ok(title, msg::ai_fix_threads_ok(used, fast))
+        });
+    }
     if let (true, Some(battery)) = (f.h.portable, f.on_battery) {
         let title = Key::ai_fix_power_title;
         let step = if battery {
@@ -433,10 +550,13 @@ fn garbled(f: &Facts) -> Vec<Step> {
     let title = Key::ai_fix_template_title;
     let mut steps = vec![];
     if let Some(m) = &f.model {
-        steps.push(match m.info.chat_template {
-            Some(_) => ok(title, msg::ai_fix_template_ok()),
-            None => bad(title, msg::ai_fix_template_bad(), "ai.models"),
-        });
+        // Ollama keeps the rules apart, in the recipe of the model.
+        if f.theirs.is_none() {
+            steps.push(match m.info.chat_template {
+                Some(_) => ok(title, msg::ai_fix_template_ok()),
+                None => bad(title, msg::ai_fix_template_bad(), "ai.models"),
+            });
+        }
         let title = Key::ai_fix_base_title;
         steps.push(if is_base(&m.name) {
             bad(title, msg::ai_fix_base_bad(), "ai.guides")
@@ -510,11 +630,7 @@ fn stuck(f: &Facts) -> Vec<Step> {
     if let Some(e) = &f.error {
         steps.push(bad(Key::ai_fix_error_title, e.clone(), "ai.engines"));
     }
-    let title = Key::ai_fix_runtime_title;
-    steps.push(match f.builds.first() {
-        Some((b, tag)) => ok(title, msg::ai_fix_runtime_ok(b.label(), tag)),
-        None => bad(title, msg::ai_no_runtime(), "settings.components"),
-    });
+    steps.push(f.engine());
     match &f.model {
         Some(m) => {
             steps.push(whole(m));
@@ -533,6 +649,9 @@ fn stuck(f: &Facts) -> Vec<Step> {
             }
         }
         None => steps.push(f.no_model(Key::ai_fix_file_title)),
+    }
+    if f.theirs.is_some() {
+        return steps;
     }
     let title = Key::ai_fix_port_title;
     let port = f.launch.as_ref().map_or(f.options.port, |l| l.port);
@@ -617,6 +736,7 @@ mod tests {
 
     fn calm() -> Facts {
         Facts {
+            theirs: None,
             h: hardware::sample::laptop(),
             phase: Phase::Off,
             error: None,
@@ -630,9 +750,120 @@ mod tests {
             best: Backend::Cuda13,
             pace: Default::default(),
             port_busy: false,
+            mine: 0.0,
             on_battery: Some(false),
             limits: vec![],
         }
+    }
+
+    /// Ollama as the active engine, with this much of a model of 6 GB on the card, or with nothing in the memory.
+    fn ollama(on_card: Option<f64>) -> Facts {
+        let name = "llama3.1:8b".to_string();
+        let open = on_card.map(|v| ports::Loaded {
+            name: name.clone(),
+            copy: None,
+            size: Some(6.0 * GB),
+            vram: Some(v * 6.0 * GB),
+            context: Some(8192),
+        });
+        let row = engines::Row {
+            state: engines::State::On,
+            address: Some("127.0.0.1:11434".into()),
+            model: Some(name.clone()),
+            ..engines::Row::blank(engines::Id::Ollama)
+        };
+        Facts { theirs: Some(Theirs { row, open }), builds: vec![], model: Some(Loaded { name, ..model() }), ..calm() }
+    }
+
+    fn all(f: &Facts) -> Vec<Step> {
+        [memory, slow, garbled, stuck].iter().flat_map(|steps| steps(f)).collect()
+    }
+
+    #[test]
+    fn whoever_uses_ollama_is_not_asked_for_llama_cpp() {
+        let off = |mut f: Facts| {
+            let row = &mut f.theirs.as_mut().unwrap().row;
+            (row.state, row.help) = (engines::State::Off, Some(msg::ai_turn_on_ollama()));
+            f
+        };
+        let unknown = Facts { model: None, ..ollama(None) };
+        for f in [ollama(Some(1.0)), ollama(Some(0.5)), ollama(Some(0.0)), ollama(None), off(ollama(None)), unknown] {
+            for s in all(&f) {
+                let says = |l| with(l, TempUnit::C, || format!("{}: {}", s.title, s.text));
+                for t in [says(Lang::En), says(Lang::PtBr)] {
+                    assert!(!t.contains("llama.cpp") && !t.contains("llama-server"), "{t}");
+                }
+                assert_ne!(s.tab, Some("settings.components"), "{s:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_ollama_that_keeps_its_files_elsewhere_is_told_as_it_is() {
+        // In WSL, in Docker or in another PC, the model answers and its file isn't in this Windows.
+        let mut f = Facts { model: None, ..ollama(Some(1.0)) };
+        f.theirs.as_mut().unwrap().row.models = vec![ports::Model { name: "llama3.1:8b".into(), ..Default::default() }];
+        assert!(read(&memory(&f), Key::ai_fix_size_title)[0].contains("WSL"), "{:?}", memory(&f));
+    }
+
+    #[test]
+    fn finds_what_slows_ollama_down() {
+        let card = |f: &Facts| state(&slow(f), Key::ai_fix_card_title);
+        assert_eq!(card(&ollama(Some(1.0))), State::Ok);
+        assert_eq!((card(&ollama(Some(0.6))), card(&ollama(Some(0.0)))), (State::Bad, State::Bad));
+        assert_eq!(card(&ollama(None)), State::Unknown);
+        // Its threads only count when the person chose them.
+        let mut f = ollama(Some(1.0));
+        assert!(slow(&f).iter().all(|s| s.title != Key::ai_fix_threads_title));
+        f.options.threads = Some(64);
+        assert_eq!(state(&slow(&f), Key::ai_fix_threads_title), State::Bad);
+    }
+
+    #[test]
+    fn an_engine_that_is_off_is_what_is_stuck() {
+        let mut f = ollama(None);
+        assert_eq!(state(&stuck(&f), Key::ai_fix_engine_title), State::Ok);
+        let row = &mut f.theirs.as_mut().unwrap().row;
+        (row.state, row.help) = (engines::State::Off, Some(msg::ai_turn_on_ollama()));
+        let s = stuck(&f);
+        assert_eq!(state(&s, Key::ai_fix_engine_title), State::Bad);
+        assert!(read(&s, Key::ai_fix_engine_title)[0].contains("Open Ollama"), "{s:?}");
+    }
+
+    #[test]
+    fn knows_how_ollama_opens_a_model() {
+        let e = ollama(None).theirs.unwrap();
+        let s = Sampling::default();
+        let nothing = |_: &str| None;
+        let o = e.options(&s, 6.0 * GB, nothing);
+        assert_eq!((o.context, o.cache, o.flash, o.threads), (4096, Cache::F16, true, None));
+        assert_eq!(
+            (e.options(&s, 25.0 * GB, nothing).context, e.options(&s, 60.0 * GB, nothing).context),
+            (32_768, 262_144)
+        );
+        let set = |name: &str| match name {
+            "OLLAMA_CONTEXT_LENGTH" => Some("16384".to_string()),
+            "OLLAMA_KV_CACHE_TYPE" => Some("q8_0".to_string()),
+            _ => Some("0".to_string()),
+        };
+        let o = e.options(&s, 6.0 * GB, set);
+        assert_eq!((o.context, o.cache, o.flash), (16_384, Cache::Q8, false));
+        // What the person chose in the Playground wins, and what is open now wins over everything.
+        let chosen = Sampling { context: Some(2048), gpu_layers: Some(10), ..s };
+        let o = e.options(&chosen, 6.0 * GB, set);
+        assert_eq!((o.context, o.gpu_layers), (2048, Some(10)));
+        assert_eq!(ollama(Some(1.0)).theirs.unwrap().options(&chosen, 6.0 * GB, set).context, 8192);
+    }
+
+    #[test]
+    fn a_pc_without_any_engine_hears_about_all_the_free_ones() {
+        let f = Facts { builds: vec![], ..calm() };
+        let s = stuck(&f);
+        assert_eq!(state(&s, Key::ai_fix_engine_title), State::Bad);
+        assert!(
+            read(&s, Key::ai_fix_engine_title).iter().all(|t| t.contains("Ollama") && t.contains("LM Studio")),
+            "{s:?}"
+        );
     }
 
     fn state(steps: &[Step], title: Key) -> State {
@@ -748,7 +979,7 @@ mod tests {
     fn finds_why_it_never_finishes_loading() {
         let mut f = calm();
         let s = stuck(&f);
-        assert_eq!((state(&s, Key::ai_fix_runtime_title), state(&s, Key::ai_fix_port_title)), (State::Ok, State::Ok));
+        assert_eq!((state(&s, Key::ai_fix_engine_title), state(&s, Key::ai_fix_port_title)), (State::Ok, State::Ok));
         let m = f.model.as_mut().unwrap();
         m.integrity = Integrity::Truncated { missing: 1 << 30 };
         m.drive = Some(Drive { letter: "D:".into(), model: "X".into(), bus: "SATA".into(), media: "hdd", speed: None });

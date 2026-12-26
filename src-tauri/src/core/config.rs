@@ -2,6 +2,7 @@ use super::paths::{read_json, write_json, Paths};
 use crate::i18n::{self, Currency, Lang, TempUnit};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
@@ -46,6 +47,7 @@ pub struct Config {
     pub widget: WidgetConfig,
     pub remote: RemoteConfig,
     pub serial: SerialConfig,
+    pub ai: AiConfig,
     pub howmanyfps_key: String,
     pub howmanyfps_url: String,
     /// How the key is sent: "bearer" or "x-api-key".
@@ -137,6 +139,27 @@ pub struct SerialConfig {
     pub restore_on_start: bool,
 }
 
+/// The program that runs the language models for alkaline.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AiConfig {
+    /// Name of the one that the person chose. Empty = alkaline uses the best that this PC has.
+    pub runtime: String,
+    /// What the person set for each one, by its name.
+    pub programs: BTreeMap<String, AiProgram>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AiProgram {
+    /// Where it answers. Empty = the usual place.
+    pub address: String,
+    /// Its password, unreadable outside this Windows account (`core::secret`).
+    pub key: String,
+    /// The last model that was used.
+    pub model: String,
+}
+
 impl Default for Config {
     fn default() -> Self {
         let language = Lang::of_windows();
@@ -163,6 +186,7 @@ impl Default for Config {
             widget: WidgetConfig::default(),
             remote: RemoteConfig::default(),
             serial: SerialConfig::default(),
+            ai: AiConfig::default(),
             howmanyfps_key: String::new(),
             howmanyfps_url: String::new(),
             howmanyfps_auth: "bearer".into(),

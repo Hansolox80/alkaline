@@ -2,10 +2,11 @@
 //! in the memory of the app and are never written to the disk.
 
 use super::engine::{self, Engine};
+use super::runtime::{self, Target};
 use super::settings::{self, Options, Sampling};
 use super::talk::{self, Message, Piece, Server, Stats, Who};
 use super::vram::Meter;
-use super::{calc, ports, server};
+use super::{calc, ports, savings, server};
 use crate::core::heavy::Heavy;
 use crate::core::worker::{Status, Worker};
 use crate::core::{win, ApiError, Ctx, Res};
@@ -30,7 +31,7 @@ static CHAT: LazyLock<Worker<Answer>> = LazyLock::new(Default::default);
 
 #[derive(Debug, Deserialize)]
 pub struct Ask {
-    pub server: Server,
+    pub to: Target,
     pub messages: Vec<Message>,
     /// `None` = the saved ones.
     pub sampling: Option<Sampling>,
@@ -79,13 +80,16 @@ pub fn ask(ctx: &Arc<Ctx>, a: Ask) -> Res<Reply> {
     }
     let s = a.sampling.unwrap_or_else(|| settings::read(ctx).sampling);
     let messages = with_system(&s, a.messages);
+    let to = runtime::resolve(ctx, &a.to)?;
+    runtime::remember(ctx, &a.to);
+    let (own, pc) = (a.to.runtime == runtime::Id::Llama, ctx.clone());
     CHAT.start("ai-chat", Answer::default(), move |w| {
         let mut known = false;
-        let r = talk::ask(&a.server, &messages, &s, &|| w.cancelled(), &mut |p, stats| {
+        let mut each = |p: Piece, stats: &Stats| {
             if !known && !matches!(p, Piece::Reading(..)) {
                 // By now the server has the model in memory and knows how much fits.
                 known = true;
-                let l = ports::loaded(a.server.port, a.server.model.as_deref().unwrap_or_default());
+                let l = ports::loaded(&to.at, to.kind, to.model.as_deref().unwrap_or_default());
                 w.update(|x| x.context = l.and_then(|l| l.context));
             }
             w.update(|x| {
@@ -96,7 +100,9 @@ pub fn ask(ctx: &Arc<Ctx>, a: Ask) -> Res<Reply> {
                     Piece::Text(t) => x.text.push_str(t),
                 }
             });
-        });
+        };
+        let mut answer = || talk::ask(&to, &messages, &s, &|| w.cancelled(), &mut each);
+        let r = if own { answer() } else { counted(&pc, &to, answer) };
         w.update(|x| match r {
             Ok(stats) => x.stats = stats,
             Err(e) => x.error = Some(e.message),
@@ -129,12 +135,12 @@ pub fn stop(ctx: &Arc<Ctx>, h: Have) -> Res<Reply> {
 
 // ---------------------------------------------------------------- arena
 
-/// A file, that alkaline opens by itself, or a model of a server that is already on.
+/// A file, that alkaline opens by itself with llama.cpp, or a model of a program that is already on.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
 pub enum Contestant {
     File { file: PathBuf },
-    Server { server: Server },
+    Program(Target),
 }
 
 #[derive(Debug, Deserialize)]
@@ -230,8 +236,8 @@ pub fn shutdown() {
 fn name(c: &Contestant) -> String {
     match c {
         Contestant::File { file } => super::models::name_of(file),
-        Contestant::Server { server: s } => {
-            s.model.clone().filter(|m| !m.is_empty()).unwrap_or_else(|| ports::title(s.kind).to_string())
+        Contestant::Program(t) => {
+            t.model.clone().filter(|m| !m.is_empty()).unwrap_or_else(|| t.runtime.name().to_string())
         }
     }
 }
@@ -241,12 +247,24 @@ fn quant(c: &Contestant) -> Option<String> {
     calc::file_info(file).ok()?.quant.clone()
 }
 
+/// An answer that the managed server doesn't see: it enters the savings here, unless another PC wrote it.
+fn counted(ctx: &Ctx, to: &Server, answer: impl FnOnce() -> Res<Stats>) -> Res<Stats> {
+    if !to.at.is_here() {
+        return answer();
+    }
+    let (r, spent) = savings::measured(ctx, answer);
+    if let Ok(stats) = &r {
+        savings::count(ctx, stats, spent);
+    }
+    r
+}
+
 /// One side of the arena, from opening the model to the last word.
 fn fight(ctx: &Arc<Ctx>, w: &'static Worker<Arena>, i: usize, c: &Contestant, m: &[Message], s: &Sampling) -> Res<()> {
     w.update(|a| a.sides[i].phase = Phase::Loading);
     let mut own = None;
     let to = match c {
-        Contestant::Server { server } => Server { once: true, ..server.clone() },
+        Contestant::Program(t) => Server { once: true, ..runtime::resolve(ctx, t)? },
         Contestant::File { file } => {
             let o = Options { port: engine::free_port()?, ..settings::read(ctx).server.with_model(file.clone()) };
             let launch = engine::prepare(ctx, &o)?;
@@ -258,16 +276,17 @@ fn fight(ctx: &Arc<Ctx>, w: &'static Worker<Arena>, i: usize, c: &Contestant, m:
             w.update(|a| a.sides[i].load = Some(began.elapsed().as_secs_f64()));
             let port = engine.launch.port;
             own = Some(engine);
-            Server { port, kind: ports::Kind::Llama, model: None, once: true }
+            Server { at: port.into(), kind: ports::Kind::Llama, model: None, once: true }
         }
     };
     let mut meter = own.as_ref().and_then(|e| Meter::of(e.pid()));
+    let has_gpu = !to.at.is_here() || super::has_gpu(ctx);
     let (mut looked, mut asked) = (Instant::now(), false);
-    let r = talk::ask(&to, m, s, &|| w.cancelled(), &mut |p, stats| {
+    let mut each = |p: Piece, stats: &Stats| {
         if own.is_none() && !asked && !matches!(p, Piece::Reading(..)) {
             asked = true;
-            let l = ports::loaded(to.port, to.model.as_deref().unwrap_or_default());
-            w.update(|a| a.sides[i].vram = l.and_then(|l| l.vram));
+            let l = ports::loaded(&to.at, to.kind, to.model.as_deref().unwrap_or_default());
+            w.update(|a| a.sides[i].vram = l.and_then(|l| l.in_a_pc(has_gpu).vram));
         }
         if looked.elapsed() > Duration::from_millis(400) {
             looked = Instant::now();
@@ -284,7 +303,8 @@ fn fight(ctx: &Arc<Ctx>, w: &'static Worker<Arena>, i: usize, c: &Contestant, m:
                 Piece::Text(t) => x.text.push_str(t),
             }
         });
-    });
+    };
+    let r = counted(ctx, &to, || talk::ask(&to, m, s, &|| w.cancelled(), &mut each));
     // The process closed in the middle: its own words explain more than "the connection was lost".
     let r = r.map_err(|e| match own.as_ref().filter(|e| !e.is_running()) {
         Some(engine) => ApiError::new(engine.failure()),
@@ -310,6 +330,11 @@ mod tests {
     use crate::core::until;
     use serde_json::json;
 
+    /// The program answers in this port.
+    fn at(ctx: &Ctx, runtime: &str, port: u16) {
+        ctx.update_config(|c| c.ai.programs.entry(runtime.into()).or_default().address = port.to_string()).unwrap();
+    }
+
     #[test]
     fn gives_only_the_new_words_of_the_answer() {
         let _g = crate::core::heavy::TEST.lock();
@@ -323,8 +348,9 @@ mod tests {
             ],
             50,
         );
+        at(&ctx, "jan", port);
         let q: Ask = serde_json::from_value(json!({
-            "server": { "port": port, "kind": "openai", "model": "m" },
+            "to": { "runtime": "jan", "model": "m" },
             "messages": [{ "role": "user", "content": "Oi" }],
             "sampling": { "system": "Be brief." },
         }))
@@ -341,6 +367,9 @@ mod tests {
             asked.contains(r#"[{"content":"Be brief.","role":"system"},{"content":"Oi","role":"user"}]"#),
             "{asked}"
         );
+        // The next question, on any screen, starts with the same model.
+        assert_eq!(ctx.config().ai.programs["jan"].model, "m");
+        assert_eq!(settings::read(&ctx).totals.tokens, 2, "it enters the savings");
     }
 
     #[test]
@@ -356,13 +385,16 @@ mod tests {
         };
         let (a, asked_a) = sample::server(page("data: {\"choices\":[{\"delta\":{\"content\":\"A\"}}]}\n\n"), 0);
         let (b, asked_b) = sample::server(page("data: {\"choices\":[{\"delta\":{\"content\":\"B\"}}]}\n\n"), 0);
-        let side = |port: u16| json!({ "server": { "port": port, "kind": "openai", "model": format!("m{port}") } });
-        let r = serde_json::from_value(json!({ "prompt": "Oi", "sides": [side(a), side(b)] })).unwrap();
+        at(&ctx, "jan", a);
+        at(&ctx, "lmstudio", b);
+        let side = |runtime: &str| json!({ "runtime": runtime, "model": format!("m-{runtime}") });
+        let r = serde_json::from_value(json!({ "prompt": "Oi", "sides": [side("jan"), side("lmstudio")] })).unwrap();
         arena_start(&ctx, r).unwrap();
         assert!(until(30, || !ARENA.is_running()));
         let end = ARENA.get();
         assert_eq!(end.sides.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["A", "B"]);
         assert!(end.sides.iter().all(|s| s.phase == Phase::Done && s.error.is_none()));
+        assert_eq!(settings::read(&ctx).totals.tokens, 2);
         let seed = format!("\"seed\":{}", end.seed.unwrap());
         assert!(asked_a.join().unwrap().contains(&seed) && asked_b.join().unwrap().contains(&seed));
         assert!(Heavy::current().is_none());

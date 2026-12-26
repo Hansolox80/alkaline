@@ -59,6 +59,24 @@ super::translation! {
     ai_not_closable = "{name} não pode ser fechado por aqui.";
     ai_kind_openai = "Servidor com a API da OpenAI";
     ai_kind_other = "Outro programa";
+    ai_runtime_locked = "{name} pede uma chave. Digite-a ao lado do endereço.";
+    ai_runtime_stranger = "Quem responde em {address} não é {name}.";
+    ai_runtime_not_chat = "{what} responde em {address} e não roda modelos de linguagem.";
+    ai_runtime_missing = "O alkaline não encontrou {name} neste PC.";
+    ai_runtime_absent = "{name} não foi encontrado neste PC. Se ele roda em outro, digite o endereço em Conexão.";
+    ai_runtime_no_address = "Digite primeiro o endereço do servidor.";
+    ai_runtime_bad_key = "Uma chave só tem letras, números e sinais, sem espaços.";
+    ai_runtime_empty = "{name} está ligado, mas ainda não tem nenhum modelo.";
+    ai_runtime_silent = "Ninguém responde em {address}. Abra o programa lá ou mude o endereço.";
+    ai_runtime_no_llama = "O llama.cpp não está instalado. É gratuito e leva um clique.";
+    ai_runtime_off = "{name} está fechado. Abra e tente de novo.";
+    ai_turn_on_ollama = "Abra o Ollama pelo menu Iniciar.";
+    ai_turn_on_lmstudio = "No LM Studio, abra a aba Developer e ligue o servidor.";
+    ai_turn_on_jan = "No Jan, abra Settings, Local API Server, e clique em Start Server.";
+    ai_turn_on_gpt4all = "No GPT4All, abra Settings, Application, e ligue Enable Local API Server.";
+    ai_turn_on_koboldcpp = "Na janela do KoboldCpp, escolha um modelo e clique em Launch.";
+    ai_turn_on_textgen = "Abra o TextGen com a opção --api.";
+    ai_turn_on_other = "Abra o {name} e ligue o servidor dele.";
     ai_close_ollama = "Nas configurações do Ollama, desligue a opção que o expõe à rede, ou remova a variável OLLAMA_HOST, e abra de novo.";
     ai_close_lmstudio = "No LM Studio, abra as configurações do servidor e desligue a opção que serve na rede local.";
     ai_close_llama = "Abra o llama-server sem --host 0.0.0.0. Por padrão ele só responde a este PC.";
@@ -100,6 +118,10 @@ super::translation! {
     ai_empty_question = "Escreva uma pergunta primeiro.";
     ai_arena = "arena de IA";
     ai_bench = "benchmark de IA";
+    ai_bench_far = "Este teste acompanha as temperaturas deste PC, e o modelo roda em outro.";
+    ai_bench_whole = "{name} só entrega a resposta quando ela está inteira, então não dá para acompanhar a velocidade segundo a segundo. O teste de velocidade funciona com ele.";
+    ai_bench_small = "O modelo está aberto no programa dele para conversas de {open} tokens. Abra-o lá com um contexto maior para testar mais.";
+    ai_bench_cut = "O programa cortou a pergunta: leu só {read} tokens dela.";
     ai_step_rest = "Medindo o PC em repouso";
     ai_step_loading = "Carregando o modelo";
     ai_step_warming = "Aquecendo";
@@ -142,6 +164,12 @@ super::translation! {
 
     ai_fix_choose_model = "Escolha um modelo para o servidor e confira de novo.";
     ai_fix_server_off = "Ligue o servidor, faça uma pergunta e confira de novo.";
+    ai_fix_model_closed = "O {model} não está na memória agora. Pergunte algo a ele no Playground e confira de novo.";
+    ai_fix_files_elsewhere = "O arquivo do {model} não está na pasta do Ollama neste Windows. Isso é normal quando o Ollama roda no WSL, no Docker ou em outro PC. Sem o arquivo, o alkaline não consegue conferir o modelo.";
+    ai_fix_no_file = "O alkaline só lê os arquivos do Ollama e os próprios. Neste programa, veja o modelo na janela dele.";
+    ai_fix_engine_title = "Motor ativo";
+    ai_fix_engine_ok = "O {name} está ligado e responde em {address}.";
+    ai_fix_engine_none = "Nenhum programa que roda modelos de linguagem foi encontrado neste PC. O Ollama, o LM Studio e o llama.cpp são grátis, e qualquer um deles já basta.";
     ai_fix_apps_title = "Memória de vídeo tomada por outros programas";
     ai_fix_apps_ok = "Só {used} de {total} estão ocupados. Quase não há o que liberar.";
     ai_fix_apps_bad = "{used} de {total} já estão ocupados pelo navegador e por outros programas. Feche o que puder antes de abrir o modelo.";
@@ -154,7 +182,7 @@ super::translation! {
     ai_fix_size_ram_ok = "{name} precisa de {need} e há {free} de RAM livres. Neste PC quem faz o trabalho é o processador.";
     ai_fix_size_ram_bad = "{name} precisa de {need} e só há {free} de RAM livres. Escolha um formato ou um modelo menor.";
     ai_fix_layers_title = "Camadas na placa";
-    ai_fix_layers_auto = "No automático: o alkaline conta a memória livre e deixa na RAM o que não cabe.";
+    ai_fix_layers_auto = "No automático: o {name} conta a memória livre e deixa na RAM o que não cabe.";
     ai_fix_layers_fixed = "Você fixou {count} {count|camada|camadas}, e elas cabem neste momento.";
     ai_fix_layers_bad = "Você fixou {count} {count|camada|camadas}, e só {fit} cabem neste momento. Volte para o automático.";
     ai_fix_context_title = "Tamanho da conversa";
@@ -170,6 +198,9 @@ super::translation! {
     ai_fix_card_idle = "Nenhuma camada está na placa. Deixe as camadas no automático.";
     ai_fix_card_split = "{on_card} de {total} camadas estão na placa. O que ficou na RAM dita o ritmo: use um formato menor ou libere memória de vídeo.";
     ai_fix_card_ok = "O modelo inteiro está na placa.";
+    ai_fix_card_part = "{part}% do modelo está na placa. O que ficou na RAM dita o ritmo: use um formato menor ou libere memória de vídeo.";
+    ai_fix_card_ram = "O modelo inteiro está na RAM, e a placa está parada. Escolha um que caiba, ou libere memória de vídeo e pergunte de novo.";
+    ai_fix_card_untold = "O {name} não diz onde colocou o modelo. Veja quanta memória de vídeo ele usa em Programas.";
     ai_fix_spill_title = "Memória de vídeo transbordando para a RAM";
     ai_fix_spill_ok = "Nada transbordou: tudo o que é da placa está nela.";
     ai_fix_spill_bad = "A placa encheu e {size} foram para a RAM pelo driver, o que é bem mais lento do que deixar camadas lá de propósito. Libere memória de vídeo ou use menos camadas.";
@@ -205,8 +236,7 @@ super::translation! {
     ai_fix_full_ok = "A conversa ocupa {part}% do contexto.";
     ai_fix_full_bad = "A conversa ocupa {part}% do contexto. Comece outra ou aumente o contexto.";
     ai_fix_error_title = "O que a última tentativa disse";
-    ai_fix_runtime_title = "llama.cpp";
-    ai_fix_runtime_ok = "Versão {build} pronta para usar ({tag}).";
+    ai_fix_runtime_ok = "llama.cpp: versão {build} pronta para usar ({tag}).";
     ai_fix_drive_title = "Velocidade do disco";
     ai_fix_drive_ok = "A primeira carga a partir de {letter} leva cerca de {seconds} {seconds|segundo|segundos}.";
     ai_fix_drive_bad = "A primeira carga a partir de {letter} leva cerca de {seconds} segundos: parece travado, mas está lendo. Mova o modelo para um disco mais rápido.";
@@ -228,6 +258,7 @@ super::translation! {
     ai_share_code = "O código de acesso está faltando ou não vale mais.";
     ai_share_path = "Este endereço não existe aqui.";
     ai_share_off = "O modelo está desligado no PC.";
+    ai_share_model = "Este modelo não está no PC.";
 
     ai_drive_no_file = "Procure modelos ou escolha um primeiro: o teste lê um modelo de verdade do disco.";
     ai_drive_unknown = "O Windows não informou em que disco está esta pasta.";
@@ -241,6 +272,10 @@ super::translation! {
     gguf_in_cloud = "Este arquivo está só na nuvem, e a leitura baixaria ele inteiro. Para usá-lo, escolha “Sempre manter neste dispositivo” no menu dele no Explorador de Arquivos.";
 
     local_closed = "Nenhum programa responde na porta {port} deste PC.";
+    local_bad_address = "Isso não é um endereço. Exemplos: 11434, 127.0.0.1:8000 ou http://192.168.0.9:8000/v1.";
+    local_no_https = "Aqui só funcionam endereços http://. Os programas deste PC e da rede de casa não usam https.";
+    local_public = "{host} é um endereço da internet. O alkaline só conversa com programas de IA deste PC e da sua própria rede.";
+    local_unreachable = "Ninguém responde em {address}. Confira se o outro PC está ligado, se o programa aceita a rede e se o firewall de lá deixa passar.";
     local_silent = "O programa parou de responder.";
     local_lost = "A conversa com o programa foi interrompida";
     local_cancelled = "Interrompido por você.";
@@ -1674,6 +1709,10 @@ super::translation! {
     comp_odd_answer = "A página oficial do {name} respondeu algo inesperado.";
     comp_not_here = "Este não pode ser instalado por aqui.";
     comp_no_answer = "O instalador foi fechado antes de responder. Tente de novo.";
+    comp_llama_optional = "{names} já {n|roda|rodam} modelos de IA neste PC.";
+    comp_no_version = "Instalado. O executável não informa a versão, então não dá para comparar com as atualizações.";
+    comp_restart = "Reinicie o Windows para terminar a instalação.";
+    comp_still_old = "O instalador terminou, mas este PC continua com a versão {version}. Reinicie o Windows e verifique de novo, ou use a página oficial.";
     comp_not_found = "O instalador terminou, mas o componente não está lá. Reinicie o Windows e verifique de novo.";
     comp_wrong_file = "O arquivo não é o que o autor publicou. Ele foi apagado e não foi executado.";
     comp_engine_broken = "O motor não abre neste PC. Instalar o Visual C++ Redistributable costuma resolver.";
@@ -1820,7 +1859,7 @@ super::translation! {
     chat_thinking = "Pensando…";
     chat_numbers = "{speed} tok/s · primeira palavra em {first} s · {tokens} tokens";
     chat_long = "chegou ao tamanho máximo de uma resposta";
-    chat_off = "O modelo está desligado no PC. Ligue o servidor no alkaline, em IA Local, e esta página volta sozinha.";
+    chat_off = "O modelo está desligado no PC. Abra o programa que roda o modelo, ou ligue o servidor no alkaline, em IA Local, e esta página volta sozinha.";
     chat_lost = "O PC não está respondendo. Confira se ele está ligado, com o alkaline aberto, e se este aparelho está no mesmo Wi-Fi.";
     chat_expired = "Este código não vale mais. No PC, abra IA Local no alkaline e escaneie o QR code de novo.";
     chat_no_code = "Abra esta página com o QR code que o alkaline mostra no PC, em IA Local.";

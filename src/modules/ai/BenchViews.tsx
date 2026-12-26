@@ -5,8 +5,8 @@ import { delta } from '@/lib/compare'
 import { ago, mem, money, num, pct, temp, watts } from '@/lib/format'
 import type { AiRun } from '@/types/ai'
 import { kilo, tokens, wait } from './format'
-import { ending, MEASURES, type MeasureId, type MeasureUnit } from './runs'
-import { AiTerm, cacheName } from './shared'
+import { ending, engineOf, MEASURES, options, type MeasureId, type MeasureUnit } from './runs'
+import { AiTerm } from './shared'
 
 /** An amount of money that may be smaller than a cent. */
 export const cost = (v: number, mark = '') => (!mark && v > 0 && v < 0.005 ? `< ${money(0.01)}` : mark + money(v))
@@ -27,26 +27,14 @@ export function measureText(t: I18n['t'], id: MeasureId, v: number, kwh: number)
   return by[MEASURES[id].unit]()
 }
 
-/** Everything that decides the speed of a benchmark, in one line. */
-export function runOptions(t: I18n['t'], r: AiRun): string {
-  const on = Math.min(r.gpuLayers, r.layers)
-  return [
-    on ? t('ai.run.onCard', { n: on, total: r.layers }) : t('ai.run.onCpu'),
-    r.flash ? null : t('ai.run.flashOff'),
-    r.cache === 'f16' ? null : t('ai.run.cache', { format: cacheName(r.cache) }),
-    r.onAc === false ? t('ai.run.battery') : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
-}
-
 export function RunLine({ r }: { r: AiRun }) {
   const { t } = useI18n()
   return (
     <p className="text-[13px] text-mute">
       <span className="font-medium text-ink">{r.model}</span>
-      {` · ${r.label} ${r.tag} · ${runOptions(t, r)}`}
+      {` · ${[`${engineOf(t, r)} ${r.tag}`.trim(), ...options(t, r)].join(' · ')}`}
       {r.ts > 0 && ` · ${ago(r.ts)}`}
+      {r.clock && <span className="mt-1 block text-[12.5px]">{t('ai.run.clockHint')}</span>}
     </p>
   )
 }
@@ -105,6 +93,8 @@ export function ContextView({ r, running }: { r: AiRun; running: boolean }) {
   const [first, last] = [curve[0], curve.at(-1)]
   const onCard = curve.some((p) => p.vram !== null)
   const spilled = curve.some((p) => (p.shared ?? 0) >= SPILL)
+  // The other programs don't count layers: they say how much of the model is on the card.
+  const part = curve.some((p) => p.onCard !== null)
   return (
     <div className="flex flex-col gap-5">
       {curve.length > 1 && first && last ? (
@@ -140,7 +130,7 @@ export function ContextView({ r, running }: { r: AiRun; running: boolean }) {
                 <AiTerm k="spill">{t('ai.ctx.shared')}</AiTerm>
               </Th>
             )}
-            {onCard && <Th right>{t('ai.ctx.layers')}</Th>}
+            {(r.runtime === null ? onCard : part) && <Th right>{t(r.runtime === null ? 'ai.ctx.layers' : 'ai.ctx.part')}</Th>}
           </tr>
         </thead>
         <tbody>
@@ -153,9 +143,9 @@ export function ContextView({ r, running }: { r: AiRun; running: boolean }) {
               </Td>
               {onCard && <Td right>{p.vram === null ? '—' : mem(p.vram)}</Td>}
               {spilled && <Td right>{(p.shared ?? 0) < SPILL ? '—' : mem(p.shared!)}</Td>}
-              {onCard && (
+              {(r.runtime === null ? onCard : part) && (
                 <Td right className="text-mute">
-                  {num(Math.min(p.layers, r.layers))}
+                  {r.runtime === null ? num(Math.min(p.layers, r.layers)) : p.onCard === null ? '—' : pct(p.onCard * 100)}
                 </Td>
               )}
             </Tr>
@@ -188,7 +178,7 @@ export function HeatView({ r, running }: { r: AiRun; running: boolean }) {
   const fell = num(Math.max(0, -(lost.pct ?? 0)))
   const end = ending(h)
   const held = (end === 'powered' ? h.power : h.thermal) ?? 0
-  const clock = r.gpuLayers > 0 ? t('ai.heat.clock') : t('ai.heat.clockCpu')
+  const clock = r.gpuLayers > 0 || (r.onCard ?? 0) > 0 ? t('ai.heat.clock') : t('ai.heat.clockCpu')
   // The lines may be many seconds apart in a long test.
   const chart = { times, xAxis: 'elapsed' as const, maxGap: 120_000 }
   return (

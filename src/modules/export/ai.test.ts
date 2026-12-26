@@ -16,7 +16,7 @@ const hardware = {
   score: { total: 68.4 },
 } as unknown as AiHardware
 const run = (kind: AiRun['kind'], model: string, tg128: number | null) =>
-  ({ kind, model, label: 'CUDA 13', tag: 'b13368', ts: 0, speed: { pp512: 1200.4, pp2048: null, tg128, ttft: 210.3 }, energy: null }) as AiRun
+  ({ kind, runtime: null, model, label: 'CUDA 13', tag: 'b13368', cpu: 'i7-11800H', ts: 0, speed: { pp512: 1200.4, pp2048: null, tg128, ttft: 210.3 }, energy: null }) as AiRun
 
 describe('AI in the report of the PC', () => {
   it('brings the score, the speed of the memory and the measured speeds', () => {
@@ -30,6 +30,13 @@ describe('AI in the report of the PC', () => {
     ])
     // Only the test of speed fills the table, and only when it reached the end.
     expect(bench!.table!.body.map((r) => r.slice(0, 6))).toEqual([['Qwen', 'CUDA 13 b13368', '1,200 tok/s', '58 tok/s', '210 ms', null]])
+  })
+
+  it('leaves out what ran on another PC', () => {
+    const there = { ...run('speed', 'There', 200), runtime: 'vllm' as const, label: 'vLLM', cpu: '' }
+    const all = aiBlocks(t, { hardware, runs: [run('speed', 'Here', 40), there] })
+    expect(all[1]!.table!.body.map((r) => r[0])).toEqual(['Here'])
+    expect(aiBlocks(t, { hardware, runs: [there] })).toHaveLength(1)
   })
 
   it('puts the last measurement at the top', () => {
