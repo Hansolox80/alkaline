@@ -162,6 +162,16 @@ impl fmt::Display for Temp {
     }
 }
 
+/// Memory in use as a number and its unit, for the places with a column of its own.
+pub fn memory(bytes: f64) -> (Num, &'static str) {
+    const MB: f64 = 1_048_576.0;
+    if bytes < 1024.0 * MB {
+        return (num(bytes / MB, 0), "MB");
+    }
+    let v = bytes / MB / 1024.0;
+    (num(v, if v >= 100.0 { 0 } else { 1 }), "GB")
+}
+
 /// A rate in base 1000, like `rate` in the interface: (1.2, "MB/s").
 pub fn rate(bytes_per_s: f64) -> (Num, &'static str) {
     if bytes_per_s >= 1e9 {
@@ -211,6 +221,17 @@ mod tests {
         assert_eq!(size(512).to_string(), "512 B");
         assert_eq!(size(1536).to_string(), "1.5 KB");
         assert_eq!(size(250 * 1024 * 1024).to_string(), "250 MB");
+    }
+
+    #[test]
+    fn memory_is_always_in_mb_or_gb() {
+        const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+        let show = |b: f64| (memory(b).0.to_string(), memory(b).1);
+        assert_eq!(show(0.0), ("0".into(), "MB"));
+        assert_eq!(show(700.0 * 1024.0), ("1".into(), "MB"));
+        assert_eq!(show(52.4 * 1024.0 * 1024.0), ("52".into(), "MB"));
+        assert_eq!(show(5.12 * GB), ("5.1".into(), "GB"));
+        assert_eq!(show(1536.0 * GB), ("1,536".into(), "GB"));
     }
 
     #[test]

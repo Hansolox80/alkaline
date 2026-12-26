@@ -381,11 +381,13 @@ fn acronyms(name: &str) -> Vec<String> {
 /// Candidates for the game's executable, from the most likely to the least.
 pub fn executables(g: &Game) -> Vec<PathBuf> {
     let (names, short) = (names(g), acronyms(&g.name));
+    // "Warhammer3.exe" is the game, not the "hammer" of the map editors.
+    let helpers: Vec<&str> = HELPERS.iter().copied().filter(|h| !names.iter().any(|n| n.contains(h))).collect();
     let mut l: Vec<(i64, PathBuf)> = vec![];
     scan::walk(&g.path, 5, &mut |p, e| {
         let n = e.name.to_lowercase();
         let Some(stem) = n.strip_suffix(".exe").filter(|_| !e.dir) else { return };
-        if HELPERS.iter().any(|h| stem.contains(h)) {
+        if helpers.iter().any(|h| stem.contains(h)) {
             return;
         }
         let k = norm(stem);
@@ -459,6 +461,28 @@ mod tests {
             key: key.into(),
             library: Some(lib),
         }
+    }
+
+    #[test]
+    fn a_helper_word_in_the_name_of_the_game_hides_nothing() {
+        let pc = pc("library-helpers");
+        for (name, exe) in [
+            ("Total War WARHAMMER III", "Warhammer3.exe"),
+            ("Hammerwatch", "Hammerwatch.exe"),
+            ("Observer System Redux", r"Observer\Binaries\Win64\Observer-Win64-Shipping.exe"),
+        ] {
+            let g = game(&pc, name, "steam", "1");
+            for f in [exe, "setup.exe", "UnityCrashHandler64.exe"] {
+                put(g.path.join(f), 10);
+            }
+            assert_eq!(executables(&g), [g.path.join(exe)], "{name}");
+        }
+        // The editor of the maps and the server still aren't the game.
+        let g = game(&pc, "Half-Life 2", "steam", "2");
+        for f in ["hl2.exe", r"bin\hammer.exe", "server.exe"] {
+            put(g.path.join(f), 10);
+        }
+        assert_eq!(executables(&g), [g.path.join("hl2.exe")]);
     }
 
     #[test]

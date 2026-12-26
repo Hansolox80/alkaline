@@ -956,6 +956,7 @@ super::messages! {
     fans_no_reading() = "No temperature reading: the fans stayed on automatic.";
     fans_gpu_asleep() = "The graphics card is idle.";
     fans_no_answer() = "This fan didn't respond.";
+    fans_stuck(why) = "This fan didn't go back to automatic, and alkaline keeps trying: {why}";
     fans_not_saved() = "The curves weren't saved";
     fans_video_card() = "Graphics card";
     fans_need_admin() = "Fan control needs Full Mode.";
@@ -1353,6 +1354,7 @@ super::messages! {
     profile_kept(apps) = "{apps} stayed open, maybe with something to save";
     profile_nothing() = "no change was needed";
     profile_opened(changes) = "Game opened: {changes}.";
+    profile_again(changes) = "alkaline opened again during the game: {changes}.";
     profile_gpu_admin() = "The graphics card limit";
     profile_gpu_title(name) = "Graphics card limit during {name}";
     profile_fans_back() = "fans back to their usual choice";

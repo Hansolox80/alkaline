@@ -82,6 +82,13 @@ pub struct FanState {
     zero_rpm: Option<bool>,
 }
 
+#[cfg(test)]
+impl FanState {
+    pub fn for_test(percent: i32) -> Self {
+        Self { points: vec![(50, percent)], zero_rpm: None }
+    }
+}
+
 pub struct Adlx {
     gpus: Vec<(String, Ref)>,
     tuning: Option<Ref>,

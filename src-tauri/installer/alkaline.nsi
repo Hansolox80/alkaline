@@ -291,6 +291,7 @@ Section Uninstall
 
   ${If} $DeleteData = ${BST_CHECKED}
     RMDir /r "$APPDATA\${NAME}"
+    RMDir /r "$LOCALAPPDATA\${NAME}"
     RMDir /r "$LOCALAPPDATA\{{bundle_id}}"
   ${EndIf}
   ${Say} "$(Done)"

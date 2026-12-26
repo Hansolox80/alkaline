@@ -59,7 +59,8 @@ fn pick(command: &str, exists: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
         }
     }
     // None of them exists: the part up to ".exe" is what looks most like a program.
-    let cut = c.to_lowercase().find(".exe").map(|i| &c[..i + 4]);
+    // Only the ASCII letters: the lowercase of others, such as "İ", has another size, and the cut would miss.
+    let cut = c.to_ascii_lowercase().find(".exe").map(|i| &c[..i + 4]);
     cut.or(options.first().copied()).map(PathBuf::from)
 }
 
@@ -77,6 +78,10 @@ mod tests {
         assert_eq!(t(r"C:\a\b -silent"), files[1]);
         assert_eq!(t(r"C:\Gone Away\x.exe /tray"), r"C:\Gone Away\x.exe");
         assert!(pick("  ", &exists).is_none());
+        // Letters whose lowercase has another size in bytes.
+        for gone in [r"C:\İstanbul\İ.EXE", r"C:\GROẞ\ẞẞé.exe", r"C:\KELVIN K\Å.exe"] {
+            assert_eq!(t(&format!("{gone}é /tray")), gone);
+        }
     }
 
     #[test]

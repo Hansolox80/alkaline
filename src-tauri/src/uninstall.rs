@@ -89,6 +89,17 @@ mod tests {
     use crate::core::rollback::Change;
 
     #[test]
+    fn deleting_the_data_leaves_no_folder_of_alkaline() {
+        let script = include_str!("../installer/alkaline.nsi");
+        let from = script.find("${If} $DeleteData = ${BST_CHECKED}").unwrap();
+        let part = &script[from..from + script[from..].find("${EndIf}").unwrap()];
+        // The data, what alkaline installed, and the browser of the window.
+        for folder in [r"$APPDATA\${NAME}", r"$LOCALAPPDATA\${NAME}", r"$LOCALAPPDATA\{{bundle_id}}"] {
+            assert!(part.contains(&format!("RMDir /r \"{folder}\"")), "{folder}");
+        }
+    }
+
+    #[test]
     fn undoes_what_depends_on_the_app_and_the_rest_only_when_asked() {
         const K: &str = r"Software\alkaline-test\uninstall";
         let read = |n: &str| reg::read_u32(Hive::Hkcu, K, n);

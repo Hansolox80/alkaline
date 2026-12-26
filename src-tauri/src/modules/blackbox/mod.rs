@@ -53,6 +53,11 @@ pub struct Anomaly {
     pub kind: AnomalyKind,
     /// Highest value reached during the event.
     pub peak: f32,
+    /// The last time that it was still going on.
+    #[serde(skip)]
+    last: u64,
+    #[serde(skip)]
+    over: bool,
 }
 
 #[derive(Default)]
@@ -62,7 +67,6 @@ struct Recorder {
     pending: Vec<Record>,
     flushed_ms: u64,
     anomalies: Vec<Anomaly>,
-    active: [bool; 5],
     error: Option<Text>,
     /// The newest incident on the drive.
     incident: Option<u64>,
@@ -105,7 +109,6 @@ impl Recorder {
             self.recent.clear();
             self.pending.clear();
             self.anomalies.clear();
-            self.active = Default::default();
             self.flushed_ms = 0;
             self.write(Ring::restart);
         }
@@ -113,7 +116,7 @@ impl Recorder {
             self.recent.pop_front();
         }
         self.recent.push_back(r);
-        self.anomalies.retain(|a| a.ts + WINDOW_MS >= r.ts);
+        self.anomalies.retain(|a| a.last + WINDOW_MS >= r.ts);
         self.detect(&r);
         if self.ring.is_some() {
             self.pending.push(r);
@@ -134,18 +137,16 @@ impl Recorder {
     }
 
     fn detect(&mut self, r: &Record) {
-        for (i, k) in AnomalyKind::ALL.into_iter().enumerate() {
+        for k in AnomalyKind::ALL {
             let (f, enter, leave) = k.rule();
             let Some(x) = r.get(f) else { continue };
-            if self.active[i] {
-                if x < leave {
-                    self.active[i] = false;
-                } else if let Some(a) = self.anomalies.iter_mut().rev().find(|a| a.kind == k) {
-                    a.peak = a.peak.max(x);
+            match self.anomalies.iter_mut().find(|a| a.kind == k && !a.over) {
+                Some(a) if x < leave => a.over = true,
+                Some(a) => (a.peak, a.last) = (a.peak.max(x), r.ts),
+                None if x >= enter => {
+                    self.anomalies.push(Anomaly { ts: r.ts, kind: k, peak: x, last: r.ts, over: false });
                 }
-            } else if x >= enter {
-                self.active[i] = true;
-                self.anomalies.push(Anomaly { ts: r.ts, kind: k, peak: x });
+                None => {}
             }
         }
     }
@@ -470,13 +471,38 @@ mod tests {
     }
 
     #[test]
+    fn an_anomaly_stays_while_it_lasts() {
+        const MINUTE: u64 = 60_000;
+        let mut r = Recorder::default();
+        let mut at = |minute: u64, t: f32| {
+            let f: &[(Field, f32)] = if t.is_nan() { &[] } else { &[(Field::GpuTemp, t)] };
+            r.push(rec(minute * MINUTE, f));
+            r.anomalies.iter().map(|a| (a.ts / MINUTE, a.peak)).collect::<Vec<_>>()
+        };
+        // Half an hour in the heat: it's still the same event, and it's still there.
+        for m in 1..=30 {
+            assert_eq!(at(m, 90.0), [(1, 90.0)]);
+        }
+        // It ended, and leaves the list with the last minutes in which it happened.
+        at(31, 60.0);
+        assert_eq!(at(45, 60.0), [(1, 90.0)]);
+        assert_eq!(at(46, 60.0), []);
+        // The card slept in the middle of an event: without a reading, nobody knows if it goes on.
+        at(47, 91.0);
+        at(48, f32::NAN);
+        assert_eq!(at(63, f32::NAN), []);
+        assert_eq!(at(64, 92.0), [(64, 92.0)]);
+    }
+
+    #[test]
     fn an_anomaly_counts_once_per_event() {
         let mut r = Recorder::default();
         for (i, t) in [80.0, 98.0, 99.5, 96.0, 97.5, 90.0, 98.0].into_iter().enumerate() {
             r.push(rec(1000 + i as u64 * 1000, &[(Field::CpuTemp, t)]));
         }
         assert_eq!(r.anomalies.len(), 2);
-        assert_eq!(r.anomalies[0], Anomaly { ts: 2000, kind: AnomalyKind::CpuHot, peak: 99.5 });
+        let a = &r.anomalies[0];
+        assert_eq!((a.ts, a.kind, a.peak), (2000, AnomalyKind::CpuHot, 99.5));
     }
 
     #[test]

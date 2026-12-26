@@ -350,7 +350,7 @@ pub fn remove(ctx: &Arc<Ctx>, a: RemoveArgs) -> Res<Status<Job>> {
             }
         }
         // Windows usually releases the number together with the port; what is left is freed here.
-        if let Err(e) = release(&ctx, &freed) {
+        if let Err(e) = release(&ctx, &unused(freed, &known_ports())) {
             w.update(|s| s.failed.push(e.message));
         }
         w.update(|s| s.current = None);
@@ -379,6 +379,12 @@ pub fn free(ctx: &Arc<Ctx>, a: FreeArgs) -> Res<List> {
     }
     release(ctx, &a.ports)?;
     list(ctx, ())
+}
+
+/// Two devices can keep the same number, and the one that stays needs it reserved.
+fn unused(mut ports: Vec<u32>, known: &[u32]) -> Vec<u32> {
+    ports.retain(|p| !known.contains(p));
+    ports
 }
 
 fn release(ctx: &Ctx, ports: &[u32]) -> Res<()> {
@@ -442,6 +448,12 @@ mod tests {
             },
             bus.map(String::from),
         )
+    }
+
+    #[test]
+    fn the_number_of_another_device_stays_reserved() {
+        // Two boards kept COM5, and only one of them was removed: the other one still has it.
+        assert_eq!(unused(vec![5, 7], &[3, 5]), [7]);
     }
 
     #[test]

@@ -7,6 +7,9 @@
 //! 2. if the app crashes, a guardian process gives back what the sidecar doesn't control (graphics card and firmware);
 //!
 //! 3. if both are killed, the pending file is handled the next time the app opens.
+//!
+//! A fan that the driver refuses to give back would stay at the last speed with nobody watching the temperature: it's asked
+//! again until it goes back.
 
 use super::curve::{Curve, Follower, CRITICAL_CPU, CRITICAL_GPU};
 use super::Config;
@@ -38,6 +41,9 @@ const RENEW: Duration = Duration::from_secs(8);
 const MISSING: Duration = Duration::from_secs(5);
 const STALE_MS: u64 = 6000;
 const MAX_FAILS: u32 = 3;
+/// First wait before asking again for a fan that didn't go back to automatic. Each refusal doubles it, up to the second.
+const AGAIN: Duration = Duration::from_secs(5);
+const AGAIN_MOST: Duration = Duration::from_secs(60);
 
 /// State of a curve in use.
 #[derive(Clone, Debug, Default, Serialize)]
@@ -153,10 +159,11 @@ fn run(ctx: &Arc<Ctx>) {
     loop {
         let cfg = super::config(ctx);
         if with(|r| !wanted(r, cfg.on)) {
-            e.release_all();
-            // Someone may have turned it back on while the fans were being given back.
+            let closing = STOP.load(Ordering::Relaxed);
+            e.release_all(closing);
+            // Someone may have turned it back on while the fans were being given back, and one of them may have refused.
             let done = with(|r| {
-                let done = !wanted(r, super::config(ctx).on);
+                let done = !wanted(r, super::config(ctx).on) && (closing || e.stuck.is_empty());
                 if done {
                     r.alive = false;
                     r.fans.clear();
@@ -189,9 +196,17 @@ struct Take {
     fails: u32,
 }
 
+/// A fan that didn't go back to automatic.
+struct Stuck {
+    next: Instant,
+    wait: Duration,
+    why: Text,
+}
+
 struct Engine {
     ctx: Arc<Ctx>,
     held: HashMap<String, Take>,
+    stuck: HashMap<String, Stuck>,
     followers: HashMap<u32, Follower>,
     missing: HashMap<u32, Instant>,
     /// Gave up on these after repeated failures; tries again when the configuration changes or the sidecar comes back.
@@ -208,6 +223,7 @@ impl Engine {
         Self {
             ctx,
             held: HashMap::new(),
+            stuck: HashMap::new(),
             followers: HashMap::new(),
             missing: HashMap::new(),
             refused: HashMap::new(),
@@ -267,6 +283,12 @@ impl Engine {
     }
 
     fn tick(&mut self, cfg: &Config) {
+        let (fans, curves) = self.turn(cfg);
+        with(|r| (r.fans, r.curves) = (fans, curves));
+    }
+
+    /// One look at the temperatures. Returns how each fan and each curve ended up.
+    fn turn(&mut self, cfg: &Config) -> (HashMap<String, FanLive>, HashMap<u32, CurveLive>) {
         let sidecar = self.ctx.hub.sidecar.lock().starts();
         if self.seen != *cfg || self.sidecar != sidecar {
             self.refused.clear();
@@ -307,16 +329,17 @@ impl Engine {
             live.insert(fan.clone(), l);
         }
         let idle: Vec<String> = self.held.keys().filter(|f| !goal.contains_key(*f)).cloned().collect();
-        for f in idle {
+        for f in idle.into_iter().chain(self.late(false)) {
             self.release(&f);
+        }
+        for (fan, s) in &self.stuck {
+            let error = Some(msg::fans_stuck(&s.why));
+            live.entry(fan.clone()).or_insert(FanLive { target: None, error });
         }
         if self.held.is_empty() {
             self.dismiss_guard();
         }
-        with(|r| {
-            r.fans = live;
-            r.curves = curves;
-        });
+        (live, curves)
     }
 
     fn drive(&mut self, fan: &str, percent: f64) -> Res<()> {
@@ -332,6 +355,9 @@ impl Engine {
         let t = self.held.entry(fan.into()).or_insert(Take { last: percent, at: Instant::now(), fails: 0 });
         (t.last, t.at) = (percent, Instant::now());
         t.fails = if r.is_ok() { 0 } else { t.fails + 1 };
+        if r.is_ok() {
+            self.stuck.remove(fan);
+        }
         if let (Err(e), true) = (&r, t.fails >= MAX_FAILS) {
             self.refused.insert(fan.into(), e.message.clone());
             self.release(fan);
@@ -349,8 +375,7 @@ impl Engine {
             None => None,
         };
         let mut l = pending(&self.ctx.paths);
-        l.retain(|p| p.id != fan);
-        l.push(Pending { id: fan.into(), original });
+        remember(&mut l, fan, original);
         write_json(&self.ctx.paths.undo.join(HELD), &l)?;
         if self.guard.is_none() {
             self.guard = Guard::start(&self.ctx.paths);
@@ -364,26 +389,41 @@ impl Engine {
             let _ = self.ctx.hub.sidecar.lock().reset_fan(id);
             return;
         }
-        let mut l = pending(&self.ctx.paths);
         let r = match gpu_fan(fan) {
             Some((k, i)) => {
-                let original = l.iter().find(|p| p.id == fan).and_then(|p| p.original.clone());
+                let original = pending(&self.ctx.paths).into_iter().find(|p| p.id == fan).and_then(|p| p.original);
                 gpuctl::release_fan(k, i, original.as_ref())
             }
             None => self.ctx.hub.vendor.lock().set_boost(fan, 0.0),
         };
+        self.gave_back(fan, r);
+    }
+
+    /// While it's stuck, the fan also stays in the pending file, for the guardian and for the next time the app opens.
+    fn gave_back(&mut self, fan: &str, r: Res<()>) {
         match r {
             Ok(()) => {
+                self.stuck.remove(fan);
+                let mut l = pending(&self.ctx.paths);
                 l.retain(|p| p.id != fan);
                 save_pending(&self.ctx.paths, &l);
             }
-            // It stays in the pending file, handled the next time the app opens.
-            Err(e) => eprintln!("alkaline: {fan} didn't go back to automatic: {e}"),
+            Err(e) => {
+                let wait = self.stuck.get(fan).map_or(AGAIN, |s| (s.wait * 2).min(AGAIN_MOST));
+                self.stuck.insert(fan.into(), Stuck { next: Instant::now() + wait, wait, why: e.message });
+            }
         }
     }
 
-    fn release_all(&mut self) {
-        let fans: Vec<String> = self.held.keys().cloned().collect();
+    /// The stuck ones whose time to ask again has come; `all` doesn't wait for it. The ones that a curve took again are fine.
+    fn late(&self, all: bool) -> Vec<String> {
+        let now = Instant::now();
+        let ask = |(f, s): &(&String, &Stuck)| (all || s.next <= now) && !self.held.contains_key(*f);
+        self.stuck.iter().filter(ask).map(|(f, _)| f.clone()).collect()
+    }
+
+    fn release_all(&mut self, closing: bool) {
+        let fans: Vec<String> = self.held.keys().cloned().chain(self.late(closing)).collect();
         for f in fans {
             self.release(&f);
         }
@@ -404,7 +444,7 @@ impl Engine {
 /// This also covers an internal failure: no fan stays stuck at the last value with nobody watching the temperature.
 impl Drop for Engine {
     fn drop(&mut self) {
-        self.release_all();
+        self.release_all(true);
     }
 }
 
@@ -433,6 +473,14 @@ fn write(ctx: &Ctx, fan: &str, percent: f64) -> Res<()> {
 struct Pending {
     id: String,
     original: Option<FanState>,
+}
+
+/// What is already there comes from before alkaline. If the fan didn't go back since then, what the driver answers now is the
+/// speed that alkaline itself left.
+fn remember(l: &mut Vec<Pending>, fan: &str, original: Option<FanState>) {
+    if l.iter().all(|p| p.id != fan) {
+        l.push(Pending { id: fan.into(), original });
+    }
 }
 
 fn pending(p: &Paths) -> Vec<Pending> {
@@ -617,6 +665,48 @@ mod tests {
             assert!(e.drive("lhm:/not/there", 50.0).is_err());
         }
         assert!(e.refused.contains_key("lhm:/not/there") && e.held.is_empty());
+    }
+
+    #[test]
+    fn the_state_from_before_alkaline_is_never_replaced() {
+        let before = FanState::for_test(35);
+        let mut l = vec![];
+        remember(&mut l, "gpu:1002:744c@3#0", Some(before.clone()));
+        // Giving it back failed, and the fan is taken again: what the driver answers now is the speed of alkaline itself.
+        remember(&mut l, "gpu:1002:744c@3#0", Some(FanState::for_test(80)));
+        remember(&mut l, "awcc/32", None);
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[0].original, Some(before));
+    }
+
+    #[test]
+    fn a_fan_that_did_not_go_back_is_tried_again() {
+        const GONE: &str = "gpu:10de:ffff@99#0";
+        let mut e = engine("fan6");
+        let cfg = Config::default();
+        e.held.insert(GONE.into(), Take { last: 60.0, at: Instant::now(), fails: 0 });
+        // Turned off, and the driver refuses: this card doesn't exist here.
+        let (fans, _) = e.turn(&cfg);
+        assert!(e.held.is_empty() && fans[GONE].target.is_none());
+        assert!(fans[GONE].error.is_some(), "the screen says that it's stuck");
+        let first = e.stuck[GONE].next;
+        // Not at every second.
+        e.turn(&cfg);
+        assert_eq!(e.stuck[GONE].next, first);
+        e.stuck.get_mut(GONE).unwrap().next = Instant::now();
+        e.turn(&cfg);
+        let s = &e.stuck[GONE];
+        assert!(s.next > first && s.wait > AGAIN, "each time later");
+        // Also with a curve that still wants it, when the driver refuses everything.
+        let on = Config { on: true, assign: [(GONE.to_string(), 1)].into(), curves: super::super::curve::defaults(false) };
+        e.followers.insert(1, Follower { held: Some(50.0), out: Some(60.0) });
+        let second = e.stuck[GONE].next;
+        e.stuck.get_mut(GONE).unwrap().next = Instant::now();
+        e.turn(&on);
+        assert!(e.stuck[GONE].next > second);
+        // The driver answered: nothing else to do.
+        e.gave_back(GONE, Ok(()));
+        assert!(e.stuck.is_empty() && !e.turn(&cfg).0.contains_key(GONE));
     }
 
     #[test]

@@ -11,6 +11,7 @@ pub use engine::{guard_main, By};
 
 use crate::core::gpuctl::{self, GpuFan};
 use crate::core::paths::{read_json, write_json};
+use crate::core::providers::gpu::GpuLive;
 use crate::core::providers::{sidecar, Kind};
 use crate::core::value::SensorValue;
 use crate::core::{ApiError, Ctx, Res};
@@ -39,19 +40,20 @@ static CONFIG: Mutex<Option<Config>> = Mutex::new(None);
 static GPU_FANS: Mutex<Option<Vec<GpuFan>>> = Mutex::new(None);
 
 pub fn config(ctx: &Ctx) -> Config {
-    CONFIG
-        .lock()
-        .get_or_insert_with(|| {
-            let saved = read_json::<Config>(&ctx.paths.file(FILE)).map(|mut c| {
-                c.curves.iter_mut().for_each(Curve::recognize);
-                c
-            });
-            saved.unwrap_or_else(|| Config {
-                curves: curve::defaults(!ctx.hub.vendor.lock().controls().is_empty()),
-                ..Default::default()
-            })
-        })
-        .clone()
+    CONFIG.lock().get_or_insert_with(|| saved(ctx)).clone()
+}
+
+/// The file may be damaged, or edited by hand: a curve that the screen would refuse doesn't control a fan. A fan that loses
+/// its curve stays on automatic.
+fn saved(ctx: &Ctx) -> Config {
+    let mut c: Config = read_json(&ctx.paths.file(FILE)).unwrap_or_default();
+    c.curves.iter_mut().for_each(Curve::recognize);
+    c.curves.retain(|c| c.check().is_ok());
+    c.assign.retain(|_, id| c.curves.iter().any(|c| c.id == *id));
+    if c.curves.is_empty() {
+        c.curves = curve::defaults(!ctx.hub.vendor.lock().controls().is_empty());
+    }
+    c
 }
 
 fn store(ctx: &Ctx, c: Config) -> Res<()> {
@@ -126,8 +128,7 @@ fn fans(ctx: &Ctx) -> Vec<Fan> {
     }
     let snap = ctx.hub.latest();
     for f in gpu_fans() {
-        let name = f.name.to_string();
-        let live = snap.gpus.iter().find(|g| name.starts_with(&g.name));
+        let live = reading(&snap.gpus, &f);
         out.push(Fan {
             rpm: live.and_then(|g| g.fan_rpm.get()),
             percent: live.and_then(|g| g.fan_pct.get()).or(f.percent),
@@ -135,6 +136,11 @@ fn fans(ctx: &Ctx) -> Vec<Fan> {
         });
     }
     out
+}
+
+/// What the fan's own card shows now. A name isn't enough: a PC can have two equal cards.
+fn reading<'a>(cards: &'a [GpuLive], f: &GpuFan) -> Option<&'a GpuLive> {
+    cards.iter().find(|g| g.key == f.gpu)
 }
 
 fn fan_ids(ctx: &Ctx) -> Vec<String> {
@@ -376,5 +382,44 @@ mod tests {
         curves[0].points.clear();
         assert!(save(&ctx, SaveArgs { curves, assign: BTreeMap::new() }).is_err());
         *CONFIG.lock() = None;
+    }
+
+    #[test]
+    fn a_damaged_file_never_hands_over_a_curve_without_points() {
+        let ctx = Ctx::new(Paths::at(temp_dir("fans2")));
+        let file = ctx.paths.file(FILE);
+        let good = r#"{"id":7,"name":"Mine","sources":["cpu"],"points":[[40,20],[80,100]],"hysteresis":4}"#;
+        std::fs::write(&file, format!(r#"{{"on":true,"curves":[{{"id":3}},{good}],"assign":{{"a":3,"b":7}}}}"#)).unwrap();
+        let c = saved(&ctx);
+        assert_eq!(c.curves.iter().map(|c| c.id).collect::<Vec<_>>(), [7]);
+        assert_eq!(c.assign, BTreeMap::from([("b".into(), 7)]), "the fan of the lost curve goes back to automatic");
+        // None left: the ones that come with alkaline.
+        for text in ["{}", r#"{"on":true,"curves":[{"id":3}],"assign":{"a":3}}"#, "not a file of alkaline"] {
+            std::fs::write(&file, text).unwrap();
+            let c = saved(&ctx);
+            assert_eq!(c.curves.len(), 3, "{text}");
+            assert!(c.curves.iter().all(|c| c.check().is_ok()) && c.assign.is_empty());
+        }
+    }
+
+    #[test]
+    fn each_fan_shows_the_reading_of_its_own_card() {
+        let live = |key: &str, name: &str, rpm: f64| {
+            let mut g = GpuLive::for_test();
+            (g.key, g.name, g.fan_rpm) = (key.into(), name.into(), SensorValue::of(rpm));
+            g
+        };
+        // One name is the start of the other, and two cards have the same name.
+        let cards = [
+            live("10de:2504@1", "NVIDIA GeForce RTX 3060", 1000.0),
+            live("10de:2489@2", "NVIDIA GeForce RTX 3060 Ti", 2000.0),
+            live("10de:2489@3", "NVIDIA GeForce RTX 3060 Ti", 3000.0),
+        ];
+        let rpm = |gpu: &str| {
+            let f = GpuFan { gpu: gpu.into(), index: 0, name: Text::default(), min: 0.0, max: 100.0, percent: None };
+            reading(&cards, &f).and_then(|g| g.fan_rpm.get())
+        };
+        assert_eq!([rpm("10de:2504@1"), rpm("10de:2489@2"), rpm("10de:2489@3")], [Some(1000.0), Some(2000.0), Some(3000.0)]);
+        assert_eq!(rpm("1002:744c@4"), None);
     }
 }

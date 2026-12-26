@@ -60,6 +60,9 @@ pub struct Active {
     closed: Vec<String>,
     reopen: bool,
     overlay: bool,
+    /// Applied since alkaline opened. The one that comes from the file isn't: exiting gave the settings back.
+    #[serde(skip)]
+    live: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -117,8 +120,8 @@ pub fn start(ctx: &Arc<Ctx>) {
     });
 }
 
-/// When the app exits, the power plan and the graphics card limit go back right away. The closed programs come back
-/// when the game ends and alkaline opens again.
+/// When the app exits, the power plan and the graphics card limit go back right away. If alkaline opens again with the game
+/// still running, they are applied again; if not, that is when the closed programs come back.
 pub fn stop(ctx: &Ctx) {
     STOP.store(true, Ordering::Relaxed);
     // Windows gives only a few seconds to shut down.
@@ -143,10 +146,14 @@ fn tick(ctx: &Arc<Ctx>) {
     let procs = procs::list(false);
     match active {
         Some(a) if !is_open(&a.exe, &procs) => finish(ctx),
-        Some(_) => {}
+        Some(a) if a.live => {}
+        Some(a) => match profiles.iter().find(|p| p.id == a.profile && p.enabled) {
+            Some(p) => begin(ctx, p, Some(a)),
+            None => finish(ctx),
+        },
         None => {
             if let Some(p) = profiles.iter().find(|p| p.enabled && is_open(&p.exe, &procs)) {
-                begin(ctx, p);
+                begin(ctx, p, None);
             }
         }
     }
@@ -161,16 +168,20 @@ fn is_open(exe: &str, procs: &[procs::Proc]) -> bool {
     })
 }
 
-fn begin(ctx: &Arc<Ctx>, p: &Profile) {
+/// Applies the choices of a profile. `before` is the same game, left open when alkaline exited: the programs were already
+/// closed, and the lighting module remembers the lights by itself.
+fn begin(ctx: &Arc<Ctx>, p: &Profile, before: Option<Active>) {
+    let again = before.is_some();
     let mut done: Vec<Text> = vec![];
-    let mut a = Active {
+    let mut a = before.unwrap_or_else(|| Active {
         profile: p.id,
         name: p.name.clone(),
         exe: p.exe.clone(),
         since: now_ms(),
         reopen: p.reopen,
         ..Default::default()
-    };
+    });
+    a.live = true;
     // Writes before touching anything.
     let _ = with(ctx, |s| s.active = Some(a.clone()));
     if let Some(plan) = &p.power {
@@ -194,7 +205,8 @@ fn begin(ctx: &Arc<Ctx>, p: &Profile) {
         }
     }
     if let Some(curve) = p.fan_curve {
-        match fans::follow(ctx, fans::By::Game, Some(curve)) {
+        let follow = if again { fans::follow_soon } else { fans::follow };
+        match follow(ctx, fans::By::Game, Some(curve)) {
             Ok(()) => {
                 a.fans = true;
                 done.push(msg::profile_fans());
@@ -202,7 +214,7 @@ fn begin(ctx: &Arc<Ctx>, p: &Profile) {
             Err(e) => done.push(msg::profile_fans_failed(e)),
         }
     }
-    if let Some(id) = p.rgb {
+    if let Some(id) = p.rgb.filter(|_| !again) {
         // The lighting module writes to disk what was in effect before.
         done.push(match rgb::hold(ctx, id) {
             Ok((name, 0)) => msg::profile_lights_waiting(name),
@@ -215,7 +227,7 @@ fn begin(ctx: &Arc<Ctx>, p: &Profile) {
         a.overlay = true;
         done.push(msg::profile_overlay());
     }
-    if !p.close.is_empty() {
+    if !again && !p.close.is_empty() {
         let c = apps::close(&p.close);
         if !c.closed.is_empty() {
             done.push(msg::profile_closed(list(&c.closed)));
@@ -226,9 +238,13 @@ fn begin(ctx: &Arc<Ctx>, p: &Profile) {
         a.closed = c.closed;
     }
     let _ = with(ctx, |s| {
-        let text = if done.is_empty() { msg::profile_nothing() } else { Text::join(&done, "; ") };
-        note(s, &p.name, msg::profile_opened(text));
         s.active = Some(a);
+        match (again, done.is_empty()) {
+            (true, true) => {}
+            (true, false) => note(s, &p.name, msg::profile_again(Text::join(&done, "; "))),
+            (false, true) => note(s, &p.name, msg::profile_opened(msg::profile_nothing())),
+            (false, false) => note(s, &p.name, msg::profile_opened(Text::join(&done, "; "))),
+        }
     });
 }
 
@@ -413,6 +429,9 @@ mod tests {
     use crate::core::paths::{temp_dir, Paths};
     use crate::core::reg::{Hive, RegValue};
 
+    /// The history of the profiles is one for the whole program.
+    static ALONE: Mutex<()> = Mutex::new(());
+
     fn proc(name: &str) -> procs::Proc {
         procs::Proc { pid: 999_999, name: name.into(), ..Default::default() }
     }
@@ -431,7 +450,45 @@ mod tests {
     }
 
     #[test]
+    fn opening_alkaline_in_the_middle_of_the_game_applies_the_profile_again() {
+        let _alone = ALONE.lock();
+        let ctx = Ctx::new(Paths::at(temp_dir("profiles2")));
+        // The test itself plays the role of the open game. The plan doesn't exist, so Windows doesn't change, and the
+        // attempt shows in the history.
+        let exe = process_path(std::process::id()).unwrap();
+        let mut p =
+            Profile { id: 1, name: "Game".into(), exe: exe.clone(), enabled: true, reopen: true, ..Default::default() };
+        p.power = Some("a plan that does not exist".into());
+        p.close = vec!["alkaline-test-that-does-not-exist.exe".into()];
+        let a = Active { profile: 1, name: "Game".into(), exe, since: 1234, reopen: true, ..Default::default() };
+        let left = |p: &Profile, a: &Active| {
+            let s = Store { profiles: vec![p.clone()], active: Some(a.clone()), log: vec![] };
+            write_json(&ctx.paths.file(FILE), &s).unwrap();
+            *STORE.lock() = None;
+        };
+        let kept = Active { closed: vec![r"C:\x\Discord.exe".into()], ..a.clone() };
+        left(&p, &kept);
+        tick(&ctx);
+        let s = status(&ctx, ()).unwrap();
+        let now = s.active.unwrap();
+        assert_eq!((now.since, &now.closed), (1234, &kept.closed), "the game is the same one");
+        assert_eq!(s.log.len(), 1);
+        let text = s.log[0].text.to_string();
+        assert!(text.starts_with("alkaline opened again during the game: the power plan"), "{text}");
+        // Only once.
+        tick(&ctx);
+        assert_eq!(status(&ctx, ()).unwrap().log.len(), 1);
+        // A profile that isn't there anymore gives everything back.
+        left(&Profile { enabled: false, ..p }, &a);
+        tick(&ctx);
+        assert!(status(&ctx, ()).unwrap().active.is_none());
+        *STORE.lock() = None;
+    }
+
+    #[test]
     fn full_cycle_with_a_real_program() {
+        let _alone = ALONE.lock();
+        *STORE.lock() = None;
         let ctx = Ctx::new(Paths::at(temp_dir("profiles")));
         let base = Profile { name: " Game ".into(), exe: "x".into(), enabled: true, ..Default::default() };
         assert!(save(&ctx, base.clone()).is_err());

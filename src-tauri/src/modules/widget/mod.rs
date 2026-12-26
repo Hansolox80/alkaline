@@ -1,7 +1,7 @@
 //! Mini-widget: a small, translucent panel on the desktop, with CPU, GPU, RAM and network. It's a native window: it
 //! stays on the screen with alkaline only in the tray, without opening WebView2.
 
-use crate::core::fmt::{degree, degrees, num, rate, size};
+use crate::core::fmt::{degree, degrees, memory, num, rate};
 use crate::core::hud::{self, Act, Cell, Item, Place, Spec, Tone};
 use crate::core::telemetry::Snapshot;
 use crate::core::{Ctx, Res, SensorValue};
@@ -105,13 +105,12 @@ fn items(s: &Snapshot) -> Vec<Item> {
     if s.ram.total > 0.0 {
         let p = s.ram.used / s.ram.total * 100.0;
         let tone = Tone::at(p, 90.0, 96.0);
-        let used = size(s.ram.used as u64).to_string();
-        let (used, unit) = used.rsplit_once(' ').map_or(("—", ""), |(v, u)| (v, if u == "GB" { "GB" } else { "MB" }));
+        let (used, unit) = memory(s.ram.used);
         out.push(Item::Bar {
             label: "RAM".into(),
             part: Some((p / 100.0) as f32),
             tone,
-            cells: vec![Cell::new(num(p, 0).to_string(), "%", tone), Cell::new(used.into(), unit, Tone::Text)],
+            cells: vec![Cell::new(num(p, 0).to_string(), "%", tone), Cell::new(used.to_string(), unit, Tone::Text)],
         });
     }
     let flow = |arrow: &str, v: &SensorValue| {

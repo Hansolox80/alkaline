@@ -956,6 +956,7 @@ super::translation! {
     fans_no_reading = "Sem leitura de temperatura: as ventoinhas ficaram no automático.";
     fans_gpu_asleep = "A placa de vídeo está em repouso.";
     fans_no_answer = "Esta ventoinha não respondeu.";
+    fans_stuck = "Esta ventoinha não voltou para o automático, e o alkaline continua tentando: {why}";
     fans_not_saved = "As curvas não foram salvas";
     fans_video_card = "Placa de vídeo";
     fans_need_admin = "O controle de ventoinhas exige o modo completo.";
@@ -1353,6 +1354,7 @@ super::translation! {
     profile_kept = "{apps} continuou aberto, talvez com algo a salvar";
     profile_nothing = "nenhum ajuste era necessário";
     profile_opened = "Jogo aberto: {changes}.";
+    profile_again = "alkaline aberto de novo durante o jogo: {changes}.";
     profile_gpu_admin = "O limite da placa de vídeo";
     profile_gpu_title = "Limite da placa de vídeo durante {name}";
     profile_fans_back = "ventoinhas de volta à escolha normal";

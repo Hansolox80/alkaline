@@ -68,6 +68,9 @@ pub struct Adapter {
 #[serde(rename_all = "camelCase")]
 pub struct GpuLive {
     pub id: String,
+    /// See [`Adapter::key`].
+    #[serde(skip)]
+    pub key: String,
     pub name: String,
     pub vendor: Vendor,
     pub integrated: bool,
@@ -125,6 +128,13 @@ impl Adapter {
     }
 }
 
+impl Adapter {
+    /// The model and the slot. Unlike the id, it's the same after the driver restarts, and in the next session.
+    pub fn key(&self) -> String {
+        format!("{:04x}:{:04x}@{}", self.vendor_id, self.device_id, self.pci.map_or(0, |p| p.0))
+    }
+}
+
 impl GpuLive {
     #[cfg(test)]
     pub fn for_test() -> Self {
@@ -134,6 +144,7 @@ impl GpuLive {
     fn blank(a: &Adapter, fill: SensorValue) -> Self {
         Self {
             id: a.id.clone(),
+            key: a.key(),
             name: a.name.clone(),
             vendor: a.vendor,
             integrated: a.integrated,

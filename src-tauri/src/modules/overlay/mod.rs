@@ -1,7 +1,7 @@
 //! Overlay: a panel on top of the game with FPS, temperatures and usage. It doesn't inject anything into the game.
 
 use crate::core::config::OverlayConfig;
-use crate::core::fmt::{degree, degrees, num, size};
+use crate::core::fmt::{degree, degrees, memory, num};
 use crate::core::host::{self, Event};
 use crate::core::hud::{self, Cell, Item, Painter, Place, Spec, Tone};
 use crate::core::telemetry::{Fps, Snapshot};
@@ -243,15 +243,9 @@ fn items(c: &OverlayConfig, s: &Snapshot, fps: Option<&Fps>, measured: bool) -> 
     }
     let gb = |label: &str, used: f64, total: f64, warn: (f64, f64)| {
         let p = used / total * 100.0;
-        let (v, unit) = match size(used as u64).to_string().rsplit_once(' ') {
-            Some((v, "GB")) => (v.to_string(), "GB"),
-            Some((v, _)) => (v.to_string(), "MB"),
-            None => (String::new(), ""),
-        };
-        row(
-            label,
-            vec![Cell::new(num(p, 0).to_string(), "%", Tone::at(p, warn.0, warn.1)), Cell::new(v, unit, Tone::Text)],
-        )
+        let (v, unit) = memory(used);
+        let tone = Tone::at(p, warn.0, warn.1);
+        row(label, vec![Cell::new(num(p, 0).to_string(), "%", tone), Cell::new(v.to_string(), unit, Tone::Text)])
     };
     if let (true, Some(g)) = (c.shows("vram"), s.gpu()) {
         if let (Some(u), Some(t)) = (g.vram_used.get(), g.vram_total.get().filter(|t| *t > 0.0)) {

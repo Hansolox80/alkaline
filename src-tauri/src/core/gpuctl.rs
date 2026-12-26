@@ -233,10 +233,6 @@ fn libs() -> Res<Arc<Libs>> {
     })
 }
 
-fn key(a: &Adapter) -> String {
-    format!("{:04x}:{:04x}@{}", a.vendor_id, a.device_id, a.pci.map_or(0, |p| p.0))
-}
-
 /// Dedicated cards and what can be adjusted on each one. Wakes up the GPU of hybrid laptops.
 pub fn list() -> Res<Vec<GpuCtl>> {
     let l = libs()?;
@@ -259,7 +255,7 @@ fn watts_floor(min: f64, default: f64) -> f64 {
 
 fn describe(l: &Libs, a: &Adapter) -> GpuCtl {
     let mut g =
-        GpuCtl { key: key(a), name: a.name.clone(), vendor: a.vendor, limit: None, enforced_w: None, note: None };
+        GpuCtl { key: a.key(), name: a.name.clone(), vendor: a.vendor, limit: None, enforced_w: None, note: None };
     if let (Some(n), Some(i)) = (&l.nvml, a.nvml) {
         g.enforced_w = n.enforced_limit_w(i);
         g.limit = nvidia_limit(&Card(n, i), &g.key);
@@ -292,7 +288,7 @@ pub fn set_limit(k: &str, value: Option<f64>, unit: Unit) -> Res<()> {
         KNOWN.lock().entry(k.into()).or_insert(Known::ByClock(None));
     }
     let l = libs()?;
-    let a = l.adapters.iter().find(|a| key(a) == k).ok_or_else(missing)?;
+    let a = l.adapters.iter().find(|a| a.key() == k).ok_or_else(missing)?;
     let g = describe(&l, a);
     let limit = g.limit.ok_or_else(|| ApiError::unsupported(g.note.unwrap_or_default()))?;
     let v = usable(&limit, value, unit);
@@ -327,7 +323,7 @@ pub fn fans() -> Res<Vec<GpuFan>> {
             for f in 0..count {
                 let (min, max) = n.fan_range(i).unwrap_or((0.0, 100.0));
                 out.push(GpuFan {
-                    gpu: key(a),
+                    gpu: a.key(),
                     index: f,
                     name: if count > 1 { msg::gpuctl_fan(&a.name, f + 1) } else { Text::plain(&a.name) },
                     min,
@@ -337,7 +333,7 @@ pub fn fans() -> Res<Vec<GpuFan>> {
             }
         } else if let (Some(n), Some(i)) = (&l.adlx, a.adl) {
             if let Some((min, max)) = n.fan_range(i) {
-                out.push(GpuFan { gpu: key(a), index: 0, name: Text::plain(&a.name), min, max, percent: None });
+                out.push(GpuFan { gpu: a.key(), index: 0, name: Text::plain(&a.name), min, max, percent: None });
             }
         }
     }
@@ -347,7 +343,7 @@ pub fn fans() -> Res<Vec<GpuFan>> {
 /// Takes over the fan. Returns the original state of AMD cards, which must be kept to be given back.
 pub fn take_fan(k: &str) -> Res<Option<FanState>> {
     let l = libs()?;
-    let a = l.adapters.iter().find(|a| key(a) == k).ok_or_else(missing)?;
+    let a = l.adapters.iter().find(|a| a.key() == k).ok_or_else(missing)?;
     match (&l.adlx, a.adl) {
         (Some(n), Some(i)) => n.fan_state(i).map(Some),
         _ => Ok(None),
@@ -356,7 +352,7 @@ pub fn take_fan(k: &str) -> Res<Option<FanState>> {
 
 pub fn set_fan(k: &str, fan: u32, percent: f64) -> Res<()> {
     let l = libs()?;
-    let a = l.adapters.iter().find(|a| key(a) == k).ok_or_else(missing)?;
+    let a = l.adapters.iter().find(|a| a.key() == k).ok_or_else(missing)?;
     match (&l.nvml, a.nvml, &l.adlx, a.adl) {
         (Some(n), Some(i), _, _) => {
             let (lo, hi) = n.fan_range(i).unwrap_or((0.0, 100.0));
@@ -370,7 +366,7 @@ pub fn set_fan(k: &str, fan: u32, percent: f64) -> Res<()> {
 /// Gives the fan back to the driver's automatic control.
 pub fn release_fan(k: &str, fan: u32, original: Option<&FanState>) -> Res<()> {
     let l = libs()?;
-    let a = l.adapters.iter().find(|a| key(a) == k).ok_or_else(missing)?;
+    let a = l.adapters.iter().find(|a| a.key() == k).ok_or_else(missing)?;
     match (&l.nvml, a.nvml, &l.adlx, a.adl) {
         (Some(n), Some(i), _, _) => n.reset_fan(i, fan),
         (_, _, Some(n), Some(i)) => original.map_or(Ok(()), |s| n.restore_fan(i, s)),
