@@ -255,6 +255,46 @@ async function walk(browser, [scale, windows], scenario, lang, scenes) {
     }
   }
 
+  /**
+   * The button that changes the theme, whose words change with each press, with the real mouse and the real keyboard. It
+   * explains itself under the pointer and with the focus of the keyboard, is quiet after a click, also when the focus comes
+   * back to it alone, and never says what it was before.
+   */
+  async function explain() {
+    const button = 'header button:has(.lucide-sun, .lucide-moon)'
+    const now = () =>
+      page.run((what) => {
+        const b = document.querySelector(what)
+        const r = b.getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2, label: b.dataset.tip, focus: document.activeElement === b, tip: document.querySelector('[role="tooltip"]')?.textContent ?? null }
+      }, button)
+    const { x, y } = await now()
+    const mouse = (type) => page.mouse(type, x, y)
+    const steps = [
+      ['under the pointer', true, () => mouse('mouseMoved')],
+      ['pressed', false, () => mouse('mousePressed')],
+      ['after the click', false, () => mouse('mouseReleased')],
+      ['with the focus back after a click', false, () => page.run((what) => ['blur', 'focus'].forEach((f) => document.querySelector(what)[f]()), button)],
+      ['with the focus of the keyboard', true, async () => {
+        await page.key('Tab', 'Tab', 8)
+        await page.key('Tab', 'Tab')
+      }],
+      ['after a press of the keyboard', true, () => page.key('Enter', 'Enter')],
+    ]
+    const words = []
+    for (const [when, explained, act] of steps) {
+      await act()
+      await sleep(400)
+      const { label, focus, tip } = await now()
+      words.push(label)
+      const problem = tip !== (explained ? label : null) ? `shows ${tip ? `"${tip}"` : 'nothing'}` : when.includes('keyboard') && !focus ? 'lost the focus' : null
+      if (problem) note('title bar', `${scenario} ${lang}`, { rule: 'tooltip of a button', text: `${when}, "${label}" ${problem}` })
+    }
+    // Two presses, one of the mouse and one of the keyboard: the words change twice, and end as they began.
+    if (words.at(0) !== words.at(-1) || words.at(0) === words.at(2)) note('title bar', `${scenario} ${lang}`, { rule: 'tooltip of a button', text: `the presses of the check didn't work: ${words.join(', ')}` })
+    await page.mouse('mouseMoved', 0, 0)
+  }
+
   if (scenes.includes('palette')) {
     await go('overview.panel')
     await settled()
@@ -262,6 +302,7 @@ async function walk(browser, [scale, windows], scenario, lang, scenes) {
     await settled(150)
     await look('palette')
     await page.key('Escape', 'Escape')
+    await explain()
   }
   await page.close()
   for (const scene of scenes.filter((x) => x.startsWith('setup'))) {

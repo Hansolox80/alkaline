@@ -69,8 +69,11 @@ export async function launch(scale = 1) {
         await cdp('Emulation.setSafeAreaInsetsOverride', { insets: { top: notch[0], bottom: notch[1] } })
       },
       async key(key, code, modifiers = 0) {
-        for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code, modifiers, windowsVirtualKeyCode: key.length === 1 ? key.toUpperCase().charCodeAt(0) : { Escape: 27, Enter: 13 }[key] })
+        const windowsVirtualKeyCode = key.length === 1 ? key.toUpperCase().charCodeAt(0) : { Tab: 9, Enter: 13, Escape: 27 }[key]
+        for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code, modifiers, windowsVirtualKeyCode, ...(key === 'Enter' && type === 'keyDown' && { text: '\r' }) })
       },
+      /** The real mouse, which also moves the focus: `mouseMoved`, `mousePressed` or `mouseReleased`. */
+      mouse: (type, x, y) => cdp('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 }),
       /** What the browser itself keeps for the page, which the memory of JavaScript doesn't show: how many objects of each kind. */
       async kept() {
         heap = ''

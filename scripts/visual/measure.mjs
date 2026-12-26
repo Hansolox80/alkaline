@@ -736,11 +736,18 @@ export async function tooltips() {
     said.add(text)
     const a = el.getBoundingClientRect()
     if (a.width < 1 || a.bottom < 0 || a.top > innerHeight) el.scrollIntoView({ block: 'center' })
-    el.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
-    await new Promise((r) => setTimeout(r, 0))
-    // Where a screen is still being drawn, it takes some frames more.
     const shown = () => document.querySelector('[role="tooltip"]')
-    for (let i = 0; i < 2 || (i < 20 && !shown()); i++) await new Promise((r) => requestAnimationFrame(r))
+    const tell = (what) => {
+      el.dispatchEvent(new FocusEvent(what, { bubbles: true }))
+      return new Promise((r) => setTimeout(r, 0))
+    }
+    // A screen that takes the focus as it opens closes the tooltip of another place, so each one has a second chance.
+    for (let times = 0; times === 0 || (times === 1 && !shown()); times++) {
+      await tell('focusout')
+      await tell('focusin')
+      // Where a screen is still being drawn, it takes some frames more.
+      for (let i = 0; i < 2 || (i < 20 && !shown()); i++) await new Promise((r) => requestAnimationFrame(r))
+    }
     const tip = shown()
     const label = text.replace(/\s+/g, ' ').slice(0, 60)
     const say = (what) => problems.push({ rule: 'tooltip', text: `"${label}" ${what}` })
@@ -760,8 +767,7 @@ export async function tooltips() {
       tip.style.left = left
       if (free > r.width + 1) say(`is squeezed: ${Math.round(r.width)} px of ${Math.round(free)}`)
     }
-    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
-    await new Promise((r) => setTimeout(r, 0))
+    await tell('focusout')
   }
   // And the label that follows the mouse over a chart, at its ends and at the place where it changes sides.
   const charts = [...root.querySelectorAll('canvas[tabindex="0"]')].filter(seen)

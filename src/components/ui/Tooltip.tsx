@@ -42,34 +42,57 @@ export function TooltipHost() {
     let timer: ReturnType<typeof setTimeout> | undefined
     const find = (t: EventTarget | null) => (t instanceof Element ? (t.closest<HTMLElement>('[data-tip]') ?? t.closest<HTMLElement>('.truncate')) : null)
     let current: HTMLElement | null = null
-    const show = (e: Event) => {
-      const el = find(e.target)
-      if (el === current) return
-      current = el
-      clearTimeout(timer)
-      const text = el && said(el)
-      if (!text) {
-        setTip(null)
-        return
-      }
-      timer = setTimeout(() => el.isConnected && setTip({ text, rect: el.getBoundingClientRect(), beside: el.dataset.tipSide === 'right' }), e.type === 'focusin' ? 0 : 280)
-    }
+    /** A click moves the focus too, and so does a dialog that closes after one. Only with the keyboard the focus asks for words. */
+    let clicked = false
+    // What it says may change while it's being read, as in a button that turns something on and off.
+    const words = new MutationObserver(() => {
+      const text = current && said(current)
+      setTip((t) => (t && text ? { ...t, text } : null))
+    })
     const hide = () => {
       current = null
       clearTimeout(timer)
+      words.disconnect()
       setTip(null)
+    }
+    const show = (e: Event) => {
+      if (e.type === 'focusin' && clicked) return
+      const el = find(e.target)
+      if (el === current) return
+      hide()
+      current = el
+      if (!el || !said(el)) return
+      const open = () => {
+        const text = el.isConnected && said(el)
+        if (!text) return
+        words.observe(el, { attributeFilter: ['data-tip'] })
+        setTip({ text, rect: el.getBoundingClientRect(), beside: el.dataset.tipSide === 'right' })
+      }
+      timer = setTimeout(open, e.type === 'focusin' ? 0 : 280)
+    }
+    const press = (e: Event) => {
+      hide()
+      // Whoever pressed it knows what it does: it stays quiet until the mouse goes somewhere else.
+      current = find(e.target)
+      clicked = true
+    }
+    // Alt+Tab takes the person to another program, and the focus comes back alone afterwards.
+    const type = (e: KeyboardEvent) => {
+      if (!e.altKey && !e.ctrlKey && !e.metaKey) clicked = false
     }
     document.addEventListener('mouseover', show)
     document.addEventListener('focusin', show)
     document.addEventListener('focusout', hide)
-    document.addEventListener('mousedown', hide)
+    document.addEventListener('mousedown', press)
+    document.addEventListener('keydown', type, true)
     document.addEventListener('wheel', hide, { passive: true })
     return () => {
-      clearTimeout(timer)
+      hide()
       document.removeEventListener('mouseover', show)
       document.removeEventListener('focusin', show)
       document.removeEventListener('focusout', hide)
-      document.removeEventListener('mousedown', hide)
+      document.removeEventListener('mousedown', press)
+      document.removeEventListener('keydown', type, true)
       document.removeEventListener('wheel', hide)
     }
   }, [])
