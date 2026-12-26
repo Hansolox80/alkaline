@@ -14,7 +14,9 @@
 
 [Download](#download) · [Features](#features) · [Principles](#principles) · [Status](#project-status) · [Build](#build-from-source) · [Contributing](CONTRIBUTING.md) · [Docs](#documentation)
 
-<img src="docs/overview.png" width="100%" alt="The Overview, in dark mode: temperatures over time, the Health Audit and cards for the CPU, graphics card, RAM and storage">
+<img src="docs/overview.png" width="100%" alt="The Overview, in dark mode: temperatures over time, the Health Audit, cards for the CPU, graphics card, RAM and storage, what is using the RAM and the cost of the power">
+
+<sub>The pictures show version 1.1 with the readings of an example PC.</sub>
 
 </div>
 
