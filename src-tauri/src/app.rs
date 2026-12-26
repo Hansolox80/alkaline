@@ -7,16 +7,16 @@ use crate::core::config::{Config, WindowBounds};
 use crate::core::host::{self, Event};
 use crate::core::paths::Paths;
 use crate::core::reg::{self, Hive};
-use crate::core::win::guarded;
-use crate::core::win::wait_pid_exit;
+use crate::core::win::{guarded, idle_for, wait_pid_exit};
 use crate::core::{dialogs, elevation, errlog, ApiError, Ctx, Res};
 use crate::i18n::{msg, Text};
 use crate::{modules, routes, webview2};
+use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, CheckMenuItemBuilder, MenuBuilder, MenuItem, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -37,11 +37,11 @@ SpareRendererForSitePerProcess,Translate,MediaRouter,OptimizationHints,Calculate
 --disable-extensions --disable-background-networking --disable-component-update --disable-sync --no-pings \
 --autoplay-policy=no-user-gesture-required";
 
-/// Only on the main window, which has no 3D. Measured on a real PC: from 218 to 116 MB with the window open, and 5 MB
-/// less with the network in the same process. `expose-gc` lets the interface release the memory of the previous screen
-/// (`lib/memory.ts`).
-const LEAN_ARGS: &str = "--disable-gpu --enable-low-end-device-mode --enable-features=NetworkServiceInProcess2 \
---js-flags=--expose-gc";
+/// Only on the main window, which has no 3D. Measured on a real PC: from 218 to 116 MB with the window open, 5 MB less
+/// with the network in the same process, and 1 MB less without the 3D that the processor would draw. `expose-gc` lets
+/// the interface release the memory of the previous screen (`lib/memory.ts`).
+const LEAN_ARGS: &str = "--disable-gpu --disable-software-rasterizer --enable-low-end-device-mode \
+--enable-features=NetworkServiceInProcess2 --js-flags=--expose-gc";
 
 /// For the 3D scenes: uses the dedicated GPU on hybrid PCs and doesn't slow down with the window covered.
 const GPU_ARGS: &str = "--force_high_performance_gpu --ignore-gpu-blocklist --disable-backgrounding-occluded-windows \
@@ -61,6 +61,9 @@ pub struct Launch {
     /// Replaces the WebView2 arguments. Used to measure the memory use of each option.
     pub browser_args: Option<String>,
 }
+
+/// By then the first questions about the PC are over, with or without a window.
+const STARTED: Duration = Duration::from_secs(20);
 
 static EXTRA_ARGS: OnceLock<String> = OnceLock::new();
 /// Step of the setup for the next window; 0 = none. Only the first window after the restart goes on with it.
@@ -144,7 +147,9 @@ pub fn run(launch: Launch) {
                 Event::EndSession => shutdown(&c),
                 _ => {}
             });
-            if !minimized {
+            if minimized {
+                trim_in(STARTED);
+            } else {
                 show_window(app.handle(), &setup_ctx);
             }
             Ok(())
@@ -170,11 +175,8 @@ pub fn run(launch: Launch) {
                         SCENE => modules::scene_closed(),
                         _ => {}
                     }
-                    std::thread::spawn(|| {
-                        // WebView2 still releases resources for a few moments.
-                        std::thread::sleep(Duration::from_secs(3));
-                        trim_memory();
-                    });
+                    // WebView2 still releases resources for a few moments.
+                    trim_in(Duration::from_secs(3));
                 }
                 _ => {}
             }
@@ -231,27 +233,62 @@ fn resume_setup(ctx: &Ctx, step: u8, from: Option<PathBuf>) {
     SETUP.store(step, Ordering::SeqCst);
 }
 
-/// With the window behind another program for half a minute, a game for example, the app drops caches until it comes
-/// back.
+/// When the open window can do with less memory. It goes on showing the readings, with only what it uses for that.
+#[derive(Default)]
+struct Calm {
+    /// Behind another program for half a minute, a game for example.
+    behind: bool,
+    /// Nobody touched the PC for a while.
+    alone: bool,
+    low: bool,
+}
+
+static CALM: Mutex<Calm> = Mutex::new(Calm { behind: false, alone: false, low: false });
+/// When the window opened.
+static OPENED: Mutex<Option<Instant>> = Mutex::new(None);
+const REST: Duration = Duration::from_secs(60);
+
+impl Calm {
+    /// `Some` = the window needs less memory from now on, or needs all of it again.
+    fn now(&mut self, change: impl FnOnce(&mut Self)) -> Option<bool> {
+        change(self);
+        let low = self.behind || self.alone;
+        (std::mem::replace(&mut self.low, low) != low).then_some(low)
+    }
+}
+
+/// Is there nobody using the PC? `idle` is the time since the last key or movement of the mouse.
+fn alone(idle: Duration, open: Duration) -> bool {
+    idle.min(open) >= REST
+}
+
+fn calm(app: &AppHandle, change: impl FnOnce(&mut Calm)) {
+    let Some(low) = CALM.lock().now(change) else { return };
+    browser_memory(app, low);
+    if low {
+        trim_memory();
+    }
+}
+
 fn focus_changed(app: &AppHandle, on: bool) {
     static TURN: AtomicU32 = AtomicU32::new(0);
-    static LOW: AtomicBool = AtomicBool::new(false);
     let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
     if on {
-        if LOW.swap(false, Ordering::SeqCst) {
-            browser_memory(app, false);
-        }
-        return;
+        return calm(app, |c| c.behind = false);
     }
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(30));
         if TURN.load(Ordering::SeqCst) == turn && app.get_webview_window(MAIN).is_some() {
-            LOW.store(true, Ordering::SeqCst);
-            browser_memory(&app, true);
-            trim_memory();
+            calm(&app, |c| c.behind = true);
         }
     });
+}
+
+/// Goes with each reading that the window gets, which is when it notices that the person left or came back.
+pub fn look_around(app: &AppHandle) {
+    let open = OPENED.lock().map_or(Duration::ZERO, |t| t.elapsed());
+    calm(app, |c| c.alone = alone(idle_for(), open));
 }
 
 /// The page of a minimized window still believes that it's visible, and would go on receiving the readings. WebView2
@@ -290,6 +327,15 @@ pub fn tell(app: &AppHandle, message: String) -> bool {
         }
     });
     sent.is_ok()
+}
+
+/// Gives Windows back the memory that was only used until now, such as the one of the start: libraries, WMI and the
+/// questions about the hardware.
+fn trim_in(time: Duration) {
+    std::thread::spawn(move || {
+        std::thread::sleep(time);
+        trim_memory();
+    });
 }
 
 /// Gives Windows back the memory that isn't in use.
@@ -377,6 +423,8 @@ fn units(c: &Config) -> Value {
 }
 
 fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
+    *CALM.lock() = Calm::default();
+    *OPENED.lock() = Some(Instant::now());
     let cfg = ctx.config();
     let light = cfg.theme == "light";
     let setup = setup_step(SETUP.swap(0, Ordering::SeqCst), &cfg);
@@ -402,11 +450,7 @@ fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
             if p.event() == PageLoadEvent::Finished {
                 let _ = w.show();
                 let _ = w.set_focus();
-                std::thread::spawn(|| {
-                    // A good part of the memory is only used to start: libraries, WMI and hardware queries.
-                    std::thread::sleep(Duration::from_secs(20));
-                    trim_memory();
-                });
+                trim_in(STARTED);
             }
         })
         .build()?;
@@ -779,6 +823,20 @@ mod tests {
         assert_eq!(placed(&at(1000, 300, 1360, 700), &two[..1]), Some(at(1000, 300, 1360, 700)));
         // A size that no person chose.
         assert_eq!(placed(&at(0, 0, 10, 10), &two), None);
+    }
+
+    #[test]
+    fn the_window_needs_less_memory_behind_another_one_or_with_nobody_at_the_pc() {
+        let mut c = Calm::default();
+        assert_eq!(c.now(|c| c.alone = false), None, "nothing changed");
+        assert_eq!(c.now(|c| c.behind = true), Some(true));
+        assert_eq!(c.now(|c| c.alone = true), None, "it was already low");
+        assert_eq!(c.now(|c| c.behind = false), None, "in front again, but still with nobody there");
+        assert_eq!(c.now(|c| c.alone = false), Some(false));
+        // A window that has just opened needs its memory, even if nobody touches the PC, as when it opens by itself.
+        assert!(!alone(REST * 9, Duration::from_secs(5)));
+        assert!(!alone(Duration::from_secs(5), REST * 9));
+        assert!(alone(REST, REST));
     }
 
     #[test]

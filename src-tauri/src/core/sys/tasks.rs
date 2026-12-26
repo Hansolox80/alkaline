@@ -2,9 +2,11 @@
 
 use super::with_com;
 use crate::core::error::Res;
+#[cfg(test)]
+use crate::core::pretend;
 use serde::Serialize;
 use windows::core::BSTR;
-use windows::Win32::Foundation::VARIANT_BOOL;
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, VARIANT_BOOL};
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::TaskScheduler::*;
 use windows::Win32::System::Variant::VARIANT;
@@ -131,15 +133,34 @@ pub fn define(path: &str, xml: Option<&str>) -> Res<()> {
     })
 }
 
-pub fn is_enabled(path: &str) -> Res<bool> {
+/// Is it turned on? `None` = there is no such task, as when its program was uninstalled.
+pub fn state(path: &str) -> Res<Option<bool>> {
+    #[cfg(test)]
+    if let Some(state) = pretend::get(&format!("task:{path}")) {
+        return Ok(state);
+    }
     let p = path.to_string();
     with_com(move || unsafe {
-        let t = service()?.GetFolder(&BSTR::from("\\"))?.GetTask(&BSTR::from(p))?;
-        Ok(t.Enabled()?.as_bool())
+        let missing = [ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND].map(|e| e.to_hresult());
+        match service()?.GetFolder(&BSTR::from("\\"))?.GetTask(&BSTR::from(p)) {
+            Ok(t) => Ok(Some(t.Enabled()?.as_bool())),
+            Err(e) if missing.contains(&e.code()) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
     })
 }
 
+pub fn is_enabled(path: &str) -> Res<bool> {
+    state(path)?.ok_or_else(|| windows::core::Error::from(ERROR_FILE_NOT_FOUND).into())
+}
+
 pub fn set_enabled(path: &str, on: bool) -> Res<()> {
+    #[cfg(test)]
+    if let Some(state) = pretend::get::<Option<bool>>(&format!("task:{path}")) {
+        let state = state.map(|_| on).ok_or_else(|| windows::core::Error::from(ERROR_FILE_NOT_FOUND))?;
+        pretend::put(&format!("task:{path}"), &state);
+        return Ok(());
+    }
     let p = path.to_string();
     with_com(move || unsafe {
         let t = service()?.GetFolder(&BSTR::from("\\"))?.GetTask(&BSTR::from(p))?;

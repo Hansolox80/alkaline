@@ -1079,6 +1079,7 @@ mod tests {
         }
         rb.revert_all(None);
         // The modes and the profiles change the same plan, under another name.
+        pretend::put("power:plans", &[BALANCED, POWER_SAVER]);
         let theirs = rb.apply("profiles", msg::profile_plan_title("Game"), Change::power_scheme(POWER_SAVER).unwrap());
         assert!(theirs.unwrap().is_some() && Tweak::PowerPlan.active(&rb).is_empty());
         rb.revert_all(None);

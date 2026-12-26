@@ -181,8 +181,10 @@ and codenames: [VERSIONING.md](VERSIONING.md).
 - **PDH** has translated names: always use `PdhAddEnglishCounterW`.
 - **WMI/COM**: only through the `core::wmi` thread, with a timeout. Never `CoInitialize` on a Tokio thread.
 - **WebView2 is a separate process**: to spend little in the tray, the window is *destroyed*, not hidden.
-- **Main window without GPU** (`--disable-gpu --enable-low-end-device-mode`): saves about 60 MB. Only the `scene` window (3D)
-  turns the GPU on, with a data folder of its own, because different arguments can't share the same folder.
+- **Main window without GPU** (`LEAN_ARGS`): saves about 60 MB. Only the `scene` window (3D) turns the GPU on, with a data
+  folder of its own, because different arguments can't share the same folder.
+- **WebView2 keeps what it once used**: the window goes to the low level of memory 30 s after another program takes its
+  place, or after a minute with nobody at the PC, and back to normal at the first key or movement (`app::Calm`).
 - **ETW event IDs** need Admin (real-time session). End the session on exit and clean orphan sessions by name on start.
 - **Console**: child processes (`powercfg`, `schtasks`) use `CREATE_NO_WINDOW`; the output comes in the OEM code page.
 - **SMBIOS** uses 0 and 0xFFFF for "unknown"; size 0x7FFF means an extended field.

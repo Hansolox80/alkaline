@@ -332,6 +332,9 @@ impl Change {
             {
                 Ok(())
             }
+            Self::ScheduledTask { path, .. } if pretend::get::<Option<bool>>(&format!("task:{path}")).is_some() => {
+                Ok(())
+            }
             _ => Err(crate::core::ApiError::new(Text::plain(format!("a test tried to change Windows: {self:?}")))),
         }
     }
@@ -383,7 +386,10 @@ impl Change {
                 Ok(())
             }
             Self::PowerScheme { before, after } => {
-                power::set_active(before)?;
+                // The person deleted the original plan in the meantime. Balanced is the one that Windows always has.
+                let gone = !power::list().iter().any(|plan| plan.guid == *before);
+                power::set_active(before)
+                    .or_else(|e| if gone { power::set_active(power::BALANCED) } else { Err(e) })?;
                 power::drop_copy(after);
                 Ok(())
             }
@@ -396,14 +402,15 @@ impl Change {
             }
             Self::Mouse { before, .. } => mouse::set(*before),
             Self::DisplayMode { device, before, .. } => display::set_mode(device, *before),
-            Self::ScheduledTask { path, before, .. } => tasks::set_enabled(path, *before),
             Self::TaskDefinition { path, before, .. } => tasks::define(path, before.as_deref()),
             Self::Device { instance_id, backup, .. } => devices::restore(instance_id, backup),
             Self::GpuLimit { gpu, before, unit, .. } => gpuctl::set_limit(gpu, *before, *unit),
             Self::Firewall { app, blocked } => firewall::disallow(app, *blocked),
             // What was removed from the PC took its setting along: there is nothing left to give back.
+            Self::ScheduledTask { path, .. } if tasks::state(path)?.is_none() => Ok(()),
             Self::Service { name, .. } if services::state(name)?.is_none() => Ok(()),
             Self::Adapter { adapter, .. } if !nic::exists(adapter) => Ok(()),
+            Self::ScheduledTask { path, before, .. } => tasks::set_enabled(path, *before),
             Self::Service { name, before, .. } => {
                 services::set_start(name, before.start)?;
                 if before.running && services::state(name)?.is_some_and(|s| !s.running) {

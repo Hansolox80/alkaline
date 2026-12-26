@@ -1,6 +1,7 @@
 // Memory and CPU of alkaline and of the WebView2 processes that it opens, by type of process.
-//   node scripts/hw/memory.mjs <alkaline.exe>                       the window at rest, behind another one, minimized, and the tray
-//   node scripts/hw/memory.mjs <alkaline.exe> name=arguments...     the window at rest, with other arguments for WebView2
+//   node scripts/hw/memory.mjs <alkaline.exe>                       the window just opened, at rest, behind another one, minimized, and the tray
+//   node scripts/hw/memory.mjs <alkaline.exe> name=arguments...     the window just opened, with other arguments for WebView2
+// "At rest" is with nobody at the PC for a minute: a key or the mouse during the test puts the window back to work.
 // The first number of each process is the private working set, the one of the Task Manager; the second, what it asked Windows
 // for (private bytes). It changes nothing in Windows, and the settings of the person stay out of it.
 import { spawn, spawnSync } from 'node:child_process'
@@ -64,7 +65,12 @@ for (const v of variants) {
 }
 if (variants.length === 0) {
   const app = await open([])
-  await measure(`window at rest${inFront(app.pid) ? '' : ' (not in front)'}`, app.pid, 30)
+  const place = () => (inFront(app.pid) ? '' : ' (not in front)')
+  await measure(`window just opened${place()}`, app.pid, 30)
+  await sleep(20)
+  await measure(`window at rest${place()}`, app.pid, 60)
+  await sleep(120)
+  await measure(`window at rest, four minutes later${place()}`, app.pid, 60)
   console.log(`  ${ps(`$p = Get-Process -Id ${app.pid}; "$($p.Threads.Count) threads, $($p.HandleCount) handles"`)}`)
   // Shown again without being activated: it's visible, and another program has the keyboard.
   window(app.pid, '[void][W.U]::ShowWindow($h, 6); Start-Sleep -Milliseconds 800; [void][W.U]::ShowWindow($h, 4)')
@@ -79,6 +85,7 @@ if (variants.length === 0) {
   app.kill()
   await sleep(5)
   const tray = await open(['--minimized'])
+  await sleep(10)
   await measure('in the tray since the start', tray.pid, 60)
   tray.kill()
 }

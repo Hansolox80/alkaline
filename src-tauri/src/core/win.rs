@@ -24,6 +24,7 @@ use windows::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
 };
 use windows::Win32::System::IO::DeviceIoControl;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -133,6 +134,16 @@ pub fn now_ms() -> u64 {
 
 pub fn uptime_ms() -> u64 {
     unsafe { GetTickCount64() }
+}
+
+/// Time since the last key or movement of the mouse, in any program.
+pub fn idle_for() -> Duration {
+    let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    if !unsafe { GetLastInputInfo(&mut last) }.as_bool() {
+        return Duration::ZERO;
+    }
+    // Windows counts it in 32 bits, which start over every 49 days.
+    Duration::from_millis((uptime_ms() as u32).wrapping_sub(last.dwTime) as u64)
 }
 
 pub fn boot_time_ms() -> u64 {

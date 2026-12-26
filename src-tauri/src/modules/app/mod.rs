@@ -106,9 +106,11 @@ pub fn start(ctx: &Arc<Ctx>) {
         let Some(ctx) = weak.upgrade().filter(|_| window.is_some()) else { return };
         let Some((base, changes)) = news(&mut window, now, ctx.config().interval_ms) else { return };
         let message = serde_json::to_string(&News { base, changes, points: ctx.hub.history_since(base) });
-        if !message.is_ok_and(|m| ctx.app().is_some_and(|app| crate::app::tell(app, m))) {
+        let Some(app) = ctx.app() else { return };
+        if !message.is_ok_and(|m| crate::app::tell(app, m)) {
             *window = None;
         }
+        crate::app::look_around(app);
     });
 }
 

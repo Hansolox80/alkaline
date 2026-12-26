@@ -68,10 +68,12 @@ fn write(ctx: &Ctx, s: &Store) -> Res<()> {
     Ok(())
 }
 
-/// Undoing through the history also counts, as in Eco Mode.
+/// Undoing through the history also counts, as in Eco Mode. But the fans and the closed programs aren't in the history: while
+/// they wait for the end of the mode, it's on, and its screen can end it.
 fn current(ctx: &Ctx, s: &Store) -> Mode {
+    let waiting = s.curve.is_some() || (s.reopen && !s.closed.is_empty());
     match s.mode {
-        Mode::Dedicated if !s.entries.is_empty() && ctx.rollback.active_of(MODULE).is_empty() => Mode::Off,
+        Mode::Dedicated if !waiting && !s.entries.is_empty() && ctx.rollback.active_of(MODULE).is_empty() => Mode::Off,
         Mode::Quiet if !eco::is_on(ctx) => Mode::Off,
         m => m,
     }
@@ -223,11 +225,26 @@ mod tests {
         write(&ctx, &s).unwrap();
         let now = status(&ctx, ()).unwrap();
         assert_eq!((now.mode, now.closed), (Mode::Dedicated, vec!["x.exe".to_string()]));
-        write(&ctx, &Store { entries: vec![4], ..s }).unwrap();
+        write(&ctx, &Store { entries: vec![4], reopen: false, ..s }).unwrap();
         assert_eq!(status(&ctx, ()).unwrap().mode, Mode::Off);
         // Someone turned Eco Mode off on its own screen.
         write(&ctx, &Store { mode: Mode::Quiet, ..Default::default() }).unwrap();
         assert!(!is_quiet(&ctx));
+    }
+
+    #[test]
+    fn a_mode_is_on_while_something_of_it_is_left() {
+        // The power plan was undone in "Restore".
+        let ctx = Ctx::new(Paths::at(temp_dir("ai-mode-left")));
+        let s = Store { mode: Mode::Dedicated, entries: vec![4], ..Default::default() };
+        let of = |s: Store| {
+            write(&ctx, &s).unwrap();
+            status(&ctx, ()).unwrap().mode
+        };
+        assert_eq!(of(s.clone()), Mode::Off);
+        assert_eq!(of(Store { curve: Some(2), ..s.clone() }), Mode::Dedicated, "the fans still follow its curve");
+        let closed = Store { closed: vec![r"C:\App\x.exe".into()], reopen: true, ..s };
+        assert_eq!(of(closed), Mode::Dedicated, "the closed programs still wait for the end of it");
     }
 
     #[test]

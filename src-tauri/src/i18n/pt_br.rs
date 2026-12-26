@@ -121,6 +121,7 @@ super::translation! {
     ai_bench_far = "Este teste acompanha as temperaturas deste PC, e o modelo roda em outro.";
     ai_bench_whole = "{name} só entrega a resposta quando ela está inteira, então não dá para acompanhar a velocidade segundo a segundo. O teste de velocidade funciona com ele.";
     ai_bench_small = "O modelo está aberto no programa dele para conversas de {open} tokens. Abra-o lá com um contexto maior para testar mais.";
+    ai_bench_short = "Este modelo só guarda conversas de até {n} tokens, e este teste começa com {least}.";
     ai_bench_cut = "O programa cortou a pergunta: leu só {read} tokens dela.";
     ai_step_rest = "Medindo o PC em repouso";
     ai_step_loading = "Carregando o modelo";

@@ -121,6 +121,7 @@ super::messages! {
     ai_bench_far() = "This test follows the temperatures of this PC, and the model runs on another one.";
     ai_bench_whole(name) = "{name} only gives the answer when all of it is ready, so its speed can't be followed second by second. The speed test works with it.";
     ai_bench_small(open) = "The model is open in its program for conversations of {open} tokens. Open it there with a larger context to test more.";
+    ai_bench_short(n, least) = "This model only keeps conversations of up to {n} tokens, and this test starts with {least}.";
     ai_bench_cut(read) = "The program cut the question: it read only {read} tokens of it.";
     ai_step_rest() = "Measuring the PC at rest";
     ai_step_loading() = "Loading the model";

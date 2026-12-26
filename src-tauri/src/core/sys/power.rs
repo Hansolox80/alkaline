@@ -81,7 +81,11 @@ pub fn set_active(guid: &str) -> Res<()> {
     #[cfg(test)]
     {
         let plans = pretend::get::<Vec<String>>("power:plans").unwrap_or_default();
-        if template.is_some() && !plans.iter().any(|p| p == guid) {
+        let there = plans.is_empty() || plans.iter().any(|p| p == guid);
+        if !there && template.is_none() {
+            return Err(windows::core::Error::from(windows::Win32::Foundation::ERROR_FILE_NOT_FOUND).into());
+        }
+        if !there {
             pretend::put("power:plans", &[plans, vec![guid.to_string()]].concat());
         }
         if pretend::put("power:active", &guid) {

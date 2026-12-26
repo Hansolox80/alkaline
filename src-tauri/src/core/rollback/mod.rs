@@ -501,7 +501,7 @@ mod tests {
     use super::*;
     use crate::core::paths::temp_dir;
     use crate::core::reg::{self, Hive, RegValue};
-    use crate::core::sys::services;
+    use crate::core::sys::{power, services, tasks};
 
     const K: &str = r"Software\alkaline-test\rollback";
 
@@ -763,6 +763,39 @@ mod tests {
         assert_eq!(reg::read(Hive::Hkcu, K, "g3").unwrap(), None);
         assert_eq!((rb.active_count(None), rb.compared()[0].status), (0, Status::Reverted));
         assert_eq!(rb.compared()[0].lines.len(), 2, "undone, it still tells everything that it was");
+    }
+
+    /// A program that is uninstalled takes its scheduled tasks along, and "Undo all" would say forever that it failed.
+    #[test]
+    fn what_left_with_its_program_does_not_stay_in_the_list() {
+        const TASK: &str = r"\ACME\Updater";
+        let (rb, _) = engine("rb-gone");
+        crate::core::pretend::put(&format!("task:{TASK}"), &Some(true));
+        rb.apply("startup", "x", Change::task(TASK, false).unwrap()).unwrap().unwrap();
+        assert_eq!(tasks::state(TASK).unwrap(), Some(false));
+        crate::core::pretend::put(&format!("task:{TASK}"), &None::<bool>);
+        assert_eq!(rb.revert_all(None), (1, vec![]));
+        assert_eq!((tasks::state(TASK).unwrap(), rb.active_count(None)), (None, 0));
+    }
+
+    #[test]
+    fn a_plan_that_was_deleted_gives_way_to_the_one_of_windows() {
+        let _windows = crate::core::sys::tweaks::factory_windows();
+        const OWN: &str = "11111111-2222-3333-4444-555555555555";
+        let (rb, _) = engine("rb-plan");
+        let plans = |all: &[&str]| crate::core::pretend::put("power:plans", &all);
+        let there_and_back = |gone: bool| {
+            plans(&[power::BALANCED, power::HIGH_PERFORMANCE, OWN]);
+            crate::core::pretend::put("power:active", &OWN);
+            rb.apply("t", "x", Change::power_scheme(power::HIGH_PERFORMANCE).unwrap()).unwrap().unwrap();
+            if gone {
+                plans(&[power::BALANCED, power::HIGH_PERFORMANCE]);
+            }
+            assert_eq!(rb.revert_all(None), (1, vec![]));
+            power::active().unwrap()
+        };
+        assert_eq!(there_and_back(false), OWN);
+        assert_eq!(there_and_back(true), power::BALANCED, "the person deleted the plan in the meantime");
     }
 
     /// A change that this test can't write: the engine refuses it, as Windows would refuse it without permission.

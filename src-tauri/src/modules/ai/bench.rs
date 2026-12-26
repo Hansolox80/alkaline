@@ -467,11 +467,20 @@ fn rounds_of_speed(ctx: &Arc<Ctx>, t: &mut Test, rest: &Draw, full: bool) -> Res
     Ok(Some(()))
 }
 
+/// The conversations of the test. `trained` = largest one that the model accepts, or zero when nobody said.
+fn sizes(trained: u32, largest: u32) -> Res<Vec<u32>> {
+    let fits = |s: &u32| *s <= largest.max(SIZES[0]) && (trained == 0 || *s <= trained);
+    let all: Vec<u32> = SIZES.into_iter().filter(fits).collect();
+    if all.is_empty() {
+        let n = |v: u32| num(f64::from(v), 0);
+        return Err(ApiError::invalid(msg::ai_bench_short(n(trained), n(SIZES[0]))));
+    }
+    Ok(all)
+}
+
 /// The same model with longer and longer conversations.
 fn context(ctx: &Arc<Ctx>, w: Job, source: &Source, largest: u32) -> Res<()> {
-    let trained = source.trained()?;
-    let sizes: Vec<u32> =
-        SIZES.into_iter().filter(|s| *s <= largest.max(SIZES[0]) && (trained == 0 || *s <= trained)).collect();
+    let sizes = sizes(source.trained()?, largest)?;
     w.update(|s| s.total = sizes.len() as u32);
     let (mut run, mut kept): (Option<Run>, Option<Subject>) = (None, None);
     let mut failure = None;
@@ -750,6 +759,17 @@ mod tests {
         assert!(matches!(&s, Source::Program(p) if p.to.model.as_deref() == Some("m:4b")));
         assert_eq!((s.trained().unwrap(), s.at_least(&ctx, 4096)), (8192, 4096));
         assert_eq!(ctx.config().ai.programs["ollama"].model, "m:4b", "the next time starts with the same one");
+    }
+
+    #[test]
+    fn a_model_of_short_conversations_says_why_there_is_no_test() {
+        let sizes = |trained, largest| sizes(trained, largest).unwrap_or_default();
+        assert_eq!(sizes(0, 8192), [2048, 4096, 8192], "nobody said how much it accepts");
+        assert_eq!(sizes(4096, 32768), [2048, 4096]);
+        assert_eq!(sizes(32768, 1), [2048]);
+        // GPT-2 was trained with 1,024 tokens: before, the test ended at once, without a result and without a word.
+        let e = super::sizes(1024, 16384).unwrap_err();
+        assert!(e.message.to_string().contains("1,024") && e.message.to_string().contains("2,048"), "{}", e.message);
     }
 
     #[test]
