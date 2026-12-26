@@ -469,8 +469,10 @@ export function measure(part) {
     const all = byCard.get(card) ?? []
     const s = css(card)
     const inside = { left: box(card).left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft), right: box(card).right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight) }
-    // The width of its words decides where the second column of a table starts, and so do the others.
-    const starts = all.filter((p) => !p.el.closest('td:not(:first-child), th:not(:first-child)') && !all.some((o) => o !== p && level(o.r, p.r) && o.r.left < p.r.left - 0.5))
+    // The width of its words decides where the second column of a table starts, and so do the others. A value decides
+    // where the label of a mark on a bar starts: the space before it has its share written on it.
+    const loose = (p) => p.el.closest('td:not(:first-child), th:not(:first-child)') || p.el.previousElementSibling?.style?.flexGrow
+    const starts = all.filter((p) => !loose(p) && !all.some((o) => o !== p && level(o.r, p.r) && o.r.left < p.r.left - 0.5))
     // The name of the program is larger than the list below it.
     const reach = card.matches('aside') ? 4 : 8
     const near = (x, y) => Math.abs(x - y) > 0.75 && Math.abs(x - y) <= reach
