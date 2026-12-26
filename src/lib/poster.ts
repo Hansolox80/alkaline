@@ -93,5 +93,7 @@ export async function drawPoster(canvas: HTMLCanvasElement, p: PosterContent): P
 export async function posterPng(p: PosterContent): Promise<string> {
   const c = document.createElement('canvas')
   await drawPoster(c, p)
-  return c.toDataURL('image/png').split(',')[1]!
+  const png = c.toDataURL('image/png').split(',')[1]!
+  c.width = c.height = 0
+  return png
 }

@@ -107,6 +107,7 @@ fn map(t: &mut Tokens, depth: usize) -> Vec<(String, Vdf)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
 
     #[test]
     fn reads_steam_libraries() {
@@ -140,5 +141,14 @@ mod tests {
         }
         let _ = Vdf::parse(&"\"a\" {".repeat(10_000));
         assert_eq!(Vdf::parse("a { b c [$WIN32] d e }").get("a").unwrap().text("d"), Some("e"));
+    }
+
+    #[test]
+    fn a_damaged_file_stops_nothing() {
+        let good =
+            "\"libraryfolders\" { \"0\" { \"path\" \"C:\\\\Steam\" } // comment\n [$WIN32] \"1\" { path D:\\Games } }";
+        shake::text(good, |s| drop(Vdf::parse(s)));
+        // Deeper than any stack.
+        assert!(!Vdf::parse(&"\"a\" {".repeat(200_000)).items().is_empty());
     }
 }

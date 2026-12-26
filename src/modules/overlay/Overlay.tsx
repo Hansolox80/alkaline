@@ -1,6 +1,6 @@
 import { Layers, Power, PowerOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Badge, Button, Card, Checkbox, cn, Column, Note, Page, Segmented, sensorReason, SettingRow, Slider, Term, Toggle } from '@/components/ui'
+import { Badge, Button, Canvas, Card, Checkbox, cn, Column, Note, Page, Segmented, sensorReason, SettingRow, Slider, Term, Toggle } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { setConfig, useConfig } from '@/lib/app'
 import { num, pct } from '@/lib/format'
@@ -215,7 +215,7 @@ function Preview({ c }: { c: OverlayConfig }) {
   return (
     <Card className="grow" title={t('common.preview')} subtitle={dims ? t('overlay.realSize', { w: num(dims.w * real), h: num(dims.h * real) }) : undefined}>
       <div className={cn('overlay-scene flex min-h-[300px] flex-1 overflow-hidden rounded-lg p-4', at)}>
-        <canvas ref={canvas} role="img" aria-label={t('overlay.previewLabel')} className={cn('max-w-none', !dims && 'invisible')} style={dims ? { width: dims.w / SHARP, height: dims.h / SHARP } : undefined} />
+        <Canvas ref={canvas} role="img" aria-label={t('overlay.previewLabel')} className={cn('max-w-none', !dims && 'invisible')} style={dims ? { width: dims.w / SHARP, height: dims.h / SHARP } : undefined} />
         {!dims && <span className="absolute self-center rounded-md bg-black/60 px-3 py-1.5 text-[13px] text-white">{t('overlay.pickOne')}</span>}
       </div>
     </Card>

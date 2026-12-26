@@ -490,6 +490,7 @@ pub fn rated_from_part(part: &str) -> Option<u32> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::core::shake;
 
     fn table(kind: u8, body: &[(usize, &[u8])], len: usize, strings: &[&str]) -> Vec<u8> {
         let mut t = vec![0u8; len];
@@ -587,12 +588,31 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn truncated_data_does_not_panic() {
-        let r = raw(&[table(17, &[(0x10, &[1])], 0x28, &["X"])]);
-        for n in 0..r.len() {
-            let _ = parse(&r[..n]);
+    fn damaged_tables_stop_nothing() {
+        let r = raw(&[
+            table(0, &[(4, &[1]), (5, &[2]), (8, &[3])], 0x18, &["ACME", "1.24.0", "04/07/2023"]),
+            table(3, &[(5, &[0x8A])], 0x15, &[]),
+            table(4, &[(4, &[1]), (0x14, &4600u16.to_le_bytes())], 0x30, &["U3E1"]),
+            table(9, &[(4, &[1]), (5, &[0xB6, 0x0D, 4])], 0x11, &["J3700"]),
+            table(
+                16,
+                &[(5, &[3]), (7, &0x8000_0000u32.to_le_bytes()), (0x0F, &(64u64 << 30).to_le_bytes())],
+                0x17,
+                &[],
+            ),
+            table(17, &[(0x0C, &0x7FFFu16.to_le_bytes()), (0x10, &[1]), (0x1C, &32768u32.to_le_bytes())], 0x28, &["X"]),
+            table(127, &[], 4, &[]),
+        ]);
+        assert_eq!(parse(&r).memory_max, Some(64 << 30));
+        shake::bytes(&r, |b| drop(parse(b)));
+        // Names written by whoever made the module.
+        for name in ["CT16G48C40U5", "F5-6000J3038F16GX2-TZ5RK", "KF560C36BBE2-16", "CMK32GX5M2B5600C36"] {
+            shake::text(name, |s| drop((rated_from_part(s), maker(s))));
         }
-        let _ = parse(&[0xFF; 64]);
+        shake::text("Controller1-ChannelA-DIMM0", |s| {
+            assert!(channel_of(s, s).is_none_or(|c| c.1.is_ascii_uppercase()))
+        });
+        shake::text("04/07/2023", |s| drop(iso_date(s)));
     }
 
     #[test]

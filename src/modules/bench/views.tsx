@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Badge, cn, DeltaText, Meter, Table, Td, Term, Th, Tr, type BadgeTone } from '@/components/ui'
+import { Badge, Canvas, cn, DeltaText, Meter, Table, Td, Term, Th, Tr, type BadgeTone } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
 import { delta } from '@/lib/compare'
 import { num } from '@/lib/format'
@@ -37,7 +37,7 @@ export function FrameView({ version, children }: { version: number; children: Re
   }, [version])
   return (
     <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-track">
-      <canvas ref={canvas} role="img" aria-label={t('bench.frame')} className={cn('h-full w-full', !shown && 'invisible')} />
+      <Canvas ref={canvas} role="img" aria-label={t('bench.frame')} className={cn('h-full w-full', !shown && 'invisible')} />
       {!shown && <div className="absolute inset-0 flex items-center justify-center px-8 text-center text-[13.5px] text-mute">{children}</div>}
     </div>
   )

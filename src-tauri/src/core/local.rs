@@ -399,6 +399,7 @@ pub mod sample {
 mod tests {
     use super::sample::server;
     use super::*;
+    use crate::core::shake;
     use crate::i18n::Key;
     use std::net::TcpListener;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -516,5 +517,10 @@ mod tests {
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let e = get(port, "/", WAIT).unwrap_err();
         assert!(e.message.has(&port.to_string()), "{e}");
+    }
+
+    #[test]
+    fn a_damaged_address_stops_nothing() {
+        shake::text("http://127.0.0.1:8000/v1", |t| drop(Place::parse(t, 1)));
     }
 }

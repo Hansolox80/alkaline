@@ -151,6 +151,7 @@ fn pool_string(b: &[u8], at: usize) -> Option<String> {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::core::shake;
 
     /// Builds a minimal minidump with the list of drivers and a stack.
     pub fn fake(code: u32, params: [u64; 4], stride: usize, drivers: &[(&str, u64)], stack: &[u64]) -> Vec<u8> {
@@ -223,5 +224,18 @@ pub mod tests {
         let mut b = fake(0x133, [1, 2, 3, 4], 0x90, &[("a.sys", NV)], &[]);
         b.truncate(0x1000);
         assert_eq!(parse(&b).unwrap().code, 0x133);
+    }
+
+    #[test]
+    fn a_damaged_file_stops_nothing() {
+        let list = [("ntoskrnl.exe", NT), ("nvlddmkm.sys", NV)];
+        let good = fake(0xD1, [8, 2, 0, NV + 0x123], 0x90, &list, &[NT + 5, 0, NV + 0x123]);
+        shake::bytes(&good, |b| drop(parse(b)));
+        // Where the lists are, and the lists themselves.
+        for from in [0, TRIAGE, 0x2200] {
+            let to = good.len().min(from + 0x240);
+            let whole = |part: &[u8]| [&good[..from], part, &good[to..]].concat();
+            shake::bytes(&good[from..to], |b| drop(parse(&whole(b))));
+        }
     }
 }

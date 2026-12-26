@@ -80,6 +80,7 @@ pub fn plain(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
 
     fn of(raw: &str) -> Option<String> {
         normalize_component_version(raw)
@@ -121,5 +122,12 @@ mod tests {
         assert_eq!(plain("v2.2.0"), "2.2.0");
         assert_eq!(plain("1.4.341.0 (abc)"), "1.4.341.0");
         assert_eq!(plain(""), "");
+    }
+
+    #[test]
+    fn a_strange_version_stops_nothing() {
+        for good in ["release_candidate_1.0rc3", "v1.2.3-beta.4", "b10103", "14.44.35211.0"] {
+            shake::text(good, |v| drop((normalize_component_version(v), plain(v), newer(v, good), same(good, v))));
+        }
     }
 }

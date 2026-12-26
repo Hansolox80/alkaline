@@ -130,8 +130,9 @@ export function measure(part) {
     const cut = texts.find((t) => {
       if (!el.contains(t.el) || t.el.closest('[data-scroll]')) return false
       // Under another box that cuts first, this one has nothing to say.
-      const nearest = t.visible.right <= t.line.right && t.line.right > box(el).right + 1 && Math.abs(t.visible.right - box(el).right) < 1
-      return (nearest && !across) || (t.line.bottom > box(el).bottom + 3 && t.line.top < box(el).bottom - 3 && !down)
+      const right = t.line.right > box(el).right + 1 && Math.abs(t.visible.right - box(el).right) < 1
+      const below = t.line.bottom > box(el).bottom + 3 && t.line.top < box(el).bottom - 3 && Math.abs(t.visible.bottom - box(el).bottom) < 1
+      return (right && !across) || (below && !down)
     })
     if (cut) report('cut without "…"', `"${short(cut.text)}" in ${name(el)}`)
   }

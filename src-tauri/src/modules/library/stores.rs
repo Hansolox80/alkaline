@@ -391,6 +391,7 @@ fn xbox_name(xml: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::core::paths::temp_dir;
+    use crate::core::shake;
 
     #[test]
     fn steam_with_two_libraries() {
@@ -490,5 +491,24 @@ mod tests {
         assert_eq!((l.len(), l[0].name.as_str()), (1, "Forza Horizon 5"));
         assert_eq!(l[0].launch.as_deref(), Some(r"shell:AppsFolder\Microsoft.WindowsStore_8wekyb3d8bbwe!Forza"));
         std::fs::remove_dir_all(r).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_file_of_a_store_stops_nothing() {
+        let mut b = b"RGBX\x01\0\0\0".to_vec();
+        b.extend("Games\0".encode_utf16().flat_map(u16::to_le_bytes));
+        shake::bytes(&b, |b| drop(gaming_roots(b)));
+        let xml = r#"<?xml version="1.0"?><Game><Identity Name="A.B" Publisher="CN=A, C=US"/>
+            <ExecutableList><Executable Name="b.exe" TargetDeviceFamily="PC" Id="B"/></ExecutableList>
+            <ShellVisuals DefaultDisplayName="The game"/></Game>"#;
+        assert!(xbox_app(xml).is_some() && xbox_name(xml).is_some());
+        shake::text(xml, |x| drop((xbox_app(x), xbox_name(x))));
+        let yaml = "product_install_full_path: \"C:/Riot Games/VALORANT/live\"\nshortcut_name: \"VALORANT.lnk\"\n";
+        shake::text(yaml, |y| drop(riot_game("valorant.live", y)));
+        shake::text("valorant.live", |k| drop(riot_game(k, yaml)));
+        let epic = r#"{"AppName":"Sugar","DisplayName":"Rocket League","InstallLocation":"D:/Epic/rocketleague","InstallSize":25000}"#;
+        shake::text(epic, |j| drop(epic_game(j)));
+        let acf = r#""AppState" { "appid" "730" "name" "CS" "StateFlags" "4" "installdir" "cs" "SizeOnDisk" "1234" }"#;
+        shake::text(acf, |a| drop(steam_game(a, Path::new(r"C:\none"))));
     }
 }

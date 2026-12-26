@@ -151,16 +151,23 @@ pub fn set_enabled(path: &str, on: bool) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
 
-    #[test]
-    fn reads_the_xml_of_a_task() {
-        let xml = r#"<?xml version="1.0" encoding="UTF-16"?>
+    const TASK: &str = r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo><Author>ACME</Author></RegistrationInfo>
   <Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>
   <Actions><Exec><Command>C:\a.exe</Command><Arguments>/bg</Arguments></Exec></Actions>
 </Task>"#;
-        assert_eq!(parse_xml(xml), (Some("ACME".into()), Some(r"C:\a.exe /bg".into()), true));
+
+    #[test]
+    fn reads_the_xml_of_a_task() {
+        assert_eq!(parse_xml(TASK), (Some("ACME".into()), Some(r"C:\a.exe /bg".into()), true));
         assert_eq!(parse_xml("garbage"), (None, None, false));
+    }
+
+    #[test]
+    fn a_damaged_task_stops_nothing() {
+        shake::text(TASK, |x| drop(parse_xml(x)));
     }
 }

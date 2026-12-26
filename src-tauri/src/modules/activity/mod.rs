@@ -110,7 +110,8 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
             .clone()
             .filter(|t| !t.eq_ignore_ascii_case(&a.name));
     }
-    let s = Status { ready, disk_exact, apps, privacy: privacy::list() };
+    let running = usage.iter().map(|u| u.proc.name.to_lowercase()).collect();
+    let s = Status { ready, disk_exact, apps, privacy: privacy::list(&running) };
     l.last = Some((Instant::now(), s.clone()));
     Ok(s)
 }

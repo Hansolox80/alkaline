@@ -210,10 +210,12 @@ pub struct Trail {
     pub values: Vec<Vec<Option<f32>>>,
 }
 
-/// Adds to the end, and lets go of the oldest one when there are enough.
-fn keep<T>(list: &mut VecDeque<T>, x: T) {
-    if list.len() == SENSOR_HISTORY {
+/// Adds to the end, and lets go of the oldest one when there are `most`. The room doubles as it fills up, and stops there.
+fn keep<T>(list: &mut VecDeque<T>, x: T, most: usize) {
+    if list.len() == most {
         list.pop_front();
+    } else if list.len() == list.capacity() {
+        list.reserve_exact(list.len().max(4).min(most - list.len()));
     }
     list.push_back(x);
 }
@@ -223,10 +225,7 @@ fn keep_point(history: &mut VecDeque<Point>, p: Point) {
     if history.back().is_some_and(|last| last.ts > p.ts) {
         history.clear();
     }
-    if history.len() == HISTORY {
-        history.pop_front();
-    }
-    history.push_back(p);
+    keep(history, p, HISTORY);
 }
 
 /// Lowest, highest and short history of each sensor since the app opened (or since the last reset).
@@ -297,7 +296,7 @@ impl SensorTable {
             self.times.clear();
             self.tracks.values_mut().for_each(|t| t.hist.clear());
         }
-        keep(&mut self.times, ts);
+        keep(&mut self.times, ts, SENSOR_HISTORY);
         for r in &self.rows {
             let v = r.value.get();
             match self.tracks.get_mut(&r.id) {
@@ -308,9 +307,9 @@ impl SensorTable {
                     }
                     let absent = self.turn - t.turn - 1;
                     for _ in 0..absent.min(SENSOR_HISTORY as u64) {
-                        keep(&mut t.hist, f32::NAN);
+                        keep(&mut t.hist, f32::NAN, SENSOR_HISTORY);
                     }
-                    keep(&mut t.hist, v.map_or(f32::NAN, |x| x as f32));
+                    keep(&mut t.hist, v.map_or(f32::NAN, |x| x as f32), SENSOR_HISTORY);
                     t.turn = self.turn;
                 }
                 None => {
@@ -853,6 +852,17 @@ fn rail_name(n: &str) -> Text {
 }
 
 #[cfg(test)]
+impl Hub {
+    /// Takes at once all the room that the past will need, for the tests that measure what stays in memory.
+    pub fn settle(&self) {
+        self.history.lock().reserve_exact(HISTORY);
+        let mut table = self.table.lock();
+        table.times.reserve_exact(SENSOR_HISTORY);
+        table.tracks.values_mut().for_each(|t| t.hist.reserve_exact(SENSOR_HISTORY));
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::until;
@@ -1011,6 +1021,18 @@ mod tests {
     }
 
     /// The graphics card falls asleep, a USB sensor leaves, another arrives in the middle.
+    #[test]
+    fn the_past_takes_no_more_room_than_what_is_kept() {
+        for most in [HISTORY, SENSOR_HISTORY] {
+            let mut list = VecDeque::from([0f32]);
+            for i in 1..2000 {
+                keep(&mut list, i as f32, most);
+                assert!(list.capacity() <= most, "{i}: {} of {most}", list.capacity());
+            }
+            assert_eq!((list.len(), list.front(), list.back()), (most, Some(&(2000.0 - most as f32)), Some(&1999.0)));
+        }
+    }
+
     #[test]
     fn rows_come_and_go() {
         let mut t = SensorTable::default();

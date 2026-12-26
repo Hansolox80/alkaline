@@ -1,11 +1,12 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t, useI18n } from '@/i18n'
 import { hourMinute, num, time as clockText } from '@/lib/format'
 import { useStore } from '@/lib/store'
 import { degrees, tempUnit, unitsStore } from '@/lib/units'
 import { token, useTheme } from '@/lib/theme'
 import { useCalm } from '@/lib/window'
-import { decimate, monotoneTangents, nearest, niceRange, segments, spaced, timeStep } from './chart-math'
+import { decimate, labelLeft, monotoneTangents, nearest, niceRange, segments, spaced, timeStep, usualGap } from './chart-math'
+import { Canvas } from './Canvas'
 import { cn } from './cn'
 
 export interface ChartSeries {
@@ -48,7 +49,7 @@ interface Props {
   refs?: ChartRef[]
   /** Marked moments. Without a tone it is only a divider, with its name written on the chart; with a tone, the name appears on hover. */
   marks?: { t: number; label: string; tone?: 'warn' | 'crit' }[]
-  /** Gap without data that breaks the line. */
+  /** Gap without data that breaks the line. By default it follows the pace of the readings. */
   maxGap?: number
   /** Text shown while there is no data. */
   empty?: string
@@ -97,11 +98,12 @@ function useChosenUnit(p: Props): Pick<Props, 'series' | 'refs' | 'min' | 'max'>
 
 export function LineChart(newest: Props) {
   const props = useCalm(newest)
-  const { times, label, height: wanted = 200, digits = 0, windowMs, yAxis = true, xAxis = 'ago', names, marks, maxGap = 6000, empty, className } = props
+  const { times, label, height: wanted = 200, digits = 0, windowMs, yAxis = true, xAxis = 'ago', names, marks, maxGap = usualGap(times), empty, className } = props
   const { series, refs, min, max, unit } = useChosenUnit(props)
   const { t, lang } = useI18n()
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
+  const tip = useRef<HTMLDivElement>(null)
   const geo = useRef<Geometry | null>(null)
   const [width, setWidth] = useState(0)
   const [room, setRoom] = useState(200)
@@ -329,6 +331,10 @@ export function LineChart(newest: Props) {
   const g = geo.current
   const at = hover !== null ? times[hover] : undefined
   const tipX = g && at !== undefined ? g.left + ((at - g.t0) / (g.t1 - g.t0 || 1)) * (g.right - g.left) : 0
+  // Only now, still before it is painted, the label has a width.
+  useLayoutEffect(() => {
+    if (tip.current) tip.current.style.left = `${labelLeft(tipX, tip.current.offsetWidth, width)}px`
+  })
   // Near a marked moment, the legend says what it is.
   const near = g && at !== undefined ? (marks ?? []).filter((m) => m.tone && Math.abs(m.t - at) * (g.right - g.left) <= 8 * (g.t1 - g.t0 || 1)) : []
   const last = series
@@ -344,7 +350,7 @@ export function LineChart(newest: Props) {
       className={cn('relative w-full min-w-0', wanted === 'fill' && 'flex-1', className)}
       style={wanted === 'fill' ? undefined : { height }}
     >
-      <canvas
+      <Canvas
         ref={canvas}
         role="img"
         aria-label={`${label}. ${last}`}
@@ -368,11 +374,7 @@ export function LineChart(newest: Props) {
         </div>
       )}
       {at !== undefined && hover !== null && (
-        <div
-          id={tipId}
-          className="pointer-events-none absolute top-1 z-20 rounded-lg border border-line-strong bg-raised px-3 py-2 text-[12.5px] whitespace-nowrap shadow-pop"
-          style={tipX > width / 2 ? { right: width - tipX + 12 } : { left: tipX + 12 }}
-        >
+        <div ref={tip} id={tipId} className="pointer-events-none absolute top-1 z-20 rounded-lg border border-line-strong bg-raised px-3 py-2 text-[12.5px] whitespace-nowrap shadow-pop">
           <div className="num mb-1 text-mute">{names?.[hover] ?? (xAxis === 'elapsed' ? elapsed(at - (g?.t0 ?? 0)) : clockText(at))}</div>
           {series.map((s, i) => {
             const v = s.values[hover]

@@ -1,11 +1,11 @@
 //! Disk map: parallel scan of a drive or folder and the blocks of each level for the treemap.
 
+use crate::core::lease::Leased;
 use crate::core::scan::{self, Big, Dir, Progress, Tree};
 use crate::core::sys::storage::{self, Volume};
 use crate::core::worker::{Status, Worker};
 use crate::core::{ApiError, Ctx, Res};
 use crate::i18n::{msg, Key, Text};
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -34,13 +34,8 @@ pub struct Job {
     error: Option<Text>,
 }
 
-struct Loaded {
-    tree: Tree,
-    used: Instant,
-}
-
 static JOB: LazyLock<Worker<Job>> = LazyLock::new(Worker::default);
-static TREE: Mutex<Option<Loaded>> = Mutex::new(None);
+static TREE: Leased<Tree> = Leased::new(KEEP);
 
 pub fn volumes(_: &Arc<Ctx>, _: ()) -> Res<Vec<Volume>> {
     Ok(storage::volumes().into_iter().filter(|v| v.total > 0 && v.kind != "cdrom").collect())
@@ -64,7 +59,7 @@ pub fn start(_: &Arc<Ctx>, a: StartArgs) -> Res<Status<Job>> {
         .map(|v| v.total - v.free);
     let first = Job { root: root.to_string_lossy().into_owned(), used, ..Job::default() };
     JOB.start("disk-map", first, move |w| {
-        *TREE.lock() = None;
+        TREE.release();
         let began = Instant::now();
         let progress = Progress::default();
         // Half of the cores: the bottleneck is the disk, and the PC stays usable.
@@ -92,8 +87,7 @@ pub fn start(_: &Arc<Ctx>, a: StartArgs) -> Res<Status<Job>> {
                     (j.denied, j.done) = (tree.denied, true);
                     j.seconds = began.elapsed().as_secs_f64();
                 });
-                *TREE.lock() = Some(Loaded { tree, used: Instant::now() });
-                expire();
+                TREE.set(tree);
             }
             Ok(None) => {}
             Err(e) => w.update(|j| j.error = Some(e.message)),
@@ -102,31 +96,10 @@ pub fn start(_: &Arc<Ctx>, a: StartArgs) -> Res<Status<Job>> {
     Ok(JOB.status())
 }
 
-/// Drops the result when nobody has asked for it for a while.
-fn expire() {
-    static WATCH: Mutex<bool> = Mutex::new(false);
-    let mut on = WATCH.lock();
-    if *on {
-        return;
-    }
-    *on = true;
-    std::thread::spawn(|| loop {
-        std::thread::sleep(Duration::from_secs(30));
-        // The same lock order as in `expire`, so that the two never wait for each other.
-        let mut on = WATCH.lock();
-        let mut t = TREE.lock();
-        if t.as_ref().is_none_or(|l| l.used.elapsed() > KEEP) {
-            *t = None;
-            *on = false;
-            return;
-        }
-    });
-}
-
 pub fn status(_: &Arc<Ctx>, _: ()) -> Res<Status<Job>> {
     let mut s = JOB.status();
     // Once dropped, the map has to be made again.
-    s.data.done &= TREE.lock().is_some();
+    s.data.done &= TREE.peek().is_some();
     Ok(s)
 }
 
@@ -190,10 +163,8 @@ pub struct ViewArgs {
 }
 
 pub fn view(_: &Arc<Ctx>, a: Option<ViewArgs>) -> Res<View> {
-    let mut g = TREE.lock();
-    let l = g.as_mut().ok_or_else(|| ApiError::invalid(msg::diskmap_expired()))?;
-    l.used = Instant::now();
-    look(&l.tree, a.unwrap_or_default().dir)
+    let tree = TREE.look().ok_or_else(|| ApiError::invalid(msg::diskmap_expired()))?;
+    look(&tree, a.unwrap_or_default().dir)
 }
 
 fn look(t: &Tree, id: u32) -> Res<View> {

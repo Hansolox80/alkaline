@@ -204,6 +204,7 @@ fn rates(prev: &HashMap<(u32, u64), Proc>, list: &[Proc], dt: f64, cpus: f64) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
 
     #[test]
     fn finds_its_own_process() {
@@ -261,5 +262,16 @@ mod tests {
         let p = &parse(&b, true)[0];
         assert_eq!((p.pid, p.disk), (42, Some([500, 900])));
         assert_eq!(parse(&b, false)[0].disk, None);
+    }
+
+    #[test]
+    fn a_damaged_list_stops_nothing() {
+        let mut b = vec![0u8; 2 * HEADER + 3 * 136];
+        b[..4].copy_from_slice(&(HEADER as u32 + 272).to_le_bytes());
+        b[4] = 2;
+        b[80] = 42;
+        b[HEADER + 272 + 80] = 43;
+        assert_eq!(parse(&b, true).len(), 2);
+        shake::bytes(&b, |b| drop((parse(b, true), threads(b, 42), threads(b, 43))));
     }
 }

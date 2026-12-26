@@ -1,6 +1,6 @@
 import { Braces, FileText, Image as ImageIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Button, Card, ErrorNote, Loading, Note, Page, SettingRow, Toggle } from '@/components/ui'
+import { Button, Canvas, Card, ErrorNote, Loading, Note, Page, SettingRow, Toggle } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { stamp } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
@@ -50,7 +50,7 @@ export default function Export() {
       <div className="grid gap-5 lg:grid-cols-[1fr_300px]">
         <Card title={t('export.preview')}>
           {report ? (
-            <canvas ref={canvas} role="img" aria-label={t('export.previewLabel')} className="w-full rounded-lg border border-line" />
+            <Canvas ref={canvas} role="img" aria-label={t('export.previewLabel')} className="w-full rounded-lg border border-line" />
           ) : q.error ? (
             <ErrorNote error={q.error} onRetry={() => void q.refresh()} />
           ) : (

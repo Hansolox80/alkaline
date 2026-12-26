@@ -1,7 +1,7 @@
 import { Copy, FileText, Image as ImageIcon, KeyRound, Plus, RefreshCw, RotateCcw, Smartphone, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { FirewallNote, QrCode } from '@/components/Lan'
-import { ask, Button, Card, cn, Fold, Folds, IconButton, KV, Meter, Note, NumberInput, Page, Resolve, Select, Stat, Table, Td, Th, Toggle, Tr } from '@/components/ui'
+import { ask, Button, Canvas, Card, cn, Fold, Folds, IconButton, KV, Meter, Note, NumberInput, Page, Resolve, Select, Stat, Table, Td, Th, Toggle, Tr } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { useApp } from '@/lib/app'
 import { copy } from '@/lib/copy'
@@ -440,7 +440,7 @@ function Shareable() {
   return (
     <Card title={t('ai.card.title')} info={t('ai.card.about')}>
       <div className="grid items-start gap-x-8 gap-y-5 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-        <canvas ref={canvas} width={1600} height={900} role="img" aria-label={t('ai.card.preview')} className="aspect-video w-full rounded-lg border border-line bg-track" />
+        <Canvas ref={canvas} width={1600} height={900} role="img" aria-label={t('ai.card.preview')} className="aspect-video w-full rounded-lg border border-line bg-track" />
         <div className="flex flex-col items-start gap-3">
           <Button icon={ImageIcon} variant="primary" busy={busy} disabled={!card} onClick={() => void save()}>
             {t('ai.card.save')}

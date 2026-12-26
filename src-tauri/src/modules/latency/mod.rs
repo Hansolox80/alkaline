@@ -178,12 +178,17 @@ fn decode(e: &Event, us_per_tick: f64) -> Option<(bool, u64, f64)> {
         67 => true,
         _ => return None,
     };
-    let ticks = e.qpc - e.read::<i64>(0)?;
+    let ticks = e.qpc.checked_sub(e.read::<i64>(0)?)?;
     // Discards an inconsistent clock instead of showing a false spike.
     if !(0..=10_000_000).contains(&ticks) {
         return None;
     }
     Some((isr, e.read::<u64>(8)?, ticks as f64 * us_per_tick))
+}
+
+/// How late the thread woke up, from what a wait of 1 ms took. Past a second it wasn't a driver: the PC was asleep.
+fn delay(waited_us: f64) -> Option<f64> {
+    (waited_us < 1e6).then(|| (waited_us - 1000.0).max(0.0))
 }
 
 /// Asks to wake up every 1 ms and measures the delay. It also closes the intervals of the chart.
@@ -203,7 +208,7 @@ fn probe(acc: &Mutex<Acc>, stop: &AtomicBool) {
             }
             WaitForSingleObject(timer.raw(), 100);
             let now = qpc();
-            peak = peak.max((now - t0) as f64 * us - 1000.0);
+            peak = delay((now - t0) as f64 * us).map_or(peak, |late| peak.max(late));
             if slot(ms(now)) != open {
                 acc.lock().wake(open, peak);
                 (open, peak) = (slot(ms(now)), 0.0);
@@ -291,7 +296,8 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Status> {
         let a = live.acc.lock();
         let late = if detailed { BATCH_MS } else { 0 };
         let stats: Vec<(u64, Stat)> = a.dpc.iter().chain(&a.isr).map(|(k, v)| (*k, *v)).collect();
-        (now_ms().saturating_sub(a.started_ms), a.max, a.over_1ms, a.done(ms(qpc()) - late), stats)
+        let now = ms(qpc());
+        ((now - a.since) as u64, a.max, a.over_1ms, a.done(now - late), stats)
     };
     let col = |f: fn(&Peak) -> f64| series.iter().map(|(_, p)| f(p)).collect::<Vec<_>>();
     let worst = max.dpc.max(max.isr);
@@ -371,6 +377,7 @@ pub fn stop() {
 mod tests {
     use super::*;
     use crate::core::kmods::Module;
+    use crate::core::shake;
 
     fn ev(opcode: u8, qpc: i64, data: &[u8]) -> Event<'_> {
         Event { provider: PERF_INFO, id: 0, opcode, pid: 0, qpc, cpu: 0, is_32bit: false, data }
@@ -442,11 +449,27 @@ mod tests {
     }
 
     #[test]
+    fn a_night_asleep_is_not_a_delay() {
+        assert_eq!(delay(1500.0), Some(500.0));
+        // The timer of Windows sometimes ends a little early.
+        assert_eq!(delay(900.0), Some(0.0));
+        assert_eq!(delay(400_000.0), Some(399_000.0));
+        assert_eq!(delay(8.0 * 3600.0 * 1e6), None);
+    }
+
+    #[test]
     fn measures_without_admin_and_stops_when_released() {
         let l = Live::start().unwrap();
         assert!(crate::core::until(20, || !l.acc.lock().done(ms(qpc())).is_empty()));
         let stop = l.stop.clone();
         drop(l);
         assert!(stop.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_damaged_event_stops_nothing() {
+        let good = [1000i64.to_le_bytes(), 0xFFFF_F800_1234_0000u64.to_le_bytes()].concat();
+        let sane = |b: &[u8], qpc| decode(&ev(68, qpc, b), 0.1).is_none_or(|(_, _, us)| (0.0..=1e6).contains(&us));
+        shake::bytes(&good, |b| assert!([i64::MIN, 0, 2000, i64::MAX].into_iter().all(|qpc| sane(b, qpc))));
     }
 }

@@ -185,6 +185,7 @@ pub fn bios_newer(latest: &Latest, version: &str) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
 
     const LIST: &str = r#"<?xml version="1.0"?><LookupValueSearch><LookupValues>
         <LookupValue ParentID="120"><Name>GeForce RTX 3060</Name><Value>942</Value></LookupValue>
@@ -251,5 +252,16 @@ mod tests {
         assert_eq!(bios_newer(&l, "3645"), Some(false));
         assert_eq!(bios_newer(&Latest { version: "331".into(), ..l }, "G513QM.330"), Some(true));
         assert!(asus_reply(r#"{"Result":null,"Status":"FAIL"}"#, "x").is_err());
+    }
+
+    #[test]
+    fn a_page_that_changed_stops_nothing() {
+        shake::text(LIST, |x| drop(products(x, "GeForce RTX 3060")));
+        let page = r#"<a href="/amd-software-adrenalin-edition-26.12.1-minimalsetup-261214_web.exe">"#;
+        shake::text(page, |p| drop((amd_page(p, false), amd_page(p, true))));
+        shake::text("Tue Dec 01, 2026", |s| drop(written_date(s)));
+        shake::text("1.04 GB", |s| drop(size_text(s)));
+        let latest = Latest { version: "3645".into(), date: None, url: String::new(), size: None };
+        shake::text("G513QM.331", |v| assert!(bios_newer(&latest, v) != Some(false) || v.len() >= 4));
     }
 }

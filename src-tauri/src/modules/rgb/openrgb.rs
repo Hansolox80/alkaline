@@ -711,7 +711,7 @@ impl Link for OpenRgb {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     fn zone(count: u32) -> Zone {
@@ -737,5 +737,17 @@ mod tests {
         assert!(Zone::read(&mut Reader { b: &b, at: 0 }, 0).is_none());
         let m = Mode { flags: HAS_MODE_COLOR, colors_range: (u32::MAX, u32::MAX), ..Default::default() };
         assert_eq!(m.dressed(&Look::default()).colors.len(), MOST_LEDS);
+    }
+
+    /// Everything that the app does with what OpenRGB says about a device.
+    pub fn understand(b: &[u8], version: u32) -> Option<Part> {
+        let c = Controller::read(b, version)?;
+        let look = |effect| Look { effect, speed: 70, brightness: 40, ..Look::default() };
+        for m in &c.modes {
+            for e in [Effect::Fixed, Effect::Rainbow] {
+                m.dressed(&look(e)).write(version, &mut vec![]);
+            }
+        }
+        Some(c.part("x".into()))
     }
 }

@@ -348,6 +348,7 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
 
     fn read(json: &str) -> Config {
         Config::read(serde_json::from_str(json).unwrap())
@@ -459,5 +460,12 @@ mod tests {
         assert_eq!(c.ping_targets[0].host, "an.example");
         let c = Config { ping_targets: vec![], ..Default::default() }.sanitized();
         assert_eq!(c.ping_targets.len(), 4);
+    }
+
+    #[test]
+    fn a_damaged_config_stops_nothing() {
+        let good = r#"{"language":"pt-BR","intervalMs":1000,"kwhPrice":0.8,"energy":{"cpuTdp":45},"pingTargets":[{"name":"A","host":"1.1.1.1"}]}"#;
+        let read = |s: &str| drop(serde_json::from_str(s).map(|v| Config::read(v).sanitized()));
+        shake::text(good, read);
     }
 }

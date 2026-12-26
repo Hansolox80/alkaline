@@ -45,6 +45,13 @@ export function timeStep(span: number, n: number): number {
   return 1000 * (TIME_STEPS.find((s) => s >= raw * 0.999) ?? Math.ceil(raw / 86400) * 86400)
 }
 
+/** Longest wait between two readings that still makes one line: four times the usual one of now, and never less than 6 s. */
+export function usualGap(times: number[]): number {
+  const last = times.slice(-12)
+  const steps = last.slice(1).map((t, i) => t - last[i]!)
+  return Math.max(6000, 4 * (steps.sort((a, b) => a - b)[steps.length >> 1] ?? 0))
+}
+
 /** Splits a series into continuous stretches: null values and time jumps break the line. */
 export function segments(times: number[], values: (number | null)[], maxGap: number): { x: number[]; y: number[] }[] {
   const out: { x: number[]; y: number[] }[] = []
@@ -114,4 +121,9 @@ export function spaced(ticks: number[], height: number): number[] {
   const step = height / Math.max(1, ticks.length - 1)
   const every = Math.max(1, Math.ceil(ticks.length / 6), Math.ceil(16 / step))
   return ticks.filter((_, i) => i % every === 0)
+}
+
+/** Left edge of the label of a point at `x`: on the side with more room, and never out of a chart that is `room` wide. */
+export function labelLeft(x: number, label: number, room: number): number {
+  return Math.max(0, Math.min(x > room / 2 ? x - 12 - label : x + 12, room - label))
 }

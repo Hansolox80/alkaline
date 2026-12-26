@@ -95,12 +95,21 @@ pub fn text(s: &str, id: &Identity, version: bool) -> String {
     mask_tokens(&out, &id.mask, version)
 }
 
+/// In lowercase, with each letter in the same place as in the original. The few that would change size ("İ") stay as they are.
+fn lower(s: &str) -> String {
+    let one = |c: char| {
+        let mut l = c.to_lowercase();
+        let first = l.next().filter(|x| x.len_utf8() == c.len_utf8());
+        first.filter(|_| l.next().is_none()).unwrap_or(c)
+    };
+    s.chars().map(one).collect()
+}
+
 /// Replaces whole occurrences, ignoring case.
 fn replace_word(s: &str, what: &str, with: &str) -> String {
-    let (ls, lw) = (s.to_lowercase(), what.to_lowercase());
-    // If lowercase changes the size in bytes, the indexes don't match the original.
-    if ls.len() != s.len() || lw.is_empty() {
-        return s.replace(what, with);
+    let (ls, lw) = (lower(s), lower(what));
+    if lw.is_empty() {
+        return s.to_string();
     }
     let mut out = String::with_capacity(s.len());
     let mut at = 0;
@@ -162,6 +171,7 @@ fn is_email(t: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
     use serde_json::json;
 
     fn id() -> Identity {
@@ -205,5 +215,15 @@ mod tests {
         for s in ["12:30:45", "PCIe 4.0 x16", "1.2.3", "00-11", "Core 3: 95 °C", "127.0.0.1"] {
             assert_eq!(text(s, &id(), false), s);
         }
+    }
+
+    #[test]
+    fn a_letter_that_changes_size_does_not_uncover_the_name() {
+        let t = |s: &str| text(s, &id(), false);
+        // In lowercase, "İ" grows and "ẞ" shrinks.
+        assert_eq!(t("İ MARIANA ẞ"), "İ user ẞ");
+        assert_eq!(t("İ mariana"), "İ user");
+        assert_eq!(t("İ marianas"), "İ marianas");
+        shake::text(r"İ C:\Users\Mariana\a.exe ẞ 192.168.0.15:443 a@b.com fe80::1", |s| drop(t(s)));
     }
 }

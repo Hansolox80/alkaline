@@ -82,24 +82,34 @@ pub fn of(m: &HashMap<String, Impact>, path: &str) -> Option<Impact> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
 
-    #[test]
-    fn reads_the_measurement_from_windows() {
-        let xml = r#"<?xml version="1.0" encoding="UTF-16"?>
+    const MEASURED: &str = r#"<?xml version="1.0" encoding="UTF-16"?>
 <StartupData>
   <Process Name="C:\Apps\Discord.exe" PID="10"><DiskUsage Units="bytes">1048576</DiskUsage><CpuUsage Units="us">200000</CpuUsage></Process>
   <Process Name="C:\Apps\Discord.exe" PID="11"><DiskUsage Units="bytes">0</DiskUsage><CpuUsage Units="us">900000</CpuUsage></Process>
   <Process Name="C:\Apps\light.exe" PID="12"><DiskUsage Units="bytes">1000</DiskUsage><CpuUsage Units="us">1000</CpuUsage></Process>
-  <Process Name="C:\Apps\semdados.exe" PID="13"/>
+  <Process Name="C:\Apps\nodata.exe" PID="13"/>
 </StartupData>"#;
-        let mut utf16 = vec![0xff, 0xfe];
-        utf16.extend(xml.encode_utf16().flat_map(u16::to_le_bytes));
-        let m = parse(&decode(&utf16));
+
+    fn as_windows_writes(xml: &str) -> Vec<u8> {
+        [0xff, 0xfe].into_iter().chain(xml.encode_utf16().flat_map(u16::to_le_bytes)).collect()
+    }
+
+    #[test]
+    fn reads_the_measurement_from_windows() {
+        let m = parse(&decode(&as_windows_writes(MEASURED)));
         let d = of(&m, r"c:\apps\DISCORD.exe").unwrap();
         assert_eq!((d.cpu_ms, d.level), (1100.0, "high"));
         assert_eq!(of(&m, r"C:\Apps\light.exe").unwrap().level, "low");
-        assert!(of(&m, r"C:\Apps\semdados.exe").is_none());
+        assert!(of(&m, r"C:\Apps\nodata.exe").is_none());
         assert_eq!(level(10.0, 400.0 * 1024.0), "medium");
         assert!(parse("garbage").is_empty());
+    }
+
+    #[test]
+    fn a_damaged_measurement_stops_nothing() {
+        shake::bytes(&as_windows_writes(MEASURED), |b| drop(parse(&decode(b))));
+        shake::text(MEASURED, |x| drop(parse(x)));
     }
 }

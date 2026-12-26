@@ -12,8 +12,8 @@ use std::collections::VecDeque;
 use std::sync::{Arc, OnceLock};
 
 const WINDOW_MS: u64 = 15 * 60_000;
-/// An interval longer than this between samples is a pause (sleep), not continuous limiting.
-const MAX_STEP_MS: u64 = 5000;
+/// An interval longer than this between samples is a pause (sleep), not continuous limiting. The slowest pace is 10 s.
+const MAX_STEP_MS: u64 = 25_000;
 const LIMITS: [Limit; 6] =
     [Limit::Thermal, Limit::Power, Limit::Current, Limit::Vrm, Limit::Reliability, Limit::Policy];
 
@@ -290,6 +290,14 @@ mod tests {
         assert_eq!(r.iter().map(|x| x.ts).collect::<Vec<_>>(), [2000, 2000 + WINDOW_MS]);
         keep(&mut r, s(500, &[]));
         assert_eq!(r.iter().map(|x| x.ts).collect::<Vec<_>>(), [500], "the clock of Windows was set back");
+    }
+
+    #[test]
+    fn the_slowest_pace_of_the_readings_counts_whole() {
+        // The settings go up to 10 s between readings, and each one takes a little more.
+        let r = (0..=6).map(|i| s(i * 10_050, &[Limit::Thermal])).collect();
+        let (reasons, spans, _) = analyze(&r, |x| &x.cpu);
+        assert_eq!((reasons[0].seconds, spans.len()), (60.3, 1));
     }
 
     #[test]

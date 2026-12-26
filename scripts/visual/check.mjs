@@ -63,6 +63,7 @@ const FINE = {
   'a button inside a field': `<div style="position:relative;width:300px"><textarea aria-label="Message" style="width:300px;height:80px;padding-bottom:44px;box-sizing:border-box"></textarea>${button('Send', 'position:absolute;right:6px;bottom:8px;height:30px')}</div>`,
   'literal text': '<p data-raw>null;</p>',
   'a switch beside two lines': `<div class="row"><div>Title <span class="badge">A</span><br>and more<br>${text}</div>${button('On')}</div>`,
+  'words that scrolled out of sight, at the edge of the box around': `<div class="card" style="height:92px;overflow:hidden;padding:0 20px"><div style="height:60px;overflow-y:auto">${'Words<br>'.repeat(10)}</div></div>`,
   'a screen that opened in the middle': ['<style>main { height: 664px }</style><p>First words</p><div style="height:900px"></div>', button('Tab', 'display:block')],
 }
 

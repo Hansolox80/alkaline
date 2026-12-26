@@ -272,6 +272,7 @@ fn signature(eax: u32) -> (u32, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
 
     #[test]
     fn the_turbo_is_above_the_base_or_unknown() {
@@ -299,18 +300,16 @@ mod tests {
 
     #[test]
     fn hybrid_topology() {
-        let mut b = vec![];
-        let mut core = |class: u8, mask: u64| {
+        let core = |class: u8, mask: u64| {
             let mut r = vec![0u8; 48];
             r[4..8].copy_from_slice(&48u32.to_le_bytes());
             r[9] = class;
             r[30] = 1;
             r[32..40].copy_from_slice(&mask.to_le_bytes());
-            b.extend(r);
+            r
         };
-        core(1, 0b11);
-        core(0, 0b100);
-        core(0, 0b1000);
+        let b = [core(1, 0b11), core(0, 0b100), core(0, 0b1000)].concat();
+        shake::bytes(&b, |b| drop(parse_topology(b)));
         let t = parse_topology(&b);
         assert_eq!((t.cores, t.threads, t.p_cores, t.e_cores), (3, 4, 1, 2));
         assert_eq!(t.class_of, vec![1, 1, 0, 0]);

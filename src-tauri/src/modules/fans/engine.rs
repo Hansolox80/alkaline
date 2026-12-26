@@ -13,6 +13,7 @@
 
 use super::curve::{Curve, Follower, CRITICAL_CPU, CRITICAL_GPU};
 use super::Config;
+use crate::core::bell::Bell;
 use crate::core::gpuctl;
 use crate::core::paths::{read_json, write_json, Paths};
 use crate::core::providers::adlx::FanState;
@@ -28,7 +29,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, Write};
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -98,15 +98,15 @@ impl Runtime {
 }
 
 pub static RUN: Mutex<Option<Runtime>> = Mutex::new(None);
-static STOP: AtomicBool = AtomicBool::new(false);
+/// Closes with the app.
+static BELL: Bell = Bell::new();
 
 pub fn with<R>(f: impl FnOnce(&mut Runtime) -> R) -> R {
     f(RUN.lock().get_or_insert_with(Default::default))
 }
 
 fn wanted(r: &Runtime, on: bool) -> bool {
-    !STOP.load(Ordering::Relaxed)
-        && (on || r.asked().is_some() || r.probe.as_ref().is_some_and(|p| p.1 > Instant::now()))
+    !BELL.closed() && (on || r.asked().is_some() || r.probe.as_ref().is_some_and(|p| p.1 > Instant::now()))
 }
 
 /// Starts the engine if there is something to control.
@@ -136,7 +136,7 @@ pub fn is_running() -> bool {
 
 /// Gives all the fans back and waits for the engine to finish.
 pub fn stop() {
-    STOP.store(true, Ordering::Relaxed);
+    BELL.close();
     let t = Instant::now();
     while is_running() && t.elapsed() < Duration::from_secs(5) {
         std::thread::sleep(Duration::from_millis(50));
@@ -159,7 +159,7 @@ fn run(ctx: &Arc<Ctx>) {
     loop {
         let cfg = super::config(ctx);
         if with(|r| !wanted(r, cfg.on)) {
-            let closing = STOP.load(Ordering::Relaxed);
+            let closing = BELL.closed();
             e.release_all(closing);
             // Someone may have turned it back on while the fans were being given back, and one of them may have refused.
             let done = with(|r| {
@@ -176,10 +176,7 @@ fn run(ctx: &Arc<Ctx>) {
             }
         }
         e.tick(&cfg);
-        let next = Instant::now() + TICK;
-        while Instant::now() < next && !STOP.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        BELL.rest(TICK);
     }
 }
 
@@ -698,7 +695,8 @@ mod tests {
         let s = &e.stuck[GONE];
         assert!(s.next > first && s.wait > AGAIN, "each time later");
         // Also with a curve that still wants it, when the driver refuses everything.
-        let on = Config { on: true, assign: [(GONE.to_string(), 1)].into(), curves: super::super::curve::defaults(false) };
+        let on =
+            Config { on: true, assign: [(GONE.to_string(), 1)].into(), curves: super::super::curve::defaults(false) };
         e.followers.insert(1, Follower { held: Some(50.0), out: Some(60.0) });
         let second = e.stuck[GONE].next;
         e.stuck.get_mut(GONE).unwrap().next = Instant::now();

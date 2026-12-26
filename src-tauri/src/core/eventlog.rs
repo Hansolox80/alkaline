@@ -143,6 +143,9 @@ pub fn xpath_ms(providers: &[(&str, &[u32])], ms: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
+
+    const EVENT: &str = r#"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Kernel-Power' Guid='{x}'/><EventID>41</EventID><Level>1</Level><TimeCreated SystemTime='2024-05-01T12:34:56.1234567Z'/><EventRecordID>99</EventRecordID></System><EventData><Data Name='BugcheckCode'>159</Data><Data>loose</Data></EventData></Event>"#;
 
     #[test]
     fn iso_dates() {
@@ -153,8 +156,7 @@ mod tests {
 
     #[test]
     fn reads_an_event() {
-        let x = r#"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Kernel-Power' Guid='{x}'/><EventID>41</EventID><Level>1</Level><TimeCreated SystemTime='2024-05-01T12:34:56.1234567Z'/><EventRecordID>99</EventRecordID></System><EventData><Data Name='BugcheckCode'>159</Data><Data>loose</Data></EventData></Event>"#;
-        let e = parse(x).unwrap();
+        let e = parse(EVENT).unwrap();
         assert_eq!((e.id, e.level, e.record), (41, 1, 99));
         assert_eq!(e.data["BugcheckCode"], "159");
         assert_eq!(e.data["0"], "loose");
@@ -168,5 +170,11 @@ mod tests {
             x,
             "*[System[((Provider[@Name='A'] and (EventID=1 or EventID=2)) or Provider[@Name='B']) and TimeCreated[timediff(@SystemTime) <= 86400000]]]"
         );
+    }
+
+    #[test]
+    fn a_damaged_event_stops_nothing() {
+        shake::text(EVENT, |x| drop(parse(x)));
+        shake::text("2020-02-29T12:00:00.5000000Z", |s| assert!(iso_to_ms(s).is_none_or(|ms| ms < 1 << 48)));
     }
 }

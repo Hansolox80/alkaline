@@ -533,6 +533,7 @@ pub fn is_listening(port: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
 
     /// A DNS server that answers with `reply(question)`.
     fn name_server(reply: impl Fn(&[u8]) -> Vec<Vec<u8>> + Send + 'static) -> SocketAddr {
@@ -591,16 +592,37 @@ mod tests {
         assert_eq!(resolve("8.8.8.8").unwrap(), Ipv4Addr::new(8, 8, 8, 8));
     }
 
-    #[test]
-    fn builds_and_reads_an_mdns_answer() {
-        let ip = Ipv4Addr::new(192, 168, 0, 7);
-        let q = mdns_query(ip);
-        // Answer: header with 1 answer, owner, PTR, IN, TTL, size and name.
+    /// Header with 1 answer, owner, PTR, IN, TTL, size and name.
+    fn mdns_answer() -> Vec<u8> {
         let mut r = vec![0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0];
         r.extend(dns_name("7.0.168.192.in-addr.arpa"));
         let name = dns_name("Anas-Phone.local");
         r.extend([0, 12, 0, 1, 0, 0, 0, 120, 0, name.len() as u8]);
         r.extend(&name);
+        r
+    }
+
+    fn netbios_answer() -> Vec<u8> {
+        let mut r = vec![0u8; 12];
+        r.extend(&netbios_query()[12..46]);
+        r.extend([0, 0x21, 0, 1, 0, 0, 0, 0, 0, 40, 2]);
+        r.extend(b"HOME           \x00\x80\x00");
+        r.extend(b"LAPTOP         \x00\x04\x00");
+        r
+    }
+
+    /// Any device of the network can send these.
+    #[test]
+    fn a_damaged_answer_of_the_network_stops_nothing() {
+        for good in [mdns_answer(), netbios_answer()] {
+            shake::bytes(&good, |b| drop((parse_ptr(b), parse_netbios(b))));
+        }
+    }
+
+    #[test]
+    fn builds_and_reads_an_mdns_answer() {
+        let ip = Ipv4Addr::new(192, 168, 0, 7);
+        let (q, r) = (mdns_query(ip), mdns_answer());
         assert_eq!(parse_ptr(&r), Some((ip, "Anas-Phone".into())));
         assert_eq!(parse_ptr(&q), None);
         assert_eq!(parse_ptr(&r[..20]), None);
@@ -615,11 +637,7 @@ mod tests {
 
     #[test]
     fn reads_a_netbios_name() {
-        let mut r = vec![0u8; 12];
-        r.extend(&netbios_query()[12..46]);
-        r.extend([0, 0x21, 0, 1, 0, 0, 0, 0, 0, 40, 2]);
-        r.extend(b"HOME           \x00\x80\x00");
-        r.extend(b"LAPTOP         \x00\x04\x00");
+        let r = netbios_answer();
         assert_eq!(parse_netbios(&r).as_deref(), Some("LAPTOP"));
         assert_eq!(parse_netbios(&r[..30]), None);
     }

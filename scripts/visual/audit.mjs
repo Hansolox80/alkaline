@@ -51,6 +51,15 @@ let measured = 0
 let texts = 0
 let tips = 0
 
+/** Changes the theme with the button of the title bar, as a person does, so that the charts are drawn again too. */
+const paint = async (theme) => {
+  const root = document.documentElement
+  if (root.dataset.theme === theme) return
+  document.querySelector('header button:has(.lucide-sun, .lucide-moon)').click()
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))))
+  if (root.dataset.theme !== theme) throw new Error(`The theme is still ${root.dataset.theme}`)
+}
+
 /** One window that goes through some of the screens. */
 async function walk(scenario, lang, scenes) {
   const crashes = []
@@ -62,11 +71,12 @@ async function walk(scenario, lang, scenes) {
 
   /** Measures what is on the screen in every size and theme. */
   const look = async (scene) => {
-    for (const [width, height] of sizes) {
+    for (const [i, [width, height]] of sizes.entries()) {
       await page.size(width, height)
       await page.run(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))))
-      for (const theme of themes) {
-        await page.run((t) => void (document.documentElement.dataset.theme = t), theme)
+      // Each size starts with the theme that the one before ended with.
+      for (const theme of i % 2 ? themes.toReversed() : themes) {
+        await page.run(paint, theme)
         const r = await page.run(measure)
         measured++
         texts += r.texts

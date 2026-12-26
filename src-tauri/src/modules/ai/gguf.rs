@@ -9,7 +9,7 @@ use crate::i18n::msg;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Read, Seek};
 use std::path::{Path, PathBuf};
 
 /// Longest text that is kept. The rules of the conversation (chat template) have a few dozen KB.
@@ -201,13 +201,13 @@ pub fn file_type(id: u64) -> Option<&'static str> {
     })
 }
 
-struct Input {
-    r: BufReader<File>,
+struct Input<R> {
+    r: BufReader<R>,
     at: u64,
     size: u64,
 }
 
-impl Input {
+impl<R: Read + Seek> Input<R> {
     fn take<const N: usize>(&mut self) -> Result<[u8; N], Bad> {
         let mut b = [0; N];
         self.r.read_exact(&mut b)?;
@@ -313,7 +313,11 @@ impl Gguf {
         }
         let f = File::open(path)?;
         let size = f.metadata()?.len();
-        let mut i = Input { r: BufReader::with_capacity(256 << 10, f), at: 0, size };
+        Self::read(f, size)
+    }
+
+    fn read(from: impl Read + Seek, size: u64) -> Result<Self, Bad> {
+        let mut i = Input { r: BufReader::with_capacity(256 << 10, from), at: 0, size };
         if size < 24 || &i.take::<4>()? != b"GGUF" {
             return Err(Bad::NotGguf);
         }
@@ -386,13 +390,13 @@ impl Gguf {
     }
 
     pub fn params(&self) -> u64 {
-        self.tensors.iter().map(Tensor::count).sum()
+        self.tensors.iter().fold(0, |a: u64, t| a.saturating_add(t.count()))
     }
 
     /// Part number and how many parts the model was divided into.
     pub fn part(&self) -> (u64, u64) {
         let count = self.uint("split.count").unwrap_or(1).max(1);
-        (self.uint("split.no").map_or(1, |n| n + 1), count)
+        (self.uint("split.no").map_or(1, |n| n.saturating_add(1)), count)
     }
 
     /// Where the file has to end, if this version knows every format in it.
@@ -426,7 +430,11 @@ pub fn check(g: &Gguf) -> Integrity {
         if t.offset != at {
             return Integrity::Scrambled;
         }
-        at = (at + bytes).next_multiple_of(g.alignment);
+        // Past the largest number there is no file.
+        let Some(next) = at.checked_add(bytes).and_then(|a| a.checked_next_multiple_of(g.alignment)) else {
+            return Integrity::Scrambled;
+        };
+        at = next;
     }
     match g.end() {
         Some(end) if end > g.size => Integrity::Truncated { missing: end - g.size },
@@ -504,19 +512,20 @@ pub fn model(all: &[Gguf]) -> Model {
         } else if i >= layers.saturating_sub(shared) {
             // It reads what an earlier layer kept.
         } else if windowed(i) {
-            window_keys += kv * (near.0 + near.1);
+            window_keys = kv.saturating_mul(near.0.saturating_add(near.1)).saturating_add(window_keys);
         } else {
-            keys += kv * (key + value);
+            keys = kv.saturating_mul(key.saturating_add(value)).saturating_add(keys);
         }
     }
     let (conv, inner) = (n("ssm.conv_kernel").saturating_sub(1), n("ssm.inner_size"));
     let states = n("ssm.state_size");
-    let summary = conv * (inner + 2 * n("ssm.group_count") * states)
-        + states * inner
-        + embd * n("shortconv.l_cache").saturating_sub(1);
+    let times = |a: u64, b: u64| a.saturating_mul(b);
+    let summary = times(conv, times(2 * n("ssm.group_count").min(LIST), states).saturating_add(inner))
+        .saturating_add(times(states, inner))
+        .saturating_add(times(embd, n("shortconv.l_cache").saturating_sub(1)));
 
     let size = |f: &dyn Fn(&str) -> bool| -> f64 {
-        tensors().filter(|t| f(&t.name)).map(|t| t.bytes().unwrap_or(0)).sum::<u64>() as f64
+        tensors().filter(|t| f(&t.name)).map(|t| t.bytes().unwrap_or(0) as f64).sum()
     };
     let total = size(&|_| true).max(1.0);
     // Without an output of its own, the model uses the table of the input again, and then it has to be on the card.
@@ -525,7 +534,7 @@ pub fn model(all: &[Gguf]) -> Model {
     let expert = |n: &str| n.contains("_exps.");
     let used = g.number("expert_used_count").unwrap_or(0);
     let experts = if used > 0 { n("expert_count") } else { 0 };
-    let count = |f: &dyn Fn(&str) -> bool| tensors().filter(|t| f(&t.name)).map(|t| t.count()).sum::<u64>() as f64;
+    let count = |f: &dyn Fn(&str) -> bool| tensors().filter(|t| f(&t.name)).map(|t| t.count() as f64).sum::<f64>();
     let params = count(&|_| true);
     let in_experts = count(&expert);
     let is_moe = experts > 0 && in_experts > 0.0;
@@ -544,7 +553,7 @@ pub fn model(all: &[Gguf]) -> Model {
         keys,
         window_keys,
         window: if window_keys > 0 { window as u32 } else { 0 },
-        state: summaries * summary * 4,
+        state: times(summaries * 4, summary),
         experts: experts as u32,
         experts_used: used as u32,
         active: if is_moe { active } else { 0.0 },
@@ -622,14 +631,14 @@ pub fn info(all: &[Gguf]) -> Option<Info> {
     for t in all.iter().flat_map(|g| &g.tensors) {
         let k = kinds.entry(t.kind).or_default();
         k.0 += 1;
-        k.1 += t.bytes().unwrap_or(0);
+        k.1 = k.1.saturating_add(t.bytes().unwrap_or(0));
     }
     let mut kinds: Vec<_> = kinds
         .into_iter()
         .map(|(id, (n, bytes))| (kind(id).map_or_else(|| format!("#{id}"), |k| k.0.to_string()), n, bytes))
         .collect();
     kinds.sort_by_key(|k| std::cmp::Reverse(k.2));
-    let weights: u64 = kinds.iter().map(|k| k.2).sum();
+    let weights: f64 = kinds.iter().map(|k| k.2 as f64).sum();
     let heads: Vec<u64> = (0..model.layers as usize)
         .filter_map(|i| g.layer("attention.head_count_kv", i).or(g.layer("attention.head_count", i)))
         .filter(|h| *h > 0)
@@ -647,7 +656,7 @@ pub fn info(all: &[Gguf]) -> Option<Info> {
         author: own("general.author").or(own("general.organization")).or(own("general.quantized_by")),
         license: own("general.license.name").or(own("general.license")),
         quant,
-        bits: if model.params > 0.0 { weights as f64 * 8.0 / model.params } else { 0.0 },
+        bits: if model.params > 0.0 { weights * 8.0 / model.params } else { 0.0 },
         kv_heads: heads.iter().min().copied().zip(heads.iter().max().copied()),
         feed_forward,
         tokenizer: own("tokenizer.ggml.model"),
@@ -683,6 +692,18 @@ pub mod sample {
 
     /// A GGUF file with these values and tensors: name, dimensions and format.
     pub fn file(version: u32, values: &[(&str, V)], tensors: &[(&str, &[u64], u32)]) -> Vec<u8> {
+        let (mut o, data) = begin(version, values, tensors);
+        o.resize(o.len().next_multiple_of(32) + data as usize, 7);
+        o
+    }
+
+    /// Only the beginning of the file, for tensors of any size.
+    pub fn header(version: u32, values: &[(&str, V)], tensors: &[(&str, &[u64], u32)]) -> Vec<u8> {
+        begin(version, values, tensors).0
+    }
+
+    /// The header, and how many bytes come after it.
+    fn begin(version: u32, values: &[(&str, V)], tensors: &[(&str, &[u64], u32)]) -> (Vec<u8>, u64) {
         let mut o = b"GGUF".to_vec();
         o.extend(version.to_le_bytes());
         o.extend((tensors.len() as u64).to_le_bytes());
@@ -723,10 +744,9 @@ pub mod sample {
             o.extend(kind.to_le_bytes());
             o.extend(at.to_le_bytes());
             let t = super::Tensor { name: String::new(), dims: dims.to_vec(), kind: *kind, offset: 0 };
-            at = (at + t.bytes().unwrap_or(32)).next_multiple_of(32);
+            at = at.saturating_add(t.bytes().unwrap_or(32)).checked_next_multiple_of(32).unwrap_or(0);
         }
-        o.resize(o.len().next_multiple_of(32) + at as usize, 7);
-        o
+        (o, at)
     }
 
     /// A tiny model with two layers and the names of a real one.
@@ -766,6 +786,7 @@ mod tests {
     use super::sample::V;
     use super::*;
     use crate::core::paths::temp_dir;
+    use crate::core::shake;
 
     fn open(data: &[u8]) -> Result<Gguf, Bad> {
         // The tests run side by side.
@@ -971,5 +992,58 @@ mod tests {
         for alone in ["a.gguf", "a-00001-of-00001.gguf", "a-1-of-3.gguf", "x-of-y.gguf", "a-00001-of-99999.gguf"] {
             assert_eq!(parts(Path::new(alone)), [PathBuf::from(alone)]);
         }
+    }
+
+    /// Everything that the app does with the header of a file.
+    fn understand(b: &[u8]) {
+        let Ok(g) = Gguf::read(std::io::Cursor::new(b), b.len() as u64) else { return };
+        let _ = (check(&g), g.end(), g.part(), g.params());
+        drop(info(&[g.clone(), g]));
+    }
+
+    #[test]
+    fn a_damaged_file_stops_nothing() {
+        let good = sample::small();
+        assert_eq!(Gguf::read(std::io::Cursor::new(&good), good.len() as u64).unwrap().tensors.len(), 6);
+        shake::bytes(&good, understand);
+    }
+
+    #[test]
+    fn absurd_numbers_stop_nothing() {
+        const MOST: V = V::U(u32::MAX);
+        for arch in ["llama", "gemma3", "gemma3n", "gpt-oss", "qwen3next", "lfm2"] {
+            let keys: Vec<String> = [
+                "block_count",
+                "context_length",
+                "embedding_length",
+                "feed_forward_length",
+                "attention.head_count",
+                "attention.head_count_kv",
+                "attention.key_length",
+                "attention.value_length",
+                "attention.key_length_swa",
+                "attention.value_length_swa",
+                "attention.sliding_window",
+                "expert_count",
+                "expert_used_count",
+                "ssm.conv_kernel",
+                "ssm.inner_size",
+                "ssm.group_count",
+                "ssm.state_size",
+                "shortconv.l_cache",
+                "vocab_size",
+            ]
+            .map(|k| format!("{arch}.{k}"))
+            .to_vec();
+            let mut values = vec![("general.architecture", V::S(arch)), ("split.no", MOST), ("split.count", MOST)];
+            values.extend(keys.iter().map(|k| (k.as_str(), MOST)));
+            let one = |kind| [("blk.0.ffn_up_exps.weight", &[1u64 << 24, 1 << 23][..], kind)];
+            understand(&sample::header(3, &values, &one(0)));
+            understand(&sample::header(3, &values, &one(28)));
+        }
+        // Together, more bytes than a number can count.
+        let (large, small) = ([1u64 << 24, 1 << 24], V::U(1));
+        let many: Vec<_> = (0..9000).map(|_| ("blk.0.ffn_up.weight", &large[..], 28)).collect();
+        understand(&sample::header(3, &[("general.architecture", V::S("llama")), ("llama.block_count", small)], &many));
     }
 }

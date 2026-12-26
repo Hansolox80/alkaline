@@ -1,10 +1,14 @@
-//! Counts the memory that a piece of code asks for. Only in the tests, so that what runs every second stays light.
+//! Counts the memory that a piece of code asks for, and what the whole program holds. Only in the tests, so that what runs
+//! every second stays light.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
 
 struct Counting;
+
+static HELD: AtomicI64 = AtomicI64::new(0);
 
 thread_local! {
     static ASKED: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
@@ -12,6 +16,12 @@ thread_local! {
 
 fn note(size: usize) {
     let _ = ASKED.try_with(|a| a.set((a.get().0 + 1, a.get().1 + size as u64)));
+    HELD.fetch_add(size as i64, Ordering::Relaxed);
+}
+
+/// Bytes that every thread asked for and nobody gave back yet.
+pub fn held() -> i64 {
+    HELD.load(Ordering::Relaxed)
 }
 
 // SAFETY: only counts, and hands everything over to the allocator of the system.
@@ -26,9 +36,11 @@ unsafe impl GlobalAlloc for Counting {
     }
     unsafe fn realloc(&self, p: *mut u8, l: Layout, size: usize) -> *mut u8 {
         note(size);
+        HELD.fetch_sub(l.size() as i64, Ordering::Relaxed);
         System.realloc(p, l, size)
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        HELD.fetch_sub(l.size() as i64, Ordering::Relaxed);
         System.dealloc(p, l)
     }
 }

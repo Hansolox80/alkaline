@@ -6,6 +6,7 @@ pub mod apps;
 pub mod audio;
 pub mod autostart;
 pub mod b64;
+pub mod bell;
 pub mod branding;
 pub mod child;
 pub mod cmdline;
@@ -57,6 +58,8 @@ pub mod runtime;
 pub mod scan;
 pub mod secret;
 pub mod serial;
+#[cfg(test)]
+pub mod shake;
 pub mod signature;
 pub mod smbios;
 pub mod store;

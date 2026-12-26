@@ -4,15 +4,16 @@
 //! Linux's `alienware-wmi` driver.
 
 use super::{HardwareSensorProvider, Kind, ProviderState, ProviderStatus};
+use crate::core::bell::Bell;
 use crate::core::error::{ApiError, Res};
 use crate::core::telemetry::SensorTable;
 use crate::core::value::SensorValue;
 use crate::core::wmi::{Arg, RowExt, Wmi};
 use crate::i18n::{msg, Key, Text};
 use parking_lot::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const NS: &str = r"ROOT\WMI";
 const CLASS: &str = "AWCCWmiMethodFunction";
@@ -45,7 +46,8 @@ struct Shared {
 pub struct Vendor {
     wmi: Arc<Wmi>,
     shared: Arc<Mutex<Shared>>,
-    stop: Arc<AtomicBool>,
+    /// Rings when the pace changes, and closes with the app.
+    bell: Arc<Bell>,
     layout: Arc<Mutex<Option<Layout>>>,
     interval_ms: Arc<AtomicU64>,
 }
@@ -136,23 +138,14 @@ fn read(wmi: &Wmi, l: &Layout) -> Vec<Reading> {
 const AGAIN: [Duration; 3] = [Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(45)];
 
 /// Asks again only when no answer came: "it doesn't exist" is final.
-fn insist<T>(pauses: &[Duration], stop: &AtomicBool, mut ask: impl FnMut() -> Res<T>) -> Res<T> {
+fn insist<T>(pauses: &[Duration], bell: &Bell, mut ask: impl FnMut() -> Res<T>) -> Res<T> {
     for p in pauses {
         let r = ask();
-        if !r.as_ref().is_err_and(|e| e.message.is(Key::wmi_timeout)) || !nap(*p, stop) {
+        if !r.as_ref().is_err_and(|e| e.message.is(Key::wmi_timeout)) || !bell.rest(*p) {
             return r;
         }
     }
     ask()
-}
-
-/// `false` = the app is closing.
-fn nap(pause: Duration, stop: &AtomicBool) -> bool {
-    let until = Instant::now() + pause;
-    while Instant::now() < until && !stop.load(Ordering::Relaxed) {
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    !stop.load(Ordering::Relaxed)
 }
 
 /// Zeroes the boost of every fan, leaving only the firmware's curve. It doesn't depend on the provider being active.
@@ -169,7 +162,7 @@ impl Vendor {
         let v = Self {
             wmi: wmi.clone(),
             shared: Arc::default(),
-            stop: Arc::default(),
+            bell: Arc::default(),
             layout: Arc::default(),
             interval_ms: Arc::new(AtomicU64::new(2000)),
         };
@@ -177,10 +170,10 @@ impl Vendor {
             v.shared.lock().state = Some(ProviderState::RequiresAdmin);
             return v;
         }
-        let (shared, stop, layout, interval) =
-            (v.shared.clone(), v.stop.clone(), v.layout.clone(), v.interval_ms.clone());
+        let (shared, bell, layout, interval) =
+            (v.shared.clone(), v.bell.clone(), v.layout.clone(), v.interval_ms.clone());
         let _ = std::thread::Builder::new().name("vendor".into()).spawn(move || {
-            let l = match insist(&AGAIN, &stop, || discover(&wmi)) {
+            let l = match insist(&AGAIN, &bell, || discover(&wmi)) {
                 Ok(l) => l,
                 Err(_) => {
                     shared.lock().state = Some(ProviderState::NotPresent);
@@ -189,10 +182,12 @@ impl Vendor {
             };
             *layout.lock() = Some(l.clone());
             shared.lock().state = Some(ProviderState::Active);
-            while !stop.load(Ordering::Relaxed) {
+            loop {
                 let r = read(&wmi, &l);
                 shared.lock().readings = r;
-                nap(Duration::from_millis(interval.load(Ordering::Relaxed)), &stop);
+                if !bell.wait(Some(Duration::from_millis(interval.load(Ordering::Relaxed)))) {
+                    return;
+                }
             }
         });
         v
@@ -200,7 +195,11 @@ impl Vendor {
 
     /// In the tray, the firmware readings are further apart.
     pub fn set_interval(&self, ms: u64) {
-        self.interval_ms.store(ms.max(1000), Ordering::Relaxed);
+        let new = ms.max(1000);
+        // A window that opens doesn't wait for the slow pace of the tray to end.
+        if self.interval_ms.swap(new, Ordering::Relaxed) > new {
+            self.bell.ring();
+        }
     }
 
     pub fn cpu_temp(&self) -> Option<f64> {
@@ -241,7 +240,7 @@ impl Vendor {
 
 impl Drop for Vendor {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.bell.close();
     }
 }
 
@@ -275,10 +274,10 @@ mod tests {
     /// Right after signing in, WMI may take longer than usual. That used to turn the sensors off until the app was opened again.
     #[test]
     fn a_slow_windows_is_asked_again() {
-        let stop = AtomicBool::new(false);
+        let bell = Bell::new();
         let no = [Duration::ZERO; 3];
         let ask = |answers: &mut Vec<Res<u8>>| {
-            let r = insist(&no, &stop, || answers.pop().unwrap());
+            let r = insist(&no, &bell, || answers.pop().unwrap());
             (r.ok(), answers.len())
         };
         let slow = || Err(ApiError::new(msg::wmi_timeout()));
@@ -287,7 +286,7 @@ mod tests {
         // Another brand: there is nothing to wait for.
         assert_eq!(ask(&mut vec![Ok(7), absent()]), (None, 1));
         assert_eq!(ask(&mut vec![Ok(7), slow(), slow(), slow(), slow()]), (None, 1));
-        stop.store(true, Ordering::Relaxed);
+        bell.close();
         assert_eq!(ask(&mut vec![Ok(7), slow()]), (None, 1));
     }
 

@@ -45,6 +45,16 @@ pub struct Job {
     result: Option<Report>,
 }
 
+impl Job {
+    /// What went leaves the list right away: after a cancel, nobody measures it again.
+    fn forget(&mut self, id: &str, freed: Freed) {
+        if let Some(i) = self.items.iter_mut().find(|i| i.id == id) {
+            i.bytes = i.bytes.saturating_sub(freed.bytes);
+            i.files = i.files.saturating_sub(freed.files);
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
@@ -160,6 +170,7 @@ pub fn clean(ctx: &Arc<Ctx>, a: CleanArgs) -> Res<Status<Job>> {
             let freed = empty(p, w.cancel_flag());
             r.freed.add(freed);
             r.items.push(Line { title: p.title, freed });
+            w.update(|s| s.forget(p.id, freed));
         }
         r.free_after = free();
         w.update(|s| s.result = Some(r));
@@ -263,6 +274,29 @@ mod tests {
         empty(&p, &AtomicBool::new(false));
         assert!(live.join("WATCHDOG").is_dir());
         std::fs::remove_dir_all(r).unwrap();
+    }
+
+    /// A canceled cleanup used to keep the sizes from before, with the files already gone.
+    #[test]
+    fn what_went_leaves_the_list_without_measuring_again() {
+        let item = |id, bytes, files| Item {
+            id,
+            group: "temp",
+            title: Key::other,
+            detail: Key::other,
+            paths: vec![],
+            bytes,
+            files,
+            recent: 2,
+            needs_admin: false,
+            optional: false,
+        };
+        let mut job = Job { items: vec![item("a", 9000, 30), item("b", 500, 4)], ..Job::default() };
+        job.forget("a", Freed { bytes: 8192, files: 29, kept: 1, kept_bytes: 808 });
+        // Something written between the look and the cleanup also went.
+        job.forget("b", Freed { bytes: 700, files: 5, ..Freed::default() });
+        job.forget("c", Freed { bytes: 1, files: 1, ..Freed::default() });
+        assert_eq!(job.items.iter().map(|i| (i.bytes, i.files)).collect::<Vec<_>>(), [(808, 1), (0, 0)]);
     }
 
     #[test]

@@ -225,6 +225,7 @@ pub fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
 
     #[test]
     fn decodes_the_query() {
@@ -257,5 +258,10 @@ mod tests {
         assert!(out.ends_with("POST:/api:100000"), "{out}");
         stop.store(true, Ordering::Relaxed);
         t.join().unwrap();
+    }
+
+    #[test]
+    fn a_damaged_question_stops_nothing() {
+        shake::text("a=%C3%A7&b=1+2&c", |q| drop(parse_query(q)));
     }
 }

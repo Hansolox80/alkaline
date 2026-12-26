@@ -4,6 +4,7 @@
 //! What is going to change is written down before it takes effect. If the app closes halfway, everything is given back
 //! the next time it opens.
 
+use crate::core::bell::Bell;
 use crate::core::dialogs::{pick, Pick};
 use crate::core::gpuctl::{self, Preset};
 use crate::core::paths::{read_json, write_json};
@@ -16,7 +17,6 @@ use crate::i18n::{msg, Text};
 use crate::modules::{fans, overlay, rgb};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -83,7 +83,15 @@ struct Store {
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
 /// Applying and giving back take a few seconds and never cross: the watcher and the screen take the same turn.
 static TURN: Mutex<()> = Mutex::new(());
-static STOP: AtomicBool = AtomicBool::new(false);
+/// Rings when a profile changes, and closes with the app.
+static BELL: Bell = Bell::new();
+
+impl Store {
+    /// How long until the next look at the open programs. `None` = there is nothing to look for, until a profile changes.
+    fn pause(&self) -> Option<Duration> {
+        (self.active.is_some() || self.profiles.iter().any(|p| p.enabled)).then_some(STEP)
+    }
+}
 
 /// Reads and changes the data. Only writes to disk when something changed.
 fn with<R>(ctx: &Ctx, f: impl FnOnce(&mut Store) -> R) -> Res<R> {
@@ -93,6 +101,7 @@ fn with<R>(ctx: &Ctx, f: impl FnOnce(&mut Store) -> R) -> Res<R> {
     let before = serde_json::to_vec(s).unwrap_or_default();
     let r = f(s);
     if serde_json::to_vec(s).unwrap_or_default() != before {
+        BELL.ring();
         write_json(&path, s).map_err(|e| ApiError::from(e).context(msg::profiles_not_saved()))?;
     }
     Ok(r)
@@ -106,16 +115,11 @@ fn note(s: &mut Store, profile: &str, text: Text) {
 
 pub fn start(ctx: &Arc<Ctx>) {
     let ctx = ctx.clone();
-    let _ = std::thread::Builder::new().name("profiles".into()).spawn(move || {
-        while !STOP.load(Ordering::Relaxed) {
-            tick(&ctx);
-            // Sleeps in short slices so that it ends together with the app.
-            for _ in 0..STEP.as_millis() / 100 {
-                if STOP.load(Ordering::Relaxed) {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(100));
-            }
+    let _ = std::thread::Builder::new().name("profiles".into()).spawn(move || loop {
+        tick(&ctx);
+        let pause = STORE.lock().as_ref().map_or(Some(STEP), Store::pause);
+        if !BELL.wait(pause) {
+            return;
         }
     });
 }
@@ -123,7 +127,7 @@ pub fn start(ctx: &Arc<Ctx>) {
 /// When the app exits, the power plan and the graphics card limit go back right away. If alkaline opens again with the game
 /// still running, they are applied again; if not, that is when the closed programs come back.
 pub fn stop(ctx: &Ctx) {
-    STOP.store(true, Ordering::Relaxed);
+    BELL.close();
     // Windows gives only a few seconds to shut down.
     let _turn = TURN.try_lock_for(Duration::from_secs(3));
     ctx.rollback.revert_all(Some(MODULE));
@@ -131,14 +135,13 @@ pub fn stop(ctx: &Ctx) {
 
 fn tick(ctx: &Arc<Ctx>) {
     let _turn = TURN.lock();
-    if STOP.load(Ordering::Relaxed) {
+    if BELL.closed() {
         return;
     }
     let (active, profiles) = {
         let mut g = STORE.lock();
         let s = g.get_or_insert_with(|| read_json(&ctx.paths.file(FILE)).unwrap_or_default());
-        // Without enabled profiles, doesn't even look at the list of processes.
-        if s.active.is_none() && !s.profiles.iter().any(|p| p.enabled) {
+        if s.pause().is_none() {
             return;
         }
         (s.active.clone(), s.profiles.clone())
@@ -482,6 +485,24 @@ mod tests {
         left(&Profile { enabled: false, ..p }, &a);
         tick(&ctx);
         assert!(status(&ctx, ()).unwrap().active.is_none());
+        *STORE.lock() = None;
+    }
+
+    #[test]
+    fn with_no_game_to_wait_for_it_sleeps_until_a_profile_changes() {
+        let _alone = ALONE.lock();
+        *STORE.lock() = None;
+        let ctx = Ctx::new(Paths::at(temp_dir("profiles3")));
+        let pause = || STORE.lock().as_ref().unwrap().pause();
+        let p = Profile { name: "Game".into(), exe: "a-game-that-does-not-exist.exe".into(), ..Default::default() };
+        save(&ctx, p.clone()).unwrap();
+        assert_eq!(pause(), None);
+        // What it is listening to is what the change rings.
+        BELL.wait(Some(Duration::ZERO));
+        save(&ctx, Profile { id: 1, enabled: true, ..p }).unwrap();
+        let t = std::time::Instant::now();
+        assert!(BELL.wait(Some(Duration::from_secs(60))) && t.elapsed() < Duration::from_secs(30));
+        assert_eq!(pause(), Some(STEP));
         *STORE.lock() = None;
     }
 

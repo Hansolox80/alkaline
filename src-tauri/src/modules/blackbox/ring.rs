@@ -173,6 +173,7 @@ pub fn load(path: &Path) -> Option<(Header, Vec<Record>)> {
 mod tests {
     use super::*;
     use crate::core::paths::temp_dir;
+    use crate::core::shake;
 
     fn rec(ts: u64) -> Record {
         let mut v = [f32::NAN; FIELDS];
@@ -219,5 +220,10 @@ mod tests {
         assert!(load(&p).is_none());
         std::fs::write(&p, b"short").unwrap();
         assert!(load(&p).is_none());
+    }
+
+    #[test]
+    fn a_damaged_record_stops_nothing() {
+        shake::bytes(&rec(10).encode(), |b| assert!(Record::decode(b).is_none_or(|r| r.ts > 0)));
     }
 }

@@ -67,6 +67,7 @@ fn pick(command: &str, exists: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
 
     #[test]
     fn finds_the_program() {
@@ -106,5 +107,12 @@ mod tests {
     fn expands_variables() {
         assert!(expand(r"%SystemRoot%\x").to_lowercase().ends_with(r"\windows\x"));
         assert_eq!(expand("no variable"), "no variable");
+    }
+
+    #[test]
+    fn a_damaged_command_stops_nothing() {
+        for good in [r#""C:\a b\c.exe" -x "%TEMP%""#, r"C:\Program Files\App\app.exe /min"] {
+            shake::text(good, |c| drop((pick(c, &|_| false), quote(c), expand(c))));
+        }
     }
 }

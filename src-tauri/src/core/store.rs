@@ -101,6 +101,14 @@ fn split(exe: &str) -> Option<(&str, PathBuf, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
+
+    const MANIFEST: &str = r#"<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10" xmlns:uap="u" xmlns:desktop="d">
+<Applications>
+<Application Id="Cal" Executable="cal/Calendar.exe"><uap:VisualElements DisplayName="Calendar"/>
+<Extensions><desktop:Extension Category="windows.startupTask"><desktop:StartupTask TaskId="CalendarStartupId" DisplayName="x"/></desktop:Extension></Extensions></Application>
+<Application Id="Files" Executable="Files.exe"><uap:VisualElements DisplayName="ms-resource:Name"/></Application>
+</Applications></Package>"#;
 
     const FULL: &str = "Microsoft.Todos_2.114_x64__8wekyb3d8bbwe";
 
@@ -123,13 +131,7 @@ mod tests {
 
     #[test]
     fn reads_the_manifest() {
-        let xml = r#"<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10" xmlns:uap="u" xmlns:desktop="d">
-<Applications>
-<Application Id="Cal" Executable="cal/Calendar.exe"><uap:VisualElements DisplayName="Calendar"/>
-<Extensions><desktop:Extension Category="windows.startupTask"><desktop:StartupTask TaskId="CalendarStartupId" DisplayName="x"/></desktop:Extension></Extensions></Application>
-<Application Id="Files" Executable="Files.exe"><uap:VisualElements DisplayName="ms-resource:Name"/></Application>
-</Applications></Package>"#;
-        let l = entries(xml);
+        let l = entries(MANIFEST);
         assert_eq!((l.len(), l[0].exe.as_deref()), (2, Some(r"cal\Calendar.exe")));
         assert_eq!(l[0].tasks, ["CalendarStartupId"]);
         assert!(entries("junk").is_empty());
@@ -137,5 +139,14 @@ mod tests {
         assert_eq!((full, inside), ("A.B_1_x64__h", r"app\B.exe"));
         assert!(root.ends_with("A.B_1_x64__h"));
         assert!(split(r"C:\Program Files\B\B.exe").is_none());
+    }
+
+    #[test]
+    fn a_damaged_manifest_stops_nothing() {
+        shake::text(MANIFEST, |x| drop(entries(x)));
+        shake::text(r"C:\Program Files\WindowsApps\A.B_1_x64__h\app\B.exe", |x| {
+            drop(split(x).map(|s| from_identity(s.0)))
+        });
+        shake::text("ms-resource:Resources/Name", |x| drop((resource_uris(FULL, x), text(x, "Name"))));
     }
 }

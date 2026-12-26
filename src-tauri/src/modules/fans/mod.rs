@@ -389,7 +389,8 @@ mod tests {
         let ctx = Ctx::new(Paths::at(temp_dir("fans2")));
         let file = ctx.paths.file(FILE);
         let good = r#"{"id":7,"name":"Mine","sources":["cpu"],"points":[[40,20],[80,100]],"hysteresis":4}"#;
-        std::fs::write(&file, format!(r#"{{"on":true,"curves":[{{"id":3}},{good}],"assign":{{"a":3,"b":7}}}}"#)).unwrap();
+        std::fs::write(&file, format!(r#"{{"on":true,"curves":[{{"id":3}},{good}],"assign":{{"a":3,"b":7}}}}"#))
+            .unwrap();
         let c = saved(&ctx);
         assert_eq!(c.curves.iter().map(|c| c.id).collect::<Vec<_>>(), [7]);
         assert_eq!(c.assign, BTreeMap::from([("b".into(), 7)]), "the fan of the lost curve goes back to automatic");
@@ -419,7 +420,10 @@ mod tests {
             let f = GpuFan { gpu: gpu.into(), index: 0, name: Text::default(), min: 0.0, max: 100.0, percent: None };
             reading(&cards, &f).and_then(|g| g.fan_rpm.get())
         };
-        assert_eq!([rpm("10de:2504@1"), rpm("10de:2489@2"), rpm("10de:2489@3")], [Some(1000.0), Some(2000.0), Some(3000.0)]);
+        assert_eq!(
+            [rpm("10de:2504@1"), rpm("10de:2489@2"), rpm("10de:2489@3")],
+            [Some(1000.0), Some(2000.0), Some(3000.0)]
+        );
         assert_eq!(rpm("1002:744c@4"), None);
     }
 }

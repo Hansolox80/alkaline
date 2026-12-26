@@ -173,7 +173,8 @@
 }
 
 @utility card-surface {
-  background: linear-gradient(to bottom, var(--card-top), var(--card-bottom));
+  /* From border to border: one that starts inside it repeats under the lines, and each card keeps a picture of its size. */
+  background: linear-gradient(to bottom, var(--card-top), var(--card-bottom)) border-box;
   border: 1px solid var(--line);
   border-radius: 12px;
   /* Thin line of light at the top, as in the reference design. */

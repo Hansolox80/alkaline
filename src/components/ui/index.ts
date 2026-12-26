@@ -1,6 +1,7 @@
 export { cn } from './cn'
 export { Badge, SeverityIcon, type BadgeTone } from './Badge'
 export { Button, IconButton } from './Button'
+export { Canvas } from './Canvas'
 export { Card, SectionTitle } from './Card'
 export { Fold, Folds } from './Fold'
 export { Choices, type Choice } from './Choices'

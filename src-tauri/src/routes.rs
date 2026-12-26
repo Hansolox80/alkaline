@@ -317,6 +317,7 @@ fn parse_args<A: DeserializeOwned>(args: Value) -> Res<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::heap::held;
     use crate::core::paths::{temp_dir, Paths};
     use serde_json::json;
     use std::collections::BTreeSet;
@@ -408,8 +409,8 @@ mod tests {
             as u32
     }
 
-    /// Handles, threads and graphic objects of this process.
-    fn resources() -> [i64; 4] {
+    /// Handles, threads, graphic objects and bytes of memory of this process.
+    fn resources() -> [i64; 5] {
         use windows::Win32::System::Diagnostics::ToolHelp::*;
         use windows::Win32::System::Threading::*;
         let (mut handles, mut threads) = (0, 0);
@@ -431,22 +432,30 @@ mod tests {
                 threads,
                 GetGuiResources(me, GR_GDIOBJECTS) as i64,
                 GetGuiResources(me, GR_USEROBJECTS) as i64,
+                held(),
             ]
         }
     }
 
-    /// Repeats `f` after a warm-up and reports what grew at each round.
+    /// Repeats `f` after a warm-up and reports what grew at each round, and what the first time leaves for the next ones.
     fn measure(name: &str, warm: usize, times: usize, leaks: &mut Vec<String>, f: impl Fn()) {
-        (0..warm).for_each(|_| f());
+        let before = held();
+        f();
+        let kept = held() - before;
+        (1..warm).for_each(|_| f());
         let round = || {
             let (t, a) = (std::time::Instant::now(), resources());
             (0..times).for_each(|_| f());
             let ms = t.elapsed().as_millis() as usize / times;
             let d: Vec<i64> = resources().iter().zip(a).map(|(b, a)| b - a).collect();
-            println!("{name:<22} {ms:>5} ms  handles {:+} threads {:+} gdi {:+} user {:+}", d[0], d[1], d[2], d[3]);
+            let each = d[4] / times as i64;
+            println!(
+                "{name:<22} {ms:>5} ms  handles {:+} threads {:+} gdi {:+} user {:+}  keeps {} B, then {each:+} B each time",
+                d[0], d[1], d[2], d[3], kept
+            );
             d
         };
-        let grew = |d: &[i64]| d.iter().any(|d| *d >= times as i64);
+        let grew = |d: &[i64]| d[..4].iter().any(|d| *d >= times as i64) || d[4] >= times as i64 * 512;
         let mut d = round();
         if grew(&d) {
             // Something that started working in the background grows once; a leak grows again.
@@ -463,6 +472,7 @@ mod tests {
         crate::core::host::start();
         ctx.start_telemetry();
         std::thread::sleep(std::time::Duration::from_secs(3));
+        ctx.hub.settle();
         println!("at the start: {:?}", resources());
         ctx
     }

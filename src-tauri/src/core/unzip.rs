@@ -81,31 +81,35 @@ fn entry(b: &[u8]) -> Option<(Entry, usize)> {
     Some((e, 46 + name + extra + comment))
 }
 
+/// Everything that the package says that it has inside, from the list at its end.
+fn list(from: &mut (impl Read + Seek), len: u64) -> Res<Vec<Entry>> {
+    from.seek(SeekFrom::Start(len.saturating_sub(TAIL)))?;
+    let mut tail = vec![];
+    from.read_to_end(&mut tail)?;
+    let end = tail.windows(4).rposition(|w| w == END).ok_or_else(bad)?;
+    let read = |i| u32_at(&tail, end + i).map(u64::from).ok_or_else(bad);
+    let count = u16_at(&tail, end + 10).ok_or_else(bad)? as usize;
+    let (size, at) = (read(12)?, read(16)?);
+    if at + size > len {
+        return Err(bad());
+    }
+    from.seek(SeekFrom::Start(at))?;
+    let mut list = vec![0; size as usize];
+    from.read_exact(&mut list)?;
+    let (mut entries, mut i) = (Vec::with_capacity(count), 0);
+    for _ in 0..count {
+        let (e, n) = entry(list.get(i..).ok_or_else(bad)?).ok_or_else(bad)?;
+        entries.push(e);
+        i += n;
+    }
+    Ok(entries)
+}
+
 impl Zip {
     pub fn open(path: &Path) -> Res<Self> {
         let mut file = File::open(path)?;
         let len = file.metadata()?.len();
-        let from = len.saturating_sub(TAIL);
-        file.seek(SeekFrom::Start(from))?;
-        let mut tail = vec![];
-        file.read_to_end(&mut tail)?;
-        let end = tail.windows(4).rposition(|w| w == END).ok_or_else(bad)?;
-        let read = |i| u32_at(&tail, end + i).map(u64::from).ok_or_else(bad);
-        let count = u16_at(&tail, end + 10).ok_or_else(bad)? as usize;
-        let (size, at) = (read(12)?, read(16)?);
-        if at + size > len {
-            return Err(bad());
-        }
-        file.seek(SeekFrom::Start(at))?;
-        let mut list = vec![0; size as usize];
-        file.read_exact(&mut list)?;
-        let (mut entries, mut i) = (Vec::with_capacity(count), 0);
-        for _ in 0..count {
-            let (e, n) = entry(list.get(i..).ok_or_else(bad)?).ok_or_else(bad)?;
-            entries.push(e);
-            i += n;
-        }
-        let zip = Self { file, entries };
+        let zip = Self { entries: list(&mut file, len)?, file };
         if zip.size() > MAX_UNPACKED {
             return Err(bad());
         }
@@ -203,6 +207,7 @@ pub fn pack(files: &[(&str, &[u8])]) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::core::paths::temp_dir;
+    use crate::core::shake;
 
     #[test]
     fn extracts_stored_and_compressed_files() {
@@ -244,5 +249,13 @@ mod tests {
             std::fs::write(&f, data).unwrap();
             assert!(Zip::open(&f).and_then(|mut z| z.extract(&dir.join("out"), &mut |_| true)).is_err(), "{name}");
         }
+    }
+
+    #[test]
+    fn a_damaged_package_stops_nothing() {
+        let good = pack(&[("a.txt", b"alkaline is honest"), ("sub/b.bin", &[7; 300]), ("ç.txt", b"")]);
+        let read = |b: &[u8]| drop(list(&mut std::io::Cursor::new(b), b.len() as u64));
+        assert_eq!(list(&mut std::io::Cursor::new(&good), good.len() as u64).unwrap().len(), 3);
+        shake::bytes(&good, read);
     }
 }

@@ -9,6 +9,7 @@ use crate::core::{Ctx, Res};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
 /// Process where Windows keeps, squeezed, the memory that programs haven't touched for a while.
@@ -111,18 +112,19 @@ fn graphics(ctx: &Ctx) -> Option<u64> {
     Some(known.sum::<f64>() as u64)
 }
 
-/// The name that each program gives itself, which costs a file: it's read once.
-static TITLES: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
-
-fn title(p: &Program) -> Option<String> {
-    let mut g = TITLES.lock();
-    let known = g.get_or_insert_default();
-    let read = || {
-        let t = file_info(&process_path(p.pid)?).description?;
-        let own = p.name.trim_end_matches(".exe");
-        (!t.trim().is_empty() && !t.eq_ignore_ascii_case(own) && !t.eq_ignore_ascii_case(&p.name)).then_some(t)
-    };
-    known.entry(p.name.to_lowercase()).or_insert_with(read).clone()
+/// The name that the program at `path` gives itself, which costs a file: it's read once.
+fn title(path: &str, read: impl FnOnce(&str) -> Option<String>) -> Option<String> {
+    static KNOWN: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
+    let mut g = KNOWN.lock();
+    let known = g.get_or_insert_default().entry(path.to_lowercase());
+    known
+        .or_insert_with(|| {
+            let file = Path::new(path);
+            let repeats =
+                |t: &str| [file.file_name(), file.file_stem()].iter().flatten().any(|n| n.eq_ignore_ascii_case(t));
+            read(path).filter(|t| !t.trim().is_empty() && !repeats(t))
+        })
+        .clone()
 }
 
 pub fn status(ctx: &Arc<Ctx>, a: Args) -> Res<Memory> {
@@ -137,7 +139,7 @@ pub fn status(ctx: &Arc<Ctx>, a: Args) -> Res<Memory> {
     programs.truncate(a.top);
     for p in &mut programs {
         p.system = is_windows_process(&p.name);
-        p.title = title(p);
+        p.title = process_path(p.pid).and_then(|path| title(&path, |f| file_info(f).description));
     }
     let [windows, cached] = pdh::sums("Memory", [&WINDOWS, &CACHED]);
     let parts = divide(used, sum, compressed, graphics(ctx), windows);
@@ -166,6 +168,19 @@ mod tests {
         let short: Vec<_> = g.iter().map(|p| (p.name.as_str(), p.processes, p.memory, p.pid)).collect();
         // The title comes from the largest process of the program.
         assert_eq!(short, [("Chrome.exe", 2, 800, 2), ("game.exe", 1, 700, 3)]);
+    }
+
+    #[test]
+    fn two_programs_with_the_same_file_name_keep_their_own_titles() {
+        let read = |p: &str| Some(format!("made at {p}"));
+        assert_eq!(title(r"C:\one\launcher.exe", read).as_deref(), Some(r"made at C:\one\launcher.exe"));
+        assert_eq!(title(r"C:\two\launcher.exe", read).as_deref(), Some(r"made at C:\two\launcher.exe"));
+        // The file is read once.
+        assert_eq!(title(r"C:\One\Launcher.exe", |_| None).as_deref(), Some(r"made at C:\one\launcher.exe"));
+        // A title that only repeats the name of the file says nothing new.
+        assert_eq!(title(r"C:\three\game.exe", |_| Some("Game".into())), None);
+        assert_eq!(title(r"C:\four\game.exe", |_| Some("GAME.exe".into())), None);
+        assert_eq!(title(r"C:\five\game.exe", |_| Some(" ".into())), None);
     }
 
     #[test]

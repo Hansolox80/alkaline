@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decimate, monotoneTangents, nearest, niceRange, segments, spaced, timeStep } from './chart-math'
+import { decimate, labelLeft, monotoneTangents, nearest, niceRange, segments, spaced, timeStep, usualGap } from './chart-math'
 
 describe('smooth curve', () => {
   it("doesn't go past the measured values", () => {
@@ -82,4 +82,30 @@ it('the lines of a chart keep the same distance and leave room for their numbers
   expect(spaced([0, 20, 40, 60, 80, 100], 50)).toEqual([0, 40, 80])
   expect(spaced([0, 10, 20, 30, 40, 50, 60, 70], 400)).toEqual([0, 20, 40, 60])
   expect(spaced([0], 50)).toEqual([0])
+})
+
+it('the label of a point stays inside the chart, on the side with more room', () => {
+  expect(labelLeft(100, 120, 800)).toBe(112)
+  expect(labelLeft(700, 120, 800)).toBe(568)
+  // A long name in a small chart: no side has room for it, so it covers the line instead of leaving the card.
+  expect(labelLeft(186, 209, 380)).toBe(171)
+  expect(labelLeft(194, 209, 380)).toBe(0)
+  // Wider than the chart itself: at least it starts where the chart does.
+  expect(labelLeft(50, 209, 100)).toBe(0)
+})
+
+describe('a break in the line', () => {
+  const every = (ms: number, n = 40) => Array.from({ length: n }, (_, i) => i * ms)
+  it('follows the pace of the readings', () => {
+    expect(usualGap(every(1000))).toBe(6000)
+    expect(usualGap(every(5010))).toBe(20_040)
+    expect(usualGap([])).toBe(6000)
+    expect(usualGap([7])).toBe(6000)
+  })
+  it("doesn't take a pause for the pace", () => {
+    const slept = [...every(1000), ...every(1000).map((t) => t + 8 * 3_600_000)]
+    expect(usualGap(slept)).toBe(6000)
+    // The pace was changed: what counts is the one of now.
+    expect(usualGap([...every(1000), ...every(5000).map((t) => t + 45_000)])).toBe(20_000)
+  })
 })

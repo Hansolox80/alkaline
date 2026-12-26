@@ -262,6 +262,7 @@ pub fn fetch(method: &str, url: &str, headers: &str, body: &[u8]) -> Res<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
@@ -311,5 +312,10 @@ mod tests {
         let got = t.join().unwrap();
         assert!(got[0].starts_with("GET /a") && got[0].contains("X-Test: 1"));
         assert!(got[1].starts_with("POST /up") && got[1].ends_with("zzzzzzzzzz"));
+    }
+
+    #[test]
+    fn a_damaged_address_stops_nothing() {
+        shake::text("https://github.com:443/a/b?c=%20", |u| drop(parse_url(u)));
     }
 }

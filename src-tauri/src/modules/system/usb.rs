@@ -137,6 +137,7 @@ fn driver_key(h: &Handle, port: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
 
     #[test]
     fn interprets_a_port() {
@@ -151,5 +152,13 @@ mod tests {
         assert_eq!((d.port, d.vid, d.pid), (7, 0x046D, 0xC08B));
         assert_eq!(d.version, "3.2");
         assert_eq!(d.speed_mbps, Some(480.0));
+    }
+
+    #[test]
+    fn a_damaged_answer_of_the_hub_stops_nothing() {
+        let mut b = vec![0u8; 35];
+        (b[6], b[7], b[23], b[31]) = (0x20, 3, 2, 1);
+        assert!(parse_connection(&b, 1).is_some());
+        shake::bytes(&b, |b| drop(parse_connection(b, 1)));
     }
 }

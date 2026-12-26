@@ -386,7 +386,9 @@ pub fn smart(d: &PhysicalDisk, elevated: bool, wmi: &Wmi) -> Smart {
     s
 }
 
-fn nvme_log(h: &Handle) -> Option<Vec<u8>> {
+pub type NvmeLog = [u8; 512];
+
+fn nvme_log(h: &Handle) -> Option<NvmeLog> {
     let spec = STORAGE_PROTOCOL_SPECIFIC_DATA {
         ProtocolType: ProtocolTypeNvme,
         DataType: NVMeDataTypeLogPage.0 as u32,
@@ -404,7 +406,7 @@ fn nvme_log(h: &Handle) -> Option<Vec<u8>> {
             let off = 8 + read_pod::<u32>(&out, 8 + 16)? as usize;
             let len = read_pod::<u32>(&out, 8 + 20)? as usize;
             if len >= 512 && off + 512 <= out.len() {
-                let log = out[off..off + 512].to_vec();
+                let log: NvmeLog = out[off..off + 512].try_into().ok()?;
                 // A log full of zeros means that the driver accepted the request without answering it.
                 if log.iter().any(|b| *b != 0) {
                     return Some(log);
@@ -420,7 +422,7 @@ fn u128_at(b: &[u8], o: usize) -> f64 {
 }
 
 /// Log page 0x02 (SMART / Health Information) of the NVMe specification.
-pub fn parse_nvme(b: &[u8]) -> Smart {
+pub fn parse_nvme(b: &NvmeLog) -> Smart {
     let v = SensorValue::of;
     let warn = b[0];
     let kelvin = read_pod::<u16>(b, 1).unwrap_or(0) as f64;
@@ -717,9 +719,10 @@ fn windows_health(index: u32, wmi: &Wmi) -> Option<(Health, Vec<Text>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::shake;
 
-    fn nvme(f: impl FnOnce(&mut Vec<u8>)) -> Smart {
-        let mut b = vec![0u8; 512];
+    fn nvme(f: impl FnOnce(&mut NvmeLog)) -> Smart {
+        let mut b = [0u8; 512];
         b[1..3].copy_from_slice(&316u16.to_le_bytes());
         b[3] = 100;
         b[4] = 10;
@@ -873,5 +876,25 @@ mod tests {
         let v = volumes();
         assert!(v.iter().any(|v| v.letter == "C:"));
         assert!(v.iter().all(|v| v.free <= v.total));
+    }
+
+    #[test]
+    fn a_damaged_answer_of_the_drive_stops_nothing() {
+        let mut b = vec![0u8; 40];
+        for (at, text) in
+            [(12, "WDC\0"), (16, "WD10EZEX\0"), (20, "01.0\0"), (24, "4457432d5743414330303030303030304142\0")]
+        {
+            let here = (b.len() as u32).to_le_bytes();
+            b[at..at + 4].copy_from_slice(&here);
+            b.extend(text.bytes());
+        }
+        assert_eq!(parse_descriptor(&b, 0).unwrap().model, "WDC WD10EZEX");
+        shake::bytes(&b, |b| drop(parse_descriptor(b, 0)));
+        shake::text("4457432d5743414330303030303030304142", |s| drop(decode_serial(s)));
+        let mut log = [0u8; 512];
+        (log[1], log[3], log[5], log[48], log[128]) = (44, 100, 3, 9, 7);
+        shake::bytes(&log, |b| drop(b.try_into().map(parse_nvme)));
+        let attrs = ata(&[(9, 99, 4000), (194, 60, 0x0014_0000_0028), (177, 92, 80), (241, 99, 1 << 31), (5, 100, 0)]);
+        shake::bytes(&attrs, |b| drop((parse_ata(b, &attrs, "ST1000", "hdd"), parse_ata(&attrs, b, "ST1000", "ssd"))));
     }
 }

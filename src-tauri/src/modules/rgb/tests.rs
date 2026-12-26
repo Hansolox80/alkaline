@@ -6,6 +6,7 @@ use super::effect::{Effect, Look};
 use super::openrgb::OpenRgb;
 use super::*;
 use crate::core::paths::temp_dir;
+use crate::core::shake;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -252,4 +253,13 @@ fn presets_and_temporary_change() {
     assert!(with(&ctx, |s| !s.on && s.looks.is_empty() && s.kept.is_none()).unwrap());
     assert!(hold(&ctx, 99).is_err());
     assert!(config(&ctx, ConfigArgs { port: Some(80), restore_on_start: None, hardware: None }).is_err());
+}
+
+#[test]
+fn a_damaged_device_stops_nothing() {
+    for v in 0..=5 {
+        assert!(super::openrgb::tests::understand(&board(v, 8), v).is_some());
+        shake::bytes(&board(v, 8), |b| drop(super::openrgb::tests::understand(b, v)));
+    }
+    shake::bytes(&ram(5), |b| drop(super::openrgb::tests::understand(b, 5)));
 }
