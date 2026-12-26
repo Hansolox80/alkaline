@@ -156,10 +156,11 @@ fn changes_between(old: &Value, new: &Value, at: &str, out: &mut Vec<Change>) {
 /// Merges only the fields that were sent, so that two screens don't overwrite each other.
 pub fn set_config(ctx: &Arc<Ctx>, patch: Value) -> Res<Config> {
     let mut bad = None;
-    let mut words = false;
+    let (mut words, mut screen) = (false, false);
     let c = ctx.update_config(|c| match patched(c, patch) {
         Ok(new) => {
             words = (new.language, new.temperature_unit) != (c.language, c.temperature_unit);
+            screen = new.last_tab != c.last_tab;
             *c = new;
         }
         Err(e) => bad = Some(e),
@@ -168,6 +169,9 @@ pub fn set_config(ctx: &Arc<Ctx>, patch: Value) -> Res<Config> {
         return Err(ApiError::invalid(msg::app_bad_config(e.to_string())));
     }
     ctx.hub.set_interval(c.interval_ms);
+    if screen {
+        crate::app::screen_opened();
+    }
     if let Some(app) = ctx.app().filter(|_| words) {
         crate::app::words_changed(app, &c);
     }

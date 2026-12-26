@@ -45,7 +45,9 @@ export async function launch(scale = 1) {
     const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId })
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
     const cdp = (method, params) => send(method, params, sessionId)
+    let heap = ''
     listeners.set(sessionId, (d) => {
+      if (d.method === 'HeapProfiler.addHeapSnapshotChunk') heap += d.params.chunk
       if (d.method === 'Runtime.exceptionThrown') problems.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text)
       if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') problems.push(d.params.args.map((a) => a.value ?? a.description).join(' '))
     })
@@ -68,6 +70,19 @@ export async function launch(scale = 1) {
       },
       async key(key, code, modifiers = 0) {
         for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code, modifiers, windowsVirtualKeyCode: key.length === 1 ? key.toUpperCase().charCodeAt(0) : { Escape: 27, Enter: 13 }[key] })
+      },
+      /** What the browser itself keeps for the page, which the memory of JavaScript doesn't show: how many objects of each kind. */
+      async kept() {
+        heap = ''
+        await cdp('HeapProfiler.takeHeapSnapshot', { reportProgress: false })
+        const { snapshot, nodes, strings } = JSON.parse(heap)
+        heap = ''
+        const fields = snapshot.meta.node_fields
+        const [type, name] = ['type', 'name'].map((f) => fields.indexOf(f))
+        const native = snapshot.meta.node_types[type].indexOf('native')
+        const kinds = new Map()
+        for (let i = 0; i < nodes.length; i += fields.length) if (nodes[i + type] === native) kinds.set(strings[nodes[i + name]], (kinds.get(strings[nodes[i + name]]) ?? 0) + 1)
+        return kinds
       },
       async shot(file) {
         const { data } = await cdp('Page.captureScreenshot', { format: 'png' })

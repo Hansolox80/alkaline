@@ -1,6 +1,7 @@
 // What the interface costs while it is open. Laps around every screen in one window, with everything unfolded, as in a day
 // with alkaline open: after each lap, the memory has to be the one of the lap before, and no screen may leave a timer, a
-// listener or a picture behind. Then the long lists of a PC with hundreds of everything: only the rows near the window exist.
+// listener, a picture or an object of the browser's own behind. Then the long lists of a PC with hundreds of everything: only
+// the rows near the window exist.
 //
 //   node scripts/visual/leaks.mjs <folder> --bridge 7110 [--laps 6] [--pc laptop] [--lang pt-BR] [--only hw,ai.api]
 import { resolve } from 'node:path'
@@ -123,6 +124,16 @@ async function open(pc) {
   }
 }
 
+/** What the browser kept more of in each of the last three laps, without slowing down: nobody lets go of it. */
+function piling(laps) {
+  const last = laps.slice(-4)
+  if (last.length < 4) return []
+  return [...last[3].keys()]
+    .filter((kind) => kind.startsWith('blink::'))
+    .map((kind) => ({ kind, n: last.map((kept) => kept.get(kind) ?? 0) }))
+    .filter(({ n }) => n[1] - n[0] >= 5 && n[2] - n[1] >= 5 && n[3] - n[2] >= Math.max(5, (n[1] - n[0]) * 0.75))
+}
+
 const quiet = 'settings.about'
 {
   const { page, go, close } = await open(scenario)
@@ -135,6 +146,7 @@ const quiet = 'settings.about'
   }
   await go(quiet)
   const first = await look()
+  const kept = []
   let before = null
   for (let lap = 1; lap <= laps; lap++) {
     for (const tab of TABS) {
@@ -151,12 +163,14 @@ const quiet = 'settings.about'
     if (lap > 2 && now.nodes > before.nodes * 1.02) problems.push(`lap ${lap}: ${now.nodes} nodes, and it was ${before.nodes}`)
     if (lap > 2 && now.handlers > before.handlers * 1.02) problems.push(`lap ${lap}: ${now.handlers} handlers, and it was ${before.handlers}`)
     before = now
+    kept.push(await page.kept())
   }
+  for (const { kind, n } of piling(kept)) problems.push(`the browser keeps more at each lap: ${n.join(', ')} ${kind.slice(0, 90)}`)
   await close()
 }
 
 /** The screens with a long list, and how many of its rows may exist before anyone scrolls. */
-const LISTS = ['hw.sensors', 'hw.usage', 'hw.crashes', 'games.library', 'games.fps', 'net.lan', 'tools.startup', 'tools.drivers', 'tools.usbcom', 'tools.changes']
+const LISTS = ['hw.sensors', 'hw.usage', 'hw.crashes', 'games.library', 'games.fps', 'net.lan', 'tools.startup', 'tools.drivers', 'tools.usbcom', 'tools.changes', 'ai.models']
 const FEW = 100
 const { crowd } = scenarioOf('crowded')
 const lists = LISTS.filter((t) => TABS.includes(t))

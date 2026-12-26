@@ -40,9 +40,10 @@ SpareRendererForSitePerProcess,Translate,MediaRouter,OptimizationHints,Calculate
 
 /// Only on the main window, which has no 3D. Measured on a real PC: from 218 to 116 MB with the window open, 5 MB less
 /// with the network in the same process, and 1 MB less without the 3D that the processor would draw. `expose-gc` lets
-/// the interface release the memory of the previous screen (`lib/memory.ts`).
+/// the interface release the memory of the previous screen (`lib/memory.ts`), and the other two let go of what the engine
+/// compiled for the screens that nobody opened for a minute: 2.4 MB less after going around all of them.
 const LEAN_ARGS: &str = "--disable-gpu --disable-software-rasterizer --enable-low-end-device-mode \
---enable-features=NetworkServiceInProcess2 --js-flags=--expose-gc";
+--enable-features=NetworkServiceInProcess2 --js-flags=--expose-gc,--flush-baseline-code,--bytecode-old-time=60";
 
 /// For the 3D scenes: uses the dedicated GPU on hybrid PCs and doesn't slow down with the window covered.
 const GPU_ARGS: &str = "--force_high_performance_gpu --ignore-gpu-blocklist --disable-backgrounding-occluded-windows \
@@ -264,6 +265,31 @@ fn alone(idle: Duration, open: Duration, testing: bool) -> bool {
     !testing && idle.min(open) >= REST
 }
 
+/// When the person went to another screen, until the memory of the ones before it goes back to Windows. Each kind of
+/// question loads libraries of its own, and most of that isn't touched again.
+#[derive(Default)]
+struct Stay(Option<Instant>);
+
+static SCREEN: Mutex<Stay> = Mutex::new(Stay(None));
+/// How long the person stays on a screen before that.
+const STAY: Duration = Duration::from_secs(20);
+
+impl Stay {
+    fn opened(&mut self, now: Instant) {
+        self.0 = Some(now);
+    }
+
+    /// `true` once for each change, when it's time.
+    fn over(&mut self, now: Instant, testing: bool) -> bool {
+        !testing && self.0.take_if(|t| now.duration_since(*t) >= STAY).is_some()
+    }
+}
+
+/// The person went to another screen.
+pub fn screen_opened() {
+    SCREEN.lock().opened(Instant::now());
+}
+
 fn calm(app: &AppHandle, change: impl FnOnce(&mut Calm)) {
     let Some(low) = CALM.lock().now(change) else { return };
     browser_memory(app, low);
@@ -291,8 +317,12 @@ fn focus_changed(app: &AppHandle, on: bool) {
 /// nobody is there.
 pub fn look_around(app: &AppHandle) -> bool {
     let open = OPENED.lock().map_or(Duration::ZERO, |t| t.elapsed());
-    let alone = alone(idle_for(), open, Heavy::current().is_some());
+    let testing = Heavy::current().is_some();
+    let alone = alone(idle_for(), open, testing);
     calm(app, |c| c.alone = alone);
+    if SCREEN.lock().over(Instant::now(), testing) {
+        trim_memory();
+    }
     alone
 }
 
@@ -851,6 +881,19 @@ mod tests {
         assert!(!alone(Duration::from_secs(5), REST * 9, false));
         assert!(alone(REST, REST, false));
         assert!(!alone(REST * 9, REST * 9, true), "whoever waits for a test looks at it without touching anything");
+    }
+
+    #[test]
+    fn what_the_last_screens_used_goes_back_once_the_person_stays_on_one() {
+        let mut s = Stay::default();
+        let start = Instant::now();
+        assert!(!s.over(start, false), "no screen was left yet");
+        s.opened(start);
+        s.opened(start + STAY / 2);
+        assert!(!s.over(start + STAY, false), "it opened a moment ago");
+        assert!(!s.over(start + STAY * 2, true), "a test needs the memory that it touched");
+        assert!(s.over(start + STAY * 2, false));
+        assert!(!s.over(start + STAY * 9, false), "once for each change");
     }
 
     #[test]

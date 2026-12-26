@@ -140,6 +140,11 @@
   button:disabled {
     cursor: not-allowed;
   }
+  /* The browser asks whether each head of a table is being printed, and never lets go of the question. This answers it. */
+  thead,
+  tfoot {
+    break-inside: auto;
+  }
   :focus-visible {
     outline: 2px solid var(--fill);
     outline-offset: 2px;
