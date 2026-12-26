@@ -385,6 +385,36 @@ export function measure(part) {
     if (Math.abs(c.r.right - right) <= 2 && right - ink.right > 3 && c.r.width < r.width / 2) report('button out of line', `${name(c.el)} ends ${px(right - ink.right)} px before the content of its card`)
   }
 
+  // 24. What starts a line of a card starts where its neighbors do. A few pixels of difference are a mistake, and not an indent.
+  const free = (t) => !/center|right|end/.test(css(t.el).textAlign)
+  /** The dot of a list and the color of a legend. */
+  const mark = (el) => el.childElementCount === 0 && box(el).width <= 16 && box(el).height <= 16 && !el.innerText?.trim() && !el.matches('input, button, svg') && isSurface(el)
+  const pieces = [
+    ...shown.filter((t) => free(t) && !t.el.closest('td, th, pre')).map((t) => ({ el: t.el, r: t.visible, label: `"${short(t.text)}"` })),
+    ...controls.filter((c) => !['text button', 'icon button', 'link', 'segment'].includes(c.kind) && !c.el.closest('td, th')).map((c) => ({ el: c.el, r: c.visible, label: name(c.el), box: true })),
+    ...elements.filter((el) => (el.matches('svg.lucide, canvas, [role="progressbar"], [role="meter"]') || mark(el)) && !el.closest('td, th, button')).map((el) => ({ el, r: meet(box(el), clip(el.parentElement)), label: name(el), box: true })),
+  ].filter((p) => !empty(p.r))
+  const byCard = Map.groupBy(pieces, (p) => surfaceOf(p.el.parentElement === null || !p.box ? p.el : p.el.parentElement))
+  for (const [card, all] of byCard) {
+    if (!card || box(card).height < 56) continue
+    const s = css(card)
+    const inside = { left: box(card).left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft), right: box(card).right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight) }
+    const level = (a, b) => Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5 * Math.min(a.bottom - a.top, b.bottom - b.top)
+    const starts = all.filter((p) => !all.some((o) => o !== p && level(o.r, p.r) && o.r.left < p.r.left - 0.5))
+    const near = (x, y) => Math.abs(x - y) > 0.75 && Math.abs(x - y) <= 4
+    const at = (x) => starts.filter((o) => Math.abs(o.r.left - x) <= 0.75).length
+    const odd = starts.find((p) => {
+      const others = starts.filter((o) => near(o.r.left, p.r.left)).map((o) => at(o.r.left))
+      // In the middle of the card, where it starts depends on how long it is.
+      const centered = Math.abs((p.r.left + p.r.right) / 2 - (inside.left + inside.right) / 2) < 1 && !near(p.r.left, inside.left)
+      return !centered && Math.max(0, ...others) >= 2 && Math.max(...others) > at(p.r.left)
+    })
+    if (odd) report('almost in line', `${odd.label} starts at ${px(odd.r.left)}, the others of ${name(card)} at ${[...new Set(starts.filter((o) => near(o.r.left, odd.r.left)).map((o) => px(o.r.left)))].join(', ')}`)
+    // And a control near the right margin of the card is on it.
+    const late = all.find((p) => p.box && near(p.r.right, inside.right) && !all.some((o) => o !== p && level(o.r, p.r) && o.r.right > p.r.right + 0.5))
+    if (late) report('almost in line', `${late.label} ends at ${px(late.r.right)}, the content of ${name(card)} at ${px(inside.right)}`)
+  }
+
   /* ── Cards side by side ── */
   const block = (el) => isSurface(el) && box(el).height >= 56 && box(el).width >= 80 && !el.matches('table, thead, tbody, tr, td, th, main, canvas, input, textarea')
   const extent = (el) => {

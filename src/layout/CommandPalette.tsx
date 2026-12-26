@@ -135,7 +135,7 @@ function Palette() {
       onMouseDown={(e) => e.target === e.currentTarget && close()}
       className="animate-enter mx-auto mt-[9vh] w-[600px] max-w-[92vw] overflow-hidden rounded-xl border border-line-strong bg-raised p-0 text-ink shadow-pop backdrop:bg-black/40"
     >
-      <div className="flex items-center gap-3 border-b border-line px-4">
+      <div className="flex items-center gap-3 border-b border-line px-5">
         <Search size={16} className="text-mute" aria-hidden />
         <input
           autoFocus
