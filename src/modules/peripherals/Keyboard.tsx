@@ -122,6 +122,11 @@ export default function Keyboard() {
   )
 }
 
+/** Space between two keys, in px. There is none after the last one of a row, so the keyboard ends where its card does. */
+const GAP = 4
+const at = (part: number) => `calc((100% + ${GAP}px) * ${part})`
+const long = (part: number) => `calc((100% + ${GAP}px) * ${part} - ${GAP}px)`
+
 function View({ d, held, layout }: { d: KeysStatus; held: Held | undefined; layout: LayoutId }) {
   const { t, rich } = useI18n()
   const keys = LAYOUTS[layout]
@@ -137,26 +142,22 @@ function View({ d, held, layout }: { d: KeysStatus; held: Held | undefined; layo
           {keys.map((k) => (
             <div
               key={k.code}
-              className="absolute p-[2px]"
-              style={{ left: `${(k.x / WIDTH) * 100}%`, top: `${(k.y / HEIGHT) * 100}%`, width: `${(k.w / WIDTH) * 100}%`, height: `${(k.h / HEIGHT) * 100}%` }}
+              style={{ left: at(k.x / WIDTH), top: at(k.y / HEIGHT), width: long(k.w / WIDTH), height: long(k.h / HEIGHT) }}
+              className={cn(
+                'absolute flex flex-col justify-center overflow-hidden rounded-md border text-center leading-tight whitespace-nowrap transition-colors duration-75',
+                // Long names on single-width keys need smaller letters.
+                k.w <= 1 && k.label.length > 3 ? 'text-[clamp(8px,1.1cqw,12px)]' : 'text-[clamp(9px,1.35cqw,13px)]',
+                bad.has(k.code)
+                  ? 'border-crit/60 bg-crit/15 text-crit'
+                  : down.has(k.code)
+                    ? 'border-transparent bg-ink text-canvas'
+                    : seen.has(k.code)
+                      ? 'border-ok-2/50 bg-ok-2/15 text-ink'
+                      : 'border-line bg-track/60 text-mute',
+              )}
             >
-              <div
-                className={cn(
-                  'flex h-full flex-col justify-center overflow-hidden rounded-md border text-center leading-tight whitespace-nowrap transition-colors duration-75',
-                  // Long names on single-width keys need smaller letters.
-                  k.w <= 1 && k.label.length > 3 ? 'text-[clamp(8px,1.1cqw,12px)]' : 'text-[clamp(9px,1.35cqw,13px)]',
-                  bad.has(k.code)
-                    ? 'border-crit/60 bg-crit/15 text-crit'
-                    : down.has(k.code)
-                      ? 'border-transparent bg-ink text-canvas'
-                      : seen.has(k.code)
-                        ? 'border-ok-2/50 bg-ok-2/15 text-ink'
-                        : 'border-line bg-track/60 text-mute',
-                )}
-              >
-                {k.top && <span className="opacity-60">{k.top}</span>}
-                <span>{k.label}</span>
-              </div>
+              {k.top && <span className="opacity-60">{k.top}</span>}
+              <span>{k.label}</span>
             </div>
           ))}
         </div>

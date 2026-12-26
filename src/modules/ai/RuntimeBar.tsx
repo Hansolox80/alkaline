@@ -57,7 +57,7 @@ export function RuntimeBar({ memory = true, locked = false }: { memory?: boolean
         />
         {r && <Badge tone={r.state === 'on' || (r.id === 'llama' && r.installed) ? 'ok' : r.state === 'off' ? 'neutral' : 'warn'}>{stateOf(t, r)}</Badge>}
         {/* In a narrow window, in a line of its own. */}
-        <span className="order-last flex h-9 min-w-0 basis-full items-center gap-1 text-[13px] text-mute xl:order-none xl:flex-1 xl:basis-0">
+        <span className="flush-end order-last flex h-9 min-w-0 basis-full items-center gap-1 text-[13px] text-mute xl:order-none xl:flex-1 xl:basis-0">
           <span className="num truncate" data-tip={line || undefined}>
             {line}
           </span>

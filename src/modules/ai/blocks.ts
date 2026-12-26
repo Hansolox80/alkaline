@@ -2,11 +2,13 @@ import { together } from '@/i18n/fill'
 
 /** The part of Markdown that the models use in their answers. It becomes elements of the screen, never HTML. */
 
+export type Side = 'left' | 'center' | 'right'
+
 export type Block =
   | { kind: 'title' | 'text' | 'quote'; text: string }
   | { kind: 'code'; lang: string; text: string }
   | { kind: 'list'; ordered: boolean; start: number; items: { depth: number; text: string }[] }
-  | { kind: 'table'; head: string[]; rows: string[][] }
+  | { kind: 'table'; head: string[]; sides: Side[]; rows: string[][] }
   | { kind: 'line' }
 
 const FENCE = /^\s*(```+|~~~+)\s*([\w+#.-]*)/
@@ -20,6 +22,9 @@ function cells(line: string): string[] {
   const parts = line.trim().replace(/^\|/, '').replace(/\|$/, '')
   return (parts.match(/(?:`[^`]*`|\\\||[^|])+|(?<=\|)(?=\|)|(?<=\|)$/g) ?? []).map((c) => c.trim().replace(/\\\|/g, '|'))
 }
+
+/** The colons of the line below the head say where each column leans: `---:` is the right. */
+const sideOf = (rule: string): Side => (!rule.endsWith(':') ? 'left' : rule.startsWith(':') ? 'center' : 'right')
 
 /** Works on an unfinished text too: the answer is shown while it's being written. */
 export function parse(text: string): Block[] {
@@ -69,8 +74,7 @@ export function parse(text: string): Block[] {
       continue
     }
     if (line.includes('|') && open?.kind !== 'list' && BELOW_HEAD.test(lines[i + 1] ?? '') && lines[i + 1]!.includes('-')) {
-      const table: Extract<Block, { kind: 'table' }> = { kind: 'table', head: cells(line), rows: [] }
-      i++
+      const table: Extract<Block, { kind: 'table' }> = { kind: 'table', head: cells(line), sides: cells(lines[++i]!).map(sideOf), rows: [] }
       while (lines[i + 1]?.includes('|')) table.rows.push(cells(lines[++i]!))
       add(table)
       open = null

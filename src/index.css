@@ -189,6 +189,32 @@
   }
 }
 
+/* A part of a card that scrolls. Its bar stays over the margin of the card, so what is inside ends where the rest does, with
+   the bar or without it. */
+@utility scroll-aside {
+  margin-right: -14px;
+  padding-right: 4px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  /* One inside another has no margin to go over. */
+  & & {
+    margin-right: 0;
+    padding-right: 0;
+    scrollbar-gutter: auto;
+  }
+}
+
+/* The background of a row goes a little past its texts, because they line up with the rest of the card. */
+@utility row-fill {
+  background: var(--row);
+  & > :first-child {
+    box-shadow: -4px 0 var(--row);
+  }
+  & > :last-child {
+    box-shadow: 4px 0 var(--row);
+  }
+}
+
 @utility card-surface {
   /* From border to border: one that starts inside it repeats under the lines, and each card keeps a picture of its size. */
   background: linear-gradient(to bottom, var(--card-top), var(--card-bottom)) border-box;

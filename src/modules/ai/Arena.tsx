@@ -2,6 +2,7 @@ import { Square, Swords } from 'lucide-react'
 import { useEffect } from 'react'
 import { Badge, Button, Card, Note, TextArea } from '@/components/ui'
 import { useI18n } from '@/i18n'
+import { useFollow } from '@/lib/follow'
 import { mem, num, stamp } from '@/lib/format'
 import { useJob } from '@/lib/job'
 import { saveFile } from '@/lib/save'
@@ -94,6 +95,7 @@ const said = (s: Side) => ({ content: s.text, thinking: s.thinking, stats: s.sta
 
 function Answer({ s, name, faster }: { s: Side; name: string; faster: boolean }) {
   const { t } = useI18n()
+  const end = useFollow<HTMLDivElement>(s.phase !== 'done' && s.phase !== 'failed')
   const facts: [string, string][] = [
     [t('ai.arena.speed'), s.stats.speed === null ? '—' : tokens(s.stats.speed)],
     [t('ai.term.ttft.name'), s.stats.first === null ? '—' : wait(t, s.stats.first)],
@@ -121,11 +123,13 @@ function Answer({ s, name, faster }: { s: Side; name: string; faster: boolean })
           </div>
         ))}
       </dl>
-      <div className="max-h-[440px] min-h-24 overflow-y-auto border-t border-line-soft pt-3">
-        {s.error && <Note tone="crit">{s.error}</Note>}
-        {!s.text && s.thinking && <p className="text-[13px] leading-5 whitespace-pre-wrap text-mute">{s.thinking.trim()}</p>}
-        {s.text && <Markdown text={s.text} />}
-        {s.phase === 'done' && <Ending x={said(s)} />}
+      <div className="border-t border-line-soft pt-3">
+        <div {...end} className="scroll-aside max-h-[428px] min-h-21">
+          {s.error && <Note tone="crit">{s.error}</Note>}
+          {!s.text && s.thinking && <p className="text-[13px] leading-5 whitespace-pre-wrap text-mute">{s.thinking.trim()}</p>}
+          {s.text && <Markdown text={s.text} />}
+          {s.phase === 'done' && <Ending x={said(s)} />}
+        </div>
       </div>
     </section>
   )

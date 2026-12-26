@@ -78,8 +78,9 @@ export function AuditCard({ className }: { className?: string }) {
       {!data && <Before error={error} idle={!busy && auto === false} />}
       {data && (
         <>
-          {/* The card has the height of its neighbor: the list shows what fits and, when opened, scrolls inside. */}
-          <ul ref={box} className={cn('-mx-2 flex min-h-0 flex-[1_1_0] flex-col', all ? 'overflow-y-auto' : 'overflow-hidden')}>
+          {/* The card has the height of its neighbor: the list shows what fits and, when opened, scrolls inside. Its bar stays
+              over the margin of the card, and the texts where they were. */}
+          <ul ref={box} className={cn('-ml-2 flex min-h-0 flex-[1_1_0] flex-col', all ? '-mr-[18px] overflow-y-auto [scrollbar-gutter:stable]' : '-mr-2 overflow-hidden')}>
             {shown.map((f) => (
               <li key={f.id} className="flex max-h-[52px] min-h-11 flex-1">
                 <button

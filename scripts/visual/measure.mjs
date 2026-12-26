@@ -341,6 +341,11 @@ export function measure(part) {
     return c.r.top - box(side).top < 14 ? middle(c.r) : null
   }
   const boxed = ['button', 'select', 'input', 'segmented', 'icon button']
+  /** A box of one line, such as a chip with the button that takes it away: for the rest of the row, it is the control. */
+  const chipOf = (c) => {
+    const around = surfaceOf(c.el.parentElement)
+    return around && box(around).height <= 40 ? around : null
+  }
   const lined = controls.filter((c) => !['segment', 'choice', 'fold', 'textarea', 'link', 'slider', 'window button'].includes(c.kind))
   for (let i = 0; i < lined.length; i++)
     for (let k = i + 1; k < lined.length; k++) {
@@ -355,7 +360,8 @@ export function measure(part) {
       const written = a.kind === 'text button' && b.kind === 'text button' && css(row).alignItems === 'baseline'
       // 9. Neighbors in a row share the same center, and the ones with a box share the same height.
       if (!written && Math.abs(y - z) > 1 && Math.abs(middle(a.r) - middle(b.r)) > 1) report('off center in the row', `${a.kind} ${name(a.el)} and ${b.kind} ${name(b.el)}: ${px(y)} and ${px(z)}`)
-      if (boxed.includes(a.kind) && boxed.includes(b.kind) && Math.abs(a.r.height - b.r.height) > 0.6) report('heights differ in the row', `${a.kind} ${name(a.el)} ${px(a.r.height)} px and ${b.kind} ${name(b.el)} ${px(b.r.height)} px`)
+      const [m, n] = [a, b].map((c) => (chipOf(a) === chipOf(b) || !chipOf(c) ? c.r : box(chipOf(c))).height)
+      if (boxed.includes(a.kind) && boxed.includes(b.kind) && Math.abs(m - n) > 0.6) report('heights differ in the row', `${a.kind} ${name(a.el)} ${px(m)} px and ${b.kind} ${name(b.el)} ${px(n)} px`)
     }
   // 10. The label of a control, in a single line, on the center of it.
   for (const c of lined)
@@ -377,7 +383,8 @@ export function measure(part) {
   for (const c of controls) {
     if (!['text button', 'icon button'].includes(c.kind) || c.el.matches('[aria-pressed]') || c.el.closest('td, th, header:not(main header)')) continue
     const card = surfaceOf(c.el.parentElement)
-    if (!card) continue
+    // Two buttons can share a box, such as the two formats of a file, and then the box is what lines up.
+    if (!card || chipOf(c)) continue
     const [r, s, ink] = [box(card), css(card), inkOf(c)]
     const left = r.left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft)
     const right = r.right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight)
@@ -390,18 +397,32 @@ export function measure(part) {
   /** The dot of a list and the color of a legend. */
   const mark = (el) => el.childElementCount === 0 && box(el).width <= 16 && box(el).height <= 16 && !el.innerText?.trim() && !el.matches('input, button, svg') && isSurface(el)
   const pieces = [
-    ...shown.filter((t) => free(t) && !t.el.closest('td, th, pre')).map((t) => ({ el: t.el, r: t.visible, label: `"${short(t.text)}"` })),
-    ...controls.filter((c) => !['text button', 'icon button', 'link', 'segment'].includes(c.kind) && !c.el.closest('td, th')).map((c) => ({ el: c.el, r: c.visible, label: name(c.el), box: true })),
-    ...elements.filter((el) => (el.matches('svg.lucide, canvas, [role="progressbar"], [role="meter"]') || mark(el)) && !el.closest('td, th, button')).map((el) => ({ el, r: meet(box(el), clip(el.parentElement)), label: name(el), box: true })),
+    ...shown.filter((t) => free(t) && !t.el.closest('pre, svg')).map((t) => ({ el: t.el, r: t.visible, label: `"${short(t.text)}"` })),
+    ...controls.filter((c) => !['text button', 'icon button', 'link', 'segment'].includes(c.kind)).map((c) => ({ el: c.el, r: c.visible, label: name(c.el), box: true })),
+    ...elements.filter((el) => (el.matches('svg.lucide, canvas, [role="progressbar"], [role="meter"]') || mark(el)) && !el.closest('button')).map((el) => ({ el, r: meet(box(el), clip(el.parentElement)), label: name(el), box: true })),
   ].filter((p) => !empty(p.r))
-  const byCard = Map.groupBy(pieces, (p) => surfaceOf(p.el.parentElement === null || !p.box ? p.el : p.el.parentElement))
-  for (const [card, all] of byCard) {
+  /** The card, or a part of one that has a margin of its own, such as what opens below a title. */
+  const placeOf = (el) => {
+    for (let e = el; e && e !== document.body; e = e.parentElement) {
+      if (isSurface(e)) return e
+      if (parseFloat(css(e).paddingLeft) >= 12 && parseFloat(css(e).paddingRight) >= 12 && box(e).width >= 200 && !e.matches('td, th, button, label, input, select, textarea, main')) return e
+    }
+    return null
+  }
+  const byCard = Map.groupBy(pieces, (p) => placeOf(p.el.parentElement === null || !p.box ? p.el : p.el.parentElement))
+  // What is at the end of its place: a number of the last column, for example.
+  const ending = Map.groupBy(shown.filter((t) => /right|end/.test(css(t.el).textAlign) && !empty(t.visible)).map((t) => ({ el: t.el, r: t.visible, label: `"${short(t.text)}"`, box: true })), (p) => placeOf(p.el))
+  const framed = Map.groupBy(elements.filter((el) => isSurface(el) && box(el).width > 16 && !el.closest('table, button')), (el) => placeOf(el.parentElement))
+  for (const card of new Set([...byCard.keys(), ...framed.keys(), ...ending.keys()])) {
     if (!card || box(card).height < 56) continue
+    const all = byCard.get(card) ?? []
     const s = css(card)
     const inside = { left: box(card).left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft), right: box(card).right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight) }
     const level = (a, b) => Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5 * Math.min(a.bottom - a.top, b.bottom - b.top)
     const starts = all.filter((p) => !all.some((o) => o !== p && level(o.r, p.r) && o.r.left < p.r.left - 0.5))
-    const near = (x, y) => Math.abs(x - y) > 0.75 && Math.abs(x - y) <= 4
+    // The name of the program is larger than the list below it.
+    const reach = card.matches('aside') ? 4 : 8
+    const near = (x, y) => Math.abs(x - y) > 0.75 && Math.abs(x - y) <= reach
     const at = (x) => starts.filter((o) => Math.abs(o.r.left - x) <= 0.75).length
     const odd = starts.find((p) => {
       const others = starts.filter((o) => near(o.r.left, p.r.left)).map((o) => at(o.r.left))
@@ -410,9 +431,30 @@ export function measure(part) {
       return !centered && Math.max(0, ...others) >= 2 && Math.max(...others) > at(p.r.left)
     })
     if (odd) report('almost in line', `${odd.label} starts at ${px(odd.r.left)}, the others of ${name(card)} at ${[...new Set(starts.filter((o) => near(o.r.left, odd.r.left)).map((o) => px(o.r.left)))].join(', ')}`)
-    // And a control near the right margin of the card is on it.
-    const late = all.find((p) => p.box && near(p.r.right, inside.right) && !all.some((o) => o !== p && level(o.r, p.r) && o.r.right > p.r.right + 0.5))
+    // And a control near the right margin of the card is on it, and so are the edge of a box and the end of a number.
+    const edges = (framed.get(card) ?? []).map((el) => ({ el, r: meet(box(el), clip(el.parentElement)), label: name(el), box: true })).filter((p) => !empty(p.r))
+    // A drawing without a margin places what it has by itself.
+    if (!parseFloat(s.paddingLeft) && !parseFloat(s.paddingRight)) continue
+    const late = [...all, ...edges, ...(ending.get(card) ?? [])].find((p) => p.box && near(p.r.right, inside.right) && !all.some((o) => o.el !== p.el && level(o.r, p.r) && o.r.right > p.r.right + 0.5))
     if (late) report('almost in line', `${late.label} ends at ${px(late.r.right)}, the content of ${name(card)} at ${px(inside.right)}`)
+    const early = [...starts, ...edges].find((p) => near(p.r.left, inside.left) && !all.some((o) => o.el !== p.el && level(o.r, p.r) && o.r.left < p.r.left - 0.5))
+    if (early && early !== odd) report('almost in line', `${early.label} starts at ${px(early.r.left)}, the content of ${name(card)} at ${px(inside.left)}`)
+  }
+
+  // 41. The bar of a list that scrolls stays over the margin of its card: what is inside ends where the rest does, with it
+  // or without it.
+  for (const el of elements) {
+    const s = css(el)
+    const card = surfaceOf(el.parentElement)
+    if (!/auto|scroll/.test(s.overflowY) || el === main || isSurface(el) || !card) continue
+    const edge = parseFloat(s.borderLeftWidth)
+    if (box(el).right > box(card).right + 0.5) report('bar outside its card', `${name(el)} goes to ${px(box(el).right)}, and ${name(card)} ends at ${px(box(card).right)}`)
+    if (el.scrollHeight <= el.clientHeight) continue
+    const bar = el.offsetWidth - el.clientWidth - edge - parseFloat(s.borderRightWidth)
+    const around = css(el.parentElement)
+    const end = box(el.parentElement).right - parseFloat(around.borderRightWidth) - parseFloat(around.paddingRight)
+    const here = box(el).left + edge + el.clientWidth - parseFloat(s.paddingRight)
+    if (bar > 0 && end - here > 0.75 && end - here < bar + 8) report('narrower because of its scrollbar', `${name(el)} ends at ${px(here)}, what is around it at ${px(end)}`)
   }
 
   /* ── Cards side by side ── */

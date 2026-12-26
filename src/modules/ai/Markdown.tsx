@@ -18,6 +18,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
 })
 
 const DEPTH = ['', 'ml-5', 'ml-10', 'ml-15']
+const LEANS = { left: 'text-left', center: 'text-center', right: 'num text-right' }
 
 function Piece({ b }: { b: Block }) {
   const { t } = useI18n()
@@ -39,11 +40,12 @@ function Piece({ b }: { b: Block }) {
       return <hr className="border-line" />
     case 'code':
       return (
-        <div className="relative rounded-lg border border-line bg-track">
-          <div className="absolute top-1 right-1">
+        // The button has a place of its own: a long line scrolls beside it, and not under it.
+        <div className="flex items-start rounded-lg border border-line bg-track">
+          <pre className="min-w-0 flex-1 overflow-x-auto py-3 pl-3.5 font-mono text-[12.5px] leading-5">{b.text}</pre>
+          <div className="p-2">
             <IconButton icon={Copy} label={t('ai.common.copy')} onClick={() => void copy(b.text, t('ai.common.copied'))} />
           </div>
-          <pre className="overflow-x-auto py-3 pr-11 pl-3.5 font-mono text-[12.5px] leading-5">{b.text}</pre>
         </div>
       )
     case 'list': {
@@ -71,7 +73,7 @@ function Piece({ b }: { b: Block }) {
             <thead>
               <tr>
                 {b.head.map((c, i) => (
-                  <th key={i} className="border-b border-line-strong py-1.5 pr-5 text-left font-medium">
+                  <th key={i} className={cn('border-b border-line-strong py-1.5 pr-5 font-medium last:pr-0', LEANS[b.sides[i] ?? 'left'])}>
                     <Inline text={c} />
                   </th>
                 ))}
@@ -81,7 +83,7 @@ function Piece({ b }: { b: Block }) {
               {b.rows.map((r, i) => (
                 <tr key={i}>
                   {r.map((c, j) => (
-                    <td key={j} className="border-b border-line-soft py-1.5 pr-5 align-top">
+                    <td key={j} className={cn('border-b border-line-soft py-1.5 pr-5 align-top last:pr-0', LEANS[b.sides[j] ?? 'left'])}>
                       <Inline text={c} />
                     </td>
                   ))}

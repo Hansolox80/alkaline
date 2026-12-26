@@ -113,7 +113,7 @@ function Suggestions({ d, app }: { d: AiPicked; app: NonNullable<Wish['app']> })
                 </Button>
               </div>
             ) : (
-              <div className="flex min-w-0 items-start gap-2">
+              <div className="flush-end flex min-w-0 items-center gap-2 self-start">
                 <Code className="min-w-0 flex-1">{s[app]}</Code>
                 <IconButton icon={Copy} label={t('ai.common.copy')} onClick={() => void copy(s[app], t('ai.common.copied'))} />
               </div>

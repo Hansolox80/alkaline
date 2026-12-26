@@ -2,7 +2,7 @@
 // answer without content would only show how the screens deal with a broken program.
 //
 // Most of the actions give back the status that their screen already reads: `twins()` finds which one in the contract.
-// The others are written here.
+// The others are written here, and the ones of the AI programs in `engines.mjs`.
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -24,12 +24,14 @@ export const GIVES = new Map(
     }),
 )
 
-/** Which question has the answer of each action: the one of the same screen that gives back the same type. */
-export function twins(questions) {
+/**
+ * Which question has the answer of each action: the one of the same screen that gives back the same type. `examples` = the
+ * commands that already have an answer of their own.
+ */
+export function twins(questions, examples) {
   const all = new Map()
-  const own = clicked({ ram: 16 })
   for (const [action, type] of GIVES) {
-    if (questions.has(action) || action in own || !/^(Ai\.)?[A-Z]\w+(\[\])?( \| null)?$/.test(type)) continue
+    if (questions.has(action) || examples.has(action) || !/^(Ai\.)?[A-Z]\w+(\[\])?( \| null)?$/.test(type)) continue
     const twin = [...questions].find((q) => q.split('.')[0] === action.split('.')[0] && GIVES.get(q) === type.replace(' | null', ''))
     if (twin) all.set(action, twin)
   }
@@ -39,8 +41,6 @@ export function twins(questions) {
 /** The answers that no question has. */
 export function clicked(pc) {
   const ram = pc.ram * GB
-  const stats = { first: 214, speed: 47.6, reading: 812, prompt: 38, tokens: 61, load: 3200, approx: false, end: 'done' }
-  const reply = (_, { text = 0, thinking = 0 } = {}) => ({ text: '', thinking: '', have: [text, thinking], reading: null, stats, context: 8192, vram: 5.4 * GB, error: null, running: false })
   return {
     'app.window': () => false,
     'app.pickFolder': () => 'D:\\Models\\a folder with a long name for the models',
@@ -60,14 +60,10 @@ export function clicked(pc) {
     'optimizer.close': (_, a) => ({ closed: a?.apps ?? [], kept: [], freed: 1.1 * GB }),
     'optimizer.reopen': () => [],
     'ai.measureDrive': () => ({ letter: 'C:', model: 'Samsung SSD 9100 PRO with Heatsink 4TB', bus: 'NVMe', media: 'ssd', speed: { value: 6240, source: 'measured' } }),
-    'ai.testRuntime': (_, a) => ({ ok: true, address: a?.address || 'http://127.0.0.1:11434', latency: 3.4, version: '0.40.2', models: 5, problem: null }),
     'ai.closeVram': (_, a) => ({ closed: a?.names ?? [], kept: [] }),
     'ai.chooseFile': () => 'D:\\Models\\Qwen3-8B-Q4_K_M.gguf',
     'ai.deleteFiles': (_, a) => ({ paths: a?.paths ?? [], names: [], bytes: 3.1 * GB, tooBig: [], failed: [] }),
     'ai.official': () => [{ file: 'Qwen3-8B-Q4_K_M.gguf', sha256: 'd98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785', bytes: 5_027_783_488 }],
-    'ai.ask': () => ({ ...reply(), text: 'The processor is at 71 °C with 38% of load, which is normal for this kind of work.\n\n- The graphics card still has 0.6 GB free.\n- Nothing is holding the clocks back.' }),
-    'ai.answer': reply,
-    'ai.stopAnswer': reply,
     'ai.freeMemory': () => null,
     'export.save': (_, a) => ({ path: `C:\\Users\\example\\Documents\\alkaline\\${a?.name ?? 'alkaline'}.${a?.ext ?? 'html'}` }),
   }

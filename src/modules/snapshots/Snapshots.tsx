@@ -322,7 +322,7 @@ function Compare({ a, b }: { a: Snap | null; b: Snap }) {
 function Head({ block, first, span }: { block: Block; first: boolean; span: number }) {
   return (
     <tr>
-      <th colSpan={span} scope="colgroup" className={cn('border-b border-line px-1 pb-2 text-left font-medium', first ? 'pt-6' : 'pt-4')}>
+      <th colSpan={span} scope="colgroup" className={cn('border-b border-line pb-2 text-left font-medium', first ? 'pt-6' : 'pt-4')}>
         {first && <span className="text-[14px]">{t(GROUPS[block.group])}</span>}
         {block.section && <span className={cn('text-[13px] font-normal text-mute', first && 'ml-2.5')}>{block.section}</span>}
       </th>

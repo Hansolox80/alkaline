@@ -4,6 +4,7 @@
 // `patch(pc, cmd, answer, args)` receives the answer of the real app and returns it with the values of the example.
 // `answer` is `null` when the real app had none.
 import { clicked } from './clicks.mjs'
+import { engines } from './engines.mjs'
 import { answers } from './example.mjs'
 
 const GB = 1024 ** 3
@@ -301,10 +302,23 @@ const RARE = {
   }),
 }
 
-/** `busy` = in the middle of every test and every download. `crowd` = how many rows each long list has. */
-export function patch(pc, cmd, answer, args, { lang = 'en', busy = false, crowd = 0 } = {}) {
-  const key = `${pc?.cpu}/${lang}/${busy}`
-  if (!ready.has(key)) ready.set(key, pc ? { ...clicked(pc), ...answers(pc, lang, busy) } : clicked({ ram: 16 }))
+/** Everything that the example PC answers without asking the program. */
+function all(pc, engine, lang, busy) {
+  if (!pc) return clicked({ ram: 16 })
+  const base = { ...clicked(pc), ...answers(pc, lang, busy) }
+  return engine ? engines(base, engine, { lang, busy, laptop: pc === PCS.laptop, gpu: pc.gpus[0] }) : base
+}
+
+/** The commands that have an example. */
+export const EXAMPLES = new Set(Object.keys(all(PCS.laptop, 'ollama', 'en', false)))
+
+/**
+ * `busy` = in the middle of every test and every download. `crowd` = how many rows each long list has. `engine` = the AI
+ * program in use, one of the names of `engines.mjs`.
+ */
+export function patch(pc, cmd, answer, args, { lang = 'en', busy = false, crowd = 0, engine = null } = {}) {
+  const key = `${pc?.cpu}/${lang}/${busy}/${engine}`
+  if (!ready.has(key)) ready.set(key, all(pc, engine, lang, busy))
   if (pc && patches[cmd]) return patches[cmd](pc, answer, args)
   const given = ready.get(key)[cmd]?.(answer, args) ?? answer
   if (!crowd) return given

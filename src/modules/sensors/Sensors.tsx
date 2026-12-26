@@ -188,14 +188,14 @@ export default function Sensors() {
                   <tbody key={g.hw ?? 'all'}>
                     {g.hw && (
                       <tr>
-                        <th colSpan={5} scope="rowgroup" className="border-b border-line-soft pt-4 pb-1.5 pl-1 text-left text-[13px] font-semibold">
+                        <th colSpan={5} scope="rowgroup" className="border-b border-line-soft pt-4 pb-1.5 text-left text-[13px] font-semibold">
                           {g.hw}
                         </th>
                       </tr>
                     )}
                     {g.rows.map((r) => (
                       <Tr key={r.id} selected={r.id === selected} onClick={() => setSelected(r.id === selected ? null : r.id)}>
-                        <Td grow className={cn(g.hw && 'first:pl-4')}>
+                        <Td grow className={cn(g.hw && 'first:pl-3')}>
                           <button type="button" className="text-left" aria-pressed={r.id === selected} data-tip={t('sensors.source', { name: r.source })}>
                             {r.name}
                           </button>

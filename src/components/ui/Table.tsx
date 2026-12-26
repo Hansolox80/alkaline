@@ -5,7 +5,7 @@ import { cn } from './cn'
 /** `end` = what `useGrowing` gives for a list of hundreds. */
 export function Table({ children, className, end }: { children: ReactNode; className?: string; end?: ReactNode }) {
   return (
-    <div className={cn('min-w-0 overflow-auto', className)}>
+    <div className={cn('scroll-aside -ml-1 min-w-0 pl-1', className)}>
       <table className="w-full border-separate border-spacing-0 text-[13px] leading-5">{children}</table>
       {end}
     </div>
@@ -17,7 +17,7 @@ export function Th({ className, right, ...rest }: { right?: boolean } & ThHTMLAt
     <th
       scope="col"
       className={cn(
-        'table-head sticky top-0 z-10 border-b border-line px-3 py-2 text-[12px] font-medium whitespace-nowrap text-mute first:pl-1 last:pr-1',
+        'table-head sticky top-0 z-10 border-b border-line px-3 py-2 text-[12px] font-medium whitespace-nowrap text-mute first:pl-0 last:pr-0',
         right ? 'text-right' : 'text-left',
         className,
       )}
@@ -68,7 +68,10 @@ export function Tr({ className, onClick, selected, ...rest }: { selected?: boole
     <tr
       onClick={onClick}
       // The quietest text would lose its contrast on the lighter background.
-      className={cn(selected ? 'bg-pill/70 [&_.text-faint]:text-mute' : onClick && 'hover:bg-pill-hover/60', className)}
+      className={cn(
+        selected ? 'row-fill [--row:--alpha(var(--pill)/70%)] [&_.text-faint]:text-mute' : onClick && 'hover:row-fill [--row:--alpha(var(--pill-hover)/60%)]',
+        className,
+      )}
       {...rest}
     />
   )
@@ -84,7 +87,7 @@ export function Td({ className, right, grow, sub, children, ...rest }: { right?:
   return (
     <td
       className={cn(
-        'border-b border-line-soft px-3 py-2 align-middle first:pl-1 last:pr-1 [&_.boxed]:-my-1 [&_.boxed]:align-top [&_.boxed[role=switch]]:-my-px',
+        'border-b border-line-soft px-3 py-2 align-middle first:pl-0 last:pr-0 [&_.boxed]:-my-1 [&_.boxed]:align-top [&_.boxed[role=switch]]:-my-px',
         right && 'num text-right whitespace-nowrap',
         grow && 'w-full max-w-0',
         // Without anything to say in the second line, the name goes to the middle, and the row keeps the height of the others.

@@ -113,7 +113,7 @@ function Endpoint({ e, own }: { e: AiEndpoint; own: boolean }) {
           <IconButton icon={Copy} label={t('ai.server.copyUrl')} onClick={() => void copy(url, t('ai.common.copied'))} />
         </span>
       </Td>
-      <Td className="num text-mute">{e.healthy ? (e.latency === null ? t('ai.server.ready') : wait(t, e.latency)) : <span data-tip={t('ai.ends.oddTip')}>{t('ai.ends.odd')}</span>}</Td>
+      <Td className="num whitespace-nowrap text-mute">{e.healthy ? (e.latency === null ? t('ai.server.ready') : wait(t, e.latency)) : <span data-tip={t('ai.ends.oddTip')}>{t('ai.ends.odd')}</span>}</Td>
       <Td className="w-full max-w-0">
         <span className={cn('num block truncate', !e.loaded.length && 'text-mute')}>
           {e.loaded.length

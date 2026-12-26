@@ -8,11 +8,14 @@
 //
 // The interface is the real one and the answers come from the real program, completed with the example PCs of `pc.mjs`
 // where the test machine has no hardware to read. Nothing that a click asks for reaches the program: only questions do.
-// `--clicks` also presses every button, chooses in every list, moves every slider, searches, and measures what comes. The exit code is 1 when something is wrong.
+// `--pc laptop+off` is the same PC with another AI program in use, by the names of `engines.mjs`, and `laptop+all` goes
+// through all of them. `--clicks` also presses every button, chooses in every list, moves every slider, writes in every
+// field, and measures what comes. The exit code is 1 when something is wrong.
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { launch } from './browser.mjs'
 import { GIVES } from './clicks.mjs'
+import { NAMES } from './engines.mjs'
 import { findings, options, verdict } from './found.mjs'
 import { measure, tooltips } from './measure.mjs'
 import { boot, serve, settled as still, source, speak, unanswered } from './serve.mjs'
@@ -32,7 +35,7 @@ const screens = [...Map.groupBy(sizes, ([, , scale]) => scale)]
 const themes = list('theme', 'dark,light')
 const langs = list('lang', 'en,pt-BR')
 
-const scenarios = list('pc', 'laptop,desktop,busy,user,bare')
+const scenarios = list('pc', 'laptop,desktop,busy,user,bare').flatMap((s) => (s.endsWith('+all') ? NAMES.map((engine) => s.replace('all', engine)) : s))
 
 const TABS = [...source('src/modules/registry.tsx').matchAll(/tab\('([a-z.]+)'/g)].map((m) => m[1])
 const SETUP_STEPS = Number(source('src/lib/setup.ts').match(/STEPS = (\d+)/)[1])
@@ -152,7 +155,7 @@ async function walk(browser, [scale, windows], scenario, lang, scenes) {
     // A click changes the same things in every scale.
     if (clicks && scale === screens[0][0]) {
       await pick(tab)
-      await press(tab)
+      await use(tab)
     }
   }
 
@@ -213,23 +216,32 @@ async function walk(browser, [scale, windows], scenario, lang, scenes) {
     }
   }
 
-  /** Presses each button once and measures what appears. */
-  async function press(tab) {
-    const count = await page.run(() => document.querySelectorAll('main button:not([aria-expanded]):not(:disabled)').length)
+  /**
+   * Presses each button once and writes in each field, and measures what comes, until there's nothing new on the screen. The
+   * ones that change what the screen shows wait for the others, or half of it would be gone before anyone pressed it.
+   */
+  async function use(tab) {
     const known = new Set()
-    for (let i = 0; i < count; i++) {
-      const label = await page.run((n) => {
-        const b = document.querySelectorAll('main button:not([aria-expanded]):not(:disabled)')[n]
-        if (!b) return null
-        const text = b.innerText.trim() || b.getAttribute('aria-label') || '?'
-        const role = b.getAttribute('role') ?? ''
-        b.click()
-        return `${role} ${text}`.trim().slice(0, 40)
-      }, i)
-      if (!label || known.has(label)) continue
-      known.add(label)
+    while (known.size < 250) {
+      const done = await page.run((known) => {
+        const name = (e) => `${e.getAttribute('role') ?? ''} ${(e.localName === 'button' && e.innerText.trim()) || e.getAttribute('aria-label') || '?'}`.trim().slice(0, 40)
+        const next = (what) => [...document.querySelectorAll(what)].find((e) => !known.includes(name(e)))
+        const button = 'main button:not([aria-expanded]):not(:disabled)'
+        const e = next(`${button}:not([role="radio"], [role="tab"])`) ?? next('main :is(textarea, input[type="text"]:not([inputmode], label > svg + input), input[type="password"]):not(:disabled)') ?? next(button)
+        if (!e) return null
+        const said = name(e)
+        if (e.localName === 'button') e.click()
+        else {
+          const text = `Why does the fan of this PC speed up when nothing is open?${e.localName === 'textarea' ? `\n\nhttps://example.com/${'a-long-address-without-any-space/'.repeat(5)}` : ''}`
+          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, e.maxLength > 0 ? text.slice(0, e.maxLength) : text)
+          e.dispatchEvent(new Event('input', { bubbles: true }))
+        }
+        return said
+      }, [...known])
+      if (!done) return
+      known.add(done)
       await settled(120)
-      await look(`${tab} > ${label}`)
+      await look(`${tab} > ${done}`)
       await back(tab)
     }
   }

@@ -6,7 +6,7 @@
 import { resolve } from 'node:path'
 import { launch } from './browser.mjs'
 import { options, verdict } from './found.mjs'
-import { boot, SCENARIOS, serve, settled, source, speak } from './serve.mjs'
+import { boot, scenarioOf, serve, settled, source, speak } from './serve.mjs'
 
 const words = process.argv.slice(2)
 const { option, list } = options(words)
@@ -158,6 +158,7 @@ const quiet = 'settings.about'
 /** The screens with a long list, and how many of its rows may exist before anyone scrolls. */
 const LISTS = ['hw.sensors', 'hw.usage', 'hw.crashes', 'games.library', 'games.fps', 'net.lan', 'tools.startup', 'tools.drivers', 'tools.usbcom', 'tools.changes']
 const FEW = 100
+const { crowd } = scenarioOf('crowded')
 const lists = LISTS.filter((t) => TABS.includes(t))
 if (lists.length) {
   const { page, go, close } = await open('crowded')
@@ -177,7 +178,7 @@ if (lists.length) {
     })
     const all = await rows()
     // The list of USB devices leaves out the ones that are connected, and the games with an estimate are always the same.
-    if (tab !== 'games.fps' && all < SCENARIOS.crowded.crowd * 0.8) problems.push(`${tab}: only ${all} of ${SCENARIOS.crowded.crowd} rows at the end of the list`)
+    if (tab !== 'games.fps' && all < crowd * 0.8) problems.push(`${tab}: only ${all} of ${crowd} rows at the end of the list`)
     console.log(`${tab}: ${first} rows at first, ${all} at the end`)
   }
   await close()

@@ -6,25 +6,31 @@ import { createServer } from 'node:http'
 import { extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { GIVES, twins } from './clicks.mjs'
-import { ask, patch, PCS } from './pc.mjs'
+import { ask, EXAMPLES, patch, PCS } from './pc.mjs'
 
 export const source = (file) => readFileSync(fileURLToPath(new URL(`../../${file}`, import.meta.url)), 'utf8')
 
 /**
  * `user` = an ordinary account, without Administrator, with the sidebar collapsed. `bare` = a PC that reports nothing: what
  * the program itself answers on the machine of the tests. `crowded` = hundreds of sensors, games, programs and drivers.
+ * Each one uses another AI program (see `engines.mjs`), and a name such as `laptop+off` chooses it.
  */
-export const SCENARIOS = {
-  laptop: { pc: PCS.laptop },
-  desktop: { pc: PCS.desktop },
-  busy: { pc: PCS.laptop, busy: true },
-  crowded: { pc: PCS.desktop, crowd: 400 },
-  user: { pc: PCS.desktop, elevated: false, collapsed: true },
+const ALL = {
+  laptop: { pc: PCS.laptop, engine: 'ollama' },
+  desktop: { pc: PCS.desktop, engine: 'remote' },
+  busy: { pc: PCS.laptop, engine: 'loading', busy: true },
+  crowded: { pc: PCS.desktop, engine: 'many', crowd: 400 },
+  user: { pc: PCS.desktop, engine: 'locked', elevated: false, collapsed: true },
   bare: { pc: null, elevated: false },
 }
+export function scenarioOf(name) {
+  const [pc, engine] = name.split('+')
+  if (!ALL[pc]) throw new Error(`There is no example PC "${pc}"`)
+  return engine ? { ...ALL[pc], engine } : ALL[pc]
+}
 /** What only reads. Everything else is answered here, and never reaches the program. */
-const QUESTIONS = new Set([...JSON.parse(source('scripts/contract-steps.json')).map((s) => s.cmd), 'library.detail', 'diskmap.view', 'ai.commands', 'ai.inspect', 'sensors.history'].filter((c) => !/Start$|Stop$|\.start$|\.stop$|testDns|lagStart/.test(c)))
-const TWINS = twins(QUESTIONS)
+const QUESTIONS = new Set([...JSON.parse(source('scripts/contract-steps.json')).map((s) => s.cmd), 'library.detail', 'diskmap.view', 'ai.commands', 'ai.inspect', 'sensors.history', 'blackbox.incident'].filter((c) => !/Start$|Stop$|\.start$|\.stop$|testDns|lagStart/.test(c)))
+const TWINS = twins(QUESTIONS, EXAMPLES)
 const answers = new Map()
 /** Actions that would need an example answer. */
 export const unanswered = new Set()
@@ -54,7 +60,7 @@ const merged = (old, now) => (group(old) && group(now) ? { ...old, ...Object.fro
  * example PC in the sums of local AI.
  */
 export function serve(ui, bridge, scenario, lang, hardware) {
-  const { pc, busy = false, crowd = 0, elevated = true, collapsed = false } = SCENARIOS[scenario]
+  const { pc, busy = false, crowd = 0, engine = null, elevated = true, collapsed = false } = scenarioOf(scenario)
   const state = { asked: 0, last: 0 }
   /** What the clicks changed in each status. */
   const changed = new Map()
@@ -80,7 +86,7 @@ export function serve(ui, bridge, scenario, lang, hardware) {
     const twin = TWINS.get(cmd)
     const asked = QUESTIONS.has(cmd) || cmd === 'app.info' ? cmd : twin
     let { ok, body } = asked ? await question(bridge, asked, twin ? null : pc ? ask(pc, cmd, args) : args, lang, hardware ?? pc?.ai) : { ok: true, body: null }
-    const example = patch(pc, twin ?? cmd, ok ? body : null, args, { lang, busy, crowd })
+    const example = patch(pc, twin ?? cmd, ok ? body : null, args, { lang, busy, crowd, engine })
     if (example !== null) [ok, body] = [true, example]
     if (twin && body && !Array.isArray(body)) {
       const now = { ...changed.get(twin) }
@@ -111,7 +117,7 @@ export async function speak(bridge, language) {
 /** What the program tells the interface when it opens, and the keys of the dictionary, to find one shown as it is. */
 const KEYS = ['src/i18n/en.ts', 'src/i18n/ai/en.ts'].flatMap((f) => [...source(f).matchAll(/^ {2}'([\w.]+)':/gm)].map((m) => m[1]))
 export const boot = (scenario, lang, more = {}) => {
-  const first = { tab: 'overview.panel', lang, theme: 'dark', elevated: SCENARIOS[scenario].elevated ?? true, units: { temp: 'c', currency: lang === 'pt-BR' ? 'BRL' : 'USD', symbol: null }, ...more }
+  const first = { tab: 'overview.panel', lang, theme: 'dark', elevated: scenarioOf(scenario).elevated ?? true, units: { temp: 'c', currency: lang === 'pt-BR' ? 'BRL' : 'USD', symbol: null }, ...more }
   return `window.__ALKALINE__ = ${JSON.stringify(first)}; window.__KEYS__ = new Set(${JSON.stringify(KEYS)})`
 }
 

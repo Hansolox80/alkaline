@@ -99,7 +99,7 @@ export default function ProfilesPage() {
             )}
             {d.log.length > 0 && (
               <Card title={t('common.history')}>
-                <ul className="flex max-h-[260px] flex-col overflow-auto">
+                <ul className="scroll-aside flex max-h-[260px] flex-col">
                   {d.log.map((e, i) => (
                     <li key={`${e.ts}-${i}`} className="flex gap-4 border-b border-line-soft py-2 text-[13px] last:border-0">
                       <span className="num w-36 shrink-0 whitespace-nowrap text-mute">{dateTime(e.ts)}</span>

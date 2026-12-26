@@ -32,9 +32,11 @@ describe('answers of the models', () => {
 
   it('reads tables', () => {
     expect(parse('| GPU | VRAM |\n|:---|---:|\n| RTX 3060 | 6 GB |\n| `a|b` | |\n\nEnd')).toEqual([
-      { kind: 'table', head: ['GPU', 'VRAM'], rows: [['RTX 3060', '6 GB'], ['`a|b`', '']] },
+      { kind: 'table', head: ['GPU', 'VRAM'], sides: ['left', 'right'], rows: [['RTX 3060', '6 GB'], ['`a|b`', '']] },
       { kind: 'text', text: 'End' },
     ])
+    // Without colons, a column starts at the left, as everything else.
+    expect(parse('a | b | c\n--- | :-: | ---\n1 | 2 | 3')).toEqual([{ kind: 'table', head: ['a', 'b', 'c'], sides: ['left', 'center', 'left'], rows: [['1', '2', '3']] }])
     // A single line with a bar is only a text.
     expect(parse('a | b')).toEqual([{ kind: 'text', text: 'a | b' }])
   })

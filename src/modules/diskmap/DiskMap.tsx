@@ -7,7 +7,7 @@ import { date, num, pct, size, timer } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import type { DiskBlock, DiskInner, DiskMapStatus, DiskView, Volume } from '@/types/ipc'
-import { fitsBeside, readable, squarify, type Rect } from './treemap'
+import { fitsBeside, readable, spread, type Rect } from './treemap'
 
 const reveal = (target: string) => void api('app.reveal', { target }).catch(fail)
 
@@ -152,7 +152,7 @@ function Map({ s }: { s: DiskMapStatus }) {
     <>
       <Card>
         <div className="mb-4 flex items-center gap-3">
-          <nav aria-label={t('diskmap.path')} className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5 text-[14px]">
+          <nav aria-label={t('diskmap.path')} className="-ml-1.5 flex min-w-0 flex-1 flex-wrap items-center gap-0.5 text-[14px]">
             {view.crumbs.map((c, i) => (
               <span key={c.id} className="flex min-w-0 items-center gap-0.5">
                 {i > 0 && <ChevronRight size={14} className="shrink-0 text-faint" aria-hidden />}
@@ -210,7 +210,7 @@ function Treemap({ v, onOpen }: { v: DiskView; onOpen: (id: number) => void }) {
     o.observe(el)
     return () => o.disconnect()
   }, [])
-  const rects = useMemo(() => squarify(v.blocks.map((b) => b.size), { x: 0, y: 0, ...dim }), [v, dim])
+  const rects = useMemo(() => spread(v.blocks.map((b) => b.size), dim, GAP), [v, dim])
   return (
     <div ref={box} role="group" aria-label={t('diskmap.foldersOf', { path: v.path })} className="relative h-[clamp(320px,56vh,620px)] overflow-hidden rounded-lg">
       {dim.w > 0 && v.blocks.map((b, i) => <BlockView key={`${b.kind}${b.id ?? ''}`} b={b} r={rects[i]!} total={v.size} onOpen={onOpen} />)}
@@ -218,13 +218,13 @@ function Treemap({ v, onOpen }: { v: DiskView; onOpen: (id: number) => void }) {
   )
 }
 
-const place = (r: Rect) => ({ left: r.x, top: r.y, width: Math.max(0, r.w - GAP), height: Math.max(0, r.h - GAP) })
+const place = (r: Rect) => ({ left: r.x, top: r.y, width: r.w, height: r.h })
 
 function BlockView({ b, r, total, onOpen }: { b: DiskBlock; r: Rect; total: number; onOpen: (id: number) => void }) {
   const { t } = useI18n()
-  if (r.w < 3 || r.h < 3) return null
-  const named = r.h > 22 && readable(b.name, r.w, 12.5)
-  const nested = b.inner.length > 0 && r.w > 90 && r.h > 80
+  if (r.w < 1 || r.h < 1) return null
+  const named = r.h > 20 && readable(b.name, r.w, 12.5)
+  const nested = b.inner.length > 0 && r.w > 88 && r.h > 78
   const share = pct((b.size / total) * 100, 1)
   const tip = `${b.name}\n${size(b.size)} (${share}), ${t('common.files', { n: b.files })}`
   const { id } = b
@@ -250,23 +250,23 @@ function BlockView({ b, r, total, onOpen }: { b: DiskBlock; r: Rect; total: numb
           {fitsBeside(b.name, r.w, 12.5) && <span className="num shrink-0 text-mute">{size(b.size)}</span>}
         </div>
       )}
-      {nested && <Inside list={b.inner} path={b.name} box={{ x: 4, y: HEAD, w: r.w - GAP - 10, h: r.h - GAP - HEAD - 6 }} onOpen={onOpen} />}
+      {nested && <Inside list={b.inner} path={b.name} box={{ x: 4, y: HEAD, w: r.w - 10, h: r.h - HEAD - 6 }} onOpen={onOpen} />}
     </div>
   )
 }
 
 /** The levels inside a block. Each one only shows up if it fits in a readable way. */
 function Inside({ list, path, box, onOpen }: { list: DiskInner[]; path: string; box: Rect; onOpen: (id: number) => void }) {
-  const rects = squarify(list.map((x) => x.size), { ...box, x: 0, y: 0 })
+  const rects = spread(list.map((x) => x.size), box, GAP)
   return (
     <div className="absolute" style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
       {list.map((x, i) => {
         const q = rects[i]!
-        if (q.w < 4 || q.h < 4) return null
+        if (q.w < 2 || q.h < 2) return null
         const { id } = x
         const full = `${path}\\${x.name}`
-        const named = q.h > 19 && readable(x.name, q.w, 11.5)
-        const deep = x.inner && q.w > 110 && q.h > 74
+        const named = q.h > 17 && readable(x.name, q.w, 11.5)
+        const deep = x.inner && q.w > 108 && q.h > 72
         return (
           <div
             key={id ?? 'rest'}
@@ -285,7 +285,7 @@ function Inside({ list, path, box, onOpen }: { list: DiskInner[]; path: string; 
                 {fitsBeside(x.name, q.w, 11.5) && <span className={cn('num shrink-0', id === null ? 'text-mute' : 'text-fill-2')}>{size(x.size)}</span>}
               </div>
             )}
-            {deep && <Inside list={x.inner!} path={full} box={{ x: 3, y: 20, w: q.w - GAP - 6, h: q.h - GAP - 23 }} onOpen={onOpen} />}
+            {deep && <Inside list={x.inner!} path={full} box={{ x: 3, y: 20, w: q.w - 8, h: q.h - 25 }} onOpen={onOpen} />}
           </div>
         )
       })}

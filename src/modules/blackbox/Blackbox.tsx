@@ -166,7 +166,7 @@ function Main({ onOpen }: { onOpen: (id: number) => void }) {
           ) : s.anomalies.length === 0 ? (
             <Empty title={t('blackbox.noAnomaly')}>{t('blackbox.noAnomalyHint')}</Empty>
           ) : (
-            <ul className="flex max-h-72 flex-col overflow-y-auto">
+            <ul className="scroll-aside flex max-h-72 flex-col">
               {[...s.anomalies].reverse().map((a) => (
                 <li key={`${a.kind}${a.ts}`} className="flex items-center gap-3 border-b border-line-soft py-2 last:border-0">
                   <SeverityIcon severity="warn" />
@@ -184,7 +184,7 @@ function Main({ onOpen }: { onOpen: (id: number) => void }) {
               list.length === 0 ? (
                 <Empty title={t('blackbox.noIncident')}>{t('blackbox.noIncidentHint')}</Empty>
               ) : (
-                <ul className="flex max-h-72 flex-col overflow-y-auto">
+                <ul className="scroll-aside flex max-h-72 flex-col">
                   {list.map((i) => (
                     <li key={i.id}>
                       <button

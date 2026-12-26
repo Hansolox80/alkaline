@@ -1,6 +1,6 @@
 import { Check, Copy, Download, ExternalLink, FolderOpen, MessagesSquare, Minus, Play, RefreshCw, RotateCw, Square, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { ask, Badge, Button, Card, cn, Fold, Folds, IconButton, KV, Meter, Note, NumberInput, Page, Resolve, Segmented, Select, SettingRow, Toggle } from '@/components/ui'
+import { ask, Badge, Button, Card, cn, Fold, Folds, IconButton, KV, Lines, Meter, Note, NumberInput, Page, Resolve, Segmented, Select, SettingRow, Toggle } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { openExternal } from '@/lib/app'
 import { copy } from '@/lib/copy'
@@ -233,9 +233,7 @@ function Opened({ s, l }: { s: AiServer; l: AiLaunch }) {
 const MAX_LINES = 400
 
 function Log({ live }: { live: boolean }) {
-  const { t } = useI18n()
   const [lines, setLines] = useState<string[]>([])
-  const box = useRef<HTMLOListElement>(null)
   const next = useRef(0)
   const visible = useVisible()
   useEffect(() => {
@@ -257,20 +255,9 @@ function Log({ live }: { live: boolean }) {
       clearTimeout(timer)
     }
   }, [live, visible])
-  useEffect(() => {
-    const el = box.current
-    if (el) el.scrollTop = el.scrollHeight
-  }, [lines])
   return (
-    <div className="relative mt-4 rounded-lg border border-line bg-track p-3 pr-12">
-      <div className="absolute top-1.5 right-1.5">
-        <IconButton icon={Copy} label={t('ai.common.copy')} onClick={() => void copy(lines.join('\n'), t('ai.common.copied'))} />
-      </div>
-      <ol ref={box} className="flex h-56 flex-col gap-0.5 overflow-y-auto font-mono text-[12px] leading-5 break-all text-mute select-text">
-        {lines.map((l, i) => (
-          <li key={i}>{l}</li>
-        ))}
-      </ol>
+    <div className="mt-4">
+      <Lines lines={lines} className="h-56" />
     </div>
   )
 }

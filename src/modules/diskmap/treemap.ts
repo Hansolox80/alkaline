@@ -46,6 +46,11 @@ export function squarify(sizes: readonly number[], box: Rect): Rect[] {
   return out
 }
 
+/** The same, with `gap` px between the blocks. There is none after the last ones: together they end where the box does. */
+export function spread(sizes: readonly number[], box: Pick<Rect, 'w' | 'h'>, gap: number): Rect[] {
+  return squarify(sizes, { x: 0, y: 0, w: box.w + gap, h: box.h + gap }).map((r) => ({ ...r, w: Math.max(0, r.w - gap), h: Math.max(0, r.h - gap) }))
+}
+
 /** Ratio of the block of area `a` in a row of area `sum` leaning on the side `side`. 1 is a square. */
 function ratio(a: number, sum: number, side: number): number {
   if (a <= 0) return Infinity

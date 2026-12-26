@@ -1,10 +1,9 @@
-import { Check, ChevronDown, Copy, Download, ExternalLink, RefreshCw, RotateCw, ShieldCheck, Square, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, Download, ExternalLink, RefreshCw, RotateCw, ShieldCheck, Square, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { ask, Badge, Button, cn, ErrorNote, IconButton, Loading, Meter, Note, type BadgeTone } from '@/components/ui'
+import { ask, Badge, Button, cn, ErrorNote, IconButton, Lines, Loading, Meter, Note, type BadgeTone } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { openExternal, useApp } from '@/lib/app'
 import { ended, names, speed, summary, taskOf } from '@/lib/components'
-import { copy } from '@/lib/copy'
 import { fail } from '@/lib/fail'
 import { duration, list, rate, size } from '@/lib/format'
 import { api } from '@/lib/ipc'
@@ -197,15 +196,8 @@ function Item({ item: i, task, locked, onInstall, onChanged }: ItemProps) {
             {task.error}
           </Note>
           {log && (
-            <div className="relative mt-2 rounded-lg border border-line bg-track p-3 pr-12">
-              <div className="absolute top-1.5 right-1.5">
-                <IconButton icon={Copy} label={t('comp.copy')} onClick={() => void copy(task.log.join('\n'), t('comp.copied'))} />
-              </div>
-              <ol className="flex max-h-48 flex-col gap-1 overflow-y-auto font-mono text-[12px] leading-5 break-all text-mute select-text">
-                {task.log.map((line, n) => (
-                  <li key={n}>{line}</li>
-                ))}
-              </ol>
+            <div className="mt-2">
+              <Lines lines={task.log} className="max-h-48" />
             </div>
           )}
         </div>

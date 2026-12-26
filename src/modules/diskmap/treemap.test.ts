@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { fitsBeside, readable, squarify, type Rect } from './treemap'
+import { fitsBeside, readable, spread, squarify, type Rect } from './treemap'
 
 const area = (r: Rect) => r.w * r.h
 
@@ -18,6 +18,23 @@ test('fills the box and respects the proportions', () => {
     // Example from the original paper: no block goes past 3 to 1.
     expect(Math.max(r.w / r.h, r.h / r.w)).toBeLessThan(3)
   }
+})
+
+test('the gap is only between blocks: together they end where the box does', () => {
+  const box = { w: 600, h: 400 }
+  const l = spread([6, 6, 4, 3, 2, 2, 1], box, 2)
+  expect(Math.min(...l.map((r) => r.x))).toBe(0)
+  expect(Math.min(...l.map((r) => r.y))).toBe(0)
+  expect(Math.max(...l.map((r) => r.x + r.w))).toBeCloseTo(600, 6)
+  expect(Math.max(...l.map((r) => r.y + r.h))).toBeCloseTo(400, 6)
+  for (const [i, a] of l.entries())
+    for (const b of l.slice(i + 1)) {
+      const beside = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w))
+      const below = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h))
+      expect(Math.max(beside, below)).toBeGreaterThanOrEqual(2 - 1e-6)
+    }
+  // Narrower than the gap, a block has no size instead of a negative one.
+  expect(spread([1000, 1], { w: 40, h: 40 }, 2).every((r) => r.w >= 0 && r.h >= 0)).toBe(true)
 })
 
 test("blocks don't overlap", () => {

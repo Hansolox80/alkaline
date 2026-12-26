@@ -1,8 +1,9 @@
-import { ArrowUp, Copy, FileDown, MessageSquarePlus, RotateCcw, SlidersHorizontal, Square } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { ArrowUp, ChevronDown, Copy, FileDown, MessageSquarePlus, RotateCcw, SlidersHorizontal, Square } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { Card, cn, IconButton, Note, TextArea } from '@/components/ui'
 import { useI18n, type I18n } from '@/i18n'
 import { copy } from '@/lib/copy'
+import { useFollow } from '@/lib/follow'
 import { facts, mem, num, stamp } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
 import { saveFile } from '@/lib/save'
@@ -108,17 +109,8 @@ const IDEAS = ['idea1', 'idea2', 'idea3'] as const
 
 function Turns({ turns, phase, reading, ready, open, onAgain, onIdea }: { turns: Turn[]; phase: string; reading: [number, number] | null; ready: boolean; open: boolean; onAgain: () => void; onIdea: (text: string) => void }) {
   const { t } = useI18n()
-  const box = useRef<HTMLDivElement>(null)
-  /** Follows the answer until the person scrolls up to read. */
-  const follow = useRef(true)
-  useEffect(() => {
-    const el = box.current
-    if (el && follow.current) el.scrollTop = el.scrollHeight
-  }, [turns, phase])
   // A new question always shows its answer.
-  useEffect(() => {
-    follow.current = true
-  }, [turns.length])
+  const end = useFollow<HTMLDivElement>(true, turns.length)
   if (!turns.length)
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-y-auto text-center">
@@ -136,14 +128,7 @@ function Turns({ turns, phase, reading, ready, open, onAgain, onIdea }: { turns:
       </div>
     )
   return (
-    <div
-      ref={box}
-      className="-mr-2 min-h-0 flex-1 overflow-y-auto pr-3"
-      onScroll={(e) => {
-        const el = e.currentTarget
-        follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
-      }}
-    >
+    <div {...end} className="scroll-aside min-h-0 flex-1">
       <ol className="flex flex-col gap-5 py-2">
         {turns.map((x, i) => {
           const live = i === turns.length - 1 && phase !== 'idle'
@@ -168,12 +153,7 @@ function Answer({ x, live, phase, reading, onAgain }: { x: Turn; live: boolean; 
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="text-[12.5px] text-mute">{x.name}</div>
-      {x.thinking && (
-        <details className="rounded-lg border border-line-soft bg-pill-hover/50 px-3 py-2 text-[13px] text-mute" open={live && !x.content}>
-          <summary className="cursor-pointer select-none">{t('ai.chat.thinking')}</summary>
-          <div className="selectable mt-2 max-h-56 overflow-y-auto leading-5 break-words whitespace-pre-wrap">{x.thinking.trim()}</div>
-        </details>
-      )}
+      {x.thinking && <Thinking text={x.thinking} live={live && !x.content} />}
       {x.content ? (
         <Markdown text={x.content} />
       ) : (
@@ -193,6 +173,27 @@ function Answer({ x, live, phase, reading, onAgain }: { x: Turn; live: boolean; 
         {!live && x.content && <IconButton icon={Copy} label={t('ai.common.copy')} onClick={() => void copy(x.content, t('ai.common.copied'))} />}
         {onAgain && <IconButton icon={RotateCcw} label={t('ai.chat.again')} onClick={onAgain} />}
       </div>
+    </div>
+  )
+}
+
+/** What the model thought before the answer: open while it thinks, unless the person chose otherwise. */
+function Thinking({ text, live }: { text: string; live: boolean }) {
+  const { t } = useI18n()
+  const [chosen, setChosen] = useState<boolean | null>(null)
+  const open = chosen ?? live
+  const end = useFollow<HTMLDivElement>(live)
+  return (
+    <div className="rounded-lg border border-line-soft bg-pill-hover/50 text-[13px] text-mute">
+      <button type="button" aria-expanded={open} onClick={() => setChosen(!open)} className="flex h-9 w-full items-center justify-between gap-3 px-3 text-left hover:text-ink">
+        {t('ai.chat.thinking')}
+        <ChevronDown size={15} className={cn('shrink-0 text-faint transition-transform', open && 'rotate-180')} aria-hidden />
+      </button>
+      {open && (
+        <div {...end} className="selectable max-h-56 overflow-y-auto pr-0.5 pb-2.5 pl-3 leading-5 break-words whitespace-pre-wrap [scrollbar-gutter:stable]">
+          {text.trim()}
+        </div>
+      )}
     </div>
   )
 }

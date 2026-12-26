@@ -16,7 +16,9 @@ const STYLE = `
   button.bare { border-color: transparent; background: none; padding: 0 11px }
   ul { margin: 0; padding: 0; list-style: none }
   h2 { font-size: 15px; margin: 0; line-height: 24px }
-  table { border-spacing: 0 }`
+  table { border-spacing: 0 }
+  ::-webkit-scrollbar { width: 10px }
+  .aside { overflow-y: auto; scrollbar-gutter: stable; margin-right: -12px; padding-right: 2px }`
 
 const button = (text, more = '') => `<button style="${more}">${text}</button>`
 const two = (a, b) => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start"><div class="card" style="${a}"><h2>One</h2></div><div class="card" style="${b}"><h2>Two</h2></div></div>`
@@ -62,6 +64,13 @@ const CASES = {
   'button out of line / an icon at the right end': ['<div class="card" style="display:flex;justify-content:space-between"><p>Text</p><button class="bare" aria-label="Copy"><svg width="16" height="16"></svg></button></div>', '<div class="card" style="display:flex;justify-content:space-between"><p>Text</p><button class="bare" aria-label="Copy" style="margin-right:-12px"><svg width="16" height="16"></svg></button></div>'],
   'almost in line': ['<div class="card"><p>First</p><p>Second</p><p style="margin-left:3px">Third</p></div>', '<div class="card"><p>First</p><p>Second</p><p style="margin-left:16px">Third</p></div>'],
   'almost in line / a control near the right margin': [`<div class="card"><div class="row" style="justify-content:space-between;padding-right:3px"><p>Text</p>${button('Save')}</div></div>`, `<div class="card"><div class="row" style="justify-content:space-between"><p>Text</p>${button('Save')}</div></div>`],
+  'almost in line / a box near the right margin': ['<div class="card"><div style="margin-right:4px;border:1px solid #555;padding:8px">Words in a box</div></div>', '<div class="card"><div style="border:1px solid #555;padding:8px">Words in a box</div></div>'],
+  'almost in line / the first column of a table': ['<div class="card"><h2>Drives</h2><table><tbody><tr><td style="padding:0 12px 0 4px">C:</td><td>Windows</td></tr><tr><td style="padding:0 12px 0 4px">D:</td><td>Games</td></tr></tbody></table></div>', '<div class="card"><h2>Drives</h2><table><tbody><tr><td style="padding:0 12px 0 0">C:</td><td>Windows</td></tr><tr><td style="padding:0 12px 0 0">D:</td><td>Games</td></tr></tbody></table></div>'],
+  'almost in line / numbers at the end of a card': ['<div class="card"><h2>Drives</h2><p style="text-align:right;padding-right:7px">12 GB</p></div>', '<div class="card"><h2>Drives</h2><p style="text-align:right">12 GB</p></div>'],
+  'almost in line / the path above a drawing': ['<div class="card"><div class="row" style="justify-content:space-between"><span style="padding:0 6px">C:</span><span>871 GB</span></div><div style="height:60px;background:#111"></div></div>', '<div class="card"><div class="row" style="justify-content:space-between"><span>C:</span><span>871 GB</span></div><div style="height:60px;background:#111"></div></div>'],
+  'almost in line / inside a part of a card with its own margin': ['<div class="card" style="padding:0"><div style="padding:20px"><h2>Drives</h2><p style="text-align:right;padding-right:4px">12 GB</p></div></div>', '<div class="card" style="padding:0"><div style="padding:20px"><h2>Drives</h2><p style="text-align:right">12 GB</p></div></div>'],
+  'narrower because of its scrollbar': [`<div class="card"><p>Text</p><div style="height:60px;overflow-y:auto">${'<div class="row" style="justify-content:space-between"><span>Name</span><span>12</span></div>'.repeat(5)}</div></div>`, `<div class="card"><p>Text</p><div class="aside" style="height:60px">${'<div class="row" style="justify-content:space-between"><span>Name</span><span>12</span></div>'.repeat(5)}</div></div>`],
+  'bar outside its card': ['<div class="card" style="padding:8px"><div class="aside">Words</div></div>', '<div class="card"><div class="aside">Words</div></div>'],
   'first lines out of line': ['<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px"><button class="level" style="height:120px">Light</button><button class="level" style="height:120px">Strong<br>with a note</button></div>', '<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px"><button class="level" style="height:120px;display:flex;align-items:start">Light</button><button class="level" style="height:120px;display:flex;align-items:start">Strong<br>with a note</button></div>'],
   'uneven rows in a list': ['<ul><li>a</li><li style="height:36px">b</li><li style="height:39px">c</li><li>d</li></ul>', '<ul><li>a</li><li style="height:36px">b</li><li style="height:36px">c</li><li style="height:56px">d<br>e</li><li>f</li></ul>'],
   'number away from its words': ['<div style="display:grid;gap:16px"><div>FPS</div><div style="font-size:22px">87</div></div>', '<div style="display:grid;gap:2px"><div>FPS</div><div style="font-size:22px">87</div></div>'],
@@ -80,9 +89,13 @@ const FINE = {
   'a file that the program wrote, with its own lines': '<pre style="white-space:pre-wrap;width:260px;text-wrap:wrap">What was left of an older version of the driver</pre>',
   'words in the middle of their place, and numbers at the end of it': '<div class="card" style="width:200px"><p>One</p><p>Two</p><p style="text-align:center">Some words in the middle here</p><p style="text-align:right">A number of words, all at the end</p></div>',
   'a button inside a field': `<div style="position:relative;width:300px"><textarea aria-label="Message" style="width:300px;height:80px;padding-bottom:44px;box-sizing:border-box"></textarea>${button('Send', 'position:absolute;right:6px;bottom:8px;height:30px')}</div>`,
+  'a box of its own that scrolls': `<div class="card"><p>Text</p><div style="height:60px;overflow-y:auto;border:1px solid #555;padding:8px">${'Words<br>'.repeat(10)}</div></div>`,
+  'a chip with the button that takes it away, beside a field': `<div class="card"><div class="row"><span style="display:inline-flex;align-items:center;height:36px;box-sizing:border-box;border:1px solid #555;background:#30353b;padding:0 4px 0 12px">8081<button class="bare" aria-label="Remove 8081" style="height:28px"><svg width="16" height="16"></svg></button></span><input aria-label="Port" style="width:80px;height:36px;box-sizing:border-box"></div></div>`,
+  'the corners of a small drawing, all at the same distance from its edges': '<div style="position:relative;width:128px;height:72px;border:1px solid #555;background:#111"><button aria-label="Left" style="position:absolute;left:6px;top:6px;height:24px;width:40px"></button><button aria-label="Right" style="position:absolute;right:6px;top:6px;height:24px;width:40px"></button></div>',
   'literal text': '<p data-raw>null;</p>',
+  'two buttons in one box, at the end of a card': '<div class="card" style="display:flex;align-items:center;justify-content:space-between"><p>Text</p><span style="display:inline-flex;border:1px solid"><button class="bare">Markdown</button><button class="bare">JSON</button></span></div>',
   'a switch beside two lines': `<div class="row"><div>Title <span class="badge">A</span><br>and more<br>${text}</div>${button('On')}</div>`,
-  'words that scrolled out of sight, at the edge of the box around': `<div class="card" style="height:92px;overflow:hidden;padding:0 20px"><div style="height:60px;overflow-y:auto">${'Words<br>'.repeat(10)}</div></div>`,
+  'words that scrolled out of sight, at the edge of the box around': `<div class="card" style="height:92px;overflow:hidden;padding:0 20px"><div class="aside" style="height:60px">${'Words<br>'.repeat(10)}</div></div>`,
   'a screen that opened in the middle': ['<style>main { height: 664px }</style><p>First words</p><div style="height:900px"></div>', button('Tab', 'display:block')],
 }
 

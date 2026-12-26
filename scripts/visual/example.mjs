@@ -448,7 +448,7 @@ export function answers(pc, lang, busy) {
     sources: [['huggingface', 4.68, 1], ['lmstudio', 4.22, 1], ['ollama', 5.6, 1], ['jan', 0.26, 1], ['comfyui', 6.46, 1], ['downloads', 59.8, 1], ['custom', 7.95, 1]].map(([source, bytes, count]) => ({ source, bytes: bytes * GB, count })),
     drives: [{ letter: 'C:', models: 5.6 * GB, used: 890 * GB, total: 931 * GB }, { letter: 'D:', models: 83 * GB, used: 3100 * GB, total: 5029 * GB }],
   }
-  const launch = { model: models[0].path, name: models[0].name, port: 8080, context: 8192, gpuLayers: 36, layers: 36, cpuMoe: 0, threads: 6, batchThreads: 14, cache: 'f16', flash: true, backend: 'cuda12', label: 'CUDA 12.4', tag: 'b7472' }
+  const launch = { model: models[0].path, name: models[0].name, port: 9931, context: 8192, gpuLayers: 36, layers: 36, cpuMoe: 0, threads: 6, batchThreads: 14, cache: 'f16', flash: true, backend: 'cuda12', label: 'CUDA 12.4', tag: 'b7472' }
   const totals = { since: now - 41 * DAY, prompt: 1_204_881, tokens: 482_310, seconds: 11_204, wh: 341.2, measured: 471_200, missing: { cpu: false, gpu: false } }
 
   const problem = (code, name, kind, more = {}) => ({ id: name, name, maker: null, kind: say(`kind_${kind}`), code, what: say(`problem_${code}`), fix: say('fix_install'), software: false, disabled: false, hardwareId: 'USB\\VID_0BDA&PID_B00A&REV_0110&MI_00', link: driverLink(say('link_catalog'), 'https://www.catalog.update.microsoft.com'), ...more })
