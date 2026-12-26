@@ -149,6 +149,13 @@
     outline: 2px solid var(--fill);
     outline-offset: 2px;
   }
+  /* What the keyboard reaches stops a little before the edge of what scrolls, with its ring whole. */
+  main,
+  .scroll-aside,
+  .overflow-auto,
+  .overflow-y-auto {
+    scroll-padding-block: 8px;
+  }
   ::selection {
     background: color-mix(in srgb, var(--fill) 45%, transparent);
   }

@@ -209,7 +209,7 @@ function Edit({ snap, onClose, onSaved }: { snap: Snap; onClose: () => void; onS
       }
     >
       <div className="flex flex-col gap-3 pt-2">
-        <TextInput className="w-full" aria-label={t('common.name')} value={name} maxLength={80} autoFocus onChange={(e) => setName(e.target.value)} />
+        <TextInput className="w-full" aria-label={t('common.name')} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
         <TextInput className="w-full" aria-label={t('snapshots.note')} placeholder={t('snapshots.notePlaceholder')} value={note} maxLength={400} onChange={(e) => setNote(e.target.value)} />
       </div>
     </Modal>

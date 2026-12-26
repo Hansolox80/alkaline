@@ -95,7 +95,7 @@ export function NewSnapshot({ onClose, onStarted }: { onClose: () => void; onSta
       }
     >
       <div className="flex flex-col gap-3 pt-2 text-ink">
-        <TextInput className="w-full" aria-label={t('common.name')} placeholder={t('snapshots.namePlaceholder')} value={name} maxLength={80} autoFocus onChange={(e) => setName(e.target.value)} />
+        <TextInput className="w-full" aria-label={t('common.name')} placeholder={t('snapshots.namePlaceholder')} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
         <div className="flex flex-wrap gap-2">
           {IDEAS.map((i) => (
             <button key={i} type="button" onClick={() => setName(t(i))} className="rounded-md border border-line px-2.5 py-1 text-[12.5px] text-mute hover:border-line-strong hover:text-ink">

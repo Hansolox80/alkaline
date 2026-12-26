@@ -86,7 +86,7 @@ export function AuditCard({ className }: { className?: string }) {
                 <button
                   type="button"
                   onClick={() => setOpen(f.id)}
-                  className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 text-left hover:bg-pill-hover"
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 text-left -outline-offset-2 hover:bg-pill-hover"
                 >
                   <SeverityIcon severity={f.severity} />
                   <span className="min-w-0 flex-1">

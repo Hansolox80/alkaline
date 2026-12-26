@@ -7,7 +7,8 @@
 import { resolve } from 'node:path'
 import { launch } from './browser.mjs'
 import { options, verdict } from './found.mjs'
-import { boot, scenarioOf, serve, settled, source, speak } from './serve.mjs'
+import { go, TABS, unfold } from './screens.mjs'
+import { boot, scenarioOf, serve, settled, speak } from './serve.mjs'
 
 const words = process.argv.slice(2)
 const { option, list } = options(words)
@@ -17,7 +18,7 @@ const laps = Number(option('laps', '6'))
 const scenario = option('pc', 'laptop')
 const lang = option('lang', 'pt-BR')
 const only = list('only', '')
-const TABS = [...source('src/modules/registry.tsx').matchAll(/tab\('([a-z.]+)'/g)].map((m) => m[1]).filter((t) => only.some((o) => t.startsWith(o)))
+const tabs = TABS.filter((t) => only.some((o) => t.startsWith(o)))
 
 /** Counts what the page starts and doesn't end. Runs before it. */
 const COUNT = `(${() => {
@@ -100,21 +101,9 @@ async function open(pc) {
     page,
     still,
     async go(tab) {
-      await page.run(async (id) => {
-        const hit = () => Boolean(document.querySelector(`[data-id="${id}"]`)?.click() ?? document.querySelector(`[data-id="${id}"]`))
-        for (const pillar of hit() ? [] : document.querySelectorAll('aside nav button')) {
-          pillar.click()
-          await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 40)))
-          if (hit()) return
-        }
-      }, tab)
+      await go(page, tab)
       await still(60)
-      await page.run(async () => {
-        for (const b of document.querySelectorAll('main [aria-expanded="false"]:enabled')) {
-          if (b.isConnected) b.click()
-          await new Promise((r) => setTimeout(r, 10))
-        }
-      })
+      await unfold(page)
       await still(60)
     },
     async close() {
@@ -149,7 +138,7 @@ const quiet = 'settings.about'
   const kept = []
   let before = null
   for (let lap = 1; lap <= laps; lap++) {
-    for (const tab of TABS) {
+    for (const tab of tabs) {
       await go(tab)
       // Only the first lap stops after each screen, to know which one left what.
       if (lap > 1) continue
@@ -173,7 +162,7 @@ const quiet = 'settings.about'
 const LISTS = ['hw.sensors', 'hw.usage', 'hw.crashes', 'games.library', 'games.fps', 'net.lan', 'tools.startup', 'tools.drivers', 'tools.usbcom', 'tools.changes', 'ai.models']
 const FEW = 100
 const { crowd } = scenarioOf('crowded')
-const lists = LISTS.filter((t) => TABS.includes(t))
+const lists = LISTS.filter((t) => tabs.includes(t))
 if (lists.length) {
   const { page, go, close } = await open('crowded')
   const rows = () => page.run(() => Math.max(...[...document.querySelectorAll('main table, main ul')].map((l) => l.querySelectorAll(':scope > li, tbody > tr').length)))
@@ -201,5 +190,5 @@ if (lists.length) {
 await browser.close()
 problems.push(...new Set(errors))
 for (const p of problems) console.log(p)
-console.log(`\n${TABS.length} screens, ${laps} laps: ${verdict(problems.length)}`)
+console.log(`\n${tabs.length} screens, ${laps} laps: ${verdict(problems.length)}`)
 process.exit(problems.length ? 1 : 0)

@@ -1,7 +1,31 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { useI18n } from '@/i18n'
+import { focusBack, lastFocus } from '@/lib/focus'
 import { createStore, useStore } from '@/lib/store'
 import { Button } from './Button'
+
+/**
+ * A dialog that takes the focus as it opens, and gives it back to the button that opened it. The browser does both, but it only
+ * gives it back while the dialog is in the page: so it closes before React takes it out.
+ */
+export function useDialog() {
+  const box = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const el = box.current
+    const from = lastFocus()
+    // It keeps the focus inside and handles Esc by itself.
+    el?.showModal()
+    // Of a form, the browser would choose the part that scrolls, which comes before the first field.
+    const first = el?.querySelector<HTMLElement>('[data-first]') ?? el?.querySelector<HTMLElement>(':is(input:not([type="checkbox"]), select, textarea):enabled')
+    first?.focus()
+    return () => {
+      el?.close()
+      // A button that was off while it prepared the dialog had lost the focus before it opened.
+      focusBack(from)
+    }
+  }, [])
+  return box
+}
 
 export function Modal({
   title,
@@ -19,16 +43,17 @@ export function Modal({
   footer?: ReactNode
   width?: number
 }) {
-  const box = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    // `showModal` traps the focus and handles Esc natively.
-    const el = box.current
-    el?.showModal()
-    return () => el?.close()
-  }, [])
+  const box = useDialog()
+  const foot = useRef<HTMLDivElement>(null)
+  /** As in the dialogs of Windows, Enter in a field presses the main button, which is the last one. */
+  const enter = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing || !(e.target as Element).matches('input[type="text"]:not([role="searchbox"])')) return
+    foot.current?.querySelector<HTMLButtonElement>(':scope > button:last-child')?.click()
+  }
   return (
     <dialog
       ref={box}
+      onKeyDown={enter}
       onCancel={(e) => {
         e.preventDefault()
         onClose()
@@ -43,7 +68,11 @@ export function Modal({
         <h2 className="text-[16px] font-semibold">{title}</h2>
         <div className="scroll-aside mt-2 -ml-1 min-h-0 pl-1 text-[13.5px] text-mute">{children}</div>
         {below && <div className="mt-4 text-[13.5px] text-mute">{below}</div>}
-        {footer && <div className="mt-5 flex justify-end gap-2">{footer}</div>}
+        {footer && (
+          <div ref={foot} className="mt-5 flex justify-end gap-2">
+            {footer}
+          </div>
+        )}
       </div>
     </dialog>
   )
@@ -87,8 +116,11 @@ export function ConfirmHost() {
       onClose={() => end(false)}
       footer={
         <>
-          <Button onClick={() => end(false)}>{q.cancel ?? t('common.cancel')}</Button>
-          <Button variant={q.danger ? 'danger' : 'primary'} onClick={() => end(true)} autoFocus>
+          {/* Enter says yes, unless there's something to lose. */}
+          <Button data-first={q.danger || undefined} onClick={() => end(false)}>
+            {q.cancel ?? t('common.cancel')}
+          </Button>
+          <Button data-first={!q.danger || undefined} variant={q.danger ? 'danger' : 'primary'} onClick={() => end(true)}>
             {q.confirm}
           </Button>
         </>

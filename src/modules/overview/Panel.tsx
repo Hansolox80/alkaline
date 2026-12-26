@@ -131,10 +131,19 @@ function Stat({ title, model, tab, big, line, load, part, meter, foot }: { title
       </div>
       <div className="h-5 truncate text-[13px] text-mute">{model}</div>
       <div className="num mt-2 flex h-9 items-baseline gap-1.5 overflow-hidden text-[30px] leading-9 font-semibold tracking-[-0.02em] whitespace-nowrap @max-[206px]:text-[26px]">{big}</div>
-      <div className="num mt-1 h-5 truncate text-[13px] leading-5 text-mute">{line}</div>
+      <Cut className="mt-1">{line}</Cut>
       <div className="mt-3">{meter}</div>
-      <div className="num mt-2 h-5 truncate text-[13px] leading-5 text-mute">{foot}</div>
+      <Cut className="mt-2">{foot}</Cut>
     </section>
+  )
+}
+
+/** One line of 20 px, whatever is in it. What cuts it leaves room around for the ring of the focus of its terms. */
+function Cut({ className, children }: { className: string; children: ReactNode }) {
+  return (
+    <div className={cn('num h-5 text-[13px] leading-5 text-mute', className)}>
+      <div className="-m-1 truncate p-1">{children}</div>
+    </div>
   )
 }
 
@@ -323,7 +332,7 @@ function Small({ title, tab, action, children }: { title: string; tab: string; a
   return (
     <section className="card-surface @container flex h-[156px] min-w-0 flex-col px-5 py-4">
       <div className="mb-2.5 flex items-baseline justify-between gap-3">
-        <h2 className="truncate text-[15px] leading-6 font-semibold">
+        <h2 className="-m-1 truncate p-1 text-[15px] leading-6 font-semibold">
           <button type="button" onClick={() => go(tab)} className="hover:underline hover:decoration-faint hover:underline-offset-4">
             {title}
           </button>

@@ -21,6 +21,7 @@ import { GIVES } from './clicks.mjs'
 import { NAMES } from './engines.mjs'
 import { findings, options, verdict } from './found.mjs'
 import { measure, tooltips } from './measure.mjs'
+import { go, TABS, unfold } from './screens.mjs'
 import { boot, given, refused, serve, settled as still, source, speak, unanswered } from './serve.mjs'
 
 const words = process.argv.slice(2)
@@ -40,7 +41,6 @@ const langs = list('lang', 'en,pt-BR')
 
 const scenarios = list('pc', 'laptop,desktop,busy,user,bare').flatMap((s) => (s.endsWith('+all') ? NAMES.map((engine) => s.replace('all', engine)) : s))
 
-const TABS = [...source('src/modules/registry.tsx').matchAll(/tab\('([a-z.]+)'/g)].map((m) => m[1])
 const SETUP_STEPS = Number(source('src/lib/setup.ts').match(/STEPS = (\d+)/)[1])
 const wanted = (scene) => !only || only.split(',').some((o) => scene === o || scene.startsWith(`${o}.`) || scene.startsWith(`${o} `))
 const SCENES = [...TABS, 'palette', ...Array.from({ length: SETUP_STEPS }, (_, i) => `setup ${i + 1}`)].filter(wanted)
@@ -111,47 +111,13 @@ async function walk(browser, [scale, windows], scenario, lang, scenes) {
     for (const c of crashes.splice(0)) note(scene, `${scenario} ${lang}`, { rule: 'error in the page', text: c.slice(0, 300) })
   }
 
-  const go = (tab) =>
-    page.run(async (id) => {
-      const pause = () => new Promise((r) => setTimeout(r, 60))
-      const hit = () => {
-        const b = document.querySelector(`[data-id="${id}"]`)
-        b?.click()
-        return Boolean(b)
-      }
-      if (hit()) return true
-      for (const p of document.querySelectorAll('aside nav button')) {
-        p.click()
-        await pause()
-        if (hit()) return true
-      }
-      return false
-    }, tab)
-
-  /** Opens everything that is folded. A list that keeps only one row open stops by itself. */
-  const unfold = () =>
-    page.run(async () => {
-      let opened = 0
-      const closed = () => [...document.querySelectorAll('main [aria-expanded="false"]')].filter((b) => !b.disabled)
-      for (let last = Infinity; closed().length > 0 && closed().length < last && opened < 60; ) {
-        last = closed().length
-        for (const b of closed()) {
-          if (!b.isConnected || b.getAttribute('aria-expanded') !== 'false') continue
-          b.click()
-          opened++
-          await new Promise((r) => setTimeout(r, 15))
-        }
-      }
-      return opened
-    })
-
   await page.size(...windows[0])
   await settled(500)
   for (const tab of scenes.filter((x) => x.includes('.'))) {
-    if (!(await go(tab))) note(tab, `${scenario} ${lang}`, { rule: 'screen not found', text: tab })
+    if (!(await go(page, tab))) note(tab, `${scenario} ${lang}`, { rule: 'screen not found', text: tab })
     await settled()
     await look(tab)
-    if ((await unfold()) > 0) {
+    if ((await unfold(page)) > 0) {
       await settled(250)
       await look(`${tab} (open)`)
     }
@@ -212,9 +178,9 @@ async function walk(browser, [scale, windows], scenario, lang, scenes) {
     }
     if (state.tab !== tab || (await page.run(() => Boolean(document.querySelector('dialog[open]'))))) {
       await page.run((id) => void document.querySelector(`[data-id="${id}"]`)?.click(), tab)
-      await go(tab)
+      await go(page, tab)
       await settled()
-      await unfold()
+      await unfold(page)
       await settled()
     }
   }
@@ -255,56 +221,12 @@ async function walk(browser, [scale, windows], scenario, lang, scenes) {
     }
   }
 
-  /**
-   * The button that changes the theme, whose words change with each press, with the real mouse and the real keyboard. It
-   * explains itself under the pointer and with the focus of the keyboard, is quiet out of them and after a click, also when
-   * the focus comes back to it alone, and never says what it was before.
-   */
-  async function explain() {
-    const button = 'header button:has(.lucide-sun, .lucide-moon)'
-    const now = () =>
-      page.run((what) => {
-        const b = document.querySelector(what)
-        const r = b.getBoundingClientRect()
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2, label: b.dataset.tip, focus: document.activeElement === b, tip: document.querySelector('[role="tooltip"]')?.textContent ?? null }
-      }, button)
-    const { x, y } = await now()
-    const mouse = (type) => page.mouse(type, x, y)
-    const steps = [
-      ['under the pointer', true, () => mouse('mouseMoved')],
-      ['with the pointer out of the window', false, () => page.mouse('mouseMoved', x, -20)],
-      ['under the pointer again', true, () => mouse('mouseMoved')],
-      ['pressed', false, () => mouse('mousePressed')],
-      ['after the click', false, () => mouse('mouseReleased')],
-      ['with the focus back after a click', false, () => page.run((what) => ['blur', 'focus'].forEach((f) => document.querySelector(what)[f]()), button)],
-      ['with the focus of the keyboard', true, async () => {
-        await page.key('Tab', 'Tab', 8)
-        await page.key('Tab', 'Tab')
-      }],
-      ['after a press of the keyboard', true, () => page.key('Enter', 'Enter')],
-    ]
-    const words = []
-    for (const [when, explained, act] of steps) {
-      await act()
-      await sleep(400)
-      const { label, focus, tip } = await now()
-      words.push(label)
-      const problem = tip !== (explained ? label : null) ? `shows ${tip ? `"${tip}"` : 'nothing'}` : when.includes('keyboard') && !focus ? 'lost the focus' : null
-      if (problem) note('title bar', `${scenario} ${lang}`, { rule: 'tooltip of a button', text: `${when}, "${label}" ${problem}` })
-    }
-    // Two presses, one of the mouse and one of the keyboard: the words change twice, and end as they began.
-    if (words.at(0) !== words.at(-1) || words.every((w) => w === words[0])) note('title bar', `${scenario} ${lang}`, { rule: 'tooltip of a button', text: `the presses of the check didn't work: ${words.join(', ')}` })
-    await page.mouse('mouseMoved', 0, 0)
-  }
-
   if (scenes.includes('palette')) {
-    await go('overview.panel')
+    await go(page, 'overview.panel')
     await settled()
     await page.key('k', 'KeyK', 2)
     await settled(150)
     await look('palette')
-    await page.key('Escape', 'Escape')
-    await explain()
   }
   await page.close()
   for (const scene of scenes.filter((x) => x.startsWith('setup'))) {

@@ -2,6 +2,7 @@ import { StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import { I18nProvider, isLang, loadLang, type Lang } from './i18n'
+import { keepFocus } from './lib/focus'
 import { applyUnits, type Units } from './lib/units'
 import type { LabBoot } from '@/types/ipc'
 
@@ -24,6 +25,8 @@ if (import.meta.env.PROD) {
     if (browserOnly) e.preventDefault()
   })
 }
+
+keepFocus()
 
 /** In a browser (development) the test window opens through `?lab=`. */
 function labBoot(): LabBoot | undefined {

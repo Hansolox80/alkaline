@@ -154,6 +154,9 @@ and codenames: [VERSIONING.md](VERSIONING.md).
   height of the row), and advice about a row goes below the table (`Advice`). Every row has the same height.
 - The names of the dashed lines of a chart go in its `Legend` (`refs`), never over the curves.
 - Text cut for lack of room is `truncate`, and the tooltip shows the rest. An explanation is `data-tip`, never `title`.
+- The ring of the focus takes 4 px around a control. A line that is cut and can hold one gives it that room (`-m-1 p-1`), and a row as
+  wide as its card draws it inside (`-outline-offset-2`). A dialog uses `useDialog()`, which gives the focus back when it closes, and
+  `lib/focus.ts` gives it back to a control that was off while it worked.
 - A number never leaves its unit, nor a fact its words, at the end of a line: `format.ts` and `t()` join them with U+00A0, `facts()` joins
   a list with " · ", and `fmt::together` does it in the backend. `plain()` gives back common spaces for searches, copies and files.
 - The window has from 1040×680 points up, and less on a small screen with a large scale: 1366×768 at 150% leaves 910×464.
@@ -307,11 +310,16 @@ node scripts/visual/audit.mjs <ui> --bridge 7110+7112
 It has to end with "nothing out of place". `--only`, `--pc`, `--lang`, `--size` and `--theme` narrow it, `--clicks` also presses everything
 (run it at 1040x680 and at 1360x880: the wide window has columns that the narrow one doesn't), `--pc laptop+all` goes through every state
 of the AI engine, `--answers <file>` keeps what the example PCs said for `node scripts/check-contract.mjs <file>`, and `--shots` keeps the
-pictures. `calculator.mjs` walks the memory calculator, `phone.mjs` the pages of the phone, and `check.mjs` proves
-that every rule still sees its problem: a new rule starts there. `--size 1360x816@1.25` opens a browser at the scale of a laptop, and
-the PC `crowded` has long names and hundreds of rows. `leaks.mjs` walks every screen several times and counts nodes, handlers, timers,
-JavaScript memory and the objects that the browser itself keeps. The program answers in one language at a time, so two walks in different
-languages need two bridges. In a debug build the bridge also takes `pc`, the hardware of an example PC for the sums of local AI.
+pictures. `--size 1360x816@1.25` opens a browser at the scale of a laptop, and the PC `crowded` has long names and hundreds of rows. The
+program answers in one language at a time, so two walks in different languages need two bridges. In a debug build the bridge also takes
+`pc`, the hardware of an example PC for the sums of local AI.
+
+- `input.mjs`, with the same options, uses every screen with the real mouse and the real keyboard: run it after any change to a dialog, a
+  button or a list.
+- `calculator.mjs` walks the memory calculator, and `phone.mjs` the pages of the phone.
+- `leaks.mjs` walks every screen several times and counts nodes, handlers, timers, JavaScript memory and the objects that the browser
+  itself keeps.
+- `check.mjs` proves that every rule still sees its problem: a new rule starts there.
 
 Leaks: `cargo test --lib -- --ignored --nocapture reads_do_not_leak` repeats every reading and counts handles, threads and
 graphics objects; `turning_on_and_off` does the same while turning each feature on and off (it opens network ports). Run one at a time.

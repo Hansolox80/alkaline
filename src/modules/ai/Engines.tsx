@@ -534,7 +534,7 @@ function ProgramRow({ p, on, refresh }: { p: AiProgram; on: AiEndpoint[]; refres
           {t('ai.apps.free')}
         </Button>
       )}
-      <span className="num w-40 shrink-0 truncate text-right text-[13px]">
+      <span className="num -m-1 w-42 shrink-0 truncate p-1 text-right text-[13px]">
         {open ? t('ai.apps.running') : <span className="text-mute">{t('ai.apps.closed')}</span>}
         {ports.length > 0 && (
           <span className={exposed ? 'text-warn' : 'text-mute'} data-tip={exposed ? t('ai.apps.open') : t('ai.apps.local')} tabIndex={0}>

@@ -254,8 +254,11 @@ looking at, so a new screen is covered from its first day.
   laptop, a desktop with long names, one in the middle of every test and download, the laptop without Administrator, one that reports
   nothing, and one with hundreds of programs, games, sensors and drivers. The AI screens also with 19 states of the engine: each program,
   closed, starting, empty, on another computer, asking for a key. With `--clicks` it opens every fold, list, tab and menu, presses every
-  button, moves every slider and writes a long text in every field. Nothing that a click asks for reaches the program. The button of the
-  theme is pressed with the real mouse and the real keyboard: what it says about itself has to follow what it does.
+  button, moves every slider and writes a long text in every field. Nothing that a click asks for reaches the program.
+- **The mouse and the keyboard** have a walk of their own (`input.mjs`), with the real ones: a button pressed by code answers even with
+  something over it. Every control has to be the one under the pointer, get its press, and be reached by the Tab key, in sight and with
+  its ring whole. The focus goes into a dialog, to its first field or to "Cancel" when the question is about deleting, and back to the
+  button that opened it. The tooltips, the search and the menu of the tabs are used the same way.
 - **What answers without Administrator** is a second copy of the program that runs that way (`ALKALINE_STANDARD=1`, test builds only), so
   what is locked, and why, is what an ordinary account sees.
 - **The example PCs can't say what the program never says**: what they answered (`--answers`) goes through the same contract check as the
@@ -305,8 +308,13 @@ looking at, so a new screen is covered from its first day.
   above. The log used to jump to the end.
 - The tables of an answer of a model lost the side of each column.
 - After a click, the tooltip of a button came back with the words from before it: "Light theme" with the light theme already on. It also
-  came up alone when a dialog closed, and stayed when the mouse went from the title bar to another window. After a click it's quiet now
-  until the mouse leaves, and its words follow the button.
+  stayed when the mouse went from the title bar to another window. After a click it's quiet now until the mouse leaves, even when the
+  focus comes back to the button by itself, and its words follow the button.
+- The keyboard lost its place with every dialog, when it closed, and with every switch or button that is off while it works: pressing it
+  twice did nothing. Now the focus comes back to them. A form starts in its first field, where Enter confirms, and a question about
+  deleting starts on "Cancel". The colors of the lights stayed open over the screen after the keyboard had left them.
+- The ring that shows where the keyboard is was cut in eight places, such as the titles with an explanation and the rows of the disk map.
+  What comes after a long list went out of sight when the keyboard reached it, because the list grew above it.
 - The dialog of a new profile scrolled 6 px on a PC without temperatures.
 
 ### Memory, processor and the long bug hunt

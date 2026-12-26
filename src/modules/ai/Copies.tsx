@@ -115,7 +115,7 @@ function Leftovers({ s, refresh }: { s: AiScan; refresh: () => Promise<void> }) 
           {t('ai.copies.deleteChosen')}
         </Button>
       </div>
-      <ul className="scroll-aside mt-1.5 max-h-64">
+      <ul className="scroll-aside mt-1.5 -ml-1 max-h-64 pl-1">
         {s.leftovers.map((l) => (
           <li key={l.path} className="flex items-center gap-3 border-b border-line-soft py-2 text-[13px] last:border-0">
             <Checkbox label={fileName(l.path)} checked={marked.includes(l.path)} onChange={(on) => setMarked((m) => (on ? [...m, l.path] : m.filter((x) => x !== l.path)))} />

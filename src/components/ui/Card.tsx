@@ -28,7 +28,7 @@ export function Card({ title, eyebrow, subtitle, info, action, className, bodyCl
           {((title && inside === 'many') || about || action) && (
             <header className="mb-3 flex items-baseline justify-between gap-4">
               <div className="min-w-0">
-                {title && inside === 'many' && <h3 className="truncate font-medium">{title}</h3>}
+                {title && inside === 'many' && <h3 className="-m-1 truncate p-1 font-medium">{title}</h3>}
                 {about && <p className="max-w-3xl text-[13px] text-mute">{about}</p>}
               </div>
               {/* An empty text of the same size sets the baseline: whatever is in here, its center is the one of the first line. */}
@@ -48,7 +48,8 @@ export function Card({ title, eyebrow, subtitle, info, action, className, bodyCl
             {eyebrow && <div className="text-[13px] leading-5 text-mute">{eyebrow}</div>}
             {title && (
               <div className="flex items-center gap-2">
-                <h2 className="truncate text-[15px] leading-6 font-semibold">{title}</h2>
+                {/* The edge that cuts a long title leaves room for the ring of the focus, which a button or a term in it has. */}
+                <h2 className="-m-1 truncate p-1 text-[15px] leading-6 font-semibold">{title}</h2>
                 {info && (
                   <span tabIndex={0} role="note" aria-label={info} data-tip={info} className="shrink-0 text-faint hover:text-mute">
                     <Info size={14} aria-hidden />

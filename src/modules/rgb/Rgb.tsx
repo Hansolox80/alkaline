@@ -301,7 +301,7 @@ function Presets({ s, run }: { s: RgbStatus; run: Run }) {
             </>
           }
         >
-          <TextInput autoFocus aria-label={t('common.name')} placeholder={t('rgb.presetName')} maxLength={40} className="w-full" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && name.trim() && void save()} />
+          <TextInput aria-label={t('common.name')} placeholder={t('rgb.presetName')} maxLength={40} className="w-full" value={name} onChange={(e) => setName(e.target.value)} />
         </Modal>
       )}
     </Card>

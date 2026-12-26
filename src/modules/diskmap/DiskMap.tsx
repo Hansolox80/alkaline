@@ -242,7 +242,7 @@ function BlockView({ b, r, total, onOpen }: { b: DiskBlock; r: Rect; total: numb
         }
       }}
       style={place(r)}
-      className={cn('group absolute overflow-hidden rounded-[5px] border text-left', id === null ? 'border-line-soft bg-track text-mute' : 'cursor-pointer border-line bg-tile hover:border-line-strong hover:bg-tile-hover')}
+      className={cn('group absolute overflow-hidden rounded-[5px] border text-left -outline-offset-2', id === null ? 'border-line-soft bg-track text-mute' : 'cursor-pointer border-line bg-tile hover:border-line-strong hover:bg-tile-hover')}
     >
       {named && (
         <div className="flex h-6 items-center gap-2 px-1.5 text-[12.5px] leading-6">

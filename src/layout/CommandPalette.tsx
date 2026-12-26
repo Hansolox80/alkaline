@@ -1,6 +1,6 @@
 import { BookOpen, FolderOpen, Moon, RefreshCw, Search, Settings, ShieldCheck, Undo2, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { cn } from '@/components/ui'
+import { cn, useDialog } from '@/components/ui'
 import { useI18n, type I18n } from '@/i18n'
 import { appStore, toggleTheme } from '@/lib/app'
 import { fold } from '@/lib/format'
@@ -94,7 +94,7 @@ const GROUPS = { screens: 'palette.screens', actions: 'palette.actions', glossar
 
 function Palette() {
   const { t } = useI18n()
-  const box = useRef<HTMLDialogElement>(null)
+  const box = useDialog()
   const list = useRef<HTMLDivElement>(null)
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
@@ -116,11 +116,6 @@ function Palette() {
   }
 
   useEffect(() => {
-    const el = box.current
-    el?.showModal()
-    return () => el?.close()
-  }, [])
-  useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [index])
 
@@ -138,7 +133,6 @@ function Palette() {
       <div className="flex items-center gap-3 border-b border-line px-5">
         <Search size={16} className="text-mute" aria-hidden />
         <input
-          autoFocus
           value={query}
           placeholder={t('palette.placeholder')}
           aria-label={t('common.search')}

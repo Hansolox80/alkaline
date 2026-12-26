@@ -195,6 +195,7 @@ export function SearchInput({
     <label className={cn('relative block', className)}>
       <Search size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-mute" aria-hidden />
       <TextInput
+        role="searchbox"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}

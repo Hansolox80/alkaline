@@ -102,7 +102,9 @@ export function ColorField({ value, onChange, label }: { value: string; onChange
       if (!box.current?.contains(e.target as Node)) setOpen(false)
     }
     const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key !== 'Escape') return
+      box.current?.querySelector('button')?.focus()
+      setOpen(false)
     }
     document.addEventListener('pointerdown', outside)
     document.addEventListener('keydown', esc)
@@ -121,7 +123,14 @@ export function ColorField({ value, onChange, label }: { value: string; onChange
     else setText(value)
   }
   return (
-    <div ref={box} className="relative">
+    <div
+      ref={box}
+      className="relative"
+      onBlur={(e) => {
+        // The Tab key went on to what is under the controls.
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false)
+      }}
+    >
       <button type="button" aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)} className="flex h-9 items-center gap-2.5 rounded-lg border border-line bg-track px-2.5 hover:border-line-strong">
         <span className="size-4 rounded-full border border-line-strong" style={{ background: value }} />
         <span className="num text-[13px]">{value}</span>

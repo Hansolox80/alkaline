@@ -69,7 +69,7 @@ export async function launch(scale = 1) {
         await cdp('Emulation.setSafeAreaInsetsOverride', { insets: { top: notch[0], bottom: notch[1] } })
       },
       async key(key, code, modifiers = 0) {
-        const windowsVirtualKeyCode = key.length === 1 ? key.toUpperCase().charCodeAt(0) : { Tab: 9, Enter: 13, Escape: 27 }[key]
+        const windowsVirtualKeyCode = key.length === 1 ? key.toUpperCase().charCodeAt(0) : { Tab: 9, Enter: 13, Escape: 27, ArrowUp: 38, ArrowDown: 40 }[key]
         for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code, modifiers, windowsVirtualKeyCode, ...(key === 'Enter' && type === 'keyDown' && { text: '\r' }) })
       },
       /** The real mouse, which also moves the focus: `mouseMoved`, `mousePressed` or `mouseReleased`. */

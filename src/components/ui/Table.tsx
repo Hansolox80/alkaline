@@ -83,7 +83,8 @@ export function Tr({ className, onClick, selected, ...rest }: { selected?: boole
  * below a name.
  */
 export function Td({ className, right, grow, sub, children, ...rest }: { right?: boolean; grow?: boolean; sub?: ReactNode } & TdHTMLAttributes<HTMLTableCellElement>) {
-  const line = (text: ReactNode, look?: string) => <div className={cn(grow ? 'truncate' : 'whitespace-nowrap', look)}>{text}</div>
+  // What cuts a long text leaves room around it for the ring of the focus.
+  const line = (text: ReactNode, look?: string) => <div className={cn(grow ? '-m-1 truncate p-1' : 'whitespace-nowrap', look)}>{text}</div>
   return (
     <td
       className={cn(

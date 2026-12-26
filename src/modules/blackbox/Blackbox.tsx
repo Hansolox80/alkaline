@@ -190,7 +190,7 @@ function Main({ onOpen }: { onOpen: (id: number) => void }) {
                       <button
                         type="button"
                         onClick={() => onOpen(i.id)}
-                        className="flex w-full items-center gap-3 border-b border-line-soft py-2 text-left hover:text-ink"
+                        className="flex w-full items-center gap-3 border-b border-line-soft py-2 text-left -outline-offset-2 hover:text-ink"
                       >
                         <SeverityIcon severity="critical" />
                         <span className="num flex-1">{dateTime(i.ts)}</span>
