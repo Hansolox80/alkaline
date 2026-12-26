@@ -1949,8 +1949,8 @@ super::translation! {
 
     usb_hub = "Hub USB";
     usb_device = "Dispositivo USB {id}";
-    usb_unnamed = "Aparelho sem nome";
-    usb_unknown = "Aparelho USB {id}";
+    usb_unnamed = "Dispositivo sem nome";
+    usb_unknown = "Dispositivo USB {id}";
     usb_place = "Porta {port} do hub {hub}";
     usb_serial = "Número de série {number}";
     usb_code = "Código USB {code}";

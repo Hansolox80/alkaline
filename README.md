@@ -106,8 +106,8 @@ runtime and Vulkan.
   puts it back.
 - **Offline by default.** No account, no data collection, no ads. The internet is used only when you click on something
   that needs it.
-- **Light.** In the tray the window is destroyed, not hidden: about 6 MB of RAM and 0.05% of the CPU on the
-  laptop we test with (Core i7-11800H).
+- **Light.** In the tray the window is destroyed, not hidden: 3 to 4 MB of RAM and about 0.02% of the CPU
+  on the laptop we test with (Core i7-11800H).
 - **No Admin required.** Everything that Windows allows works right away. Full Mode is one click away and optional.
 
 ## Architecture

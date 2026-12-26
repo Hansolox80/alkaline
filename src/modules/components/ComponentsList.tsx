@@ -87,7 +87,7 @@ export default function ComponentsList() {
           </div>
           <Meter label={t('comp.title')} value={sum.installed} max={sum.total} tone={complete ? 'ok' : 'neutral'} />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2">
           <Button variant="ghost" icon={RefreshCw} busy={checking} disabled={s.running} tip={t('comp.checkTip')} onClick={() => void check()}>
             {t('comp.check')}
           </Button>

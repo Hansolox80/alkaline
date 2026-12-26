@@ -79,7 +79,7 @@ export const aiPtBR: AiDictionary = {
   'ai.ready.onlyCpu': 'Somente a CPU',
   'ai.ready.none': 'Nenhuma das úteis',
   'ai.ready.compute': 'Capacidade de cálculo CUDA: {version}',
-  'ai.ready.notMeasured': 'Ainda não medida',
+  'ai.ready.notMeasured': 'Sem medição ainda',
   'ai.ready.ramFree': '{free} livres de {total}',
   'ai.tier.excellent': 'Excelente para IA local',
   'ai.tier.excellentAbout': 'Modelos grandes rodam inteiros na placa, com espaço para conversas longas.',

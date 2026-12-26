@@ -307,7 +307,7 @@ looking at, so a new screen is covered from its first day.
 - In the default window, with everything in use, three pairs of cards ended at different heights: the conversation and its settings, the
   commands of the Playground, and the list of models beside the details of one.
 - In a window of 960×500, what a small screen at 200% has: names, reasons and two titles were cut, a table and the drawing of the keyboard
-  were wider than their cards, and the sidebar and the search lost 10 px to a bar.
+  were wider than their cards, the sidebar and the search lost 10 px to a bar, and the buttons of the components started 15 px off.
 - The conversation, the thoughts of a model, the arena and the log go with what is being written, and stay still while somebody reads
   above. The log used to jump to the end.
 - The tables of an answer of a model lost the side of each column.
@@ -329,11 +329,22 @@ the share of the whole processor.
 
 | | 1.0.1 | 1.1-b1 | Goal |
 |---|---|---|---|
-| Open window, a minute after the last key or movement of the mouse | 79.6 MB, 0.191% | 45.0 and 46.1 MB, 0.139 and 0.154% | 65 to 75 MB, 0.15% |
-| Open window, first minute | 75.6 MB, 0.212% | 73.0 to 78.8 MB, 0.184 to 0.224% | the same |
-| Minimized window | 57.7 MB, 0.215% | 56.1 MB, 0.017% | none |
-| Tray, after the window | 4.9 MB, 0.072% | 3.5 MB, 0.018% | 5 to 6 MB, 0.05% |
-| Tray, opened with Windows | 10.6 MB, 0.077% | 2.1 MB, 0.015% | 5 to 6 MB, 0.05% |
+| Open window, first minute | 80.9 and 83.5 MB, 0.301 and 0.181% | 54.0 and 52.0 MB, 0.225 and 0.240% | 65 to 75 MB, 0.15% |
+| Open window, a minute after the last key or movement of the mouse | 57.0 and 57.8 MB, 0.331 and 0.299% | 50.1 MB, 0.176% | the same |
+| Minimized window | 39.3 and 53.7 MB, 0.288 and 0.174% | 48.6 and 52.5 MB, 0.040 and 0.021% | none |
+| Tray, after the window | 5.2 and 4.1 MB, 0.082 and 0.083% | 3.1 and 3.8 MB, 0.025 and 0.017% | 5 to 6 MB, 0.05% |
+| Tray, opened with Windows | 32.1 and 2.9 MB, 0.021 and 0.029% | 1.6 and 2.2 MB, 0.025 and 0.014% | 5 to 6 MB, 0.05% |
+| Five laps around the 60 screens | not measured | 45 to 58 MB half a minute after a lap, 80.5 MB at the end | no growth |
+
+**How to read it**
+- Two rounds of each version, one after the other. The laptop was in use, and other programs took 13 to 73% of the processor, which spreads
+  the numbers. The memory that Windows leaves in the RAM varies more than what the app asks for: 137 MB against 150 MB of 1.0.1.
+- The goals of memory and of the tray are met, except at the end of the laps, 5 MB above. The goal of the processor with the window open,
+  0.15%, only on a quiet PC with nobody at it: 0.139 and 0.154% on the same day. In the first minute both versions are alike.
+- The graphics card is at 0.06 to 0.08% with the window open, not at zero as asked: the numbers change every second. Minimized and in the
+  tray it is zero, and 1.0.1 went on drawing while minimized.
+- The laps leave nothing behind: 563 elements after each one, and the memory of the JavaScript goes from 3.8 to 8.8 MB and comes back to
+  6.5. On the same laptop, the test that repeats every reading (`reads_do_not_leak`) finds no handle, thread or drawing object left over.
 
 **Where it comes from**
 - Drawing: a chart draws only the points of its window, on the exact pixels of the screen, and leaves the sums of each point to the browser.

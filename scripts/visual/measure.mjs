@@ -500,6 +500,8 @@ export function measure(part) {
     const [edge, right] = [parseFloat(s.borderLeftWidth), parseFloat(s.paddingRight)]
     if (card && !isSurface(el) && box(el).right > box(card).right + 0.5) report('bar outside its card', `${name(el)} goes to ${px(box(el).right)}, and ${name(card)} ends at ${px(box(card).right)}`)
     const bar = el.offsetWidth - el.clientWidth - edge - parseFloat(s.borderRightWidth)
+    // The browser only tells the width of the bar in whole pixels, and at 125% it has a fraction.
+    const slack = devicePixelRatio % 1 ? 1.25 : 0.75
     if (el.scrollHeight <= el.clientHeight || bar <= 0) continue
     // 44. A button on a field, such as the one that sends a message, isn't in the way of the bar.
     const [r, track] = [box(el), getComputedStyle(el, '::-webkit-scrollbar-track')]
@@ -517,12 +519,12 @@ export function measure(part) {
         return sum
       }
       const [a, b] = [inner('paddingLeft') + (both ? bar / 2 : 0), inner('paddingRight') + (both ? bar / 2 : bar)]
-      if (Math.abs(a - b) > 0.75 && Math.abs(a - b) < bar + 4) report('narrower because of its scrollbar', `${name(el)} has ${px(a)} px on the left and ${px(b)} px on the right`)
+      if (Math.abs(a - b) > slack && Math.abs(a - b) < bar + 4) report('narrower because of its scrollbar', `${name(el)} has ${px(a)} px on the left and ${px(b)} px on the right`)
     } else if (card) {
       const p = css(around)
       const end = box(around).right - parseFloat(p.borderRightWidth) - parseFloat(p.paddingRight)
       const here = box(el).left + edge + el.clientWidth - right
-      if (end - here > 0.75 && end - here < bar + 8) report('narrower because of its scrollbar', `${name(el)} ends at ${px(here)}, what is around it at ${px(end)}`)
+      if (end - here > slack && end - here < bar + 8) report('narrower because of its scrollbar', `${name(el)} ends at ${px(here)}, what is around it at ${px(end)}`)
     }
   }
 
