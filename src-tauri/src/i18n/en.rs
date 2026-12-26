@@ -142,6 +142,7 @@ super::messages! {
     ai_diag_pc() = "This PC";
     ai_diag_now() = "Right now";
     ai_diag_health(score) = "Health check: {score} out of 100";
+    ai_diag_health_partial() = "Health check, with most of the items not checked";
     ai_diag_crashes(days) = "Crashes and errors of the last {days} days";
     ai_diag_limits() = "Clock reductions in the last 15 minutes";
     ai_diag_game(name) = "Last game measured: {name}";

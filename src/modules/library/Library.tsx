@@ -1,6 +1,6 @@
 import { FolderOpen, Gamepad2, Play, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { ask, Badge, Button, Card, Checkbox, cn, Empty, IconButton, Note, Page, Resolve, SearchInput, Segmented, SortTh, Stat, Table, Td, Tr, type Sort } from '@/components/ui'
+import { ask, Badge, Button, Card, Checkbox, cn, Empty, IconButton, Note, Page, Resolve, SearchInput, Select, SortTh, Stat, Table, Td, Tr, type Sort } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { ago, byName, fold, num, size } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
@@ -86,11 +86,11 @@ export default function LibraryPage() {
               </Empty>
             </Card>
           ) : (
-            <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+            <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
               <Card>
                 <div className="mb-4 flex flex-wrap items-center gap-3">
                   <SearchInput className="w-56" value={text} onChange={setText} placeholder={t('estimate.search')} />
-                  {stores.length > 1 && <Segmented className="max-w-full flex-wrap" label={t('library.store')} value={store} onChange={setStore} options={[{ value: 'all' as const, label: t('library.allStores') }, ...stores.map((s) => ({ value: s, label: STORES[s] }))]} />}
+                  {stores.length > 1 && <Select className="w-44" label={t('library.store')} value={store} onChange={setStore} options={[{ value: 'all' as const, label: t('library.allStores') }, ...stores.map((s) => ({ value: s, label: STORES[s] }))]} />}
                 </div>
                 <Table className="max-h-[calc(100vh-330px)] min-h-[260px]">
                   <thead>

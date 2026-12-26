@@ -19,6 +19,7 @@ main { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 16px ma
 #model { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 #start { max-width: 420px; margin: 14vh auto 0; text-align: center; }
 #start b { display: block; font-size: 18px; font-weight: 600; margin-bottom: 6px; }
+#name { margin-bottom: 14px; overflow-wrap: anywhere; } #name:empty { display: none; }
 #note { max-width: 760px; margin: 0 auto 14px; padding: 12px 16px; }
 .mine { align-self: flex-end; max-width: 86%; padding: 9px 14px; border-radius: 12px; background: var(--pill); white-space: pre-wrap; overflow-wrap: anywhere; }
 .answer { padding: 12px 16px; overflow-wrap: anywhere; user-select: text; }
@@ -53,7 +54,7 @@ textarea::placeholder { color: var(--mute); }
 </header>
 <main id="scroll">
   <p id="note" class="card mute" role="alert" hidden></p>
-  <div id="start"><b data-t="chat_start"></b><p class="mute" data-t="chat_about"></p></div>
+  <div id="start"><b data-t="chat_start"></b><p id="name"></p><p class="mute" data-t="chat_about"></p></div>
   <div id="list" aria-live="polite"></div>
 </main>
 <footer>
@@ -94,7 +95,7 @@ function write(to, text) {
       if (item) {
         const kind = item[1] ? 'UL' : 'OL'
         if (!list || list.tagName !== kind) to.append((list = el(kind)))
-        list.append(line(el('li'), item[2]))
+        list.append(line(el('li'), item[2].replace(/\n[ \t]+/g, '\n')))
       } else {
         list = null
         to.append(line(el(title ? 'h3' : 'p'), title ? title[1] : text))
@@ -135,7 +136,9 @@ async function check() {
     }
     const s = await r.json()
     ready = s.ready
-    $('model').textContent = s.model || ''
+    // On a phone the header only has room for the beginning of a long name.
+    for (const id of ['model', 'name']) $(id).textContent = s.model || ''
+    $('model').title = s.model || ''
     note(ready ? '' : 'chat_off')
     if (ready) again = 30000
   } catch {

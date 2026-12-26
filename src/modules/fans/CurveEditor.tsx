@@ -6,7 +6,8 @@ import { degrees } from '@/lib/units'
 import { addPoint, movePoint, percentAt, removePoint, T_MAX, T_MIN, type Point } from './curve'
 
 const PAD = { left: 40, right: 16, top: 14, bottom: 26 }
-const HEIGHT = 300
+/** With more room in the card, the chart grows with it. */
+const MIN_HEIGHT = 300
 const T_TICKS = [20, 30, 40, 50, 60, 70, 80, 90, 100]
 const P_TICKS = [0, 25, 50, 75, 100]
 
@@ -40,19 +41,19 @@ export function CurveEditor({
   const { t } = useI18n()
   const svg = useRef<SVGSVGElement>(null)
   const dots = useRef<(SVGGElement | null)[]>([])
-  const [width, setWidth] = useState(0)
+  const [{ width, height }, setSize] = useState({ width: 0, height: MIN_HEIGHT })
   const [drag, setDrag] = useState<number | null>(null)
 
   useEffect(() => {
     const el = svg.current
     if (!el) return
-    const ro = new ResizeObserver(([e]) => e && setWidth(Math.floor(e.contentRect.width)))
+    const ro = new ResizeObserver(([e]) => e && setSize({ width: Math.floor(e.contentRect.width), height: Math.floor(e.contentRect.height) }))
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
 
   const w = Math.max(1, width - PAD.left - PAD.right)
-  const h = HEIGHT - PAD.top - PAD.bottom
+  const h = height - PAD.top - PAD.bottom
   const x = (t: number) => PAD.left + ((Math.min(T_MAX, Math.max(T_MIN, t)) - T_MIN) / (T_MAX - T_MIN)) * w
   const y = (p: number) => PAD.top + (1 - p / 100) * h
   const at = (e: { clientX: number; clientY: number }): Point => {
@@ -103,7 +104,7 @@ export function CurveEditor({
   const tip = points[shown]
   const held = live?.held ?? live?.temp ?? null
   return (
-    <svg ref={svg} height={HEIGHT} className="block w-full touch-none" onDoubleClick={add}>
+    <svg ref={svg} style={{ minHeight: MIN_HEIGHT }} className="block max-h-[460px] w-full flex-1 touch-none" onDoubleClick={add}>
       {width > 0 && (
         <>
           {P_TICKS.map((p) => (
@@ -115,7 +116,7 @@ export function CurveEditor({
             </g>
           ))}
           {T_TICKS.map((c) => (
-            <text key={c} x={x(c)} y={HEIGHT - 7} textAnchor="middle" className="num fill-mute text-[11px]">
+            <text key={c} x={x(c)} y={height - 7} textAnchor="middle" className="num fill-mute text-[11px]">
               {num(degrees(c))}°
             </text>
           ))}

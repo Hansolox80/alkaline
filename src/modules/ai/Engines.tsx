@@ -5,7 +5,7 @@ import { useI18n } from '@/i18n'
 import { openExternal } from '@/lib/app'
 import { copy } from '@/lib/copy'
 import { fail } from '@/lib/fail'
-import { list, mem, num, size } from '@/lib/format'
+import { list, mem, size } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import { useJob } from '@/lib/job'
 import { go } from '@/lib/nav'
@@ -18,7 +18,7 @@ import type { AcceleratorId, AiEndpoint, AiEnv, AiLaunch, AiOptions, AiProgram, 
 import type { AiBackend } from '@/types/ipc'
 import { ServerAlerts } from './Alerts'
 import { closing } from './describe'
-import { cacheName, kilo, tokens } from './format'
+import { cacheName, kilo, seconds, tokens } from './format'
 import { RuntimeBar } from './RuntimeBar'
 import { useRuntimes } from './runtimes'
 import { AiTerm, Auto, BACKENDS, CONTEXTS, Field, ModelSelect, saveAi, useAiSettings } from './shared'
@@ -222,7 +222,7 @@ function Opened({ s, l }: { s: AiServer; l: AiLaunch }) {
           [t('ai.server.backend'), `${l.label} · ${l.tag}`],
           [t('ai.server.layers'), l.gpuLayers === 0 ? t('ai.server.onCpu') : t('ai.layers.of', { n: Math.min(l.gpuLayers, l.layers), total: l.layers })],
           [t('ai.server.threads'), t('ai.server.threadsOf', { n: l.threads, batch: l.batchThreads })],
-          [t('ai.server.opened'), s.loadSeconds === null ? null : t('ai.load.seconds', { n: num(s.loadSeconds, 1) })],
+          [t('ai.server.opened'), s.loadSeconds === null ? null : seconds(s.loadSeconds)],
           s.live.vram !== null ? [t('ai.common.vram'), mem(s.live.vram)] : [t('ai.common.ram'), s.live.ram === null ? null : mem(s.live.ram)],
         ]}
       />
@@ -395,7 +395,7 @@ function Accelerators() {
               ))}
             </ul>
             <div className="mt-3 text-[13px] text-mute">{t('ai.accel.cpu')}</div>
-            <div className="mt-2 flex flex-wrap gap-1.5">
+            <div className="mt-2 flex flex-wrap gap-x-1.5 gap-y-2.5">
               {a.cpu.map((f) => (
                 <Badge key={f}>{f}</Badge>
               ))}
@@ -494,7 +494,7 @@ function Programs() {
                 </button>
               )}
               {others && (
-                <ul className="mt-2 grid gap-x-10 lg:grid-cols-2">
+                <ul className="mt-2 grid gap-x-10 xl:grid-cols-2">
                   {rest.map(({ p }) => (
                     <li key={p.id} className="flex h-11 items-center gap-3 border-b border-line-soft text-[13px]">
                       <span className="shrink-0">{p.name}</span>

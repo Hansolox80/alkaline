@@ -1,5 +1,5 @@
 import { Globe, Play, Router, Server, Square, type LucideIcon } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { Badge, Button, Card, Empty, Legend, LineChart, Meter, Page, Resolve, SeverityIcon, type ChartSeries } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { useJob } from '@/lib/job'
@@ -95,21 +95,30 @@ function View({ d }: { d: LagStatus }) {
         {d.legs.map((l) => {
           const p = PARTS[l.part]
           return (
-            <Card key={l.part} eyebrow={t(p.what)} title={t(p.title)} action={<p.icon size={18} strokeWidth={1.6} className="text-mute" aria-hidden />}>
+            // The numbers stay side by side, also when only one of the explanations needs two lines.
+            <Card
+              key={l.part}
+              title={t(p.title)}
+              subtitle={t(p.what)}
+              action={<p.icon size={18} strokeWidth={1.6} className="text-mute" aria-hidden />}
+              bodyClass={l.host === null ? '' : 'justify-end'}
+            >
               {l.host === null ? (
                 <p className="text-[13px] text-mute">{t(p.missing)}</p>
               ) : (
                 <>
                   <div className={`num text-[34px] leading-10 font-semibold tracking-[-0.01em] ${toneText[pingTone(l.stats.avg)] ?? ''}`}>{ms(l.stats.avg)}</div>
-                  <dl className="num mt-3 grid grid-cols-[1fr_auto] gap-y-1.5 text-[13px]">
-                    <dt className="text-mute">{t('lag.loss')}</dt>
-                    <dd className={toneText[lossTone(l.stats)]}>{loss(l.stats)}</dd>
-                    <dt className="text-mute">{t('lag.jitter')}</dt>
-                    <dd className={toneText[jitterTone(l.stats.jitter)]}>{ms(l.stats.jitter)}</dd>
-                    <dt className="text-mute">{t('lag.worst')}</dt>
-                    <dd>{ms(l.stats.max)}</dd>
-                    <dt className="text-mute">{t('lag.address')}</dt>
-                    <dd className="selectable">{l.host}</dd>
+                  <dl className="num mt-3 flex flex-col gap-1.5 text-[13px]">
+                    <Fact label={t('lag.loss')} className={toneText[lossTone(l.stats)]}>
+                      {loss(l.stats)}
+                    </Fact>
+                    <Fact label={t('lag.jitter')} className={toneText[jitterTone(l.stats.jitter)]}>
+                      {ms(l.stats.jitter)}
+                    </Fact>
+                    <Fact label={t('lag.worst')}>{ms(l.stats.max)}</Fact>
+                    <Fact label={t('lag.address')} className="selectable">
+                      {l.host}
+                    </Fact>
                   </dl>
                 </>
               )}
@@ -124,5 +133,14 @@ function View({ d }: { d: LagStatus }) {
       )}
       {d.error && <p className="text-[13px] text-warn">{d.error}</p>}
     </>
+  )
+}
+
+function Fact({ label, className, children }: { label: string; className?: string | undefined; children: ReactNode }) {
+  return (
+    <div className="flex justify-between gap-3">
+      <dt className="text-mute">{label}</dt>
+      <dd className={className}>{children}</dd>
+    </div>
   )
 }

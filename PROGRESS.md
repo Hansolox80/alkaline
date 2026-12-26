@@ -243,6 +243,48 @@ each driver really has, the timer of Windows, memory integrity, and 16 optional 
 - Not seen on a real Windows yet: power plan settings, hibernation, memory compression, TRIM, standby memory, DNS and the accessibility
   shortcuts, which Wine doesn't have. `scripts/hw/admin.mjs --allow-changes` turns each one on and off and compares, when the owner allows it.
 
+### Visual audit of every screen
+
+`scripts/visual/audit.mjs` opens the real interface in Chrome, answered by the real program, and measures the boxes that are on the
+screen. Where the test machine has no hardware to read, the readings are the ones of an example PC. A rule never knows which screen it is
+looking at, so a new screen is covered from its first day.
+
+- **What it opens**: every screen of the eight pillars, the setup, the command palette and every dialog, in five sizes (1040×680 to
+  1920×1080, with the two that Windows leaves at 125% and 150% on a screen of 1080 lines), two themes, two languages and five PCs: a
+  laptop, a desktop with long names, one in the middle of every test and download, an ordinary account, and one that reports nothing.
+  With `--clicks` it opens every fold, list, tab and menu, and presses every button. Nothing that a click asks for reaches the program.
+- **What it measures**: texts over texts, controls or borders; texts cut without "…" or without a tooltip; anything wider than its place;
+  cards, titles and numbers of the same row that don't end or start together; buttons, lists and switches out of the middle of their row
+  or taller than their neighbors; rows of a table with different heights; tooltips cut, squeezed or missing; the label that follows the
+  mouse over a chart; titles twice; raw keys; units twice; contrast. `check.mjs` gives each of the 31 rules a page with its problem,
+  which it has to find, and the same page put right, where nothing may be found.
+- The memory calculator has a walk of its own (`calculator.mjs`): every model, format and context against nine cards, from none to 96 GB.
+  The pages of the phone have another (`phone.mjs`). The overlay and the mini-widget are drawn by the program, so they are measured by a
+  test in Rust, in each size of the letters, both languages and every choice of readings.
+
+**Found and fixed**
+- Memory calculator: "Usable on the card" was written over the list of models when the model was much larger than the card, the title came
+  twice, and the table of the formats was wider than its column at 1360 px.
+- AI readiness: the two cards ended at different heights, and a long name took two lines. Names stay in one line, with the rest in the
+  tooltip, in every table of the app.
+- The first window went behind the taskbar on a screen of 1080 lines at 125%, and at 150% it couldn't be made small enough to fit. The size
+  now comes from the room that Windows leaves, and a saved window that no longer fits is brought back.
+- The tabs that didn't fit in the window slid out of sight. They are in a menu now, "More".
+- Pressing Tab could scroll the whole window, title bar included, and no wheel brought it back.
+- Tooltips and notices went behind an open dialog, and a tooltip near the right edge was squeezed into a narrow column.
+- The names of the dashed lines were written over the curves of the charts. They are in the legend.
+- Everything moved a few pixels to the side between a long screen and a short one, because of the scroll bar.
+- Two columns of cards ended at different heights in thirteen screens. Switches, small buttons and check boxes sat off the middle of their
+  row, and there were four heights of button where there should be two.
+- A PC that reports almost nothing got "100, Excellent" from the Health Audit, with seven items that couldn't be checked. Without most
+  of the items, there is no score: it says "Partial", also in the report and in the diagnosis given to the AI.
+- The reason for a missing temperature was cut in the middle of the sentence in the cards of the Overview.
+- Names as a person says them: "ASUS" and not "ASUSTeK COMPUTER INC." in the picture to share, "8B" and not "8.0B", a processor without
+  "with Radeon Graphics", and "Build 26100" when Windows doesn't tell its version.
+- The disk map wrote names that were cut after two or three letters. A block shows its name only when it can be recognized.
+- The secondary text and the red of the dark theme, and the yellow of the light one, were a little under a contrast of 4.5:1 on the
+  lighter backgrounds.
+
 ### Third internal build
 
 What the owner asked for after using the first internal build. The second one had the same, and the laptop of the tests found two things in
@@ -250,7 +292,7 @@ it: the Overview scrolled 19 points, because Windows cuts the window on a screen
 no name.
 
 - Overview: every card has a fixed height and fixed lines, so nothing moves when a number grows, and the whole screen fits in the default
-  window (1360×880, or 1360×836 on a laptop at 125%). The Health Audit shows as many rows as fit.
+  window (1360×880, or the 816 points above the taskbar on a laptop at 125%). The Health Audit shows as many rows as fit.
 - What is using the RAM: a card on the Overview with the four largest programs, and the new screen Hardware & Sensors > Memory with every
   program, what Windows keeps compressed, what the graphics card borrows, Windows and its drivers, and what is committed. A program with many processes is one row. Its number is the
   private working set, the same one of the Task Manager.

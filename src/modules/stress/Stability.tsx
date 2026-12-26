@@ -1,8 +1,8 @@
 import { Play, Square, Trash2 } from 'lucide-react'
 import { useEffect } from 'react'
-import { ask, Badge, Button, Card, Empty, Meter, Page, Resolve, Segmented, SettingRow, Stat, Table, Td, Term, Th, Toggle, Tr } from '@/components/ui'
+import { ask, Button, Card, Empty, Meter, Page, Resolve, Segmented, SettingRow, Stat, Table, Td, Term, Th, Toggle, Tr } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { clock, dateTime, num, temp, timer } from '@/lib/format'
+import { clock, dateTime, list, num, temp, timer } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { persisted, useStore } from '@/lib/store'
 import { toast } from '@/lib/toast'
@@ -105,8 +105,6 @@ function Log({ entries }: { entries: StressEntry[] }) {
       <thead>
         <tr>
           <Th>{t('common.result')}</Th>
-          <Th>{t('common.when')}</Th>
-          <Th>{t('stability.tested')}</Th>
           <Th right>{t('common.duration')}</Th>
           <Th right>{t('stability.cpuMax')}</Th>
           <Th right>{t('stability.gpuMax')}</Th>
@@ -116,18 +114,14 @@ function Log({ entries }: { entries: StressEntry[] }) {
       <tbody>
         {entries.map((e) => (
           <Tr key={e.ts}>
-            <Td>
-              <span className="flex items-center gap-2.5" data-tip={e.end.text}>
+            <Td className="w-full max-w-0">
+              <div className="flex items-center gap-3" data-tip={e.end.text}>
                 <OutcomeIcon outcome={e.end.outcome} size={16} />
-                {e.end.title}
-              </span>
-            </Td>
-            <Td className="num whitespace-nowrap text-mute">{dateTime(e.ts)}</Td>
-            <Td>
-              <span className="flex gap-1.5">
-                {e.cpu && <Badge>CPU</Badge>}
-                {e.gpu && <Badge>GPU</Badge>}
-              </span>
+                <div className="min-w-0">
+                  <div className="truncate font-medium">{e.end.title}</div>
+                  <div className="num truncate text-[12.5px] text-mute">{[dateTime(e.ts), list([e.cpu && 'CPU', e.gpu && 'GPU'].filter((x) => x !== false))].filter(Boolean).join(' · ')}</div>
+                </div>
+              </div>
             </Td>
             <Td right>
               {timer(e.elapsed)}

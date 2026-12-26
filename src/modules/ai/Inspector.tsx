@@ -175,7 +175,7 @@ function Actions({ path, name, file, job, onPath, refresh }: { path: string; nam
                 <span className="min-w-0 flex-1 truncate" data-tip={n}>
                   {n}
                 </span>
-                <IconButton icon={Trash2} size={14} label={t('ai.look.deleteName', { name: n })} disabled={job.running || busy} onClick={() => void remove([n])} />
+                <IconButton icon={Trash2} label={t('ai.look.deleteName', { name: n })} disabled={job.running || busy} onClick={() => void remove([n])} />
               </li>
             ))}
           </ul>
@@ -310,14 +310,14 @@ function Checked({ checked, repo: known }: { checked: AiFileTask['checked']; rep
         {checked.map((c) => (
           <li key={c.path}>
             {checked.length > 1 && <div className="mb-1 truncate text-[12.5px] text-mute">{fileName(c.path)}</div>}
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-x-2 gap-y-3">
               <Structure of={c.integrity} />
               {verdict(c)}
             </div>
             <div className="mt-1.5 flex items-center gap-1 text-[12px] text-mute">
               <span className="shrink-0">SHA-256</span>
               <span className="selectable min-w-0 flex-1 truncate font-mono">{c.sha256}</span>
-              <IconButton icon={Copy} size={14} className="size-7" label={t('ai.common.copy')} onClick={() => void copy(c.sha256, t('ai.common.copied'))} />
+              <IconButton icon={Copy} label={t('ai.common.copy')} onClick={() => void copy(c.sha256, t('ai.common.copied'))} />
             </div>
           </li>
         ))}

@@ -195,9 +195,12 @@ pub fn config(ctx: &Arc<Ctx>, a: ConfigArgs) -> Res<Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::hud::tests::flaws;
+    use crate::core::hud::Painter;
     use crate::core::paths::{temp_dir, Paths};
     use crate::core::providers::gpu::GpuLive;
     use crate::core::telemetry::Ram;
+    use crate::i18n::{with, Lang, TempUnit};
 
     #[test]
     fn four_rows_with_real_data() {
@@ -219,6 +222,28 @@ mod tests {
         assert_eq!((gpu[1].as_ref().unwrap().tone, *part), (Tone::Crit, Some(0.97)));
         assert_eq!((ram[0].as_ref().unwrap().value.as_str(), ram[1].as_ref().unwrap().value.as_str()), ("62", "9.9"));
         assert_eq!((net[0].value.as_str(), net[1].unit), ("↓ 1.3", "KB/s"));
+    }
+
+    #[test]
+    fn nothing_is_out_of_place_in_any_size_or_language() {
+        let of = SensorValue::of;
+        let mut most = Snapshot::default();
+        (most.cpu.load, most.cpu.temp) = (of(100.0), of(105.0));
+        most.ram = Ram { used: 1023.9 * 1073741824.0, total: 1024.0 * 1073741824.0, load: 100.0, ..Default::default() };
+        (most.net.down, most.net.up) = (of(999.9e6), of(1_234.5e6));
+        most.gpus.push(GpuLive { load: of(100.0), temp: of(110.0), ..GpuLive::for_test() });
+        let mut least = Snapshot::default();
+        least.ram = Ram { used: 512.0 * 1048576.0, total: 4.0 * 1073741824.0, load: 12.5, ..Default::default() };
+        for lang in [Lang::En, Lang::PtBr] {
+            for px in [11, 13, 16, 20, 24, 32, 48] {
+                // The same panel goes from one reading to the other without moving its columns.
+                let mut p = Painter::default();
+                for s in [&most, &least, &most] {
+                    let i = with(lang, TempUnit::F, || items(s));
+                    assert_eq!(flaws(&mut p, &i, px), [""; 0], "{px} px, {i:?}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -108,3 +108,10 @@ export function nearest(times: number[], t: number): number {
   }
   return Math.abs((times[hi] ?? 0) - t) < Math.abs((times[lo] ?? 0) - t) ? hi : lo
 }
+
+/** The horizontal lines that a chart of this height shows: at most 6, all with the same distance and with room for their numbers. */
+export function spaced(ticks: number[], height: number): number[] {
+  const step = height / Math.max(1, ticks.length - 1)
+  const every = Math.max(1, Math.ceil(ticks.length / 6), Math.ceil(16 / step))
+  return ticks.filter((_, i) => i % every === 0)
+}

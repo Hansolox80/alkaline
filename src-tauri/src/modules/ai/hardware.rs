@@ -392,6 +392,10 @@ fn drive_with(ctx: &Arc<Ctx>, results: &[bench::Entry], path: &std::path::Path) 
 }
 
 pub fn read(ctx: &Arc<Ctx>) -> Hardware {
+    #[cfg(debug_assertions)]
+    if let Some(h) = example::hardware() {
+        return h;
+    }
     let f = fixed(ctx);
     let snap = ctx.hub.latest();
     let (sm, info) = system::static_info();
@@ -442,30 +446,42 @@ pub fn read(ctx: &Arc<Ctx>) -> Hardware {
         })
         .collect();
     drop(hub);
-    let holders: Vec<&Gpu> = gpus.iter().filter(|g| g.holds_models()).collect();
-    let room = room_of(&holders, Gpu::usable);
     let open = snap.ai.as_ref().and_then(|a| a.vram).unwrap_or(0.0);
-    let room_now = room_now(&holders, open);
-    let free: Vec<f64> = holders.iter().map(|g| g.free.unwrap_or(g.total)).collect();
-    let split = (holders.len() > 1).then(|| llm::split(&free));
-    Hardware {
-        score: score(&gpus, room, &ram, &cpu, f.drive.as_ref(), f.vulkan.is_some()),
-        notes: notes(&gpus),
-        split,
-        usable: room.map(|r| r.bytes),
-        room,
-        room_now,
-        open,
-        ram,
-        cpu,
-        drive: f.drive,
-        portable: sm.is_portable,
-        vulkan: f.vulkan,
-        gpus,
-    }
+    Hardware::of(gpus, ram, cpu, f.drive, open, sm.is_portable, f.vulkan)
 }
 
 impl Hardware {
+    /// Everything that follows from the parts of a PC. `open`: bytes on the card of the model that alkaline has open.
+    fn of(
+        gpus: Vec<Gpu>,
+        ram: Ram,
+        cpu: Cpu,
+        drive: Option<Drive>,
+        open: f64,
+        portable: bool,
+        vulkan: Option<String>,
+    ) -> Self {
+        let holders: Vec<&Gpu> = gpus.iter().filter(|g| g.holds_models()).collect();
+        let room = room_of(&holders, Gpu::usable);
+        let room_now = room_now(&holders, open);
+        let free: Vec<f64> = holders.iter().map(|g| g.free.unwrap_or(g.total)).collect();
+        Self {
+            split: (holders.len() > 1).then(|| llm::split(&free)),
+            score: score(&gpus, room, &ram, &cpu, drive.as_ref(), vulkan.is_some()),
+            notes: notes(&gpus),
+            usable: room.map(|r| r.bytes),
+            room,
+            room_now,
+            open,
+            ram,
+            cpu,
+            drive,
+            portable,
+            vulkan,
+            gpus,
+        }
+    }
+
     /// RAM for the models, with the other programs closed.
     pub fn ram_room(&self) -> Room {
         Room { bytes: (self.ram.total - SYSTEM).max(0.0), gbps: self.ram_gbps() }
@@ -521,6 +537,122 @@ pub fn status(ctx: &Arc<Ctx>, _: ()) -> Res<Hardware> {
     Ok(read(ctx))
 }
 
+/// The hardware of another PC, so that the visual checks see the sums of an example PC and not the ones of the machine
+/// that runs them. The development bridge receives it with the question. A release has neither: it always reads this PC.
+#[cfg(debug_assertions)]
+pub mod example {
+    use super::*;
+    use serde::Deserialize;
+    use std::cell::RefCell;
+
+    /// Sizes in GB of 1024³ bytes, speeds in GB/s.
+    #[derive(Clone, Deserialize)]
+    struct Card {
+        name: String,
+        gb: f64,
+        free: f64,
+        gbps: f64,
+        #[serde(default)]
+        integrated: bool,
+    }
+
+    #[derive(Clone, Deserialize)]
+    struct Memory {
+        gb: f64,
+        free: f64,
+        mts: u32,
+        kind: String,
+    }
+
+    #[derive(Clone, Deserialize)]
+    struct Processor {
+        name: String,
+        cores: u32,
+        threads: u32,
+        #[serde(default)]
+        p: u32,
+        #[serde(default)]
+        e: u32,
+        features: Vec<String>,
+    }
+
+    #[derive(Clone, Deserialize)]
+    struct Disk {
+        model: String,
+        mbps: f64,
+    }
+
+    #[derive(Clone, Deserialize)]
+    pub struct Pc {
+        gpus: Vec<Card>,
+        ram: Memory,
+        cpu: Processor,
+        drive: Disk,
+        portable: bool,
+    }
+
+    thread_local!(static PC: RefCell<Option<Pc>> = const { RefCell::new(None) });
+
+    /// Answers one question as if this were the PC. `None` = the real one.
+    pub fn with<T>(pc: Option<Pc>, answer: impl FnOnce() -> T) -> T {
+        PC.set(pc);
+        let out = answer();
+        PC.set(None);
+        out
+    }
+
+    pub(super) fn hardware() -> Option<Hardware> {
+        let pc = PC.with_borrow(Clone::clone)?;
+        let bytes = |gb: f64| gb * (1u64 << 30) as f64;
+        let known = |all: &[&'static str], x: &str| all.iter().copied().find(|k| *k == x);
+        let speed = |value, source| Some(Speed { value, source });
+        let gpus = pc.gpus.into_iter().map(|g| {
+            let vendor = [("NVIDIA", Vendor::Nvidia), ("AMD", Vendor::Amd), ("Intel", Vendor::Intel)];
+            let vendor = vendor.iter().find(|v| g.name.starts_with(v.0)).map_or(Vendor::Other, |v| v.1);
+            Gpu {
+                id: g.name.clone(),
+                vendor,
+                integrated: g.integrated,
+                asleep: false,
+                total: bytes(g.gb),
+                free: (!g.integrated).then_some(bytes(g.free)),
+                speed: speed(g.gbps, Source::Calculated),
+                compute: (vendor == Vendor::Nvidia).then_some((8, 9)),
+                link: Some((4, 16, 4, 16)),
+                name: g.name,
+            }
+        });
+        let ram = Ram {
+            total: bytes(pc.ram.gb),
+            free: bytes(pc.ram.free),
+            speed: speed(pc.ram.mts as f64 * 16.0 / 1000.0, Source::Calculated),
+            channels: Some(2),
+            mts: Some(pc.ram.mts),
+            kind: known(&["DDR4", "DDR5", "LPDDR5"], &pc.ram.kind),
+        };
+        let (best, batch) = threads(pc.cpu.cores, pc.cpu.p);
+        let features = ["AVX", "AVX2", "FMA3", "F16C", "AVX-512", "VNNI"];
+        let cpu = Cpu {
+            features: features.into_iter().filter(|f| pc.cpu.features.iter().any(|x| x == f)).collect(),
+            name: pc.cpu.name,
+            cores: pc.cpu.cores,
+            threads: pc.cpu.threads,
+            p_cores: pc.cpu.p,
+            e_cores: pc.cpu.e,
+            best,
+            batch,
+        };
+        let drive = Drive {
+            letter: "C:".into(),
+            model: pc.drive.model,
+            bus: "NVMe".into(),
+            media: "ssd",
+            speed: speed(pc.drive.mbps, Source::Measured),
+        };
+        Some(Hardware::of(gpus.collect(), ram, cpu, Some(drive), 0.0, pc.portable, Some("1.4.341.0".into())))
+    }
+}
+
 /// Names of the axes, for the report.
 pub fn axis_name(a: Axis) -> Key {
     match a {
@@ -574,22 +706,8 @@ pub mod sample {
             batch: 8,
         };
         let drive = Drive { letter: "C:".into(), model: "SSD".into(), bus: "NVMe".into(), media: "ssd", speed: None };
-        let room = join(&[Room { bytes: 6.44 * GB * (1.0 - RESERVED), gbps: 336.0 }]);
-        Hardware {
-            score: score(&gpus, room, &ram, &cpu, Some(&drive), true),
-            split: None,
-            notes: notes(&gpus),
-            usable: room.map(|r| r.bytes),
-            room,
-            room_now: room.map(|r| Room { bytes: r.bytes - 1.0 * GB, ..r }),
-            open: 0.0,
-            gpus,
-            ram,
-            cpu,
-            drive: Some(drive),
-            portable: true,
-            vulkan: Some("1.4.341.0".into()),
-        }
+        let h = Hardware::of(gpus, ram, cpu, Some(drive), 0.0, true, Some("1.4.341.0".into()));
+        Hardware { room_now: h.room.map(|r| Room { bytes: r.bytes - 1.0 * GB, ..r }), ..h }
     }
 }
 
@@ -727,6 +845,35 @@ mod tests {
         assert_eq!(threads(8, 0), (8, 8));
         assert_eq!(threads(24, 8), (8, 24));
         assert_eq!(threads(0, 0), (1, 1));
+    }
+
+    #[test]
+    fn an_example_pc_goes_through_the_same_sums() {
+        let ctx = Ctx::new(crate::core::paths::Paths::at(crate::core::paths::temp_dir("ai-example")));
+        let asked = |cards: serde_json::Value| {
+            let pc = serde_json::json!({
+                "gpus": cards,
+                "ram": { "gb": 16.0, "free": 7.0, "mts": 3200, "kind": "DDR4" },
+                "cpu": { "name": "Example", "cores": 14, "threads": 20, "p": 6, "e": 8, "features": ["AVX2", "FMA3"] },
+                "drive": { "model": "Example SSD", "mbps": 2104.0 },
+                "portable": true,
+            });
+            example::with(Some(serde_json::from_value(pc).unwrap()), || read(&ctx))
+        };
+        let gib = (1u64 << 30) as f64;
+        let card = |gb: f64| serde_json::json!({ "name": "NVIDIA Example", "gb": gb, "free": gb / 2.0, "gbps": 336.0 });
+        let one = asked(serde_json::json!([card(6.0)]));
+        assert_eq!((one.gpus[0].vendor, one.cpu.best, one.portable), (Vendor::Nvidia, 6, true));
+        assert_eq!(one.usable, Some(6.0 * gib * (1.0 - RESERVED)));
+        assert_eq!(one.room_now.unwrap().bytes, 3.0 * gib);
+        assert!((one.ram_room().gbps - 40.96).abs() < 1e-9, "3200 MT/s in two channels");
+        let two = asked(serde_json::json!([card(24.0), card(24.0)]));
+        assert_eq!(two.split.as_ref().map(Vec::len), Some(2));
+        assert!(two.score.total > one.score.total);
+        let none = asked(serde_json::json!([]));
+        assert_eq!((none.usable, none.notes.len()), (None, 1));
+        // The next question is about this PC again.
+        assert_ne!(read(&ctx).cpu.name, "Example");
     }
 
     #[test]

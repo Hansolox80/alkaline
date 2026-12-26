@@ -1,6 +1,6 @@
 import { Bluetooth, Camera, Gamepad2, HardDrive, Headphones, Mouse, Network, Printer, RefreshCw, Smartphone, Trash2, Undo2, Unlink, Usb, Cable, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { ask, Badge, Button, Card, Checkbox, cn, Empty, Meter, Note, Page, Resolve, SearchInput, Segmented, Stat, Table, Td, Th, Tr } from '@/components/ui'
+import { ask, Badge, Button, Card, Checkbox, cn, Empty, Meter, Note, Page, Resolve, SearchInput, Segmented, Stat, Stats, Table, Td, Th, Tr } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
@@ -125,12 +125,12 @@ function Content({ d, busy, onAct, onChange }: { d: UsbList; busy: boolean; onAc
   return (
     <>
       <Card>
-        <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">
+        <Stats className="grid-cols-2 lg:grid-cols-4">
           <Stat label={t('usbcom.connected')} value={num(d.groups.length - absent.length)} hint={t('usbcom.connectedHint')} />
           <Stat label={t('usbcom.absent')} value={num(absent.length)} hint={t('usbcom.absentHint')} />
           <Stat label={t('usbcom.reserved')} value={num(d.ports.length)} hint={d.ports.length ? d.ports.map((p) => `COM${p.number}`).join(', ') : t('usbcom.noPorts')} />
           <Stat label={t('usbcom.stuck')} value={num(stuck.length)} tone={stuck.length ? 'warn' : 'neutral'} hint={stuck.length ? t('usbcom.stuckHint', { list: stuck.map((p) => `COM${p.number}`).join(', ') }) : t('usbcom.noStuck')} />
-        </div>
+        </Stats>
       </Card>
       {!elevated && (
         <Note

@@ -1,6 +1,6 @@
 import { RotateCcw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Badge, Button, Card, ErrorNote, Loading, Page, Segmented, Stat, Term, cn } from '@/components/ui'
+import { Badge, Button, Card, ErrorNote, Loading, Page, Segmented, Stat, Stats, Term, cn } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { num } from '@/lib/format'
 import { api, errorText } from '@/lib/ipc'
@@ -133,7 +133,7 @@ function View({ d, held, layout }: { d: KeysStatus; held: Held | undefined; layo
   return (
     <>
       <Card bodyClass="overflow-x-auto">
-        <div className="relative w-full min-w-[640px]" style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }} aria-label={t('keyboard.onScreen')}>
+        <div data-raw className="@container relative w-full min-w-[640px]" style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }} aria-label={t('keyboard.onScreen')}>
           {keys.map((k) => (
             <div
               key={k.code}
@@ -142,9 +142,9 @@ function View({ d, held, layout }: { d: KeysStatus; held: Held | undefined; layo
             >
               <div
                 className={cn(
-                  'flex h-full flex-col justify-center overflow-hidden rounded-md border px-0.5 text-center leading-tight whitespace-nowrap transition-colors duration-75',
+                  'flex h-full flex-col justify-center overflow-hidden rounded-md border text-center leading-tight whitespace-nowrap transition-colors duration-75',
                   // Long names on single-width keys need smaller letters.
-                  k.w <= 1 && k.label.length > 3 ? 'text-[clamp(8.5px,0.76vw,12px)]' : 'text-[clamp(10px,0.9vw,13px)]',
+                  k.w <= 1 && k.label.length > 3 ? 'text-[clamp(8px,1.1cqw,12px)]' : 'text-[clamp(9px,1.35cqw,13px)]',
                   bad.has(k.code)
                     ? 'border-crit/60 bg-crit/15 text-crit'
                     : down.has(k.code)
@@ -162,7 +162,7 @@ function View({ d, held, layout }: { d: KeysStatus; held: Held | undefined; layo
         </div>
       </Card>
       <Card>
-        <div className="grid grid-cols-2 gap-6 lg:grid-cols-5">
+        <Stats className="grid-cols-2 lg:grid-cols-5">
           <Stat label={t('keyboard.tested')} value={t('keyboard.testedOf', { n: num(tested), total: num(keys.length) })} hint={extra.length ? t('keyboard.plus', { n: extra.length }) : undefined} />
           <Stat label={t('keyboard.atOnce')} value={num(d.down.length)} hint={t('keyboard.pressedNow')} />
           <Stat
@@ -172,7 +172,7 @@ function View({ d, held, layout }: { d: KeysStatus; held: Held | undefined; layo
           />
           <Stat label={t('keyboard.repeat')} value={d.repeat ? `${num(d.repeat.delayMs)} ms` : '—'} hint={d.repeat?.perSecond ? t('keyboard.repeatRate', { n: num(d.repeat.perSecond) }) : t('keyboard.holdKey')} />
           <Stat label={t('keyboard.last')} value={held ? `${num(held.ms)} ms` : '—'} hint={held ? t('keyboard.pressed', { key: keyName(held.code) }) : t('keyboard.heldTime')} />
-        </div>
+        </Stats>
       </Card>
       <Card
         title={rich('keyboard.chatter', { term: <Term k="Chatter" /> })}

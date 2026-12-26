@@ -142,6 +142,7 @@ super::translation! {
     ai_diag_pc = "Este PC";
     ai_diag_now = "Agora";
     ai_diag_health = "Verificação de saúde: {score} de 100";
+    ai_diag_health_partial = "Verificação de saúde, com a maioria dos itens sem conferir";
     ai_diag_crashes = "Travamentos e erros dos últimos {days} dias";
     ai_diag_limits = "Reduções de clock nos últimos 15 minutos";
     ai_diag_game = "Último jogo medido: {name}";

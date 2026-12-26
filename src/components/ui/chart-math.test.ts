@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decimate, monotoneTangents, nearest, niceRange, segments, timeStep } from './chart-math'
+import { decimate, monotoneTangents, nearest, niceRange, segments, spaced, timeStep } from './chart-math'
 
 describe('smooth curve', () => {
   it("doesn't go past the measured values", () => {
@@ -71,4 +71,15 @@ it('finds the nearest point', () => {
   expect(nearest([0, 10, 20], 14)).toBe(1)
   expect(nearest([0, 10, 20], 16)).toBe(2)
   expect(nearest([5], 100)).toBe(0)
+})
+
+it('the lines of a chart keep the same distance and leave room for their numbers', () => {
+  const five = [20, 40, 60, 80, 100]
+  expect(spaced(five, 200)).toEqual(five)
+  // A short chart has fewer of them.
+  expect(spaced(five, 50)).toEqual([20, 60, 100])
+  // And never two of them closer than the others at the top.
+  expect(spaced([0, 20, 40, 60, 80, 100], 50)).toEqual([0, 40, 80])
+  expect(spaced([0, 10, 20, 30, 40, 50, 60, 70], 400)).toEqual([0, 20, 40, 60])
+  expect(spaced([0], 50)).toEqual([0])
 })

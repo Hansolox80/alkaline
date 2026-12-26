@@ -90,11 +90,17 @@ impl Finding {
 pub struct Audit {
     pub ts: u64,
     pub score: i32,
+    /// Most of the items couldn't be checked, so the score says little and isn't shown.
+    pub partial: bool,
     pub findings: Vec<Finding>,
 }
 
 fn score(f: &[Finding]) -> i32 {
     (100 - f.iter().map(|x| x.severity.weight()).sum::<i32>()).max(0)
+}
+
+fn partial(f: &[Finding]) -> bool {
+    f.iter().filter(|x| x.severity == Severity::Unknown).count() * 2 > f.len()
 }
 
 static LAST: Mutex<Option<Audit>> = Mutex::new(None);
@@ -148,7 +154,7 @@ fn run(ctx: &Arc<Ctx>) -> Audit {
     f.extend(checks::ram_pressure(snap.ram.load, snap.ram.total));
     // Most serious first; the internal order of each level is kept.
     f.sort_by_key(|x| x.severity);
-    Audit { ts: crate::core::win::now_ms(), score: score(&f), findings: f }
+    Audit { ts: crate::core::win::now_ms(), score: score(&f), partial: partial(&f), findings: f }
 }
 
 #[derive(Deserialize)]
@@ -246,6 +252,16 @@ mod tests {
         assert_eq!(score(&[f(Severity::Ok), f(Severity::Unknown)]), 100);
         assert_eq!(score(&[f(Severity::Critical), f(Severity::Warn), f(Severity::Info)]), 70);
         assert_eq!(score(&vec![f(Severity::Critical); 9]), 0);
+    }
+
+    /// With seven items unread and three fine, the screen said "100, Excellent".
+    #[test]
+    fn a_score_of_what_was_mostly_not_checked_is_partial() {
+        let f = |s| Finding::new("x", s, Text::EMPTY, Text::EMPTY);
+        assert!(partial(&[f(Severity::Ok), f(Severity::Unknown), f(Severity::Unknown)]));
+        assert!(!partial(&[f(Severity::Ok), f(Severity::Unknown)]));
+        assert!(!partial(&[f(Severity::Critical), f(Severity::Warn), f(Severity::Unknown)]));
+        assert!(!partial(&[]));
     }
 
     #[test]

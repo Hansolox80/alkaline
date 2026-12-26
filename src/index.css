@@ -23,7 +23,7 @@
   --chosen: #30353b;
   --pill-hover: #282d32;
   --ink: #f3f5f7;
-  --mute: #949ca5;
+  --mute: #98a0a9;
   --faint: #878f99;
   --track: #16191c;
   --fill: #8e97a2;
@@ -31,7 +31,7 @@
   --ok: #a5c0b2;
   --ok-2: #7d9a8c;
   --warn: #c9b48c;
-  --crit: #c98a8f;
+  --crit: #cc8f94;
   --series-1: #d9dee4;
   --series-2: #7e8793;
   --series-3: #aab2bc;
@@ -66,7 +66,7 @@
   --fill-2: #4b535d;
   --ok: #3f6b57;
   --ok-2: #6a8f7e;
-  --warn: #78643a;
+  --warn: #735f36;
   --crit: #9c4b52;
   --series-1: #3b424b;
   --series-2: #8a929c;
@@ -180,13 +180,6 @@
   box-shadow:
     inset 0 1px 0 var(--edge),
     var(--shadow);
-}
-
-@utility no-scrollbar {
-  scrollbar-width: none;
-  &::-webkit-scrollbar {
-    display: none;
-  }
 }
 
 @keyframes enter {

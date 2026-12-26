@@ -18,7 +18,8 @@ export function Badge({ tone = 'neutral', icon: Icon, children, tip }: { tone?: 
     <span
       data-tip={tip}
       className={cn(
-        'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium whitespace-nowrap',
+        // Taller than a line of text, but it doesn't push the lines around it away.
+        '-my-0.5 inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium whitespace-nowrap',
         tones[tone],
       )}
     >

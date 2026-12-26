@@ -13,5 +13,7 @@ export const million = (v: number) => (v >= 1e9 ? `${num(v / 1e9, 1, 0)} B` : `$
 export const gbps = (v: number) => `${num(v, v < 10 ? 1 : 0)} GB/s`
 /** Milliseconds as a person reads them. */
 export const wait = (t: I18n['t'], ms: number) => (ms < 1000 ? t('ai.ms', { n: num(ms, ms < 10 ? 1 : 0) }) : t('ai.seconds', { n: num(ms / 1000, ms < 10_000 ? 2 : 1) }))
+/** Time to open a model. Past two minutes, nobody counts the seconds. */
+export const seconds = (s: number) => (s < 120 ? `${num(s, digits(s))} s` : `${num(s / 60)} min`)
 /** Names of the formats of the conversation in the memory. */
 export const cacheName = (c: AiCache) => ({ f16: 'FP16', q8: 'Q8_0', q4: 'Q4_0' })[c]

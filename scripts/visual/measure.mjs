@@ -1,0 +1,544 @@
+// The rules of the visual audit. `measure` runs inside the page: it reads the real boxes on the screen and returns what is
+// out of place, one line for each problem. It knows nothing about the screens, so a new one is covered from the start.
+// `window.__KEYS__` has the keys of the dictionaries. `data-raw` marks literal text, such as the name of a registry value.
+
+export function measure(part) {
+  const problems = []
+  const sizes = {}
+  const root = part ?? document.querySelector('dialog[open]') ?? document.body
+  const main = document.querySelector('main')
+  // A link can open a screen in the middle. Everything is measured from the top.
+  if (main) main.scrollTop = 0
+
+  const styles = new Map()
+  const css = (el) => styles.get(el) ?? styles.set(el, getComputedStyle(el)).get(el)
+  const boxes = new Map()
+  const box = (el) => boxes.get(el) ?? boxes.set(el, el.getBoundingClientRect()).get(el)
+  // A text only for screen readers has a box, and nothing of it on the screen.
+  const seen = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && css(el).clipPath !== 'inset(50%)'
+  const px = (v) => Math.round(v * 10) / 10
+  const short = (s) => (s.length > 70 ? `${s.slice(0, 70)}…` : s)
+  const words = (el) => short((el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim())
+  const name = (el) => `${el.tagName.toLowerCase()}${el.getAttribute('role') ? `[${el.getAttribute('role')}]` : ''} "${words(el)}"`
+  const report = (rule, text) => problems.push({ rule, text })
+
+  /* The part of the window where the contents of an element can appear. `main` scrolls: what is below it also counts. */
+  const clips = new Map()
+  const clip = (el) => {
+    if (!el || el === document.documentElement) return { left: 0, right: innerWidth, top: -1e6, bottom: 1e6 }
+    const known = clips.get(el)
+    if (known) return known
+    const s = css(el)
+    const area = { ...clip(s.position === 'fixed' ? null : el.parentElement) }
+    const r = box(el)
+    if (s.overflowX !== 'visible') {
+      area.left = Math.max(area.left, r.left)
+      area.right = Math.min(area.right, r.right)
+    }
+    // What is below the window also counts, unless something else of the page is there.
+    if (s.overflowY !== 'visible' && !(el === main && r.bottom >= innerHeight - 1) && el !== document.body) {
+      area.top = Math.max(area.top, r.top)
+      area.bottom = Math.min(area.bottom, r.bottom)
+    }
+    clips.set(el, area)
+    return area
+  }
+  const meet = (a, b) => ({ left: Math.max(a.left, b.left), right: Math.min(a.right, b.right), top: Math.max(a.top, b.top), bottom: Math.min(a.bottom, b.bottom) })
+  const empty = (r) => r.right - r.left < 1 || r.bottom - r.top < 1
+  const middle = (r) => (r.top + r.bottom) / 2
+  const sideBySide = (a, b) => {
+    const shared = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+    return shared > 0.5 * Math.min(a.bottom - a.top, b.bottom - b.top) && (a.right <= b.left + 1 || b.right <= a.left + 1)
+  }
+
+  const everything = [...root.querySelectorAll('*')].filter((el) => !el.closest('svg') || el.matches('svg'))
+  const elements = everything.filter(seen)
+
+  /* ── Texts ── */
+  const texts = []
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let node; (node = walker.nextNode()); ) {
+    const text = node.data.replace(/\s+/g, ' ').trim()
+    const el = node.parentElement
+    if (!text || el.closest('option, script, style, title, .sr-only') || !seen(el)) continue
+    const r = document.createRange()
+    r.selectNodeContents(node)
+    // 0. A number away from its unit.
+    if (/^[~≈<>≤≥+−-]?\s?(\S{1,2}\s?)?[\d.,:]+\s\S{1,5}$/.test(text) && r.getBoundingClientRect().height > parseFloat(css(el).fontSize) * 2.2) report('value in two lines', `"${text}"`)
+    for (const line of r.getClientRects()) {
+      if (line.width < 1) continue
+      const visible = meet(line, clip(el))
+      // The space that a text itself brings is already in its box.
+      texts.push({ el, text, line, visible, hidden: empty(visible), spaced: /^\s|\s$/.test(node.data) && css(el).whiteSpace.startsWith('pre') })
+    }
+  }
+
+  const clear = (color) => color === 'transparent' || /[,/]\s*0\)$/.test(color)
+  const surfaces = new Map()
+  const isSurface = (el) => {
+    const known = surfaces.get(el)
+    if (known !== undefined) return known
+    const s = css(el)
+    const bordered = parseFloat(s.borderTopWidth) > 0 && parseFloat(s.borderLeftWidth) > 0 && !clear(s.borderTopColor)
+    const filled = !clear(s.backgroundColor) || s.backgroundImage.startsWith('linear-gradient')
+    const yes = (bordered || filled) && s.display !== 'inline' && el !== document.body
+    surfaces.set(el, yes)
+    return yes
+  }
+  const surfaceOf = (el) => {
+    for (let e = el; e && e !== document.body; e = e.parentElement) if (isSurface(e)) return e
+    return null
+  }
+
+  for (const t of texts) {
+    if (t.hidden) continue
+    // 1. A text that leaves the box around it, or that touches its border.
+    const around = surfaceOf(t.el)
+    if (around) {
+      const r = box(around)
+      const bordered = parseFloat(css(around).borderLeftWidth) > 0
+      const room = bordered && r.width > 40 ? 2 : -1
+      if (t.visible.left < r.left + room || t.visible.right > r.right - room) report('text outside its box', `"${short(t.text)}" ${px(t.visible.left)}–${px(t.visible.right)} in ${name(around)} ${px(r.left)}–${px(r.right)}`)
+      if (t.visible.top < r.top - 2 || t.visible.bottom > r.bottom + 2) report('text outside its box', `"${short(t.text)}" is taller than ${name(around)}: ${px(t.visible.top)}–${px(t.visible.bottom)} in ${px(r.top)}–${px(r.bottom)}`)
+    }
+  }
+
+  // 2. Texts cut without a way to read them. The tooltip shows all of a `.truncate` text and of anything with `data-tip`.
+  const told = (el) => el.closest('[data-tip], [title], .truncate, [data-scroll], textarea, pre, select')
+  for (const el of elements) {
+    const s = css(el)
+    if (el.matches('svg, input, textarea, select, canvas, img') || el.closest('.sr-only')) continue
+    const wide = el.scrollWidth - el.clientWidth
+    const tall = el.scrollHeight - el.clientHeight
+    if (wide > 1 && el.clientWidth > 0) {
+      if (s.overflowX === 'auto' || s.overflowX === 'scroll') {
+        if (!el.closest('[data-scroll], pre')) report('horizontal scroll', `${name(el)} has ${wide} px more than it shows`)
+      } else if (s.overflowX !== 'visible' && el.innerText?.trim() && !told(el) && texts.some((t) => el.contains(t.el) && t.line.right > box(el).right + 1 && !told(t.el))) report('text cut without a tooltip', name(el))
+    }
+    if (tall > 2 && el.clientHeight > 0 && s.overflowY !== 'visible') {
+      if (s.overflowY === 'hidden' || s.overflowY === 'clip') {
+        if (el.innerText?.trim() && !told(el) && texts.some((t) => el.contains(t.el) && t.line.bottom > box(el).bottom + 3 && !told(t.el))) report('text cut without a tooltip', `${name(el)}: ${tall} px below`)
+      } else if (tall < 8 && el !== main) report('scrolls for a few pixels', `${name(el)}: ${tall} px`)
+    }
+  }
+  // A sentence that ends in the middle looks whole: only the "…" says that there is more. A row of flex items never draws it.
+  for (const el of elements) {
+    const s = css(el)
+    if (s.overflowX !== 'hidden' && s.overflowX !== 'clip') continue
+    const across = s.textOverflow === 'ellipsis' && !/flex|grid/.test(s.display)
+    const down = s.webkitLineClamp !== 'none'
+    const cut = texts.find((t) => {
+      if (!el.contains(t.el) || t.el.closest('[data-scroll]')) return false
+      // Under another box that cuts first, this one has nothing to say.
+      const nearest = t.visible.right <= t.line.right && t.line.right > box(el).right + 1 && Math.abs(t.visible.right - box(el).right) < 1
+      return (nearest && !across) || (t.line.bottom > box(el).bottom + 3 && t.line.top < box(el).bottom - 3 && !down)
+    })
+    if (cut) report('cut without "…"', `"${short(cut.text)}" in ${name(el)}`)
+  }
+  // A name cut so short that it says nothing, or that looks like another one of the same list. A path and a command are
+  // known by their beginning, and a sentence by its first words.
+  const brief = elements.filter((el) => el.matches('.truncate') && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1 && el.innerText.length < 50 && !/[\\/]|--/.test(el.innerText))
+  const kept = (el) => {
+    const text = el.innerText.trim()
+    return text.slice(0, Math.max(0, Math.floor((text.length * el.clientWidth) / el.scrollWidth) - 1))
+  }
+  brief.forEach((el, i) => {
+    const part = el.clientWidth / el.scrollWidth
+    if (part < 0.4 || (part < 0.6 && kept(el).length < 12)) report('cut too short', `${name(el)}: ${el.clientWidth} px of ${el.scrollWidth}`)
+    const all = el.closest('tbody, ul, ol')
+    const twin = all && brief.slice(i + 1).find((b) => all.contains(b) && b.className === el.className && b.innerText.trim() !== el.innerText.trim() && kept(b) === kept(el))
+    if (twin) report('cut too short', `"${words(el)}" and "${words(twin)}" look the same: "${kept(el)}…"`)
+  })
+  // The keyboard would take the whole interface up, and no wheel brings it back. A page whose `main` doesn't scroll by itself,
+  // such as the one of the phone, scrolls as a whole.
+  const sheet = document.scrollingElement
+  if (sheet.scrollHeight > innerHeight && main && css(main).overflowY !== 'visible') {
+    const low = [...document.querySelectorAll('main *')].filter((el) => ['absolute', 'fixed'].includes(css(el).position) && el.getBoundingClientRect().bottom + main.scrollTop > innerHeight && (!el.offsetParent || el.offsetParent === document.body))
+    report('the window scrolls', `${sheet.scrollHeight} px in ${innerHeight}${low[0] ? `, because of ${name(low[0])}` : ''}`)
+  }
+  if (document.documentElement.scrollWidth > innerWidth) report('horizontal scroll', `the window: ${document.documentElement.scrollWidth} px in ${innerWidth}`)
+
+  // The tooltip of the browser is a white box with another letter, which also takes a second to come. The pages of the phone
+  // have no other.
+  if (window.__ALKALINE__) for (const el of elements) if (el.title) report('tooltip of another kind', `${name(el)}: "${short(el.title)}"`)
+
+  /* ── Controls ── */
+  const kindOf = (el) => {
+    if (el.matches('[role="switch"]')) return 'toggle'
+    if (el.matches('[role="radiogroup"].inline-flex')) return 'segmented'
+    if (el.matches('[role="radio"]')) return el.closest('.inline-flex[role="radiogroup"]') ? 'segment' : 'choice'
+    if (el.matches('select')) return 'select'
+    if (el.matches('input[type="range"]')) return 'slider'
+    if (el.matches('input[type="checkbox"], input[type="radio"]')) return 'checkbox'
+    if (el.matches('input')) return 'input'
+    if (el.matches('textarea')) return 'textarea'
+    if (el.matches('button')) {
+      if (el.matches('header button') && box(el).height > 40) return 'window button'
+      if (el.matches('[aria-expanded]') && box(el).width > 300) return 'fold'
+      if (!isSurface(el) && !el.innerText.trim()) return 'icon button'
+      return isSurface(el) ? 'button' : 'text button'
+    }
+    if (el.matches('a[href]')) return 'link'
+    if (el.matches('span.rounded-full.inline-flex')) return 'badge'
+    return null
+  }
+  const controls = elements.flatMap((el) => {
+    const kind = kindOf(el)
+    if (!kind) return []
+    const r = box(el)
+    const visible = meet(r, clip(el))
+    return empty(visible) ? [] : [{ el, kind, r, visible }]
+  })
+  for (const c of controls) {
+    if (!['segment', 'choice', 'fold', 'textarea', 'link', 'text button'].includes(c.kind)) (sizes[c.kind] ??= {})[px(c.r.height)] ??= words(c.el) || c.el.getAttribute('aria-label') || '?'
+    // 3. A control that the box around it cuts.
+    if (c.r.left < c.visible.left - 1 || c.r.right > c.visible.right + 1) report('control cut', `${name(c.el)} ${px(c.r.left)}–${px(c.r.right)}, seen ${px(c.visible.left)}–${px(c.visible.right)}`)
+    // The options fill the frame around them.
+    const spare = c.kind === 'segmented' ? c.r.right - Math.max(...[...c.el.children].map((o) => box(o).right)) : 0
+    // In more than one line, the last option of each line leaves some.
+    if (spare > (c.r.height > 40 ? 90 : 6)) report('options in a corner', `${name(c.el)}: ${px(spare)} px left over`)
+    // 4. A control that nobody can name.
+    if (c.kind !== 'badge' && c.kind !== 'segmented' && !c.el.innerText?.trim() && !c.el.getAttribute('aria-label') && !c.el.closest('label') && !c.el.getAttribute('aria-labelledby')) report('control without a name', c.el.outerHTML.slice(0, 120))
+  }
+
+  /* ── What is on top of what ── */
+  const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
+  // The box of a line has room for accents and descenders: only the letters count.
+  const letters = (r) => {
+    const h = r.bottom - r.top
+    return { left: r.left, right: r.right, top: r.top + h * 0.2, bottom: r.bottom - h * 0.2 }
+  }
+  const shown = texts.filter((t) => !t.hidden).map((t) => ({ ...t, core: letters(t.visible) }))
+  // What floats over the page, such as a menu, is only compared with itself.
+  const layers = new Map()
+  const layer = (el) => {
+    if (!el || el === root) return null
+    const known = layers.get(el)
+    if (known !== undefined) return known
+    const s = css(el)
+    const own = s.position === 'fixed' || (s.position === 'absolute' && s.zIndex !== 'auto' && isSurface(el)) ? el : layer(el.parentElement)
+    layers.set(el, own)
+    return own
+  }
+  // A button inside a field is right when the padding of the field keeps room for it.
+  const inPadding = (field, r) => {
+    const s = css(field)
+    const f = box(field)
+    if (r.left < f.left || r.right > f.right || r.top < f.top || r.bottom > f.bottom) return false
+    return r.left >= f.right - parseFloat(s.paddingRight) - 1 || r.right <= f.left + parseFloat(s.paddingLeft) + 1 || r.top >= f.bottom - parseFloat(s.paddingBottom) - 1
+  }
+  const isField = (c) => c.kind === 'input' || c.kind === 'textarea'
+  // The words of a sentence are as near as its spaces. The texts of different blocks need more than that.
+  const paragraph = (el) => {
+    let e = el
+    while (e.parentElement && /^(inline|contents)/.test(css(e).display)) e = e.parentElement
+    return e
+  }
+  for (let i = 0; i < shown.length; i++) {
+    const a = shown[i]
+    // 5. Texts over texts.
+    for (let k = i + 1; k < shown.length; k++) {
+      const b = shown[k]
+      if (a.el === b.el || layer(a.el) !== layer(b.el)) continue
+      if (over(a.core, b.core)) report('text over text', `"${short(a.text)}" and "${short(b.text)}"`)
+      else if (sideBySide(a.visible, b.visible)) {
+        const gap = Math.max(a.visible.left, b.visible.left) - Math.min(a.visible.right, b.visible.right)
+        if (gap < 3 && !a.spaced && !b.spaced && paragraph(a.el) !== paragraph(b.el)) report('texts touch', `"${short(a.text)}" and "${short(b.text)}": ${px(gap)} px`)
+      }
+    }
+    // 6. Texts over controls. A unit written inside an input is right when the input keeps room for it.
+    for (const c of controls) {
+      if (c.kind === 'segmented' || c.el.contains(a.el) || a.el.contains(c.el) || !over(a.core, c.visible) || layer(a.el) !== layer(c.el)) continue
+      if (isField(c)) {
+        if (!inPadding(c.el, a.visible)) report('text over control', `"${short(a.text)}" has no room in ${name(c.el)}`)
+        continue
+      }
+      report('text over control', `"${short(a.text)}" and ${name(c.el)}`)
+    }
+  }
+  // A chart is one image: what is written in it can't be seen from here, so nothing may stand on it but its own words.
+  for (const chart of elements.filter((el) => el.matches('canvas'))) {
+    const r = meet(box(chart), clip(chart.parentElement))
+    if (empty(r)) continue
+    const on = [...controls.filter((c) => over(c.visible, r) && layer(c.el) === layer(chart) && !chart.parentElement.contains(c.el)).map((c) => name(c.el)), ...shown.filter((t) => over(t.core, r) && layer(t.el) === layer(chart) && !chart.parentElement.contains(t.el)).map((t) => `"${short(t.text)}"`)]
+    if (on.length) report('something over a chart', `${on.slice(0, 3).join(', ')} over "${chart.getAttribute('aria-label') ?? 'canvas'}"`)
+  }
+  // 7. Controls over controls.
+  for (let i = 0; i < controls.length; i++)
+    for (let k = i + 1; k < controls.length; k++) {
+      const [a, b] = [controls[i], controls[k]]
+      if (a.el.contains(b.el) || b.el.contains(a.el) || !over(a.visible, b.visible) || layer(a.el) !== layer(b.el)) continue
+      if (!(isField(a) && inPadding(a.el, b.visible)) && !(isField(b) && inPadding(b.el, a.visible))) report('control over control', `${name(a.el)} and ${name(b.el)}`)
+    }
+  // 8. Icons over texts.
+  for (const svg of elements.filter((el) => el.matches('svg.lucide'))) {
+    const r = meet(box(svg), clip(svg.parentElement))
+    if (empty(r)) continue
+    const on = shown.find((t) => over(t.core, r) && !css(svg).position.match(/absolute|fixed/) && layer(t.el) === layer(svg))
+    if (on) report('icon over text', `${svg.getAttribute('class').match(/lucide-[\w-]+/)?.[0]} and "${short(on.text)}"`)
+  }
+
+  /* ── Rows ── */
+  const region = (el) => el.closest('aside, header, main, dialog')
+  const rowOf = (a, b) => {
+    if (region(a) !== region(b)) return null
+    for (let e = a.parentElement, depth = 0; e && depth < 6; e = e.parentElement, depth++) {
+      if (!e.contains(b)) continue
+      const s = css(e)
+      return e.tagName === 'TR' || ((s.display === 'flex' || s.display === 'inline-flex') && s.flexDirection.startsWith('row')) || s.display === 'grid' ? e : null
+    }
+    return null
+  }
+  // Beside a block with several lines, a control is on the center of the block or on its first line, not on the others.
+  const center = (c, row) => {
+    const side = [...row.children].find((e) => e.contains(c.el))
+    if (!side || side === c.el || box(side).height <= 36.5) return middle(c.r)
+    if (/center|normal/.test(css(row).alignItems)) return middle(box(side))
+    return c.r.top - box(side).top < 14 ? middle(c.r) : null
+  }
+  const boxed = ['button', 'select', 'input', 'segmented', 'icon button']
+  const lined = controls.filter((c) => !['segment', 'choice', 'fold', 'textarea', 'link', 'slider', 'window button'].includes(c.kind))
+  for (let i = 0; i < lined.length; i++)
+    for (let k = i + 1; k < lined.length; k++) {
+      const [a, b] = [lined[i], lined[k]]
+      if (a.el.contains(b.el) || b.el.contains(a.el) || !sideBySide(a.r, b.r) || layer(a.el) !== layer(b.el)) continue
+      const gap = Math.max(a.r.left, b.r.left) - Math.min(a.r.right, b.r.right)
+      const row = gap <= 48 && rowOf(a.el, b.el)
+      if (!row) continue
+      const [y, z] = [center(a, row), center(b, row)]
+      if (y === null || z === null) continue
+      // 9. Neighbors in a row share the same center, and the ones with a box share the same height.
+      if (Math.abs(y - z) > 1 && Math.abs(middle(a.r) - middle(b.r)) > 1) report('off center in the row', `${a.kind} ${name(a.el)} and ${b.kind} ${name(b.el)}: ${px(y)} and ${px(z)}`)
+      if (boxed.includes(a.kind) && boxed.includes(b.kind) && Math.abs(a.r.height - b.r.height) > 0.6) report('heights differ in the row', `${a.kind} ${name(a.el)} ${px(a.r.height)} px and ${b.kind} ${name(b.el)} ${px(b.r.height)} px`)
+    }
+  // 10. The label of a control, in a single line, on the center of it.
+  for (const c of lined)
+    for (const t of shown) {
+      if (c.el.contains(t.el) || !sideBySide(c.r, t.line)) continue
+      const gap = Math.max(c.r.left, t.line.left) - Math.min(c.r.right, t.line.right)
+      const row = gap <= 32 && rowOf(c.el, t.el)
+      if (!row || row.tagName === 'TR') continue
+      const side = [...row.children].find((e) => e.contains(t.el))
+      if (side && box(side).height < 32 && Math.abs(middle(c.r) - middle(t.line)) > 2) report('off center in the row', `"${short(t.text)}" and ${c.kind} ${name(c.el)}: ${px(middle(t.line))} and ${px(middle(c.r))}`)
+    }
+
+  /* ── Cards side by side ── */
+  const block = (el) => isSurface(el) && box(el).height >= 56 && box(el).width >= 80 && !el.matches('table, thead, tbody, tr, td, th, main, canvas, input, textarea')
+  const extent = (el) => {
+    if (block(el)) return box(el)
+    const inside = [...el.querySelectorAll('*')].filter((e) => seen(e) && block(e) && box(e).width > box(el).width * 0.7).map(box)
+    return inside.length ? { left: box(el).left, right: box(el).right, top: Math.min(...inside.map((r) => r.top)), bottom: Math.max(...inside.map((r) => r.bottom)), height: 0 } : null
+  }
+  const big = (el) => shown.find((t) => el.contains(t.el) && parseFloat(css(t.el).fontSize) >= 20)
+  for (const el of elements) {
+    const s = css(el)
+    if (!(s.display === 'grid' || (s.display === 'flex' && s.flexDirection.startsWith('row'))) || el.contains(main)) continue
+    // 13. Blocks of a row that are equal have their big number in the same line, with a card around them or not.
+    const numbers = [...el.children].filter(seen).map((child) => ({ r: box(child), n: big(child) })).filter((x) => x.n)
+    for (let i = 1; i < numbers.length; i++) {
+      const [a, b] = [numbers[i - 1], numbers[i]]
+      if (Math.abs(a.r.top - b.r.top) > 1 || !sideBySide(a.r, b.r) || a.n.el.className !== b.n.el.className || css(a.n.el).fontSize !== css(b.n.el).fontSize) continue
+      if (Math.abs(a.n.line.top - b.n.line.top) > 1) report('numbers out of line', `"${short(a.n.text)}" at ${px(a.n.line.top)}, "${short(b.n.text)}" at ${px(b.n.line.top)}`)
+    }
+    const cards = [...el.children].filter(seen).map((child) => ({ child, r: extent(child) })).filter((c) => c.r)
+    for (let i = 1; i < cards.length; i++) {
+      const [a, b] = [cards[i - 1], cards[i]]
+      if (!sideBySide(a.r, b.r)) continue
+      // 11. Cards of the same row start and end together.
+      if (Math.abs(a.r.top - b.r.top) > 0.6 || Math.abs(a.r.bottom - b.r.bottom) > 0.6) report('cards out of line', `"${words(a.child)}" ${px(a.r.top)}–${px(a.r.bottom)} and "${words(b.child)}" ${px(b.r.top)}–${px(b.r.bottom)}`)
+      // 12. And their titles share the same line.
+      const [p, q] = [a.child, b.child].map((c) => c.querySelector('h2'))
+      if (p && q && seen(p) && seen(q) && css(p).fontSize === css(q).fontSize) {
+        const [y, z] = [box(p).top - a.r.top, box(q).top - b.r.top]
+        if (Math.abs(y - z) > 0.6 && Math.abs(y - z) < 16) report('titles out of line', `"${words(p)}" ${px(y)} px below the top of its card, "${words(q)}" ${px(z)} px`)
+      }
+    }
+  }
+  // 14. The cards of a page share the same left and right edges.
+  const page = main?.querySelector('.max-w-\\[1480px\\]')
+  if (page && root === document.body) {
+    const s = css(page)
+    const left = box(page).left + parseFloat(s.paddingLeft)
+    const right = box(page).right - parseFloat(s.paddingRight)
+    for (const child of page.children) {
+      if (!seen(child)) continue
+      const inside = block(child) ? [child] : [...child.querySelectorAll('*')].filter((e) => seen(e) && block(e))
+      if (!inside.length) continue
+      const l = Math.min(...inside.map((e) => box(e).left))
+      const r = Math.max(...inside.map((e) => box(e).right))
+      if (Math.abs(l - left) > 1 || Math.abs(r - right) > 1) report('off the edges of the page', `"${words(child)}" ${px(l)}–${px(r)}, the page ${px(left)}–${px(right)}`)
+    }
+  }
+
+  // 15. The rows of a table have the same height.
+  for (const body of elements.filter((el) => el.matches('tbody'))) {
+    const rows = [...body.rows].filter((r) => seen(r) && ![...r.cells].some((c) => c.colSpan > 1))
+    const heights = rows.map((r) => px(box(r).height))
+    const low = Math.min(...heights)
+    const tall = rows.findIndex((_, i) => heights[i] > low + 1)
+    if (tall >= 0) report('uneven rows in a table', `"${words(rows[tall])}" ${heights[tall]} px, the others ${low} px`)
+  }
+  // And what each cell holds is in the middle of it, so that a row reads as one line.
+  const lineBox = ({ el, line }) => {
+    const half = Math.max(line.height, parseFloat(css(el).lineHeight) || 0) / 2
+    return { top: middle(line) - half, bottom: middle(line) + half }
+  }
+  const small = elements.filter((el) => el.matches('td svg, th svg') && !el.closest('button'))
+  for (const cell of elements.filter((el) => el.matches('td, th') && css(el).verticalAlign === 'middle')) {
+    const held = [...texts.filter((t) => cell.contains(t.el)).map(lineBox), ...controls.filter((c) => cell.contains(c.el)).map((c) => c.r), ...small.filter((el) => cell.contains(el)).map(box)]
+    if (!held.length) continue
+    const [r, s] = [box(cell), css(cell)]
+    const own = (r.top + parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop) + r.bottom - parseFloat(s.borderBottomWidth) - parseFloat(s.paddingBottom)) / 2
+    const now = (Math.min(...held.map((h) => h.top)) + Math.max(...held.map((h) => h.bottom))) / 2
+    if (Math.abs(now - own) > 1.5) report('off center in its cell', `${words(cell) ? `"${words(cell)}"` : name(cell.querySelector('input, button, svg') ?? cell)}: ${px(now)}, and the middle is ${px(own)}`)
+  }
+
+  /* ── Titles ── */
+  const titles = elements.filter((el) => el.matches('h1, h2, h3, button[aria-expanded] > span:first-child'))
+  for (let i = 1; i < titles.length; i++) {
+    // 16. The same title twice in a row.
+    const [a, b] = [titles[i - 1], titles[i]]
+    if (a.innerText.trim() && a.innerText.trim() === b.innerText.trim()) report('title twice', `"${words(a)}"`)
+  }
+
+  /* ── Words ── */
+  // 17. A key of the dictionary, a placeholder or a value that wasn't there, on the screen or in what is said about it.
+  const raw = (text) => {
+    const key = text.match(/[a-z]\w*(\.\w+)+/g)?.find((w) => window.__KEYS__.has(w))
+    return key ?? text.match(/\{\w+(\|[^}]*)?\}|\b(undefined|NaN|Infinity|null)\b|\[object /)?.[0]
+  }
+  for (const el of elements) {
+    for (const about of ['aria-label', 'data-tip', 'placeholder', 'title', 'alt']) {
+      const said = el.getAttribute(about)
+      if (said && !el.closest('[data-raw]') && raw(said)) report('raw text', `${raw(said)} in the ${about} "${short(said)}"`)
+    }
+    if (el.children.length > 0 && [...el.childNodes].every((n) => n.nodeType !== 3 || !n.data.trim())) continue
+    const text = (el.innerText ?? '').replace(/\s+/g, ' ').trim()
+    if (!text || el.closest('pre, code, textarea, [data-raw]')) continue
+    if (raw(text)) report('raw text', `${raw(text)} in "${short(text)}"`)
+    // 18. The same unit twice, and marks without a word between them.
+    if (/(°[CF]|\b(?:[KMGT]?i?B(?:\/s)?|MHz|GHz|Hz|ms|RPM|FPS|W|kWh|%))\s+\1(?![\w%])/.test(text)) report('unit twice', short(text))
+    if (css(el).display !== 'inline' && /\(\s*\)|\s[,;:!?](\s|$)|[^.]\.\.(\s|$)|,,|::(\s|$)|· ·|^[·,;]|[·,;]$/.test(text)) report('loose punctuation', short(text))
+  }
+
+  /* ── Contrast ── */
+  const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+  const rgba = (color) => {
+    pen.clearRect(0, 0, 1, 1)
+    pen.fillStyle = color
+    pen.fillRect(0, 0, 1, 1)
+    const [r, g, b, a] = pen.getImageData(0, 0, 1, 1).data
+    return [r, g, b, a / 255]
+  }
+  const colors = new Map()
+  const colorOf = (c) => colors.get(c) ?? colors.set(c, rgba(c)).get(c)
+  const blend = (top, under) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3])).concat(1)
+  const behind = new Map()
+  const background = (el) => {
+    if (!el) return colorOf(getComputedStyle(document.body).backgroundColor)
+    const known = behind.get(el)
+    if (known) return known
+    const s = css(el)
+    const own = s.backgroundImage.startsWith('linear-gradient') ? s.backgroundImage.match(/rgba?\([^)]*\)|color\([^)]*\)/g)?.at(-1) : s.backgroundColor
+    const c = own && !clear(own) ? colorOf(own) : null
+    const result = c ? (c[3] < 1 ? blend(c, background(el.parentElement)) : c) : background(el.parentElement)
+    behind.set(el, result)
+    return result
+  }
+  const light = ([r, g, b]) => {
+    const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+  }
+  const faded = (el) => {
+    let o = 1
+    for (let e = el; e && e !== document.body; e = e.parentElement) o *= Number(css(e).opacity)
+    return o
+  }
+  const pairs = new Set()
+  for (const t of shown) {
+    if (t.el.closest('svg, button:disabled, [aria-disabled="true"], [data-raw]') || faded(t.el) < 1) continue
+    const s = css(t.el)
+    const under = background(t.el)
+    const ink = blend(colorOf(s.color), under)
+    const [hi, lo] = [light(ink), light(under)].sort((a, b) => b - a)
+    const ratio = (hi + 0.05) / (lo + 0.05)
+    const large = parseFloat(s.fontSize) >= 24 || (parseFloat(s.fontSize) >= 18.6 && Number(s.fontWeight) >= 700)
+    // 19. WCAG AA.
+    const id = `${s.color}/${under}`
+    if (ratio < (large ? 3 : 4.5) && !pairs.has(id)) {
+      pairs.add(id)
+      report('low contrast', `"${short(t.text)}" ${ratio.toFixed(2)}:1, ${s.color} on rgb(${under.slice(0, 3).map(Math.round)})`)
+    }
+  }
+
+  return { problems, sizes, texts: texts.length, controls: controls.length }
+}
+
+/**
+ * Goes over everything that explains itself with a tooltip, and tells which explanations can't be read: the ones that don't
+ * appear, that leave the window, that cover what they explain, or that stay behind an open dialog. The charts explain
+ * themselves with a label that follows the mouse.
+ */
+export async function tooltips() {
+  const problems = []
+  const root = document.querySelector('dialog[open]') ?? document.body
+  const seen = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+  const about = [...root.querySelectorAll('[data-tip], .truncate')].filter((el) => seen(el) && !el.closest('[role="tooltip"]') && (el.dataset.tip || el.scrollWidth > el.clientWidth + 1))
+  const said = new Set()
+  for (const el of about) {
+    const text = el.dataset.tip ?? el.innerText
+    // A notice goes away by itself.
+    if (said.has(text) || !el.isConnected) continue
+    said.add(text)
+    const a = el.getBoundingClientRect()
+    if (a.width < 1 || a.bottom < 0 || a.top > innerHeight) el.scrollIntoView({ block: 'center' })
+    el.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 0))
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const tip = document.querySelector('[role="tooltip"]')
+    const label = text.replace(/\s+/g, ' ').slice(0, 60)
+    const say = (what) => problems.push({ rule: 'tooltip', text: `"${label}" ${what}` })
+    if (!tip) {
+      if (el.isConnected) say("doesn't appear")
+    } else {
+      const r = tip.getBoundingClientRect()
+      const at = el.getBoundingClientRect()
+      if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) say(`leaves the window: ${Math.round(r.left)}–${Math.round(r.right)}, ${Math.round(r.top)}–${Math.round(r.bottom)}`)
+      if (Math.min(r.right, at.right) - Math.max(r.left, at.left) > 1 && Math.min(r.bottom, at.bottom) - Math.max(r.top, at.top) > 1) say('covers what it explains')
+      if (root !== document.body && !tip.matches(':popover-open') && !root.contains(tip)) say('stays behind the dialog')
+      if (tip.scrollWidth > tip.clientWidth + 1) say('is cut')
+      // Its width is the one of its words, wherever it is.
+      const { left } = tip.style
+      tip.style.left = '0px'
+      const free = tip.getBoundingClientRect().width
+      tip.style.left = left
+      if (free > r.width + 1) say(`is squeezed: ${Math.round(r.width)} px of ${Math.round(free)}`)
+    }
+    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 0))
+  }
+  // And the label that follows the mouse over a chart, at its ends and at the place where it changes sides.
+  const charts = [...root.querySelectorAll('canvas[tabindex="0"]')].filter(seen)
+  for (const chart of charts) {
+    chart.scrollIntoView({ block: 'center' })
+    const r = chart.getBoundingClientRect()
+    for (const part of [0.12, 0.49, 0.53, 0.98]) {
+      chart.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + r.width * part }))
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      const tip = document.getElementById(chart.getAttribute('aria-describedby'))
+      if (!tip) continue
+      const t = tip.getBoundingClientRect()
+      const room = { left: 0, right: innerWidth, top: 0, bottom: innerHeight }
+      for (let e = tip.parentElement; e; e = e.parentElement) {
+        const s = getComputedStyle(e)
+        const b = e.getBoundingClientRect()
+        if (s.overflowX !== 'visible') [room.left, room.right] = [Math.max(room.left, b.left), Math.min(room.right, b.right)]
+        if (s.overflowY !== 'visible') [room.top, room.bottom] = [Math.max(room.top, b.top), Math.min(room.bottom, b.bottom)]
+      }
+      if (t.left < room.left || t.right > room.right || t.top < room.top || t.bottom > room.bottom)
+        problems.push({ rule: 'tooltip', text: `the label of the chart "${chart.getAttribute('aria-label')?.slice(0, 40)}" at ${Math.round(part * 100)}%: ${Math.round(t.left)}–${Math.round(t.right)}, ${Math.round(t.top)}–${Math.round(t.bottom)}, seen in ${Math.round(room.left)}–${Math.round(room.right)}, ${Math.round(room.top)}–${Math.round(room.bottom)}` })
+    }
+    chart.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }))
+  }
+  return { problems, count: said.size + charts.length }
+}

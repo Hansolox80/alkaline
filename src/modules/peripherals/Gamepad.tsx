@@ -1,6 +1,6 @@
 import { Gamepad2, RotateCcw, Vibrate } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Badge, Button, Card, Empty, Meter, Page, Segmented, Stat, cn, type BadgeTone } from '@/components/ui'
+import { Badge, Button, Card, Empty, Meter, Page, Segmented, Stat, Stats, cn, type BadgeTone } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
 import { num, pct } from '@/lib/format'
 import { toast } from '@/lib/toast'
@@ -177,12 +177,12 @@ function Stick({ title, x, y }: { title: string; x: number; y: number }) {
           <circle cx={c + x * k} cy={c + y * k} r="6" fill="var(--ink)" />
         </svg>
         <div className="flex min-w-0 flex-1 flex-col gap-4">
-          <div className="grid grid-cols-2 gap-4">
+          <Stats className="grid-cols-2">
             <Stat label="Horizontal" value={num(x, 3)} />
             <Stat label="Vertical" value={num(y, 3)} />
             <Stat label={t('gamepad.restDrift')} value={drift === null ? '—' : pct(drift * 100, 1)} hint={drift === null ? t('audio.notMeasured') : t('gamepad.ofTravel')} />
             <Stat label={t('gamepad.circle')} value={err === null ? '—' : pct(err, 1)} hint={err === null ? t('gamepad.lap', { n: pct(coverage(outline) * 100) }) : err > 15 ? t('gamepad.square') : t('gamepad.common')} />
-          </div>
+          </Stats>
           <div>
             <Button size="sm" busy={measuring} onClick={() => setMeasuring(true)}>
               {measuring ? t('gamepad.letGo') : t('gamepad.measure')}

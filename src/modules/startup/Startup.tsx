@@ -1,9 +1,9 @@
 import { CalendarClock, FolderOpen, Rocket, Store, Undo2, type LucideIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Badge, Card, cn, Empty, IconButton, Note, Page, Resolve, SearchInput, Segmented, Stat, Table, Td, Th, Toggle, Tr } from '@/components/ui'
+import { Badge, Card, cn, Empty, IconButton, Note, Page, Resolve, SearchInput, Segmented, Stat, Stats, Table, Td, Th, Toggle, Tr } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
 import { fail } from '@/lib/fail'
-import { byName, date, dateTime, duration, fold, num, size } from '@/lib/format'
+import { byName, date, duration, fold, num, size } from '@/lib/format'
 import { api, useApi } from '@/lib/ipc'
 import type { StartupItem, StartupList } from '@/types/ipc'
 
@@ -19,7 +19,7 @@ const IMPACT = { low: 'estimate.low', medium: 'estimate.medium', high: 'estimate
 function bootHint({ boot, impactNeedsAdmin }: StartupList): string {
   if (!boot) return impactNeedsAdmin ? t('startup.measuredAdmin') : t('startup.notMeasured')
   if (!boot.current) return t('startup.oldMeasure', { date: date(boot.ts) })
-  return t('startup.afterDesktop', { time: duration(boot.afterDesktopMs), when: dateTime(boot.ts) })
+  return t('startup.afterDesktop', { time: duration(boot.afterDesktopMs), when: date(boot.ts) })
 }
 
 export default function StartupPage() {
@@ -63,12 +63,12 @@ function Content({ first, onChange }: { first: StartupList; onChange: () => Prom
   return (
     <>
       <Card>
-        <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">
+        <Stats className="grid-cols-2 lg:grid-cols-4">
           <Stat label={t('startup.opens')} value={num(on.length)} hint={t('startup.disabledCount', { n: d.items.length - on.length })} />
           <Stat label={t('startup.highImpact')} value={d.impactNeedsAdmin ? '—' : num(heavy)} hint={d.impactNeedsAdmin ? t('startup.impactAdmin') : t('startup.impactHint')} />
           <Stat label={t('startup.bootTime')} value={d.boot ? duration(d.boot.totalMs) : '—'} hint={bootHint(d)} />
           <Stat label={t('startup.removed')} value={num(missing)} hint={t('startup.removedHint')} />
-        </div>
+        </Stats>
       </Card>
       <Card>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -117,8 +117,8 @@ function Row({ i, busy, onSet }: { i: StartupItem; busy: boolean; onSet: (on: bo
   return (
     <Tr className={cn(!i.enabled && 'text-mute')}>
       <Td className="w-full max-w-0">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="max-w-full truncate font-medium">{i.name}</span>
+        <div className="flex items-center gap-2">
+          <span className="min-w-0 truncate font-medium">{i.name}</span>
           {i.missing && (
             <Badge tone="warn" tip={t('startup.missingTip')}>
               {t('startup.removed')}
@@ -137,8 +137,10 @@ function Row({ i, busy, onSet }: { i: StartupItem; busy: boolean; onSet: (on: bo
       <Td className="whitespace-nowrap">
         <span className="flex items-center gap-2 text-mute" data-tip={t(s.tip)}>
           <s.icon size={14} strokeWidth={1.8} aria-hidden />
-          {t(s.label)}
-          {i.machine && t('startup.allUsers')}
+          <span>
+            {t(s.label)}
+            {i.machine && <span className="block text-[12.5px]">{t('startup.allUsers')}</span>}
+          </span>
         </span>
       </Td>
       <Td right className="whitespace-nowrap">
@@ -151,7 +153,7 @@ function Row({ i, busy, onSet }: { i: StartupItem; busy: boolean; onSet: (on: bo
         )}
       </Td>
       <Td right>
-        <span className="inline-flex items-center justify-end gap-2">
+        <span className="flex items-center justify-end gap-2">
           {path && !i.missing && path.includes('\\') && <IconButton icon={FolderOpen} label={t('startup.openFolder', { name: i.name })} onClick={() => void api('app.reveal', { target: path }).catch(fail)} />}
           <Toggle label={t('startup.toggle', { name: i.name })} checked={i.enabled} disabled={busy} onChange={onSet} />
         </span>

@@ -430,6 +430,8 @@ impl Text<'_> {
             let _ = GdiFlush();
             SelectObject(self.glyphs.dc, old);
         }
+        #[cfg(test)]
+        tests::note(s, x, base - tm.tmAscent, z.cx, tm.tmHeight);
         let halo = self.halo;
         let g = self.glyphs.pixels();
         let cov = |cx: i32, cy: i32| {
@@ -903,12 +905,102 @@ pub fn hide(id: &'static str) {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::core::until;
 
     /// Where the cursor "is" while a test drags the panel.
     pub static CURSOR: parking_lot::Mutex<Option<(i32, i32)>> = parking_lot::Mutex::new(None);
+
+    struct Word {
+        text: String,
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+
+    thread_local! {
+        /// Every text that this thread drew, in the order of the drawing.
+        static WORDS: RefCell<Vec<Word>> = RefCell::default();
+    }
+
+    pub fn note(text: &str, left: i32, top: i32, w: i32, h: i32) {
+        WORDS.with_borrow_mut(|l| l.push(Word { text: text.into(), left, top, right: left + w, bottom: top + h }));
+    }
+
+    /// Draws a panel and says what is out of place in it.
+    pub fn flaws(painter: &mut Painter, items: &[Item], px: i32) -> Vec<String> {
+        WORDS.take();
+        let img = painter.paint(items, px, 0.8).expect("GDI draws");
+        judge(&WORDS.take(), items, (img.w, img.h), px)
+    }
+
+    /// Words past the frame or over each other, and columns whose values don't end together.
+    fn judge(words: &[Word], items: &[Item], (w, h): (i32, i32), px: i32) -> Vec<String> {
+        let mut out = vec![];
+        for (i, a) in words.iter().enumerate() {
+            // The frame keeps more than half of a letter free on each side.
+            if a.left < px / 2 || a.right > w - px / 2 || a.top < 0 || a.bottom > h {
+                out.push(format!("\"{}\" goes past the frame", a.text));
+            }
+            for b in &words[i + 1..] {
+                // The boxes of two lines may share the room of the accents.
+                let shared = a.bottom.min(b.bottom) - a.top.max(b.top);
+                if shared > (a.bottom - a.top) / 3 && a.right.min(b.right) > a.left.max(b.left) {
+                    out.push(format!("\"{}\" is over \"{}\"", b.text, a.text));
+                }
+            }
+        }
+        let mut ends: HashMap<usize, i32> = HashMap::new();
+        let mut drawn = words.iter();
+        let mut next =
+            |text: &str| if text.is_empty() { None } else { drawn.next().inspect(|w| assert_eq!(w.text, text)) };
+        for i in items {
+            match i {
+                Item::Graph(_) => {}
+                Item::Note(t) => drop(next(t)),
+                Item::Loose { label, cells } => {
+                    next(label);
+                    for c in cells.iter().rev() {
+                        next(&c.value);
+                        next(c.unit);
+                    }
+                }
+                Item::Row { label, cells } | Item::Bar { label, cells, .. } => {
+                    next(label);
+                    for (n, c) in cells.iter().enumerate().filter_map(|(n, c)| Some((n, c.as_ref()?))) {
+                        let value = next(&c.value);
+                        next(c.unit);
+                        if value.is_some_and(|v| *ends.entry(n).or_insert(v.right) != v.right) {
+                            out.push(format!("\"{}\" is out of its column", c.value));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_panel_out_of_place_is_noticed() {
+        let word = |text: &str, left, top, w| Word { text: text.into(), left, top, right: left + w, bottom: top + 18 };
+        let items = [row("GPU", &[("100", "%")]), row("CPU", &[("7", "%")])];
+        let line = |y, value, x: i32, w| {
+            [value, "%"].map(|t| word(t, if t == "%" { x + w + 2 } else { x }, y, if t == "%" { 9 } else { w }))
+        };
+        let panel = |second: [Word; 2], first: i32| {
+            let mut l = vec![word("GPU", first, 8, 30)];
+            l.extend(line(8, "100", 60, 24));
+            l.push(word("CPU", 11, 30, 30));
+            l.extend(second);
+            judge(&l, &items, (110, 60), 14)
+        };
+        assert_eq!(panel(line(30, "7", 76, 8), 11), [""; 0]);
+        assert_eq!(panel(line(30, "7", 70, 8), 11), ["\"7\" is out of its column"]);
+        assert_eq!(panel(line(30, "7", 76, 8), 2), ["\"GPU\" goes past the frame"]);
+        assert_eq!(panel(line(12, "7", 76, 8), 11), ["\"7\" is over \"100\"", "\"%\" is over \"%\""]);
+    }
 
     fn row(label: &str, cells: &[(&str, &'static str)]) -> Item {
         Item::Row {

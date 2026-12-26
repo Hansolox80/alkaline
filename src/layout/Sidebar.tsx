@@ -62,6 +62,7 @@ function Section({ pillar: p, active, collapsed }: { pillar: Pillar; active: boo
       aria-current={active ? 'page' : undefined}
       aria-label={title}
       data-tip={collapsed ? title : undefined}
+      data-tip-side="right"
       onClick={() => go(lastOf.get(p.id) ?? p.tabs[0].id)}
       className={cn(
         'flex h-[38px] shrink-0 items-center rounded-lg text-[13.5px] transition-colors duration-100',

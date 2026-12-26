@@ -1,0 +1,262 @@
+// Goes through every screen of alkaline, in both languages and themes and in five window sizes, and measures what is out
+// of place: overlaps, cut texts, sideways scrolling, cards and buttons out of line, raw texts (the rules are in `measure.mjs`).
+//
+//   VITE_BRIDGE=1 npx vite build --outDir <folder> --emptyOutDir
+//   alkaline.exe --devbridge 7110
+//   node scripts/visual/audit.mjs <folder> --bridge 7110 [--only ai.readiness,hw] [--pc laptop,desktop,busy,user,bare]
+//     [--lang en,pt-BR] [--size 1040x680,1360x880] [--theme dark,light] [--clicks] [--shots <folder>]
+//
+// The interface is the real one and the answers come from the real program, completed with the example PCs of `pc.mjs`
+// where the test machine has no hardware to read. Nothing that a click asks for reaches the program: only questions do.
+// `--clicks` also presses every button, chooses in every list, moves every slider, searches, and measures what comes. The exit code is 1 when something is wrong.
+import { mkdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { launch } from './browser.mjs'
+import { GIVES } from './clicks.mjs'
+import { findings, options, verdict } from './found.mjs'
+import { measure, tooltips } from './measure.mjs'
+import { boot, serve, settled as still, source, speak, unanswered } from './serve.mjs'
+
+const words = process.argv.slice(2)
+const { option, list, sizes: window } = options(words)
+const ui = resolve(words[0] ?? 'dist')
+const bridge = option('bridge', '7099')
+const only = option('only', '')
+const clicks = words.includes('--clicks')
+const shots = option('shots', '')
+const jobs = Number(option('jobs', '4'))
+// The smallest window, a screen of 1920×1080 at 150%, the first window at 125% and at 100%, and a whole screen.
+const sizes = window('1040x680,1280x672,1360x816,1360x880,1920x1080')
+const themes = list('theme', 'dark,light')
+const langs = list('lang', 'en,pt-BR')
+
+const scenarios = list('pc', 'laptop,desktop,busy,user,bare')
+
+const TABS = [...source('src/modules/registry.tsx').matchAll(/tab\('([a-z.]+)'/g)].map((m) => m[1])
+const SETUP_STEPS = Number(source('src/lib/setup.ts').match(/STEPS = (\d+)/)[1])
+const wanted = (scene) => !only || only.split(',').some((o) => scene === o || scene.startsWith(`${o}.`) || scene.startsWith(`${o} `))
+const SCENES = [...TABS, 'palette', ...Array.from({ length: SETUP_STEPS }, (_, i) => `setup ${i + 1}`)].filter(wanted)
+/** The walk is split so that several windows go through it at the same time. */
+const PARTS = Array.from({ length: Math.ceil(SCENES.length / 9) }, (_, i) => SCENES.slice(i * 9, i * 9 + 9))
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/* ───────────── The walk ───────────── */
+
+const { note, print } = findings()
+const heights = {}
+/** Where the title of the screens starts, for each kind of window. */
+const edges = {}
+let measured = 0
+let texts = 0
+let tips = 0
+
+/** One window that goes through some of the screens. */
+async function walk(scenario, lang, scenes) {
+  const crashes = []
+  const server = await serve(ui, bridge, scenario, lang)
+  const url = `http://127.0.0.1:${server.port}/?bridge=${server.port}`
+  const open = (more) => browser.open(url, boot(scenario, lang, more), crashes)
+  let page = await open()
+  const settled = (least) => still(page, server.state, least)
+
+  /** Measures what is on the screen in every size and theme. */
+  const look = async (scene) => {
+    for (const [width, height] of sizes) {
+      await page.size(width, height)
+      await page.run(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))))
+      for (const theme of themes) {
+        await page.run((t) => void (document.documentElement.dataset.theme = t), theme)
+        const r = await page.run(measure)
+        measured++
+        texts += r.texts
+        for (const p of r.problems) note(scene, `${scenario} ${lang} ${width}x${height} ${theme}`, p)
+        // From one screen to the other, only what is in them changes.
+        const left = scene.includes('.') ? await page.run(() => document.querySelector('main h1')?.getBoundingClientRect().left) : undefined
+        const first = left === undefined ? undefined : (edges[`${scenario} ${width}x${height}`] ??= { left, scene })
+        if (first && Math.abs(first.left - left) > 0.5) note(scene, `${scenario} ${lang} ${width}x${height} ${theme}`, { rule: 'title in another place', text: `${left} px from the left, and ${first.left} in ${first.scene}` })
+        // The first screen fits in the first window, also on a laptop at 125%.
+        const past = scene === 'overview.panel' && width >= 1360 && height >= 816 ? await page.run(() => ((m) => m.scrollHeight - m.clientHeight)(document.querySelector('main'))) : 0
+        if (past > 0) note(scene, `${scenario} ${lang} ${width}x${height} ${theme}`, { rule: "doesn't fit the first window", text: `${past} px more than it shows` })
+        for (const [kind, all] of Object.entries(r.sizes)) for (const [h, sample] of Object.entries(all)) ((heights[kind] ??= {})[h] ??= { sample, scenes: new Set() }).scenes.add(scene)
+        if (shots) await page.shot(join(shots, `${scene.replace(/[^\w.-]+/g, '_')}-${scenario}-${lang}-${width}x${height}-${theme}.png`))
+      }
+      // The smallest window is where a tooltip has less room.
+      if (width === sizes[0][0]) {
+        const r = await page.run(tooltips)
+        tips += r.count
+        for (const p of r.problems) note(scene, `${scenario} ${lang} ${width}x${height}`, p)
+        await page.run(() => document.querySelectorAll('main, main *, dialog[open] *').forEach((e) => (e.scrollTop = 0)))
+      }
+    }
+    for (const c of crashes.splice(0)) note(scene, `${scenario} ${lang}`, { rule: 'error in the page', text: c.slice(0, 300) })
+  }
+
+  const go = (tab) =>
+    page.run(async (id) => {
+      const pause = () => new Promise((r) => setTimeout(r, 60))
+      const hit = () => {
+        const b = document.querySelector(`[data-id="${id}"]`)
+        b?.click()
+        return Boolean(b)
+      }
+      if (hit()) return true
+      for (const p of document.querySelectorAll('aside nav button')) {
+        p.click()
+        await pause()
+        if (hit()) return true
+      }
+      return false
+    }, tab)
+
+  /** Opens everything that is folded. A list that keeps only one row open stops by itself. */
+  const unfold = () =>
+    page.run(async () => {
+      let opened = 0
+      const closed = () => [...document.querySelectorAll('main [aria-expanded="false"]')].filter((b) => !b.disabled)
+      for (let last = Infinity; closed().length > 0 && closed().length < last && opened < 60; ) {
+        last = closed().length
+        for (const b of closed()) {
+          if (!b.isConnected || b.getAttribute('aria-expanded') !== 'false') continue
+          b.click()
+          opened++
+          await new Promise((r) => setTimeout(r, 15))
+        }
+      }
+      return opened
+    })
+
+  await page.size(...sizes[0])
+  await settled(500)
+  for (const tab of scenes.filter((x) => x.includes('.'))) {
+    if (!(await go(tab))) note(tab, `${scenario} ${lang}`, { rule: 'screen not found', text: tab })
+    await settled()
+    await look(tab)
+    if ((await unfold()) > 0) {
+      await settled(250)
+      await look(`${tab} (open)`)
+    }
+    if (clicks) {
+      await pick(tab)
+      await press(tab)
+    }
+  }
+
+  /**
+   * Moves what isn't a button and measures what changes: each list to its longest option and to the last one, each slider to
+   * both ends, each search to words that nothing has. Then everything goes back to what it was.
+   */
+  async function pick(tab) {
+    const FIELDS = 'main select:not(:disabled), main input[type="range"]:not(:disabled), main label > svg + input'
+    const fields = await page.run((what) => [...document.querySelectorAll(what)].map((f) => {
+      if (f.type === 'range') return { was: f.value, to: [f.min, f.max].filter((v) => v !== f.value) }
+      if (!f.options) return { was: f.value, to: ['zzzz'] }
+      const all = [...f.options].map((o) => ({ value: o.value, text: o.textContent }))
+      const longest = [...all].sort((a, b) => b.text.length - a.text.length)[0]
+      return { was: f.value, to: [...new Set([longest?.value, all.at(-1)?.value])].filter((v) => v !== undefined && v !== f.value) }
+    }), FIELDS)
+    const move = (n, value) =>
+      page.run((what, n, value) => {
+        const f = document.querySelectorAll(what)[n]
+        if (!f) return null
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(f), 'value').set.call(f, value)
+        f.dispatchEvent(new Event(f.options ? 'change' : 'input', { bubbles: true }))
+        return `${f.getAttribute('aria-label')}: ${f.selectedOptions?.[0]?.textContent ?? value}`.slice(0, 60)
+      }, FIELDS, n, value)
+    for (const [n, { was, to }] of fields.entries()) {
+      for (const value of to) {
+        const chosen = await move(n, value)
+        if (!chosen) break
+        await settled(120)
+        await look(`${tab} > ${chosen}`)
+        await back(tab)
+      }
+      await move(n, was)
+      await settled()
+    }
+  }
+
+  /** Closes what a click opened, and returns when it led to another screen. */
+  async function back(tab) {
+    const state = await page.run(() => ({ dialog: Boolean(document.querySelector('dialog[open]')), tab: document.querySelector('[role="tab"][aria-selected="true"]')?.dataset.id }))
+    if (state.dialog) {
+      await page.key('Escape', 'Escape')
+      await sleep(60)
+    }
+    // A click can lead out of the screens, such as to the setup.
+    if (!state.tab) {
+      await page.close()
+      page = await open()
+      await page.size(...sizes[0])
+      await settled(500)
+    }
+    if (state.tab !== tab || (await page.run(() => Boolean(document.querySelector('dialog[open]'))))) {
+      await page.run((id) => void document.querySelector(`[data-id="${id}"]`)?.click(), tab)
+      await go(tab)
+      await settled()
+      await unfold()
+      await settled()
+    }
+  }
+
+  /** Presses each button once and measures what appears. */
+  async function press(tab) {
+    const count = await page.run(() => document.querySelectorAll('main button:not([aria-expanded]):not(:disabled)').length)
+    const known = new Set()
+    for (let i = 0; i < count; i++) {
+      const label = await page.run((n) => {
+        const b = document.querySelectorAll('main button:not([aria-expanded]):not(:disabled)')[n]
+        if (!b) return null
+        const text = b.innerText.trim() || b.getAttribute('aria-label') || '?'
+        const role = b.getAttribute('role') ?? ''
+        b.click()
+        return `${role} ${text}`.trim().slice(0, 40)
+      }, i)
+      if (!label || known.has(label)) continue
+      known.add(label)
+      await settled(120)
+      await look(`${tab} > ${label}`)
+      await back(tab)
+    }
+  }
+
+  if (scenes.includes('palette')) {
+    await go('overview.panel')
+    await settled()
+    await page.key('k', 'KeyK', 2)
+    await settled(150)
+    await look('palette')
+    await page.key('Escape', 'Escape')
+  }
+  await page.close()
+  for (const scene of scenes.filter((x) => x.startsWith('setup'))) {
+    page = await open({ setup: Number(scene.split(' ')[1]) })
+    await page.size(...sizes[0])
+    await settled(500)
+    await look(scene)
+    await page.close()
+  }
+  server.close()
+}
+
+if (shots) mkdirSync(shots, { recursive: true })
+const began = Date.now()
+const browser = await launch()
+try {
+  for (const lang of langs) {
+    await speak(bridge, lang)
+    const queue = scenarios.flatMap((s) => PARTS.map((scenes) => [s, scenes]))
+    await Promise.all(Array.from({ length: jobs }, async () => {
+      for (let part; (part = queue.shift()); ) await walk(part[0], lang, part[1])
+    }))
+  }
+} finally {
+  await browser.close()
+}
+
+for (const cmd of unanswered) note(cmd, 'the audit itself', { rule: 'no example answer', text: `write one in clicks.mjs: ${GIVES.get(cmd)}` })
+const problems = print()
+console.log('\nHeights of each kind of control, in px:')
+for (const [kind, all] of Object.entries(heights)) console.log(`  ${kind}: ${Object.entries(all).sort(([a], [b]) => a - b).map(([h, { sample, scenes }]) => `${h} (${scenes.size} screens, "${sample.slice(0, 24)}")`).join(', ')}`)
+console.log(`\n${measured} views, ${texts} texts and ${tips} tooltips measured in ${Math.round((Date.now() - began) / 1000)} s: ${verdict(problems)}`)
+process.exit(problems > 0 ? 1 : 0)

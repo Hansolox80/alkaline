@@ -94,7 +94,7 @@ function Body({ d }: { d: BiosInfo }) {
           {t('bios.raptor', { yours: d.microcode ? t('bios.microcode', { v: d.microcode }) : '' })}
         </Note>
       )}
-      <div className="grid items-start gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
+      <div className="grid gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
         <nav aria-label={t('bios.topics')} className="card-surface flex flex-col p-2">
           {list.map((x) => {
             const s = state(x.id, d)

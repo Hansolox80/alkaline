@@ -1,5 +1,5 @@
 import { Check, Info, Play, Square } from 'lucide-react'
-import { Button, Card, cn, Meter, Note, Page, Segmented, SettingRow, Slider, Stat, Table, Td, Term, Th, Tr } from '@/components/ui'
+import { Button, Card, cn, Meter, Note, Page, Segmented, SettingRow, Slider, Stat, Stats, Table, Td, Term, Th, Tr } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { mem, num, rate, size, time, timer } from '@/lib/format'
 import { useApi } from '@/lib/ipc'
@@ -63,13 +63,13 @@ function Live({ s }: { s: RamStatus }) {
   const { t } = useI18n()
   return (
     <Card>
-      <div className="grid grid-cols-2 gap-6 xl:grid-cols-5">
+      <Stats className="grid-cols-2 xl:grid-cols-5">
         <Stat size="lg" label={s.starting ? t('ramtest.reserving') : t('ramtest.time')} value={timer(s.elapsed)} />
         <Stat label={t('ramtest.inTest')} value={s.bytes ? mem(s.bytes) : '—'} hint={s.bytes ? (s.locked ? t('ramtest.locked') : t('ramtest.pageable')) : undefined} />
         <Stat label={t('common.speed')} value={s.rate ? rate(s.rate) : '—'} hint={s.threads ? `${num(s.threads)} threads` : undefined} />
         <Stat label={t('ramtest.errors')} value={num(s.errors)} tone={s.errors ? 'crit' : 'neutral'} hint={t('ramtest.processed', { size: size(s.processed) })} />
         <Stat label={t('ramtest.whea')} value={num(s.events.length)} tone={s.events.length ? 'crit' : 'neutral'} hint={s.events[0]?.text ?? t('ramtest.noneLogged')} />
-      </div>
+      </Stats>
       <div className="mt-6">
         <div className="num mb-2 flex justify-between text-[13px] text-mute">
           <span>{s.passes ? t('ramtest.passOf', { n: num(Math.max(1, s.pass)), total: num(s.passes) }) : t('ramtest.pass', { n: num(Math.max(1, s.pass)) })}</span>

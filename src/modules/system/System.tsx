@@ -30,7 +30,7 @@ function Content({ d }: { d: SystemInfo }) {
   const { topology: chip } = cpu
   const osRows: Row[] = [
     [t('system.edition'), os.name],
-    [t('common.version'), join(os.version, t('system.build', { n: os.build }))],
+    [t('common.version'), os.version ? t('system.versionBuild', { version: os.version, n: os.build }) : t('system.build', { n: os.build })],
     [t('system.pcName'), os.hostname],
     [t('system.installed'), os.installMs && date(os.installMs)],
     [t('system.uptime'), duration(Math.max(0, now - os.bootMs))],
@@ -65,7 +65,7 @@ function Content({ d }: { d: SystemInfo }) {
   ]
   return (
     <>
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+      <div className="grid gap-5 lg:grid-cols-2">
         <Card title="Windows">
           <KV rows={osRows} />
         </Card>
@@ -76,7 +76,7 @@ function Content({ d }: { d: SystemInfo }) {
 
       <Card title={t('system.cpu')} subtitle={cpu.name}>
         <KV cols={2} rows={cpuRows} />
-        <div className="mt-4 flex flex-wrap gap-1.5">
+        <div className="mt-4 flex flex-wrap gap-x-1.5 gap-y-2.5">
           {cpu.features.map((f) => (
             <Badge key={f}>{f}</Badge>
           ))}
@@ -85,7 +85,7 @@ function Content({ d }: { d: SystemInfo }) {
 
       <Memory d={d} />
 
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+      <div className="grid gap-5 lg:grid-cols-2">
         <Card title={t('system.gpus')}>
           {d.gpus.length === 0 && <Note>{t('system.noGpu')}</Note>}
           {d.gpus.map((g) => (
@@ -124,7 +124,7 @@ function Content({ d }: { d: SystemInfo }) {
       </div>
 
       <SectionTitle>{t('panel.storage')}</SectionTitle>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-5">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(250px,1fr))] gap-5">
         {d.volumes.filter((v) => v.total > 0).map((v) => (
           <VolumeCard key={v.letter} v={v} />
         ))}
@@ -134,7 +134,6 @@ function Content({ d }: { d: SystemInfo }) {
           <thead>
             <tr>
               <Th>{t('common.model')}</Th>
-              <Th>Interface</Th>
               <Th right>{t('common.capacity')}</Th>
               <Th>Volumes</Th>
               <Th>Firmware</Th>
@@ -144,12 +143,13 @@ function Content({ d }: { d: SystemInfo }) {
           <tbody>
             {d.disks.map((x) => (
               <Tr key={x.index}>
-                <Td className="font-medium">{x.model}</Td>
-                <Td className="num">{busLabel(x)}</Td>
+                <Td grow sub={busLabel(x)}>
+                  {x.model}
+                </Td>
                 <Td right>{diskSize(x.size)}</Td>
-                <Td>{x.letters.join(' ') || '—'}</Td>
-                <Td className="selectable num">{x.firmware ?? '—'}</Td>
-                <Td className="selectable num">{x.serial ?? '—'}</Td>
+                <Td className="whitespace-nowrap">{x.letters.join(' ') || '—'}</Td>
+                <Td className="selectable num whitespace-nowrap">{x.firmware ?? '—'}</Td>
+                <Td className="selectable num whitespace-nowrap">{x.serial ?? '—'}</Td>
               </Tr>
             ))}
           </tbody>
@@ -170,14 +170,13 @@ function Content({ d }: { d: SystemInfo }) {
           <tbody>
             {d.nics.map((n) => (
               <Tr key={n.name + n.mac}>
-                <Td>
-                  <div className="font-medium">{n.name}</div>
-                  <div className="text-[12.5px] text-mute">{n.description}</div>
+                <Td grow sub={n.description}>
+                  {n.name}
                 </Td>
-                <Td>{n.kind}</Td>
-                <Td>{n.up ? t('system.connected') : <span className="text-mute">{t('system.disconnected')}</span>}</Td>
+                <Td className="whitespace-nowrap">{n.kind}</Td>
+                <Td className="whitespace-nowrap">{n.up ? t('system.connected') : <span className="text-mute">{t('system.disconnected')}</span>}</Td>
                 <Td right>{n.up && n.linkBps ? bits(n.linkBps) : '—'}</Td>
-                <Td className="selectable num">{n.mac ?? '—'}</Td>
+                <Td className="selectable num whitespace-nowrap">{n.mac ?? '—'}</Td>
               </Tr>
             ))}
           </tbody>

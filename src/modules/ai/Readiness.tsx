@@ -1,6 +1,6 @@
 import { Copy, Gauge } from 'lucide-react'
 import { useState } from 'react'
-import { Button, Card, cn, Fold, Folds, IconButton, KV, Note, Page, Resolve, Segmented, Select, Slider, Stat, Table, Td, Th, Toggle, Tr } from '@/components/ui'
+import { Button, Card, cn, Fold, Folds, IconButton, KV, Note, Page, Resolve, Segmented, Select, Slider, Stat, Stats, Table, Td, Th, Toggle, Tr } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { copy } from '@/lib/copy'
 import { fail } from '@/lib/fail'
@@ -8,7 +8,7 @@ import { mem, num, pct, rate } from '@/lib/format'
 import { api, useApi, type Query } from '@/lib/ipc'
 import { persisted, useStore } from '@/lib/store'
 import type { AiAnswer, AiAxis, AiCache, AiGpu, AiHardware, AiMedia, AiPick, AiRow, Range, Speed } from '@/types/ai'
-import { kilo, million, speedText } from './format'
+import { kilo, million, seconds, speedText } from './format'
 import { needText, PARTS, segments, speedOf } from './needs'
 import { AiTerm, Field, FitBadge, FitCell, ModelSelect, Params } from './shared'
 
@@ -21,7 +21,8 @@ export default function ReadinessPage() {
       <Resolve q={hw} loading={t('ai.ready.reading')}>
         {(h) => (
           <>
-            <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+            {/* Side by side only where the longest name of a model fits. */}
+            <div className="grid gap-5 min-[1340px]:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
               <Score h={h} />
               <Matrix usable={h.usable} />
             </div>
@@ -182,9 +183,7 @@ function Languages({ q, all, usable }: { q: Query<AiRow[]>; all: boolean; usable
           <tbody>
             {(all ? rows : rows.slice(0, FEW)).map((r) => (
               <Tr key={r.id}>
-                <Td className="w-full max-w-0">
-                  <span className="block truncate">{r.name}</span>
-                </Td>
+                <Td grow>{r.name}</Td>
                 <Td right className="text-mute">
                   <Params billions={r.billions} active={r.active} />
                 </Td>
@@ -237,7 +236,7 @@ function Media({ m }: { m: AiMedia }) {
 }
 
 const CONTEXTS = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
-const SIZES = [1, 1.7, 3, 4, 7, 8, 12, 14, 20, 24, 27, 32, 70, 120, 235, 405]
+const SIZES = [0.5, 1, 1.7, 3, 4, 7, 8, 12, 14, 20, 24, 27, 32, 70, 120, 235, 405]
 
 interface Calc {
   kind: AiPick['kind']
@@ -283,7 +282,8 @@ function Calculator({ refresh }: { refresh: () => Promise<void> }) {
         </div>
       </Card>
       {a && (
-        <div className="grid items-start gap-x-10 gap-y-7 xl:grid-cols-2">
+        // The widest line of the formats needs 510 px.
+        <div className="grid items-start gap-x-10 gap-y-7 xl:grid-cols-[minmax(520px,1.15fr)_minmax(0,1fr)]">
           <Formats a={a} />
           <div className="flex min-w-0 flex-col gap-7">
             <Layers a={a} />
@@ -496,10 +496,10 @@ function Layers({ a }: { a: AiAnswer }) {
         <p className="text-[13px] text-mute">{t('ai.layers.noCard')}</p>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-4">
+          <Stats className="grid-cols-2">
             <Stat label={t('ai.layers.now')} value={t('ai.layers.of', { n: a.now.onGpu, total: layers })} hint={a.now.fit === 'no' ? t('ai.fit.no') : about(a.now.tokens)} />
             <Stat label={t('ai.layers.clean')} value={t('ai.layers.of', { n: a.clean.onGpu, total: layers })} hint={a.clean.fit === 'no' ? t('ai.fit.no') : about(a.clean.tokens)} />
-          </div>
+          </Stats>
           <div className="mt-5 flex h-20 items-end gap-px" aria-hidden>
             {a.curve.map((s, i) => (
               <span key={s.layers} className={cn('min-w-0 flex-1 rounded-t-[2px]', i === n ? 'bg-ink' : i <= a.now.onGpu ? 'bg-fill' : 'bg-pill')} style={{ height: `${Math.max(3, ((s.tokens?.[1] ?? 0) / top) * 100)}%` }} />
@@ -526,7 +526,6 @@ function Load({ a, file, after }: { a: AiAnswer; file: string | null; after: () 
   const { t } = useI18n()
   const [busy, setBusy] = useState(false)
   const l = a.load
-  const short = (seconds: number) => num(seconds, seconds < 10 ? 1 : 0)
   const measure = async () => {
     setBusy(true)
     try {
@@ -550,9 +549,9 @@ function Load({ a, file, after }: { a: AiAnswer; file: string | null; after: () 
     >
       <KV
         rows={[
-          [t('ai.load.first'), l?.seconds == null ? t('ai.ready.notMeasured') : t('ai.load.estimate', { n: short(l.seconds) })],
+          [t('ai.load.first'), l?.seconds == null ? t('ai.ready.notMeasured') : t('ai.load.estimate', { time: seconds(l.seconds) })],
           l && [t('ai.load.drive'), [l.drive.model, l.drive.speed && rate(l.drive.speed.value * 1e6)].filter(Boolean).join(' · ')],
-          l && [<AiTerm key="m" k="mmap">{t('ai.load.again')}</AiTerm>, l.again === null ? t('ai.load.notCached') : t('ai.load.cached', { n: short(l.again) })],
+          l && [<AiTerm key="m" k="mmap">{t('ai.load.again')}</AiTerm>, l.again === null ? t('ai.load.notCached') : t('ai.load.cached', { time: seconds(l.again) })],
         ]}
       />
     </Card>
@@ -577,8 +576,8 @@ function Upgrade({ h }: { h: AiHardware }) {
   })
   return (
     <Card title={t('ai.upgrade.title')} subtitle={t('ai.upgrade.about')}>
-      <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[320px_minmax(0,1fr)]">
-        <div className="flex flex-col gap-4">
+      <div className="grid items-start gap-x-10 gap-y-6 xl:grid-cols-[320px_minmax(0,1fr)]">
+        <div className="grid grid-cols-2 gap-4 xl:grid-cols-1">
           <Field label={t('ai.upgrade.gpu')}>
             <Select
               label={t('ai.upgrade.gpu')}
@@ -592,10 +591,13 @@ function Upgrade({ h }: { h: AiHardware }) {
             <Select label={t('ai.upgrade.ram')} className="w-full" value={ram} onChange={setRam} options={[{ value: 0, label: t('ai.upgrade.keep', { size: mem(h.ram.total, 0) }) }, ...RAMS.map((v) => ({ value: v, label: `${v} GB` }))]} />
           </Field>
           {changed && q.data && (
-            <div className="grid grid-cols-2 gap-4">
-              <Stat label={t('ai.upgrade.unlocked')} value={`+${q.data.unlocked}`} />
-              <Stat label={t('ai.upgrade.whole')} value={`+${q.data.whole}`} />
-            </div>
+            <KV
+              className="col-span-full"
+              rows={[
+                [t('ai.upgrade.unlocked'), `+${q.data.unlocked}`],
+                [t('ai.upgrade.whole'), `+${q.data.whole}`],
+              ]}
+            />
           )}
         </div>
         {changed ? (
@@ -614,7 +616,7 @@ function Upgrade({ h }: { h: AiHardware }) {
                 const gain = was && now ? (now[0] + now[1]) / (was[0] + was[1]) : null
                 return (
                   <Tr key={r.id}>
-                    <Td>{r.name}</Td>
+                    <Td grow>{r.name}</Td>
                     <Td>
                       <FitCell plan={r.b.plan} />
                     </Td>

@@ -1,7 +1,7 @@
 import { Copy, KeyRound, LocateFixed, PictureInPicture2, Smartphone } from 'lucide-react'
 import { useState } from 'react'
 import { FirewallNote, QrCode } from '@/components/Lan'
-import { Badge, Button, Card, IconButton, Note, NumberInput, Page, Resolve, Segmented, Select, SettingRow, Slider, Toggle } from '@/components/ui'
+import { Badge, Button, Card, Column, IconButton, Note, NumberInput, Page, Resolve, Segmented, Select, SettingRow, Slider, Toggle } from '@/components/ui'
 import { labeled, useI18n, type PlainKey } from '@/i18n'
 import { copy } from '@/lib/copy'
 import { fail } from '@/lib/fail'
@@ -16,12 +16,12 @@ export default function RemotePage() {
   const widget = useApi('widget.status', undefined, { every: 1500 })
   return (
     <Page title={t('remote.title')} subtitle={t('remote.subtitle')}>
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <Resolve q={remote}>{(s) => <Phone s={s.phone} run={runner(remote.refresh)} />}</Resolve>
-        <div className="flex min-w-0 flex-col gap-5">
+        <Column>
           <Resolve q={widget}>{(s) => <Widget s={s} run={runner(widget.refresh)} />}</Resolve>
           {remote.data && <Display s={remote.data.display} run={runner(remote.refresh)} />}
-        </div>
+        </Column>
       </div>
     </Page>
   )
@@ -217,7 +217,7 @@ function Display({ s, run }: { s: RemoteStatus['display']; run: Run }) {
                 <Badge tone={live.connected ? 'ok' : 'neutral'}>{live.connected ? t('remote.sending') : t('remote.openingPort')}</Badge>
                 {live.sent > 0 && <span className="num text-mute">{t('remote.lines', { n: live.sent })}</span>}
               </div>
-              {live.last && <code className="selectable block overflow-x-auto rounded-lg border border-line bg-track px-3 py-2 font-mono text-[12px] whitespace-nowrap">{live.last}</code>}
+              {live.last && <code className="selectable block min-h-[58px] rounded-lg border border-line bg-track px-3 py-2 font-mono text-[12px] leading-5 break-all">{live.last}</code>}
             </>
           )}
         </div>
@@ -230,7 +230,9 @@ function Display({ s, run }: { s: RemoteStatus['display']; run: Run }) {
           </div>
         ))}
       </dl>
-      <p className="mt-2 text-[13px] text-mute">{t('remote.nullHint')}</p>
+      <p data-raw className="mt-2 text-[13px] text-mute">
+        {t('remote.nullHint')}
+      </p>
     </Card>
   )
 }

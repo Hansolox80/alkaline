@@ -121,7 +121,7 @@ function Body({ s, run }: { s: RgbStatus; run: Run }) {
             {t('rgb.rivalsOnly', { names: list(s.rivals.map((r) => `${r.name} (${r.controls})`)), n: s.rivals.length })}
           </Note>
         ))}
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <Card
           title={t('rgb.programs')}
           subtitle={!s.on ? t('rgb.onlyConnects') : s.components.length ? t('rgb.summary', { n: s.components.length, active }) : t('rgb.noneYet')}
@@ -152,11 +152,11 @@ function Body({ s, run }: { s: RgbStatus; run: Run }) {
       )}
       {s.components.length > 0 && (
         <>
-          <div className="grid items-start gap-5 xl:grid-cols-2">
+          <div className="grid gap-5 xl:grid-cols-2">
             <All s={s} run={run} />
             <Presets s={s} run={run} />
           </div>
-          <div className="grid items-start gap-5 xl:grid-cols-2">
+          <div className="grid gap-5 xl:grid-cols-2">
             {s.components.map((c) => (
               <Component key={c.key} c={c} s={s} run={run} />
             ))}

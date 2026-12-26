@@ -1,6 +1,6 @@
 import { Lock, RotateCcw } from 'lucide-react'
 import { useMemo } from 'react'
-import { Badge, Button, Card, Empty, Legend, LineChart, Note, Page, Resolve, Stat, Table, Td, Term, Th, Tr, type BadgeTone, type ChartSeries } from '@/components/ui'
+import { Advice, Badge, Button, Card, Empty, Legend, LineChart, Note, Page, Resolve, Stat, Stats, Table, Td, Term, Th, Tr, type BadgeTone, type ChartSeries } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { useApp } from '@/lib/app'
 import { duration, num, pct } from '@/lib/format'
@@ -62,6 +62,7 @@ function View({ d }: { d: LatencyStatus }) {
         : [{ id: 'wake', label: t('latency.wake'), values: d.series.wake, area: true }],
     [d],
   )
+  const refs = d.level === 'warn' || d.level === 'bad' ? [{ value: d.detailed ? 1000 : 2000, label: t('latency.comfort') }] : []
   return (
     <>
       <Card
@@ -69,7 +70,7 @@ function View({ d }: { d: LatencyStatus }) {
         subtitle={t('latency.worstHint', { time: duration(d.elapsedMs) })}
         action={<Badge tone={l.tone}>{t(l.label)}</Badge>}
       >
-        <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">
+        <Stats className="grid-cols-2 lg:grid-cols-4">
           {d.detailed ? (
             <>
               <Stat label={t('latency.maxDpc')} value={us(d.maxDpcUs ?? 0)} />
@@ -83,7 +84,7 @@ function View({ d }: { d: LatencyStatus }) {
               <Stat label={t('latency.cpuTime')} value={pct(d.dpcPct + d.isrPct, 1)} hint={t('latency.cpuTimeHint')} />
             </>
           )}
-        </div>
+        </Stats>
         <div className="mt-5 grid gap-x-10 gap-y-1 border-t border-line-soft pt-4 text-[13.5px] md:grid-cols-2">
           <div>
             <span className="text-mute">{t('latency.audio')} </span>
@@ -96,7 +97,7 @@ function View({ d }: { d: LatencyStatus }) {
         </div>
       </Card>
 
-      <Card title={t('gpu.live')} subtitle={t('latency.liveHint', { us: num(1000) })} action={series.length > 1 && <Legend series={series} format={us} />}>
+      <Card title={t('gpu.live')} subtitle={t('latency.liveHint', { us: num(1000) })} action={<Legend series={series.length > 1 ? series : []} refs={refs} format={us} />}>
         <LineChart
           times={d.series.ts}
           series={series}
@@ -105,7 +106,7 @@ function View({ d }: { d: LatencyStatus }) {
           unit="µs"
           min={0}
           windowMs={120_000}
-          {...(d.level === 'warn' || d.level === 'bad' ? { refs: [{ value: d.detailed ? 1000 : 2000, label: t('latency.comfort') }] } : {})}
+          refs={refs}
         />
       </Card>
 
@@ -114,35 +115,35 @@ function View({ d }: { d: LatencyStatus }) {
           {d.drivers.length === 0 ? (
             <Empty title={t('latency.waiting')} />
           ) : (
-            <Table>
-              <thead>
-                <tr>
-                  <Th>Driver</Th>
-                  <Th>{t('common.description')}</Th>
-                  <Th right>{t('latency.longest')}</Th>
-                  <Th right>{t('common.average')}</Th>
-                  <Th right>{t('latency.calls')}</Th>
-                  <Th right>{t('latency.total')}</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.drivers.map((x) => (
-                  <Tr key={x.name}>
-                    <Td className="selectable font-medium">{x.name}</Td>
-                    <Td>
-                      {[x.description, x.company].filter(Boolean).join(' · ') || <span className="text-mute">{t('common.noDescription')}</span>}
-                      {x.hint && x.maxUs >= 500 && <span className="block text-[12.5px] text-mute">{x.hint}</span>}
-                    </Td>
-                    <Td right className={x.maxUs >= 2000 ? 'text-crit' : x.maxUs >= 1000 ? 'text-warn' : undefined}>
-                      {us(x.maxUs)}
-                    </Td>
-                    <Td right>{us(x.avgUs)}</Td>
-                    <Td right>{num(x.count)}</Td>
-                    <Td right>{num(x.totalMs, 1)} ms</Td>
-                  </Tr>
-                ))}
-              </tbody>
-            </Table>
+            <>
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>Driver</Th>
+                    <Th>{t('common.description')}</Th>
+                    <Th right>{t('latency.longest')}</Th>
+                    <Th right>{t('common.average')}</Th>
+                    <Th right>{t('latency.calls')}</Th>
+                    <Th right>{t('latency.total')}</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.drivers.map((x) => (
+                    <Tr key={x.name}>
+                      <Td className="selectable font-medium">{x.name}</Td>
+                      <Td grow>{[x.description, x.company].filter(Boolean).join(' · ') || <span className="text-mute">{t('common.noDescription')}</span>}</Td>
+                      <Td right className={x.maxUs >= 2000 ? 'text-crit' : x.maxUs >= 1000 ? 'text-warn' : undefined}>
+                        {us(x.maxUs)}
+                      </Td>
+                      <Td right>{us(x.avgUs)}</Td>
+                      <Td right>{num(x.count)}</Td>
+                      <Td right>{num(x.totalMs, 1)} ms</Td>
+                    </Tr>
+                  ))}
+                </tbody>
+              </Table>
+              <Advice items={d.drivers.flatMap((x) => (x.hint && x.maxUs >= 500 ? [{ name: x.name, text: x.hint }] : []))} />
+            </>
           )}
         </Card>
       ) : elevated ? (

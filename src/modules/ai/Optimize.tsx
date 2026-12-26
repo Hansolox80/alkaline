@@ -1,6 +1,6 @@
 import { Check, RefreshCw, X } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ask, Badge, Button, Card, cn, Fold, Folds, IconButton, Legend, LineChart, Note, Page, Resolve, Segmented, Select, SensorText, SettingRow, Stat, Table, Td, TempInput, Th, Toggle, Tr, type BadgeTone, type ChartSeries } from '@/components/ui'
+import { Advice, ask, Badge, Button, Card, cn, Fold, Folds, IconButton, Legend, LineChart, Note, Page, Resolve, Segmented, Select, SensorText, SettingRow, Stat, Table, Td, TempInput, Th, Toggle, Tr, type BadgeTone, type ChartSeries } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { fail } from '@/lib/fail'
 import { dateTime, list, mem, num, temp } from '@/lib/format'
@@ -343,7 +343,7 @@ function SpillChart({ total }: { total: number | null }) {
   const refs = useMemo(() => (total ? [{ value: total / GB, label: t('ai.spill.limit') }] : []), [total, t])
   return (
     <div className="mt-4">
-      <Legend series={series} />
+      <Legend series={series} refs={refs} />
       <LineChart times={times} series={series} refs={refs} label={t('ai.spill.chart')} height={180} min={0} {...(total && { max: (total / GB) * 1.12 })} unit="GB" digits={1} windowMs={TRAIL * 1000} className="mt-2" />
     </div>
   )
@@ -418,28 +418,26 @@ function Ports() {
                     <Th>{t('ai.ports.port')}</Th>
                     <Th>{t('ai.ports.program')}</Th>
                     <Th>{t('ai.ports.reach')}</Th>
-                    <Th>{t('ai.ports.advice')}</Th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((r) => (
                     <Tr key={`${r.port}-${r.process}`}>
                       <Td className="num font-medium">{r.port}</Td>
-                      <Td>
-                        <span className="block">{r.program ?? r.process}</span>
-                        {r.program && <span className="block text-[12.5px] text-mute">{r.process}</span>}
+                      <Td grow sub={r.program ? r.process : ''}>
+                        {r.program ?? r.process}
                       </Td>
-                      <Td>
+                      <Td className="whitespace-nowrap">
                         <Badge tone={r.ours ? 'neutral' : REACH[r.reach].tone} tip={t(REACH[r.reach].tip)}>
                           {t(REACH[r.reach].label)}
                         </Badge>
                       </Td>
-                      <Td className="text-mute">{r.ours ? t('ai.ports.ours') : (r.advice ?? '—')}</Td>
                     </Tr>
                   ))}
                 </tbody>
               </Table>
             )}
+            <Advice items={rows.flatMap((r) => (r.ours || r.advice ? [{ name: `${r.program ?? r.process} (${r.port})`, text: r.ours ? t('ai.ports.ours') : r.advice! }] : []))} />
             <p className="num mt-3 text-[12.5px] text-mute">{t('ai.ports.checked', { ports: checked.join(', ') })}</p>
           </>
         )}

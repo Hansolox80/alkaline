@@ -33,7 +33,7 @@ export function sensorReason(v: SensorValue | undefined | null): string {
 /** The only way to show a sensor reading: each of the four states has its own look. */
 export function SensorText({ value, format, verbose, className }: Props) {
   const { t } = useI18n()
-  if (value?.state === 'available') return <span className={cn('num', className)}>{format(value.value)}</span>
+  if (value?.state === 'available') return <span className={cn('num whitespace-nowrap', className)}>{format(value.value)}</span>
   if (value?.state === 'requires_admin') {
     return (
       <button
@@ -50,7 +50,7 @@ export function SensorText({ value, format, verbose, className }: Props) {
   const why = sensorReason(value)
   return (
     <span data-tip={why} tabIndex={0} className={cn('text-mute', className)}>
-      {verbose ? <span className="text-[12.5px] font-normal">{why}</span> : '—'}
+      {verbose ? <span className="block text-[12.5px] font-normal">{why}</span> : '—'}
     </span>
   )
 }
@@ -64,15 +64,18 @@ export function LiveText({ of, format, className }: { of: (s: Snapshot) => Senso
     const v = of(s)
     return v?.state === 'available' ? format(v.value) : v
   })
-  if (typeof now === 'string') return <span className={cn('num', className)}>{now}</span>
+  if (typeof now === 'string') return <span className={cn('num whitespace-nowrap', className)}>{now}</span>
   return <SensorText value={now} format={format} {...(className && { className })} />
 }
 
-/** Headline number of a card. Without a reading, the reason appears in full at text size. */
-export function BigSensor({ value, format }: { value: SensorValue | undefined | null; format: (v: number) => ReactNode }) {
+/**
+ * Headline number of a card. Without a reading, the reason appears in full at text size. `lines` is the room for it, the
+ * same as the number's: a reason takes up to two lines, and the card keeps its size.
+ */
+export function BigSensor({ value, format, lines = 'min-h-10 text-[14px] leading-5' }: { value: SensorValue | undefined | null; format: (v: number) => ReactNode; lines?: string }) {
   if (!value || value.state === 'available') return <SensorText value={value} format={format} />
   return (
-    <span className="inline-flex min-h-10 items-center text-[14px] leading-5 font-normal tracking-normal">
+    <span className={cn('inline-flex min-w-0 items-center self-center font-normal tracking-normal whitespace-normal', lines)}>
       <SensorText value={value} format={format} verbose />
     </span>
   )

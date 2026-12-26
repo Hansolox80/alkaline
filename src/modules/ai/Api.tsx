@@ -110,7 +110,7 @@ function Endpoint({ e, own }: { e: AiEndpoint; own: boolean }) {
       <Td>
         <span className="inline-flex items-center gap-1">
           <span className="num selectable">{`127.0.0.1:${e.port}`}</span>
-          <IconButton icon={Copy} size={14} label={t('ai.server.copyUrl')} onClick={() => void copy(url, t('ai.common.copied'))} />
+          <IconButton icon={Copy} label={t('ai.server.copyUrl')} onClick={() => void copy(url, t('ai.common.copied'))} />
         </span>
       </Td>
       <Td className="num text-mute">{e.healthy ? (e.latency === null ? t('ai.server.ready') : wait(t, e.latency)) : <span data-tip={t('ai.ends.oddTip')}>{t('ai.ends.odd')}</span>}</Td>
@@ -138,16 +138,16 @@ function Ports() {
   const save = (ports: number[]) => saveAi({ ports })
   return (
     <div className="flex flex-wrap items-center gap-2">
-        {settings.ports.map((p) => (
-          <span key={p} className="num inline-flex h-7 items-center gap-1 rounded-md border border-line bg-pill pr-0.5 pl-2.5 text-[12.5px]">
-            {p}
-            <IconButton icon={X} size={13} label={t('ai.ends.remove', { port: p })} onClick={() => void save(settings.ports.filter((x) => x !== p))} />
-          </span>
-        ))}
-        <NumberInput label={t('ai.ends.more')} width="w-24" min={1} max={65535} value={port} onCommit={setPort} />
-        <Button size="sm" icon={Plus} disabled={settings.ports.includes(port)} onClick={() => void save([...settings.ports, port])}>
-          {t('ai.ends.add')}
-        </Button>
+      {settings.ports.map((p) => (
+        <span key={p} className="num inline-flex h-9 items-center gap-1 rounded-lg border border-line bg-pill pr-1 pl-3 text-[13px]">
+          {p}
+          <IconButton icon={X} label={t('ai.ends.remove', { port: p })} onClick={() => void save(settings.ports.filter((x) => x !== p))} />
+        </span>
+      ))}
+      <NumberInput label={t('ai.ends.more')} width="w-24" min={1} max={65535} value={port} onCommit={setPort} />
+      <Button icon={Plus} disabled={settings.ports.includes(port)} onClick={() => void save([...settings.ports, port])}>
+        {t('ai.ends.add')}
+      </Button>
     </div>
   )
 }

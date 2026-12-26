@@ -44,7 +44,7 @@ export function Choices<T extends string>({ options, value, onChange, label }: {
             onClick={() => onChange(o.value)}
             className={cn(
               'flex min-w-0 flex-col gap-3 rounded-xl border p-4 text-left transition-colors duration-150',
-              on ? 'border-fill bg-pill-hover' : 'border-line hover:border-line-strong',
+              on ? 'border-fill bg-pill-hover/50' : 'border-line hover:border-line-strong',
             )}
           >
             {o.picture}
@@ -59,10 +59,12 @@ export function Choices<T extends string>({ options, value, onChange, label }: {
                 <Check size={12} strokeWidth={3} aria-hidden />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[14px] leading-[22px] font-medium">{o.title}</span>
+                <span className="flex items-center justify-between gap-2 text-[14px] leading-[22px] font-medium">
+                  {o.title}
+                  {o.badge && <Badge>{o.badge}</Badge>}
+                </span>
                 {o.hint && <span className="mt-0.5 block text-[13px] leading-[18px] text-mute">{o.hint}</span>}
               </span>
-              {o.badge && <Badge>{o.badge}</Badge>}
             </span>
           </button>
         )

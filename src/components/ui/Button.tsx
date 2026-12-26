@@ -37,7 +37,7 @@ export function Button({
       disabled={disabled || busy}
       data-tip={tip}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border font-medium whitespace-nowrap transition-[background,border-color,opacity] duration-150 disabled:opacity-45',
+        'boxed inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border font-medium whitespace-nowrap transition-[background,border-color,opacity] duration-150 disabled:opacity-45',
         size === 'sm' ? 'h-7 px-2.5 text-[12.5px]' : 'h-9 px-3.5 text-[13.5px]',
         styles[variant],
         className,
@@ -50,25 +50,27 @@ export function Button({
   )
 }
 
+/** As tall as what is beside it: `md` with inputs and normal buttons, `sm` with small buttons and texts, `xs` inside a chip. */
 export function IconButton({
   icon: Icon,
   label,
   className,
-  size = 16,
+  size = 'sm',
   ...rest
-}: { icon: LucideIcon; label: string; size?: number } & ButtonHTMLAttributes<HTMLButtonElement>) {
+}: { icon: LucideIcon; label: string; size?: 'xs' | 'sm' | 'md' } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"
       aria-label={label}
       data-tip={label}
       className={cn(
-        'inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-mute transition-colors hover:bg-pill-hover hover:text-ink disabled:opacity-45',
+        'boxed inline-flex shrink-0 items-center justify-center rounded-lg text-mute transition-colors hover:bg-pill-hover hover:text-ink disabled:opacity-45',
+        { xs: 'size-6', sm: 'size-7', md: 'size-9' }[size],
         className,
       )}
       {...rest}
     >
-      <Icon size={size} strokeWidth={1.75} />
+      <Icon size={{ xs: 13, sm: 15, md: 16 }[size]} strokeWidth={1.75} />
     </button>
   )
 }

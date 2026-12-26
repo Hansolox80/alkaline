@@ -205,7 +205,7 @@ function Folders({ scan }: { scan: Job<AiScan> }) {
             <span className="truncate" data-tip={f}>
               {f}
             </span>
-            <IconButton icon={X} size={13} className="size-6" label={t('ai.models.removeFolder', { name: fileName(f) || f })} disabled={scan.running} onClick={() => void save(settings.folders.filter((x) => x !== f))} />
+            <IconButton icon={X} size="xs" label={t('ai.models.removeFolder', { name: fileName(f) || f })} disabled={scan.running} onClick={() => void save(settings.folders.filter((x) => x !== f))} />
           </span>
         ))}
         <Button size="sm" icon={settings.folders.length ? Plus : FolderPlus} disabled={scan.running} onClick={() => void add()}>

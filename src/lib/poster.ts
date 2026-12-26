@@ -3,8 +3,8 @@
 const W = 1600
 const H = 900
 const EDGE = 72
-export const TONES = { ink: '#f3f5f7', mute: '#949ca5', ok: '#a5c0b2', warn: '#c9b48c', crit: '#c98a8f' }
-const SURFACE = { page: '#1a1d20', top: '#262b30', bottom: '#21252a', line: 'rgba(255,255,255,0.09)' }
+export const TONES = { ink: '#f3f5f7', mute: '#98a0a9', ok: '#a5c0b2', warn: '#c9b48c', crit: '#cc8f94' }
+const SURFACE = { page: '#1a1d20', top: '#24282d', bottom: '#21252a', line: 'rgba(255,255,255,0.09)' }
 const font = (weight: number, px: number) => `${weight} ${px}px Inter, "Segoe UI", sans-serif`
 
 function fit(c: CanvasRenderingContext2D, text: string, max: number): string {
@@ -79,7 +79,9 @@ export async function drawPoster(canvas: HTMLCanvasElement, p: PosterContent): P
     c.lineWidth = 1.5
     c.stroke()
     text(label, x + 32, y + 50, font(400, 22), TONES.mute, cw - 64)
-    text(big, x + 32, y + 102, font(600, 34), TONES.ink, cw - 64)
+    // A long name gets a smaller letter before it is cut.
+    const letter = [34, 32, 30, 28].find((px) => ((c.font = font(600, px)), c.measureText(big).width <= cw - 64)) ?? 28
+    text(big, x + 32, y + 102, font(600, letter), TONES.ink, cw - 64)
     text(small, x + 32, y + 146, font(400, 24), TONES.mute, cw - 64)
   })
 

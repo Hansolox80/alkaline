@@ -66,7 +66,7 @@ sidecar/test/               the same program with a fake board, for `scripts/tes
 scripts/build-release.ps1   makes the portable, the installer and the checksums in `release/` (`-Check` runs every check first)
 scripts/licenses.mjs        gathers the licenses of everything that is distributed
 scripts/hw/                 validation scripts for the real PC, used by `drive.mjs`
-scripts/visual/             readings of two example PCs, to look at the screens where there are no sensors
+scripts/visual/             visual audit: opens every screen with the readings of example PCs and measures what is out of place
 src-tauri/examples/frames.rs   test program with a known FPS, to check the meter
 ```
 
@@ -134,15 +134,22 @@ and codenames: [VERSIONING.md](VERSIONING.md).
 | card | `#24282D` → `#21252A` | `#FFFFFF` |
 | border | `rgba(255,255,255,.08)` | `#E2E5E9` |
 | active pill | `#30353B` | `#DDE1E6` |
-| text / secondary | `#F3F5F7` / `#949CA5` | `#181B1F` / `#5B636D` |
+| text / secondary | `#F3F5F7` / `#98A0A9` | `#181B1F` / `#5B636D` |
 | track / fill | `#16191C` / `#8E97A2` | `#E6E9ED` / `#6B7480` |
-| healthy / warning / critical | `#A5C0B2` `#7D9A8C` / `#C9B48C` / `#C98A8F` | darker tones of the same hues |
+| healthy / warning / critical | `#A5C0B2` `#7D9A8C` / `#C9B48C` / `#CC8F94` | darker tones of the same hues |
 
 - The look is the one of 1.0: clean, monochrome, little text on the screen. What is secondary stays in a `Fold`, closed.
 - The size of a card never follows its values: one line each, with fixed heights.
 - Color only with a meaning, and always dull. No neon, no flashy gradients, no colored shadows.
 - `tabular-nums` on every number that changes (class `num`).
 - Cards: `rounded-xl`, 1px border, `p-5`/`p-6`.
+- Controls are 36 px tall (`md`), or 28 px (`sm`) beside small text. What is side by side has the same height and the same middle.
+- Cards side by side end together: a grid of cards has no `items-start`, and a column with several of them is a `Column`.
+- Numbers side by side go in `Stats`. In a table, a name that can be long is `Td grow`, a second line is `sub` (an empty one keeps the
+  height of the row), and advice about a row goes below the table (`Advice`). Every row has the same height.
+- The names of the dashed lines of a chart go in its `Legend` (`refs`), never over the curves.
+- Text cut for lack of room is `truncate`, and the tooltip shows the rest. An explanation is `data-tip`, never `title`.
+- The window has from 1040×680 points up, and less on a small screen with a large scale: 1366×768 at 150% leaves 910×464.
 - No continuous animation while the window is idle: every redrawn frame costs CPU. Hidden, everything stops; without the focus,
   the charts draw every 5 s (`lib/window.ts`), because alkaline may be on a second monitor.
 - Charts: our own Canvas 2D (`LineChart`). No chart libraries.
@@ -271,6 +278,17 @@ npx tsc --noEmit && npm run build && npm test
 In the Linux build container add `--target x86_64-pc-windows-msvc` (the tests run in Wine).
 
 Sensors component: `node scripts/test-sensors.mjs` (needs the .NET SDK) runs it with a fake board.
+
+Visual audit, after any change to a screen (needs Chrome and a debug build):
+```
+alkaline.exe --devbridge 7110
+VITE_BRIDGE=1 npx vite build --outDir <ui>
+node scripts/visual/audit.mjs <ui> --bridge 7110
+```
+It has to end with "nothing out of place". `--only`, `--pc`, `--lang`, `--size` and `--theme` narrow it, `--clicks` also presses everything
+and `--shots` keeps the pictures. `calculator.mjs` walks the memory calculator, `phone.mjs` the pages of the phone, and `check.mjs` proves
+that every rule still sees its problem: a new rule starts there. The program answers in one language at a time, so two walks in different
+languages need two bridges. In a debug build the bridge also takes `pc`, the hardware of an example PC for the sums of local AI.
 
 Leaks: `cargo test --lib -- --ignored --nocapture reads_do_not_leak` repeats every reading and counts handles, threads and
 graphics objects; `turning_on_and_off` does the same while turning each feature on and off (it opens network ports). Run one at a time.

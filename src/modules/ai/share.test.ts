@@ -4,6 +4,7 @@ import page from '../../../src-tauri/src/modules/ai/share.html?raw'
 
 /** Only what the page uses of an element. */
 class Part {
+  tagName = ''
   children: Part[] = []
   parent: Part | null = null
   textContent = ''
@@ -58,7 +59,7 @@ async function phone() {
     hidden: true,
     documentElement: new Part(),
     getElementById: $,
-    createElement: () => new Part(),
+    createElement: (tag: string) => Object.assign(new Part(), { tagName: tag.toUpperCase() }),
     querySelector: () => new Part(),
     querySelectorAll: () => [],
     addEventListener() {},
@@ -81,6 +82,7 @@ async function phone() {
     asked,
     list: $('list'),
     box: $('text'),
+    name: $('name'),
     async say(line: object) {
       to.enqueue(new TextEncoder().encode(JSON.stringify(line) + '\n'))
       await settle()
@@ -116,6 +118,20 @@ describe('chat of the phone', () => {
         { role: 'user', content: 'second' },
       ],
     ])
+  })
+
+  it('says the whole name of the model before the first question', async () => {
+    expect((await phone()).name.textContent).toBe('Qwen')
+  })
+
+  it('writes the next line of an item without the spaces that the model put before it', async () => {
+    const p = await phone()
+    await p.ask('how?')
+    await p.say({ text: '1. Open the curve.\n   It keeps the clock.\n2. Test it.' })
+    await p.end()
+    const [list, ...rest] = p.list.children[1]!.children[0]!.children
+    expect(list!.children.map((item) => item.children.map((x) => x.textContent).join(''))).toEqual(['Open the curve.\nIt keeps the clock.', 'Test it.'])
+    expect([list!.tagName, rest]).toEqual(['OL', []])
   })
 
   it('starts a new conversation while the model still reads the question', async () => {

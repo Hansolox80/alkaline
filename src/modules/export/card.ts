@@ -3,8 +3,9 @@ import { mem, num } from '@/lib/format'
 import { refreshRate } from '@/lib/monitor'
 import { TONES, type PosterContent } from '@/lib/poster'
 import { scoreLabel } from '@/modules/overview/audit'
-import { busLabel } from '@/modules/system/System'
+import { busLabel, fullName } from '@/modules/system/System'
 import type { Report } from '@/types/ipc'
+import { brandOf } from './brand'
 import { madeAt, ok } from './data'
 
 /** Summary of the PC, to share on forums and social media. */
@@ -26,7 +27,7 @@ export function cardOf(r: Report): PosterContent {
       s ? `${mem(s.memory.installed || s.memory.total, 0)} ${s.memory.kind ?? ''}`.trim() : none,
       s ? [s.memory.configured && `${num(s.memory.configured)} MT/s`, s.memory.channels === 1 ? t('system.single') : s.memory.channels === 2 ? t('system.dual') : null].filter(Boolean).join(' · ') : '',
     ],
-    [t('export.board'), s ? [s.smbios.boardMaker, s.smbios.boardProduct].filter(Boolean).join(' ') || none : none, s?.smbios.biosVersion ? `BIOS ${s.smbios.biosVersion}` : ''],
+    [t('export.board'), s ? (fullName(brandOf(s.smbios.boardMaker), s.smbios.boardProduct) ?? none) : none, s?.smbios.biosVersion ? `BIOS ${s.smbios.biosVersion}` : ''],
     [
       t('panel.storage'),
       main?.disk.model ?? none,
@@ -37,7 +38,7 @@ export function cardOf(r: Report): PosterContent {
 
   return {
     brand: r.brand.display,
-    ...(audit && { score: { value: `${audit.score}`, label: t('export.health', { word: scoreLabel(audit.score) }), color: audit.score >= 75 ? TONES.ok : audit.score >= 50 ? TONES.warn : TONES.crit } }),
+    ...(audit && !audit.partial && { score: { value: `${audit.score}`, label: t('export.health', { word: scoreLabel(audit.score) }), color: audit.score >= 75 ? TONES.ok : audit.score >= 50 ? TONES.warn : TONES.crit } }),
     cells,
     foot: `${s?.os.name ?? 'Windows'} · ${madeAt(r)}`,
     ...(r.anonymized && { footRight: t('export.masked') }),

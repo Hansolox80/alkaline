@@ -1,6 +1,6 @@
 import { Copy, Fan as FanIcon, LocateFixed, Plus, Power, ShieldCheck, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ask, Badge, Button, Card, cn, Empty, IconButton, Note, NumberInput, Page, Resolve, Segmented, Select, SettingRow, Slider, TempInput, TextInput } from '@/components/ui'
+import { ask, Badge, Button, Card, cn, Column, Empty, IconButton, Note, NumberInput, Page, Resolve, Segmented, Select, SettingRow, Slider, TempInput, TextInput } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { openExternal, useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
@@ -151,7 +151,7 @@ function Body({ d, refresh }: { d: FansStatus; refresh: () => Promise<void> }) {
           {rich(d.asked?.by === 'ai' ? 'fans.byAi' : 'fans.byProfile', { name: <span className="font-medium text-ink">{asked.name}</span> })}
         </Note>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
         <Card>
           <div className="mb-4 flex flex-wrap items-center gap-2">
             {curves.length > 0 && curve && <Segmented label={t('fans.curve')} value={curve.id} onChange={setSel} options={curves.map((c) => ({ value: c.id, label: c.name }))} />}
@@ -172,7 +172,7 @@ function Body({ d, refresh }: { d: FansStatus; refresh: () => Promise<void> }) {
             <Empty title={t('fans.none')}>{t('fans.noneHint')}</Empty>
           )}
         </Card>
-        <div className="flex flex-col gap-5">
+        <Column>
           <FanList d={d} curves={curves} assign={assign} onAssign={(a) => change({ curves, assign: a })} />
           <Card title={t('fans.protection')}>
             <ul className="flex flex-col gap-2.5 text-[13px] text-mute">
@@ -183,7 +183,7 @@ function Body({ d, refresh }: { d: FansStatus; refresh: () => Promise<void> }) {
               <li>{t('fans.pump')}</li>
             </ul>
           </Card>
-        </div>
+        </Column>
       </div>
     </>
   )
@@ -210,8 +210,8 @@ function Editor({ c, d, onChange, onCopy, onRemove }: { c: FanCurve; d: FansStat
     <>
       <div className="mb-3 flex items-center gap-2">
         <TextInput className="w-60" aria-label={t('fans.name')} maxLength={40} value={name} onChange={(e) => setName(e.target.value)} onBlur={rename} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
-        <IconButton icon={Copy} label={t('fans.duplicate')} onClick={onCopy} />
-        <IconButton icon={Trash2} label={t('fans.delete')} onClick={onRemove} />
+        <IconButton size="md" icon={Copy} label={t('fans.duplicate')} onClick={onCopy} />
+        <IconButton size="md" icon={Trash2} label={t('fans.delete')} onClick={onRemove} />
         <p className="num ml-auto text-[13px] text-mute">
           {held === null ? t('fans.noTemp') : t('fans.now', { t: temp(held), n: num(live.percent ?? percentAt(c.points, held)) })}
         </p>
@@ -224,7 +224,6 @@ function Editor({ c, d, onChange, onCopy, onRemove }: { c: FanCurve; d: FansStat
         <TempInput label={t('fans.pointTemp')} value={heat} min={T_MIN} max={T_MAX} width="w-24" onCommit={(v) => set({ points: movePoint(c.points, i, v, p) })} />
         <NumberInput label={t('fans.pointSpeed')} value={p} min={0} max={100} unit="%" width="w-24" onCommit={(v) => set({ points: movePoint(c.points, i, heat, v) })} />
         <Button
-          size="sm"
           icon={Plus}
           disabled={c.points.length >= MAX_POINTS}
           tip={t('fans.addTip')}
@@ -237,7 +236,7 @@ function Editor({ c, d, onChange, onCopy, onRemove }: { c: FanCurve; d: FansStat
         >
           {t('fans.addPoint')}
         </Button>
-        <Button size="sm" icon={X} disabled={c.points.length <= 2} onClick={() => set({ points: removePoint(c.points, i) })}>
+        <Button icon={X} disabled={c.points.length <= 2} onClick={() => set({ points: removePoint(c.points, i) })}>
           {t('fans.removePoint')}
         </Button>
       </div>
@@ -288,7 +287,7 @@ function Sources({ c, d, onChange }: { c: FanCurve; d: FansStatus; onChange: (v:
             aria-checked={on}
             data-tip={s.hw}
             onClick={() => flip(s.id)}
-            className={cn('num flex h-8 items-center gap-2 rounded-lg border px-3 text-[13px]', on ? 'border-line-strong bg-pill text-ink' : 'border-line text-mute hover:text-ink')}
+            className={cn('num flex h-9 items-center gap-2 rounded-lg border px-3 text-[13px]', on ? 'border-line-strong bg-pill text-ink' : 'border-line text-mute hover:text-ink')}
           >
             {s.name}
             <span className="text-mute">{val(s.temp) === null ? '—' : temp(val(s.temp)!)}</span>
@@ -297,7 +296,7 @@ function Sources({ c, d, onChange }: { c: FanCurve; d: FansStatus; onChange: (v:
       })}
       {others.length > extra.length && (
         <Select
-          className="h-8 w-40"
+          className="w-40"
           label={t('fans.otherLabel')}
           value=""
           onChange={(id) => id && flip(id)}
@@ -373,7 +372,7 @@ function FanList({ d, curves, assign, onAssign }: { d: FansStatus; curves: FanCu
                 onChange={(id) => set(f, id)}
                 options={[{ value: 0, label: t('fans.auto') }, ...curves.map((c) => ({ value: c.id, label: c.name }))]}
               />
-              <IconButton icon={LocateFixed} label={probing === f.id ? t('fans.probing') : t('fans.identify')} disabled={probing !== null} onClick={() => void identify(f)} />
+              <IconButton size="md" icon={LocateFixed} label={probing === f.id ? t('fans.probing') : t('fans.identify')} disabled={probing !== null} onClick={() => void identify(f)} />
             </div>
             {f.control === 'boost' && assign[f.id] !== undefined && <p className="mt-2 text-[12.5px] text-mute">{t('fans.boost')}</p>}
             {f.error && <p className="mt-2 text-[12.5px] text-warn">{f.error}</p>}

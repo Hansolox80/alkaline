@@ -5,7 +5,7 @@ import { useStore } from '@/lib/store'
 import { degrees, tempUnit, unitsStore } from '@/lib/units'
 import { token, useTheme } from '@/lib/theme'
 import { useCalm } from '@/lib/window'
-import { decimate, monotoneTangents, nearest, niceRange, segments, timeStep } from './chart-math'
+import { decimate, monotoneTangents, nearest, niceRange, segments, spaced, timeStep } from './chart-math'
 import { cn } from './cn'
 
 export interface ChartSeries {
@@ -17,6 +17,14 @@ export interface ChartSeries {
   /** Translucent fill below the line. */
   area?: boolean
   dash?: number[]
+}
+
+/** Dashed line across the chart. The `Legend` carries its name, where no curve crosses it. */
+export interface ChartRef {
+  value: number
+  label: string
+  /** Color token of the series that it belongs to. */
+  color?: string
 }
 
 interface Props {
@@ -37,7 +45,7 @@ interface Props {
   xAxis?: 'ago' | 'clock' | 'elapsed' | false
   /** Name of each point, when the horizontal axis isn't time. */
   names?: string[]
-  refs?: { value: number; label: string }[]
+  refs?: ChartRef[]
   /** Marked moments. Without a tone it is only a divider, with its name written on the chart; with a tone, the name appears on hover. */
   marks?: { t: number; label: string; tone?: 'warn' | 'crit' }[]
   /** Gap without data that breaks the line. */
@@ -51,6 +59,8 @@ const MIN_WINDOW = 60_000
 const DEFAULT_COLORS = ['series-1', 'series-2', 'series-3', 'series-4']
 // With no hue to tell them apart, from the third series on the stroke changes too.
 const DEFAULT_DASH: (number[] | undefined)[] = [undefined, undefined, [6, 4], [2, 4]]
+
+const REF_DASH = [6, 4]
 
 function alpha(color: string, a: number): string {
   const m = /^#([0-9a-f]{6})$/i.exec(color)
@@ -106,7 +116,7 @@ export function LineChart(newest: Props) {
     const ro = new ResizeObserver(([e]) => {
       if (!e) return
       setWidth(Math.floor(e.contentRect.width))
-      setRoom(Math.max(120, Math.floor(e.contentRect.height)))
+      setRoom(Math.max(80, Math.floor(e.contentRect.height)))
     })
     ro.observe(el)
     return () => ro.disconnect()
@@ -144,15 +154,15 @@ export function LineChart(newest: Props) {
     g.clearRect(0, 0, width, height)
     g.font = '11px Inter, "Segoe UI", sans-serif'
     const { min: y0, max: y1, step } = range
-    const ticks: number[] = []
-    for (let v = y0; v <= y1 + step / 1000; v += step) ticks.push(v)
-    while (ticks.length > 6) ticks.splice(1, ticks.length - 2, ...ticks.slice(1, -1).filter((_, i) => i % 2 === 1))
+    const bottom = height - (xAxis ? 22 : 3)
+    const top = 8
+    const all: number[] = []
+    for (let v = y0; v <= y1 + step / 1000; v += step) all.push(v)
+    const ticks = spaced(all, bottom - top)
     const tickDigits = step < 1 ? Math.min(2, Math.ceil(-Math.log10(step))) : 0
     const texts = ticks.map((t) => num(t, tickDigits) + (unit === '%' ? '%' : unit.startsWith('°') ? '°' : ''))
     const labels = yAxis && !range.empty
     const left = labels ? Math.max(...texts.map((t) => g.measureText(t).width)) + 12 : 0
-    const bottom = height - (xAxis ? 22 : 3)
-    const top = 8
     const right = width - 5
     const t1 = times.at(-1) ?? 0
     // While there is little data, the window follows it: a curve squeezed into a corner says nothing.
@@ -161,9 +171,9 @@ export function LineChart(newest: Props) {
     const X = (t: number) => left + ((t - t0) / (t1 - t0 || 1)) * (right - left)
     const Y = (v: number) => bottom - ((v - y0) / (y1 - y0 || 1)) * (bottom - top)
     // Outline in the color of the card: the text stays readable over the curve.
-    const outlined = (text: string, x: number, y: number, align: 'left' | 'right') => {
+    const outlined = (text: string, x: number, y: number) => {
       g.textBaseline = 'alphabetic'
-      g.textAlign = align
+      g.textAlign = 'left'
       g.strokeStyle = token('card-bottom')
       g.lineWidth = 4
       g.lineJoin = 'round'
@@ -268,22 +278,20 @@ export function LineChart(newest: Props) {
       g.moveTo(x, top)
       g.lineTo(x, bottom)
       g.stroke()
-      if (!mk.tone) outlined(mk.label, x + 6, top + 9, 'left')
+      if (!mk.tone) outlined(mk.label, x + 6, top + 9)
     }
     g.restore()
 
-    g.textBaseline = 'alphabetic'
     for (const r of refs ?? []) {
       const y = Math.round(Y(r.value)) + 0.5
-      g.strokeStyle = token('mute')
+      g.strokeStyle = token(r.color ?? 'mute')
       g.lineWidth = 1.5
-      g.setLineDash([6, 4])
+      g.setLineDash(REF_DASH)
       g.beginPath()
       g.moveTo(left, y)
       g.lineTo(right, y)
       g.stroke()
       g.setLineDash([])
-      outlined(r.label, right, y - 5, 'right')
     }
 
     if (hover !== null && times[hover] !== undefined) {
@@ -403,30 +411,33 @@ function xLabel(kind: 'ago' | 'clock' | 'elapsed', at: number, t0: number, t1: n
 }
 
 /** Legend with the same stroke as the lines. */
-export function Legend({ series, format }: { series: ChartSeries[]; format?: (v: number) => string }) {
+export function Legend({ series, refs, format }: { series: ChartSeries[]; refs?: ChartRef[]; format?: (v: number) => string }) {
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px] text-mute">
       {series.map((s, i) => {
         const v = s.values.at(-1)
         return (
           <span key={s.id} className="inline-flex items-center gap-2">
-            <svg width="16" height="8" aria-hidden>
-              <line
-                x1="1"
-                x2="15"
-                y1="4"
-                y2="4"
-                stroke={`var(--${seriesColor(s, i)})`}
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeDasharray={(s.dash ?? DEFAULT_DASH[i] ?? []).join(' ')}
-              />
-            </svg>
+            <Stroke color={seriesColor(s, i)} width={2.5} dash={s.dash ?? DEFAULT_DASH[i]} />
             {s.label}
             {format && v !== null && v !== undefined && <span className="num text-ink">{format(v)}</span>}
           </span>
         )
       })}
+      {refs?.map((r) => (
+        <span key={r.label} className="inline-flex items-center gap-2">
+          <Stroke color={r.color ?? 'mute'} width={1.5} dash={[4, 3]} />
+          {r.label}
+        </span>
+      ))}
     </div>
+  )
+}
+
+function Stroke({ color, width, dash }: { color: string; width: number; dash: number[] | undefined }) {
+  return (
+    <svg width="16" height="8" aria-hidden>
+      <line x1="1" x2="15" y1="4" y2="4" stroke={`var(--${color})`} strokeWidth={width} strokeLinecap={width > 2 ? 'round' : 'butt'} strokeDasharray={dash?.join(' ')} />
+    </svg>
   )
 }

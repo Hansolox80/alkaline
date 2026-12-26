@@ -299,8 +299,11 @@ pub fn cpu_name() -> String {
 /// "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz" → "Intel Core i7-11800H"
 pub fn clean_cpu_name(raw: &str) -> String {
     let mut s = raw.replace("(R)", "").replace("(TM)", "").replace("(tm)", "");
-    if let Some(i) = s.find('@') {
-        s.truncate(i);
+    // "@ 2.30GHz", and the graphics, which have a line of their own.
+    for end in ["@", " with Radeon", " w/ Radeon"] {
+        if let Some(i) = s.find(end) {
+            s.truncate(i);
+        }
     }
     let words: Vec<&str> = s.split_whitespace().filter(|w| !matches!(*w, "CPU" | "Processor")).collect();
     let mut s = words.join(" ");
@@ -362,6 +365,10 @@ mod tests {
         assert_eq!(clean_cpu_name("11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz"), "Intel Core i7-11800H");
         assert_eq!(clean_cpu_name("AMD Ryzen 7 7800X3D 8-Core Processor            "), "AMD Ryzen 7 7800X3D");
         assert_eq!(clean_cpu_name("Intel(R) Core(TM) i7-14700K"), "Intel Core i7-14700K");
+        // The graphics have their own line in every screen.
+        assert_eq!(clean_cpu_name("AMD Ryzen 7 5700G with Radeon Graphics         "), "AMD Ryzen 7 5700G");
+        assert_eq!(clean_cpu_name("AMD Ryzen AI 9 HX 370 w/ Radeon 890M"), "AMD Ryzen AI 9 HX 370");
+        assert_eq!(clean_cpu_name("AMD RYZEN AI MAX+ PRO 395 w/ Radeon 8060S"), "AMD RYZEN AI MAX+ PRO 395");
         assert_eq!(clean_cpu_name(""), "Unknown processor");
     }
 

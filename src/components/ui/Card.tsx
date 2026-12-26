@@ -26,12 +26,13 @@ export function Card({ title, eyebrow, subtitle, info, action, className, bodyCl
       <Inside value={null}>
         <section className={cn('flex min-w-0 flex-col', className)}>
           {((title && inside === 'many') || about || action) && (
-            <header className="mb-3 flex items-start justify-between gap-4">
+            <header className="mb-3 flex items-baseline justify-between gap-4">
               <div className="min-w-0">
                 {title && inside === 'many' && <h3 className="truncate font-medium">{title}</h3>}
                 {about && <p className="max-w-3xl text-[13px] text-mute">{about}</p>}
               </div>
-              {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
+              {/* An empty text of the same size sets the baseline: whatever is in here, its center is the one of the first line. */}
+              {action && <div className="flex shrink-0 items-center gap-2 text-[13px] before:leading-5 before:content-['\200b']">{action}</div>}
             </header>
           )}
           {children}
@@ -44,7 +45,7 @@ export function Card({ title, eyebrow, subtitle, info, action, className, bodyCl
       {(title || eyebrow || action) && (
         <header className={cn('mb-4 flex justify-between gap-4', eyebrow || subtitle ? 'items-start' : 'items-center')}>
           <div className="min-w-0">
-            {eyebrow && <div className="text-[13px] text-mute">{eyebrow}</div>}
+            {eyebrow && <div className="text-[13px] leading-5 text-mute">{eyebrow}</div>}
             {title && (
               <div className="flex items-center gap-2">
                 <h2 className="truncate text-[15px] leading-6 font-semibold">{title}</h2>
@@ -57,7 +58,8 @@ export function Card({ title, eyebrow, subtitle, info, action, className, bodyCl
             )}
             {subtitle && <p className="text-[13px] text-mute">{subtitle}</p>}
           </div>
-          {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
+          {/* On the center of the first line, without making it taller: the titles of cards side by side stay on the same line. */}
+          {action && <div className={cn('flex shrink-0 items-center gap-2', eyebrow ? 'h-5' : 'h-6')}>{action}</div>}
         </header>
       )}
       <div className={cn('flex min-h-0 flex-1 flex-col', bodyClass)}>{children}</div>

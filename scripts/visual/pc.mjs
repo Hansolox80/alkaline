@@ -1,27 +1,53 @@
-// An example PC for the visual checks. The container and the CI have no sensors, and a screen full of "not reported" says
+// The example PCs of the visual checks. The container and the CI have no sensors, and a screen full of "not reported" says
 // nothing about its layout. Only the test scripts read this file: the app never shows an example value.
 //
-// `patch(cmd, answer, args)` receives the answer of the real app and returns it with the values of the example.
+// `patch(pc, cmd, answer, args)` receives the answer of the real app and returns it with the values of the example.
+// `answer` is `null` when the real app had none.
+import { clicked } from './clicks.mjs'
+import { answers } from './example.mjs'
 
 const GB = 1024 ** 3
 const on = (value) => ({ state: 'available', value })
 const none = { state: 'unsupported' }
 
-/** The two PCs that the checks use: a hybrid laptop on battery power and a desktop with everything reported. */
+/** A card for the calculators of local AI: memory in all and free (GB), and its speed (GB/s). */
+const card = (name, gb, free, gbps, integrated = false) => ({ name, gb, free, gbps, integrated })
+
+/**
+ * The two PCs that the checks use: a hybrid laptop on battery power and a desktop with everything reported. `ai` goes to the
+ * program with each question (see `hardware::example` in Rust), which does the sums of local AI for that hardware, and
+ * `models` are the names of the database that the FPS estimate uses.
+ */
 export const PCS = {
   laptop: {
     cpu: 'Intel Core i7-12700H',
     gpus: ['NVIDIA GeForce RTX 3060 Laptop GPU', 'Intel(R) Iris(R) Xe Graphics'],
+    models: { cpu: 'Core i7-12700H', gpu: 'GeForce RTX 3060 Laptop' },
     ram: 15.71,
     installed: 16,
     battery: true,
+    ai: {
+      gpus: [card('NVIDIA GeForce RTX 3060 Laptop GPU', 6, 4.6, 336), card('Intel(R) Iris(R) Xe Graphics', 0.125, 0.125, 51.2, true)],
+      ram: { gb: 15.71, free: 6.9, mts: 3200, kind: 'DDR4' },
+      cpu: { name: 'Intel Core i7-12700H', cores: 14, threads: 20, p: 6, e: 8, features: ['AVX', 'AVX2', 'FMA3', 'F16C', 'VNNI'] },
+      drive: { model: 'KXG70ZNV1T02 NVMe KIOXIA 1024GB', mbps: 2104 },
+      portable: true,
+    },
   },
   desktop: {
-    cpu: 'AMD Ryzen 9 9950X3D 16-Core Processor',
+    cpu: 'AMD Ryzen 9 9950X3D',
     gpus: ['NVIDIA GeForce RTX 5090'],
+    models: { cpu: 'Ryzen 9 9950X3D', gpu: 'GeForce RTX 5090' },
     ram: 63.7,
     installed: 64,
     battery: false,
+    ai: {
+      gpus: [card('NVIDIA GeForce RTX 5090', 32, 21.4, 1792)],
+      ram: { gb: 63.7, free: 38.2, mts: 6000, kind: 'DDR5' },
+      cpu: { name: 'AMD Ryzen 9 9950X3D', cores: 16, threads: 32, features: ['AVX', 'AVX2', 'FMA3', 'F16C', 'AVX-512', 'VNNI'] },
+      drive: { model: 'Samsung SSD 9100 PRO with Heatsink 4TB', mbps: 14210 },
+      portable: false,
+    },
   },
 }
 
@@ -205,8 +231,15 @@ const patches = {
       automatic: true,
     }
   },
+  'estimate.options': (pc, r) => ({ ...r, cpu: { name: pc.cpu, known: pc.models.cpu, loose: false }, gpu: { name: pc.gpus[0], known: pc.models.gpu, loose: false } }),
   'optimizer.dns': (pc, r) => ({ ...r, connection: pc.battery ? 'Wi-Fi' : 'Ethernet', servers: ['192.168.0.1'], reason: null }),
-  'optimizer.testDns': (pc, r) => r.map((x, i) => ({ ...x, ms: [18.2, 9.4, 14.7, 22.9][i] ?? 30, lost: i === 3 ? 1 : 0 })),
+  'optimizer.testDns': () =>
+    [
+      [null, '192.168.0.1', 18.2],
+      ['cloudflare', '1.1.1.1', 9.4],
+      ['google', '8.8.8.8', 14.7],
+      ['quad9', '9.9.9.9', 22.9],
+    ].map(([id, server, ms], i) => ({ id, server, ms, lost: i === 3 ? 1 : 0, asked: 5 })),
   'optimizer.timer': () => ({ now: 0.5, coarsest: 15.625, finest: 0.5, held: true }),
   'activity.memory': (pc, r) => {
     const total = pc.ram * GB
@@ -235,7 +268,15 @@ const patches = {
   },
 }
 
-export function patch(pc, cmd, answer, args) {
-  const p = patches[cmd]
-  return p ? p(pc, answer, args) : answer
+/** What has to be asked in another way, because the program would answer about the PC of the tests. */
+export const ask = (pc, cmd, args) => (cmd === 'estimate.table' ? { ...args, cpu: args.cpu ?? pc.models.cpu, gpu: args.gpu ?? pc.models.gpu } : args)
+
+const ready = new Map()
+
+/** `busy` = in the middle of every test and every download. */
+export function patch(pc, cmd, answer, args, { lang = 'en', busy = false } = {}) {
+  const key = `${pc?.cpu}/${lang}/${busy}`
+  if (!ready.has(key)) ready.set(key, pc ? { ...clicked(pc), ...answers(pc, lang, busy) } : clicked({ ram: 16 }))
+  if (pc && patches[cmd]) return patches[cmd](pc, answer, args)
+  return ready.get(key)[cmd]?.(answer, args) ?? answer
 }

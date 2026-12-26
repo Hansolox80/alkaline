@@ -379,11 +379,8 @@ function Efficiency({ runs }: { runs: AiRun[] }) {
               const e = r.energy!
               return (
                 <Tr key={r.id}>
-                  <Td className="w-full max-w-0">
-                    <div className="truncate font-medium" data-tip={r.model}>
-                      {r.model}
-                    </div>
-                    <div className="text-[12.5px] text-mute">{engineOf(t, r)}</div>
+                  <Td grow sub={engineOf(t, r)}>
+                    {r.model}
                   </Td>
                   <Td right data-tip={e.whole ? t('ai.eff.whole') : unread(e.missing).length ? t('energy.missing', { list: list(unread(e.missing)) }) : t('ai.eff.parts')}>
                     {bound(e.missing, '≥')}

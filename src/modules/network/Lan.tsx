@@ -1,6 +1,6 @@
 import { Laptop, MonitorSmartphone, Play, Router, Square } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Badge, Button, Card, Empty, Meter, Note, Page, Resolve, SearchInput, Table, Td, Th, Tr } from '@/components/ui'
+import { Badge, Button, Card, cn, Empty, Meter, Note, Page, Resolve, SearchInput, Table, Td, Th, Tr } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { fold } from '@/lib/format'
 import { useJob } from '@/lib/job'
@@ -79,14 +79,14 @@ function View({ d }: { d: ScanStatus }) {
               const r = ROLE[h.role]
               return (
                 <Tr key={h.ip}>
-                  <Td>
+                  <Td className="w-full max-w-0">
                     <span className="flex items-center gap-3">
                       <r.icon size={16} strokeWidth={1.6} className="shrink-0 text-mute" aria-hidden />
-                      <span className={h.name ? 'selectable font-medium' : 'text-mute'}>{h.name ?? t('lan.noName')}</span>
+                      <span className={cn('min-w-0 truncate', h.name ? 'selectable font-medium' : 'text-mute')}>{h.name ?? t('lan.noName')}</span>
                     </span>
                   </Td>
-                  <Td className="num selectable">{h.ip}</Td>
-                  <Td className="num selectable">
+                  <Td className="num selectable whitespace-nowrap">{h.ip}</Td>
+                  <Td className="num selectable whitespace-nowrap">
                     {h.mac ?? <span className="text-mute">{t('common.notReported')}</span>}
                     {h.random && (
                       <span className="ml-2 text-[12px] text-mute" data-tip={t('lan.randomTip')}>

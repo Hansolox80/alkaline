@@ -48,14 +48,17 @@ canvas { display: block; width: 100%; height: 190px; margin-top: 8px; touch-acti
 .choice { display: inline-flex; padding: 3px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--track); }
 .choice button { min-height: 32px; padding: 0 12px; border-radius: 7px; font-size: 13px; color: var(--mute); }
 .choice [aria-checked='true'] { background: var(--chosen); color: var(--ink); }
-.pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 12px 16px; margin-top: 8px; }
+.pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 12px 16px; margin-top: 8px; }
+/* A long name takes two lines, and the numbers of the row stay side by side. */
+.pairs div { display: flex; flex-direction: column; justify-content: flex-end; }
 .pairs dt { font-size: 13px; color: var(--mute); }
-.pairs dd { margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -.01em; }
+.pairs dd { margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
 #toast {
   position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); z-index: 3; width: max-content; max-width: calc(100% - 40px);
   transform: translateX(-50%); padding: 10px 16px; background: var(--card-top); font-size: 14px;
 }
 video { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+@media (max-width: 359px) { #version { display: none; } }
 @media (max-width: 479px) { #state { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; } }
 @media (min-width: 1000px) { canvas { height: 230px; } }
 </style>
@@ -431,6 +434,19 @@ choose()
 
 // ---------------------------------------------------------------- the whole page
 
+/** What was in the cards the last time that they were made even. */
+let even = ''
+/** The name of a part can take two lines. The cards of the same row keep their numbers side by side. */
+function level() {
+  const cards = [...document.querySelectorAll('section:not([hidden])')].map((s) => [s.offsetTop, s.querySelector('.model')]).filter(([, m]) => m)
+  const now = [innerWidth, ...cards.map(([, m]) => m.textContent)].join('|')
+  if (now === even) return
+  even = now
+  for (const [, m] of cards) m.style.minHeight = ''
+  const tall = cards.map(([top, m]) => [top, m, m.offsetHeight])
+  for (const [top, m] of tall) m.style.minHeight = Math.max(...tall.filter((c) => c[0] === top).map((c) => c[2])) + 'px'
+}
+
 /** A page that nobody sees doesn't draw. Everything is up to date when it comes back. */
 function paint() {
   if (document.hidden || !reading) return
@@ -438,6 +454,7 @@ function paint() {
   // Without any temperature, the cards of the CPU and of the GPU say why.
   $('thermal').hidden = !curves().length
   $('grid').hidden = false
+  level()
   draw()
 }
 
@@ -609,6 +626,7 @@ $('awake').addEventListener('click', async () => {
 
 $('theme').addEventListener('click', draw)
 new ResizeObserver(draw).observe(chart)
+addEventListener('resize', level)
 rewrite()
 if (code) {
   connect()

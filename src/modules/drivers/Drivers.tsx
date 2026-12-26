@@ -76,7 +76,7 @@ function Content({ d }: { d: DriversInfo }) {
   const disabled = d.problems.filter((p) => p.disabled)
   return (
     <>
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid gap-5 xl:grid-cols-2">
         <Card title={t('nav.hw.gpu.title')}>
           {d.gpus.length === 0 ? (
             <Empty icon={Gpu} title={t('gpu.none')} />
@@ -282,18 +282,13 @@ function Offers({ list, error }: { list: DriverOffer[] | null; error: string | n
           <tbody>
             {list.map((o, i) => (
               <Tr key={i}>
-                <Td>
-                  <p className="font-medium">{o.name}</p>
-                  <p className="text-[12px] text-mute">{o.provider}</p>
+                <Td grow sub={o.provider}>
+                  {o.name}
                 </Td>
-                <Td>{o.kind}</Td>
-                <Td className="num">{o.version ?? '—'}</Td>
-                <Td right className="num">
-                  {o.dateMs ? driverDate(o.dateMs) : '—'}
-                </Td>
-                <Td right className="num">
-                  {o.bytes ? size(o.bytes) : '—'}
-                </Td>
+                <Td className="whitespace-nowrap">{o.kind}</Td>
+                <Td className="num whitespace-nowrap">{o.version ?? '—'}</Td>
+                <Td right>{o.dateMs ? driverDate(o.dateMs) : '—'}</Td>
+                <Td right>{o.bytes ? size(o.bytes) : '—'}</Td>
               </Tr>
             ))}
           </tbody>
@@ -330,18 +325,12 @@ function Packages({ list }: { list: DriverPackage[] }) {
           <tbody>
             {rows.map((p, i) => (
               <Tr key={i}>
-                <Td>
-                  <p className="font-medium">{p.name}</p>
-                  <p className="text-[12px] text-mute">
-                    {p.provider}
-                    {p.devices > 1 && t('drivers.serves', { n: p.devices })}
-                  </p>
+                <Td grow sub={p.provider + (p.devices > 1 ? t('drivers.serves', { n: p.devices }) : '')}>
+                  {p.name}
                 </Td>
-                <Td>{p.kind}</Td>
-                <Td className="num">{p.version ?? '—'}</Td>
-                <Td right className="num">
-                  {p.dateMs ? driverDate(p.dateMs) : '—'}
-                </Td>
+                <Td className="whitespace-nowrap">{p.kind}</Td>
+                <Td className="num whitespace-nowrap">{p.version ?? '—'}</Td>
+                <Td right>{p.dateMs ? driverDate(p.dateMs) : '—'}</Td>
                 <Td right>{p.link ? <IconButton icon={ArrowUpRight} label={`${p.link.label}: ${p.name}`} onClick={() => void openExternal(p.link!.url)} /> : null}</Td>
               </Tr>
             ))}

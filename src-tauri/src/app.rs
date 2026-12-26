@@ -381,10 +381,13 @@ fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
     let light = cfg.theme == "light";
     let setup = setup_step(SETUP.swap(0, Ordering::SeqCst), &cfg);
     let bg = if light { (0xF4, 0xF5, 0xF7) } else { (0x1A, 0x1D, 0x20) };
+    let screen = app.primary_monitor().ok().flatten();
+    let ((width, height), (least_w, least_h)) =
+        window_sizes(screen.map(|m| m.work_area().size.to_logical::<f64>(m.scale_factor()).into()));
     let w = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .title("alkaline")
-        .inner_size(1360.0, 880.0)
-        .min_inner_size(1040.0, 680.0)
+        .inner_size(width, height)
+        .min_inner_size(least_w, least_h)
         .center()
         .decorations(false)
         .shadow(true)
@@ -407,7 +410,13 @@ fn create_window(app: &AppHandle, ctx: &Arc<Ctx>) -> tauri::Result<()> {
             }
         })
         .build()?;
-    if let Some(b) = cfg.window.filter(|b| is_visible(&w, b)) {
+    let monitors: Vec<(Area, Area)> = w
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| (Area::of(*m.position(), *m.size()), Area::of(m.work_area().position, m.work_area().size)))
+        .collect();
+    if let Some(b) = cfg.window.and_then(|b| placed(&b, &monitors)) {
         let _ = w.set_size(PhysicalSize::new(b.width, b.height));
         let _ = w.set_position(PhysicalPosition::new(b.x, b.y));
         if b.maximized {
@@ -518,15 +527,42 @@ pub fn clean_renderer(r: &str) -> String {
     inner[..end.unwrap_or(inner.len())].trim().to_string()
 }
 
-/// Ignores a position saved on a monitor that is no longer connected.
-fn is_visible(w: &tauri::WebviewWindow, b: &WindowBounds) -> bool {
-    let (cx, cy) = (b.x + b.width as i32 / 2, b.y + 20);
-    b.width >= 400
-        && b.height >= 300
-        && w.available_monitors().unwrap_or_default().iter().any(|m| {
-            let (p, s) = (m.position(), m.size());
-            cx >= p.x && cx < p.x + s.width as i32 && cy >= p.y && cy < p.y + s.height as i32
-        })
+/// Size of the window of the first time and the smallest one that it accepts, in points. `room` is the screen without the
+/// taskbar: a small one, or a large scale in Windows, has less of it than the design asks for.
+fn window_sizes(room: Option<(f64, f64)>) -> ((f64, f64), (f64, f64)) {
+    let within = |w: f64, h: f64| room.map_or((w, h), |r| (w.min(r.0), h.min(r.1)));
+    (within(1360.0, 880.0), within(1040.0, 680.0))
+}
+
+/// Part of the desktop, in pixels.
+#[derive(Clone, Copy)]
+struct Area {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+
+impl Area {
+    fn of(position: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> Self {
+        Self { x: position.x, y: position.y, w: size.width as i32, h: size.height as i32 }
+    }
+}
+
+/// Where the window opens again: where it was, as long as the middle of its title bar is still on a monitor. Each one comes
+/// with its part without the taskbar, and a window larger than that part takes all of it.
+fn placed(b: &WindowBounds, monitors: &[(Area, Area)]) -> Option<WindowBounds> {
+    let (cx, cy) = (b.x.saturating_add(b.width as i32 / 2), b.y.saturating_add(20));
+    let on = |a: &Area| cx >= a.x && cx < a.x + a.w && cy >= a.y && cy < a.y + a.h;
+    let (_, work) = monitors.iter().find(|(full, _)| on(full)).filter(|_| b.width >= 400 && b.height >= 300)?;
+    let mut to = *b;
+    if b.width as i32 > work.w {
+        (to.x, to.width) = (work.x, work.w as u32);
+    }
+    if b.height as i32 > work.h {
+        (to.y, to.height) = (work.y, work.h as u32);
+    }
+    Some(to)
 }
 
 fn save_bounds(app: &AppHandle, ctx: &Ctx) {
@@ -713,6 +749,37 @@ fn tray_icon() -> tauri::Result<Image<'static>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_window_never_goes_behind_the_taskbar() {
+        assert_eq!(window_sizes(None), ((1360.0, 880.0), (1040.0, 680.0)));
+        assert_eq!(window_sizes(Some((2560.0, 1392.0))), ((1360.0, 880.0), (1040.0, 680.0)));
+        // 1920×1080 at 125% and at 150%.
+        assert_eq!(window_sizes(Some((1536.0, 816.0))), ((1360.0, 816.0), (1040.0, 680.0)));
+        assert_eq!(window_sizes(Some((1280.0, 672.0))), ((1280.0, 672.0), (1040.0, 672.0)));
+        // 1366×768 at 150%: smaller than the design, but every corner of the window can be reached.
+        assert_eq!(window_sizes(Some((910.0, 464.0))), ((910.0, 464.0), (910.0, 464.0)));
+    }
+
+    #[test]
+    fn the_window_comes_back_where_it_was_if_that_place_still_exists() {
+        let full = Area { x: 0, y: 0, w: 1920, h: 1080 };
+        let work = Area { h: 1032, ..full };
+        let side = Area { x: 1920, y: -200, w: 1280, h: 1024 };
+        let at = |x, y, width, height| WindowBounds { x, y, width, height, maximized: false };
+        let two = [(full, work), (side, side)];
+        assert_eq!(placed(&at(100, 50, 1360, 880), &two), Some(at(100, 50, 1360, 880)));
+        assert_eq!(placed(&at(2000, -100, 1100, 800), &two), Some(at(2000, -100, 1100, 800)));
+        // The second monitor was taken away.
+        assert_eq!(placed(&at(2000, -100, 1100, 800), &two[..1]), None);
+        // The resolution went down: the whole window still fits above the taskbar.
+        let low = Area { x: 0, y: 0, w: 1280, h: 720 };
+        assert_eq!(placed(&at(100, 50, 1360, 880), &[(low, Area { h: 672, ..low })]), Some(at(0, 0, 1280, 672)));
+        // Most of it past the right side, where the person left it on purpose: nothing moves.
+        assert_eq!(placed(&at(1000, 300, 1360, 700), &two[..1]), Some(at(1000, 300, 1360, 700)));
+        // A size that no person chose.
+        assert_eq!(placed(&at(0, 0, 10, 10), &two), None);
+    }
 
     #[test]
     fn the_first_setup_opens_until_it_is_finished_or_skipped() {

@@ -31,13 +31,16 @@ export function Welcome({ app }: StepProps) {
   const { t, lang } = useI18n()
   return (
     <div className="flex flex-1 flex-col">
-      <div className="flex flex-1 flex-col items-center justify-center pb-8 text-center">
-        <Logo size={68} stroke={1.1} />
-        <h1 tabIndex={-1} className="mt-5 text-[38px] leading-11 font-semibold tracking-[-0.03em] outline-none">
+      <div className="flex flex-1 flex-col items-center justify-center pb-8 text-center [@media(max-height:520px)]:pb-4">
+        {/* In a very low window, the choice of the language matters more than the picture. */}
+        <div className="mb-5 [@media(max-height:640px)]:hidden">
+          <Logo size={68} stroke={1.1} />
+        </div>
+        <h1 tabIndex={-1} className="text-[38px] leading-11 font-semibold tracking-[-0.03em] outline-none">
           alkaline
         </h1>
-        <p className="mt-1.5 text-[15px] text-mute">{t('setup.tagline')}</p>
-        <div className="num mt-4">
+        <p className="mt-1.5 text-[15px] text-mute [@media(max-height:520px)]:hidden">{t('setup.tagline')}</p>
+        <div className="num mt-4 [@media(max-height:520px)]:hidden">
           <Badge>{app.brand.display}</Badge>
         </div>
       </div>

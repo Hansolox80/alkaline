@@ -117,7 +117,7 @@ export default function ComponentsList() {
         </div>
       )}
 
-      <ul className="mt-3 flex flex-col divide-y divide-line-soft">
+      <ul className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] divide-y divide-line-soft">
         {s.items.map((i) => (
           <Item key={i.id} item={i} task={taskOf(s, i.id)} locked={s.running || job.busy || checking} onInstall={() => install([i.id])} onChanged={() => void job.refresh()} />
         ))}
@@ -155,15 +155,18 @@ function Item({ item: i, task, locked, onInstall, onChanged }: ItemProps) {
   }
 
   return (
-    <li className="py-3.5">
-      <div className="flex items-start gap-4">
+    <li className="col-span-full grid grid-cols-subgrid items-center gap-x-1.5 py-3.5">
+      <div className="flex min-w-0 items-center gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <span className="font-medium">{i.name}</span>
             {i.version && <span className="num text-[13px] text-mute">{i.version}</span>}
-            <Badge tone={failed ? 'crit' : running ? 'neutral' : state.tone}>
-              {t(failed ? 'comp.state.failed' : waiting ? 'comp.step.queued' : running ? 'comp.state.installing' : state.label)}
-            </Badge>
+            {/* When there is nothing to do, the column on the right already says that it is installed. */}
+            {(failed || running || state !== STATE.installed) && (
+              <Badge tone={failed ? 'crit' : running ? 'neutral' : state.tone}>
+                {t(failed ? 'comp.state.failed' : waiting ? 'comp.step.queued' : running ? 'comp.state.installing' : state.label)}
+              </Badge>
+            )}
           </div>
           <p className="mt-0.5 text-[13px] text-mute">{t(`comp.what.${i.id}`)}</p>
           {i.latest && !running && <p className="num mt-0.5 text-[13px] text-mute">{t('comp.newest', { version: i.latest })}</p>}
@@ -171,17 +174,17 @@ function Item({ item: i, task, locked, onInstall, onChanged }: ItemProps) {
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {!running && !done && (i.pending || i.state === 'outdated') && <span className="num mr-1.5 text-[13px] text-mute">{size(i.bytes, 1)}</span>}
-          {build && !running && <IconButton icon={Trash2} label={t('comp.remove')} disabled={locked} onClick={() => void remove()} />}
-          <IconButton icon={ExternalLink} label={t('comp.page')} onClick={() => void openExternal(i.page)} />
-          {i.state !== 'blocked' && (
-            <Action state={done ? 'installed' : i.state} failed={failed} running={!!running && !waiting} locked={locked} asks={i.admin && !app?.elevated} onInstall={onInstall} />
-          )}
+          {build && !running && <IconButton size="md" icon={Trash2} label={t('comp.remove')} disabled={locked} onClick={() => void remove()} />}
+          <IconButton size="md" icon={ExternalLink} label={t('comp.page')} onClick={() => void openExternal(i.page)} />
         </div>
       </div>
+      {i.state !== 'blocked' && (
+        <Action state={done ? 'installed' : i.state} failed={failed} running={!!running && !waiting} locked={locked} asks={i.admin && !app?.elevated} onInstall={onInstall} />
+      )}
 
       {running && !waiting && <Progress task={task} />}
       {failed && (
-        <div className="mt-2.5">
+        <div className="col-span-full mt-2.5">
           <Note
             tone="crit"
             action={
@@ -249,7 +252,7 @@ export function Progress({ task }: { task: ComponentTask }) {
   const perSecond = pace.current?.rate ?? 0
   const left = bytes && perSecond > 0 ? ((task.total! - task.done) / perSecond) * 1000 : 0
   return (
-    <div className="mt-3" role="status">
+    <div className="col-span-full mt-3" role="status">
       <div className={cn('num flex flex-wrap justify-between gap-x-4 text-[13px] text-mute', bytes && 'mb-1.5')}>
         <span>{t(STEP[task.step as keyof typeof STEP])}</span>
         <span>

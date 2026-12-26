@@ -75,7 +75,8 @@ function Wizard({ app }: { app: AppInfo }) {
           <span className="num text-[13px] text-mute">{t('setup.step', { n: step, total: STEPS })}</span>
         </header>
 
-        <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-10 py-7">
+        {/* The scroll bar has its room even when it isn't there, so that every step ends where the buttons do. */}
+        <div ref={body} className="min-h-0 flex-1 overflow-y-auto py-7 pr-[30px] pl-10 [scrollbar-gutter:stable]">
           <div key={step} className="animate-enter flex min-h-full flex-col">
             <View app={app} audit={audit} onAudit={setAudit} />
           </div>

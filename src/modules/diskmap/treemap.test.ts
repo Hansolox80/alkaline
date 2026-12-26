@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { squarify, type Rect } from './treemap'
+import { fitsBeside, readable, squarify, type Rect } from './treemap'
 
 const area = (r: Rect) => r.w * r.h
 
@@ -36,4 +36,20 @@ test("empty or zeroed input doesn't break it", () => {
   expect(squarify([], { x: 0, y: 0, w: 10, h: 10 })).toEqual([])
   expect(squarify([0, 0], { x: 0, y: 0, w: 10, h: 10 }).every((r) => area(r) === 0)).toBe(true)
   expect(squarify([1], { x: 0, y: 0, w: 0, h: 10 })).toHaveLength(1)
+})
+
+test('a name is written only where enough of it can be read', () => {
+  // Short names need most of their letters, and long ones say enough with their beginning.
+  expect(readable('NVIDIA Corporation', 60, 11.5)).toBe(false)
+  expect(readable('NVIDIA Corporation', 100, 11.5)).toBe(true)
+  expect(readable('Steam', 48, 11.5)).toBe(true)
+  expect(readable('Microsoft.WindowsAppRuntime.1.5_5001.275', 90, 11.5)).toBe(false)
+  expect(readable('Microsoft.WindowsAppRuntime.1.5_5001.275', 130, 11.5)).toBe(true)
+  // A sliver has no room for any name.
+  expect(readable('x', 30, 11.5)).toBe(false)
+})
+
+test('the size stands beside the name only where the whole name still fits', () => {
+  expect(fitsBeside('Program Files', 118, 12.5)).toBe(false)
+  expect(fitsBeside('Program Files', 190, 12.5)).toBe(true)
 })

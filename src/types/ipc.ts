@@ -289,6 +289,8 @@ export interface Finding {
 export interface Audit {
   ts: number
   score: number
+  /** Most of the items couldn't be checked, so the score says little and isn't shown. */
+  partial: boolean
   findings: Finding[]
 }
 

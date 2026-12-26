@@ -84,7 +84,7 @@ pub fn target(pick: &Pick) -> Res<Target> {
         Pick::Size { billions } => {
             let b = billions.clamp(0.1, 2000.0);
             Target {
-                name: msg::ai_model_of(crate::core::fmt::num(b, 1)).to_string(),
+                name: msg::ai_model_of(crate::core::fmt::num(b, u8::from(b.fract() != 0.0))).to_string(),
                 model: llm::typical(b),
                 files: vec![],
             }
@@ -432,6 +432,15 @@ mod tests {
 
     fn ask(id: &str, quant: &str, s: Setup) -> Answer {
         answer(&laptop(), &target(&Pick::Known { id: id.into() }).unwrap(), Some(quant), &s, Pace::default()).unwrap()
+    }
+
+    #[test]
+    fn a_model_by_size_has_a_clean_name() {
+        let name = |billions| target(&Pick::Size { billions }).unwrap().name;
+        assert_eq!(
+            [name(0.5), name(1.7), name(8.0), name(405.0)],
+            ["0.5B", "1.7B", "8B", "405B"].map(|b| format!("Model of {b}"))
+        );
     }
 
     #[test]

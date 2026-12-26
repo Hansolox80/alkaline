@@ -91,11 +91,11 @@ function CostCard({ e }: { e: EnergyData }) {
   const hour = val(p.costHour)
   const day = hour !== null && cfg ? hour * cfg.hoursPerDay : null
   return (
-    <Card title={t('energy.cost')} subtitle={cfg ? t('energy.costHint', { price: money(cfg.kwhPrice), h: num(cfg.hoursPerDay, 1, 0) }) : undefined}>
+    <Card title={t('energy.cost')}>
       <div className="text-[34px] leading-10 font-semibold tracking-[-0.02em]">
         <BigSensor value={p.costMonth} format={(v) => money(v)} />
       </div>
-      {val(p.costMonth) !== null && <div className="text-mute">{t('energy.perMonthHint')}</div>}
+      {val(p.costMonth) !== null && cfg && <p className="mt-1 text-[13px] text-mute">{t('energy.perMonthHint', { price: money(cfg.kwhPrice), h: num(cfg.hoursPerDay, 1, 0) })}</p>}
       <KV
         className="mt-auto pt-6"
         rows={[

@@ -115,10 +115,10 @@ function Editor({ onClose }: { onClose: () => void }) {
     >
       <div className="flex flex-col gap-2">
         {rows.map((r, i) => (
-          <div key={i} className="grid grid-cols-[1fr_1.6fr_auto] items-center gap-2">
+          <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_auto] items-center gap-2">
             <TextInput aria-label={t('common.name')} placeholder={t('common.name')} value={r.name} maxLength={40} onChange={(e) => patch(i, { name: e.target.value })} />
             <TextInput aria-label={t('lag.address')} placeholder={t('ping.addressPlaceholder')} value={r.host} maxLength={253} onChange={(e) => patch(i, { host: e.target.value })} />
-            <IconButton icon={Trash2} label={t('fans.removePoint')} onClick={() => setRows((x) => x.filter((_, j) => j !== i))} />
+            <IconButton size="md" icon={Trash2} label={t('fans.removePoint')} onClick={() => setRows((x) => x.filter((_, j) => j !== i))} />
           </div>
         ))}
       </div>

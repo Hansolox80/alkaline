@@ -1,6 +1,6 @@
 import { Gauge, Play, Square } from 'lucide-react'
 import { useMemo } from 'react'
-import { Button, Card, Empty, Legend, LineChart, Meter, Note, Page, Resolve, Stat, Term, ask, type ChartSeries, type Tone } from '@/components/ui'
+import { Button, Card, Empty, Legend, LineChart, Meter, Note, Page, Resolve, Stat, Stats, Term, ask, type ChartSeries, type Tone } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
 import { bits, diskSize } from '@/lib/format'
 import { useJob } from '@/lib/job'
@@ -122,13 +122,13 @@ function View({ d }: { d: BloatStatus }) {
         </Card>
       )}
       <Card title={t('bloat.byPhase')}>
-        <div className="grid grid-cols-2 gap-6 lg:grid-cols-5">
+        <Stats className="grid-cols-2 lg:grid-cols-5">
           <Stat label={t('bloat.idle')} value={ms(d.idle.median)} hint={change(null, d.idle)} />
           <Stat label={t('bloat.downloading')} value={ms(d.down.median)} hint={change(d.grade?.down, d.down)} />
           <Stat label={t('bloat.uploading')} value={ms(d.up.median)} hint={change(d.grade?.up, d.up)} />
           <Stat label="Download" value={d.downBps === null ? '—' : bits(d.downBps)} hint={t('bloat.measured')} />
           <Stat label="Upload" value={d.upBps === null ? '—' : bits(d.upBps)} hint={d.dataUsed > 0 ? t('bloat.dataUsed', { size: diskSize(d.dataUsed) }) : t('bloat.measured')} />
-        </div>
+        </Stats>
       </Card>
       <Card title={t('bloat.during')} subtitle={t('bloat.gaps')} action={<Legend series={series} />}>
         <LineChart times={times} series={series} marks={marks} label={t('bloat.chart')} height={240} unit="ms" min={0} xAxis="elapsed" maxGap={700} />

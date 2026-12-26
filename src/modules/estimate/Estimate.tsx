@@ -1,6 +1,6 @@
 import { CloudDownload, Cpu, Microchip } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
-import { Badge, Button, Card, cn, Empty, IconButton, Page, Resolve, SearchInput, Segmented, SettingRow, SortTh, Table, Td, TextInput, Th, Tr, type Sort } from '@/components/ui'
+import { Badge, Button, Card, cn, Empty, IconButton, Page, Resolve, SearchInput, Segmented, Select, SettingRow, SortTh, Table, Td, TextInput, Th, Tr, type Sort } from '@/components/ui'
 import { labeled, useI18n, type PlainKey } from '@/i18n'
 import { setConfig, useConfig } from '@/lib/app'
 import { byName, fold, num } from '@/lib/format'
@@ -85,25 +85,23 @@ function Content({ o }: { o: EstimateOptions }) {
 function Hardware({ icon: Icon, label, mine, list, value, onChange }: { icon: typeof Cpu; label: string; mine: Detected; list: string[]; value: string | null; onChange: (v: string | null) => void }) {
   const { t } = useI18n()
   return (
-    <label className="block min-w-0">
-      <span className="mb-1.5 flex items-center gap-2 text-[13px] text-mute">
+    <div className="min-w-0">
+      <div className="mb-1.5 flex items-center gap-2 text-[13px] text-mute">
         <Icon size={15} strokeWidth={1.8} aria-hidden />
         {label}
-      </span>
-      <select
+      </div>
+      <Select
+        className="w-full"
+        label={label}
         value={value ?? ''}
-        onChange={(e) => onChange(e.target.value || null)}
-        className="h-10 w-full rounded-lg border border-line bg-track px-3 text-[14px] text-ink hover:border-line-strong [&>option]:bg-raised"
-      >
-        <option value="">{mine.known ? t('estimate.thisPc', { name: mine.known }) : t('estimate.pickLike', { name: mine.name || t('estimate.yours') })}</option>
-        {list.map((n) => (
-          <option key={n} value={n}>
-            {n}
-          </option>
-        ))}
-      </select>
+        onChange={(v) => onChange(v || null)}
+        options={[
+          { value: '', label: mine.known ? t('estimate.thisPc', { name: mine.known }) : t('estimate.pickLike', { name: mine.name || t('estimate.yours') }) },
+          ...list.map((n) => ({ value: n, label: n })),
+        ]}
+      />
       {mine.loose && value === null && <span className="mt-1.5 block text-[12.5px] leading-snug text-mute">{t('estimate.looseMatch')}</span>}
-    </label>
+    </div>
   )
 }
 
@@ -148,6 +146,8 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: { cpu: boolea
     }
   }
   const canAsk = Boolean(c?.howmanyfpsKey && c.howmanyfpsUrl)
+  // In a narrow window, the answers of the website take the place of the bars, and the names stay whole.
+  const bar = canAsk ? 'max-[1199px]:hidden' : ''
 
   return (
     <>
@@ -170,7 +170,7 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: { cpu: boolea
                     <SortTh k="fps" sort={sort} onSort={setSort} right>
                       {t('estimate.likely')}
                     </SortTh>
-                    <Th className="w-[34%]">{hz > 1 ? t('estimate.rangeHz', { hz: num(hz) }) : t('estimate.range60')}</Th>
+                    <Th className={bar}>{t('estimate.range')}</Th>
                     <Th>{t('estimate.limiter')}</Th>
                     {canAsk && <Th right>HowManyFPS</Th>}
                   </tr>
@@ -178,16 +178,18 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: { cpu: boolea
                 <tbody>
                   {rows.map((g) => (
                     <Tr key={g.id}>
-                      <Td className="font-medium">{g.name}</Td>
+                      <Td grow className="font-medium">
+                        {g.name}
+                      </Td>
                       <Td right className={cn('whitespace-nowrap font-semibold', g.fps < 30 ? 'text-crit' : g.fps < 60 && g.limit !== 'game' ? 'text-warn' : '')}>
                         {g.low === g.high ? num(g.low) : t('estimate.rangeText', { low: num(g.low), high: num(g.high) })}
                       </Td>
-                      <Td>
+                      <Td className={bar}>
                         <Range g={g} scale={scale} mark={mark} />
                       </Td>
-                      <Td className="text-mute">
-                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="whitespace-nowrap">{g.limit === 'game' ? t('estimate.gameLock', { n: g.lock ?? 0 }) : g.limit.toUpperCase()}</span>
+                      <Td className="whitespace-nowrap text-mute">
+                        <span className="flex items-center gap-2">
+                          {g.limit === 'game' ? t('estimate.gameLock', { n: g.lock ?? 0 }) : g.limit.toUpperCase()}
                           {g.vram && (
                             <Badge tone="warn" tip={t('estimate.lowVramTip')}>
                               {t('estimate.lowVram')}
@@ -208,7 +210,7 @@ function Games({ cpu, gpu, own }: { cpu: string; gpu: string; own: { cpu: boolea
           }
         </Resolve>
         <p className="mt-4 text-[13px] text-mute">
-          {t('estimate.disclaimer')}
+          {hz > 1 ? t('estimate.rangeHz', { hz: num(hz) }) : t('estimate.range60')} {t('estimate.disclaimer')}
         </p>
       </Card>
       {c && <OnlineSetup c={c} />}
@@ -221,7 +223,7 @@ function Range({ g, scale, mark }: { g: Estimate; scale: number; mark: number })
   const at = (v: number) => Math.min(100, (v / scale) * 100)
   const [a, b] = [at(g.low), at(g.high)]
   return (
-    <div className="relative h-2.5 min-w-24">
+    <div className="relative h-2.5 w-24 min-[1200px]:w-64 min-[1600px]:w-96">
       <div className="flex h-full overflow-hidden rounded-full border border-line-soft bg-track">
         <span className="bg-fill" style={{ width: `${a}%` }} />
         <span className="bg-fill/40" style={{ width: `${b - a}%` }} />

@@ -47,7 +47,7 @@ export default function Export() {
           <Toggle label={t('export.anonymize')} checked={anonymize} onChange={setAnonymize} />
         </SettingRow>
       </Card>
-      <div className="grid items-start gap-5 lg:grid-cols-[1fr_300px]">
+      <div className="grid gap-5 lg:grid-cols-[1fr_300px]">
         <Card title={t('export.preview')}>
           {report ? (
             <canvas ref={canvas} role="img" aria-label={t('export.previewLabel')} className="w-full rounded-lg border border-line" />

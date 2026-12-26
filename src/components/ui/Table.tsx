@@ -1,11 +1,11 @@
-import type { HTMLAttributes, ReactNode, TdHTMLAttributes, ThHTMLAttributes } from 'react'
+import { Fragment, type HTMLAttributes, type ReactNode, type TdHTMLAttributes, type ThHTMLAttributes } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { cn } from './cn'
 
 export function Table({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <div className={cn('min-w-0 overflow-auto', className)}>
-      <table className="w-full border-separate border-spacing-0 text-[13px]">{children}</table>
+      <table className="w-full border-separate border-spacing-0 text-[13px] leading-5">{children}</table>
     </div>
   )
 }
@@ -64,17 +64,54 @@ export function Tr({ className, onClick, selected, ...rest }: { selected?: boole
   return (
     <tr
       onClick={onClick}
-      className={cn(selected ? 'bg-pill/70' : onClick && 'hover:bg-pill-hover', className)}
+      // The quietest text would lose its contrast on the lighter background.
+      className={cn(selected ? 'bg-pill/70 [&_.text-faint]:text-mute' : onClick && 'hover:bg-pill-hover/60', className)}
       {...rest}
     />
   )
 }
 
-export function Td({ className, right, ...rest }: { right?: boolean } & TdHTMLAttributes<HTMLTableCellElement>) {
+/**
+ * The buttons and switches inside (`boxed`) don't make the row taller than the ones with only text. `grow` takes the width
+ * that is left: its text stays in one line, and the tooltip shows what was cut. `sub` adds a quieter line below a name.
+ */
+export function Td({ className, right, grow, sub, children, ...rest }: { right?: boolean; grow?: boolean; sub?: ReactNode } & TdHTMLAttributes<HTMLTableCellElement>) {
+  const line = (text: ReactNode, look?: string) => <div className={cn(grow ? 'truncate' : 'whitespace-nowrap', look)}>{text}</div>
   return (
     <td
-      className={cn('border-b border-line-soft px-3 py-2 align-middle first:pl-1 last:pr-1', right && 'num text-right whitespace-nowrap', className)}
+      className={cn(
+        'border-b border-line-soft px-3 py-2 align-middle first:pl-1 last:pr-1 [&_.boxed]:-my-1',
+        right && 'num text-right whitespace-nowrap',
+        grow && 'w-full max-w-0',
+        // Without anything to say in the second line, the name goes to the middle, and the row keeps the height of the others.
+        sub !== undefined && 'h-[57px]',
+        className,
+      )}
       {...rest}
-    />
+    >
+      {sub === undefined ? (
+        grow ? line(children) : children
+      ) : (
+        <>
+          {line(children, 'font-medium')}
+          {sub ? line(sub, 'text-[12.5px] text-mute') : null}
+        </>
+      )}
+    </td>
+  )
+}
+
+/** Advice about some rows of a table, below it. Inside the cells it would make those rows taller than the others. */
+export function Advice({ items }: { items: { name: string; text: string }[] }) {
+  if (items.length === 0) return null
+  return (
+    <dl className="mt-4 grid grid-cols-[minmax(120px,max-content)_minmax(0,1fr)] gap-x-6 gap-y-2 text-[13px]">
+      {items.map((x) => (
+        <Fragment key={x.name}>
+          <dt className="selectable font-medium">{x.name}</dt>
+          <dd className="text-mute">{x.text}</dd>
+        </Fragment>
+      ))}
+    </dl>
   )
 }

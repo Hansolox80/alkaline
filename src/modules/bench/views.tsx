@@ -101,7 +101,9 @@ function LatencyChart({ points }: { points: [kb: number, ns: number][] }) {
   const px = (v: number) => l + ((Math.log2(v) - 4) / (x1 - 4)) * (w - l - r)
   const py = (v: number) => up + (1 - Math.log10(Math.max(0.5, v) / 0.5) / Math.log10(top / 0.5)) * (h - up - b)
   const at = hover === null ? null : points[hover]
-  const xs = Array.from({ length: 12 }, (_, i) => 4 + i * 2).filter((e) => e <= x1)
+  // Each label doubles the size as many times as it takes to have room: the first and the last ones grow inwards.
+  const step = [2, 4, 6].find((s) => (s * (w - l - r)) / (x1 - 4) >= 84) ?? 8
+  const xs = Array.from({ length: 12 }, (_, i) => 4 + i * step).filter((e) => e <= x1)
   return (
     <div ref={box} className="relative" style={{ height: h }}>
       {w > 0 && (
@@ -170,7 +172,7 @@ export function MemoryView({ points, metrics, before }: { points: [kb: number, n
             return (
               <div key={title}>
                 <h3 className="mb-1 font-medium">{t(title)}</h3>
-                {list.length ? <MetricList metrics={list} before={before} /> : <p className="py-2 text-[13px] text-faint">{t('bottleneck.waiting')}</p>}
+                {list.length ? <MetricList metrics={list} before={before} /> : <p className="py-2 text-[13px] text-mute">{t('bottleneck.waiting')}</p>}
               </div>
             )
           })}
@@ -270,7 +272,7 @@ export function AiTable({ models }: { models: AiModel[] }) {
                   {m.fit === 'split' ? t('bench.onCard', { n: num(m.onGpu * 100) }) : t(FIT[m.fit].label)}
                 </Badge>
               </Td>
-              <Td right className={cn(!m.tokens && 'text-faint')}>
+              <Td right className={cn(!m.tokens && 'text-mute')}>
                 {m.tokens ? `${range(m.tokens)} tokens/s` : '—'}
               </Td>
             </Tr>

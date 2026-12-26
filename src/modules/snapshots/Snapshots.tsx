@@ -289,8 +289,8 @@ function Compare({ a, b }: { a: Snap | null; b: Snap }) {
           <thead>
             <tr>
               <Th className="w-[30%]" />
-              {a && <Th className="max-w-[220px] truncate">{a.name}</Th>}
-              <Th className="max-w-[220px] truncate">{a ? b.name : t('snapshots.value')}</Th>
+              {a && <Th className="w-[27%] max-w-0 truncate">{a.name}</Th>}
+              <Th className="w-[27%] max-w-0 truncate">{a ? b.name : t('snapshots.value')}</Th>
               {a && <Th right>{t('snapshots.difference')}</Th>}
             </tr>
           </thead>
@@ -300,9 +300,9 @@ function Compare({ a, b }: { a: Snap | null; b: Snap }) {
                 <Head block={x} first={blocks[i - 1]?.group !== x.group} span={a ? 4 : 2} />
                 {x.rows.map((r) => (
                   <Tr key={r.id}>
-                    <Td className="text-mute">{r.label}</Td>
-                    {a && <Td className="num">{text(r.a) ?? <span className="text-faint">—</span>}</Td>}
-                    <Td className={cn('num', r.changed && 'font-medium')}>{text(r.b) ?? <span className="text-faint">—</span>}</Td>
+                    <Td className="max-w-0 truncate text-mute">{r.label}</Td>
+                    {a && <Td className="num max-w-0 truncate">{text(r.a) ?? <span className="text-faint">—</span>}</Td>}
+                    <Td className={cn('num max-w-0 truncate', r.changed && 'font-medium')}>{text(r.b) ?? <span className="text-faint">—</span>}</Td>
                     {a && (
                       <Td right>
                         <Diff row={r} />

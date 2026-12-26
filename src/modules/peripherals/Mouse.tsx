@@ -1,6 +1,6 @@
 import { RotateCcw } from 'lucide-react'
 import { useMemo } from 'react'
-import { Badge, Button, Card, LineChart, Meter, Page, Resolve, Stat, Term, cn, type ChartSeries } from '@/components/ui'
+import { Badge, Button, Card, Legend, LineChart, Meter, Page, Resolve, Stat, Stats, Term, cn, type ChartSeries } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { num } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
@@ -45,17 +45,18 @@ function View({ d }: { d: MouseStatus }) {
   const { t } = useI18n()
   const target = d.nominal ?? 1000
   const { times, series } = useMemo(() => {
-    let t = 0
-    const times = d.intervals.map((v) => (t += v))
-    const series: ChartSeries[] = [{ id: 'ms', label: 'mouse.interval', values: d.intervals, area: true }]
+    let at = 0
+    const times = d.intervals.map((v) => (at += v))
+    const series: ChartSeries[] = [{ id: 'ms', label: t('mouse.interval'), values: d.intervals, area: true }]
     return { times, series }
-  }, [d.intervals])
+  }, [d.intervals, t])
+  const refs = d.nominal ? [{ value: 1000 / d.nominal, label: t('mouse.ideal', { n: num(d.nominal) }) }] : []
   // Variation relative to the ideal interval: up to a quarter is normal in Windows.
   const steady = d.avgMs !== null && d.p95Ms !== null && d.p5Ms !== null ? (d.p95Ms - d.p5Ms) / d.avgMs : null
   return (
     <>
       <Card title={t('mouse.polling')} subtitle={t('mouse.pollingHint')}>
-        <div className="grid grid-cols-2 items-start gap-6 lg:grid-cols-4">
+        <Stats className="grid-cols-2 lg:grid-cols-4">
           <Stat size="lg" label={t('mouse.now')} value={d.hz === null ? '—' : `${num(d.hz)} Hz`} hint={d.hz === null ? t('mouse.still') : t('mouse.perSecond')} />
           <Stat label={t('mouse.highest')} value={d.peak === null ? '—' : `${num(d.peak)} Hz`} hint={d.nominal === null ? undefined : t('mouse.matches', { n: num(d.nominal) })} />
           <Stat label={t('mouse.avgInterval')} value={d.avgMs === null ? '—' : `${num(d.avgMs, 2)} ms`} hint={d.p95Ms === null ? undefined : t('mouse.p95', { n: num(d.p95Ms, 2) })} />
@@ -65,12 +66,12 @@ function View({ d }: { d: MouseStatus }) {
             tone={steady === null || steady < 1.5 ? 'neutral' : 'warn'}
             hint={steady !== null && steady >= 1.5 ? t('mouse.tryPort') : undefined}
           />
-        </div>
+        </Stats>
         <div className="mt-5">
           <Meter value={d.hz ?? 0} max={target} label={t('monitor.rate')} />
         </div>
       </Card>
-      <Card title={t('mouse.between')} subtitle={t('mouse.betweenHint')}>
+      <Card title={t('mouse.between')} subtitle={t('mouse.betweenHint')} action={<Legend series={[]} refs={refs} />}>
         <LineChart
           times={times}
           series={series}
@@ -82,7 +83,7 @@ function View({ d }: { d: MouseStatus }) {
           xAxis={false}
           maxGap={1e9}
           empty={t('mouse.moveIt')}
-          {...(d.nominal ? { refs: [{ value: 1000 / d.nominal, label: t('mouse.ideal', { n: num(d.nominal) }) }] } : {})}
+          refs={refs}
         />
       </Card>
       <Card title={t('mouse.buttons')} subtitle={t('mouse.buttonsHint')}>

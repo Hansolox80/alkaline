@@ -3,7 +3,7 @@ import { dateTime, diskSize, driverDate, duration, hertz, isoDate, mem, num, tem
 import { refreshRate } from '@/lib/monitor'
 import { degrees, tempUnit } from '@/lib/units'
 import { HEALTH } from '@/modules/disks/Disks'
-import { busLabel, fullName } from '@/modules/system/System'
+import { busLabel, fullName, join } from '@/modules/system/System'
 import type { Report, Section, SensorValue } from '@/types/ipc'
 import { aiBlocks } from './ai'
 
@@ -46,7 +46,7 @@ export function blocks(r: Report): Block[] {
     out.push({
       title: t('nav.hw.system.title'),
       rows: [
-        ['Windows', t('export.osLine', { name: s.os.name, version: s.os.version ?? '', build: s.os.build })],
+        ['Windows', t('export.osLine', { name: join(s.os.name, s.os.version) ?? '', build: s.os.build })],
         [t('system.pcName'), s.os.hostname],
         [t('system.uptime'), duration(s.os.uptimeMs)],
         [t('export.board'), fullName(s.smbios.boardMaker, s.smbios.boardProduct)],

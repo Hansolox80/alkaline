@@ -163,10 +163,12 @@ function Trim() {
                         onChange={(on) => setChosen(on ? [...letters, x.letter] : letters.filter((l) => l !== x.letter))}
                       />
                     </Td>
-                    <Td>
+                    <Td className="whitespace-nowrap">
                       <span className="font-medium">{x.letter}</span> <span className="text-mute">{[x.label, diskSize(x.total)].filter(Boolean).join(' · ')}</span>
                     </Td>
-                    <Td className="text-mute">{x.reason ?? [t(`optimizer.media.${x.media}`), x.bus].filter(Boolean).join(' ')}</Td>
+                    <Td grow className="text-mute">
+                      {x.reason ?? [t(`optimizer.media.${x.media}`), x.bus].filter(Boolean).join(' ')}
+                    </Td>
                     <Td right className="num">
                       <TrimState d={x} job={job.data} />
                     </Td>
@@ -259,7 +261,7 @@ function DnsTimes({ d, times }: { d: DnsStatus; times: DnsTiming[] }) {
       <tbody>
         {rows.map((x) => (
           <Tr key={`${x.id}`}>
-            <Td>
+            <Td grow>
               <span className="font-medium">{x.id === null ? t('optimizer.dns.current') : d.options.find((o) => o.id === x.id)?.name}</span> <span className="num text-mute">{x.server}</span>
             </Td>
             <Td right className="num">

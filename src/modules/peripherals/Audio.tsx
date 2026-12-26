@@ -1,6 +1,6 @@
 import { AudioLines, Mic, MicOff, Play, Settings2, Square, Volume2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Badge, Button, Card, Empty, LineChart, Note, Page, Select, Slider, Stat, Toggle, cn, type BadgeTone, type ChartSeries } from '@/components/ui'
+import { Badge, Button, Card, Empty, LineChart, Note, Page, Select, Slider, Stat, Stats, Toggle, cn, type BadgeTone, type ChartSeries } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { openExternal } from '@/lib/app'
 import { num } from '@/lib/format'
@@ -399,12 +399,12 @@ function MicView({ mic }: { mic: MicState }) {
   const n = noise === null ? null : NOISE[noiseLevel(noise)]
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">
+      <Stats className="grid-cols-2 lg:grid-cols-4">
         <Stat label={t('audio.levelNow')} value={`${num(now.db)} dBFS`} hint={clip ? t('audio.clipping') : t('audio.levelHint')} tone={clip ? 'crit' : 'neutral'} />
         <Stat label={t('audio.peak')} value={`${num(now.peak)} dBFS`} />
         <Stat label={t('audio.noise')} value={noise === null ? '—' : `${num(noise)} dBFS`} hint={noise === null ? t('audio.notMeasured') : undefined} />
         <Stat label={t('audio.format')} value={s?.sampleRate ? `${num(s.sampleRate / 1000, 1, 0)} kHz` : '—'} hint={s?.channelCount ? (s.channelCount === 1 ? t('audio.mono') : t('audio.stereo')) : undefined} />
-      </div>
+      </Stats>
       <LineChart times={hist.t} series={series} label={t('audio.micLevel')} height={150} unit="dBFS" min={-90} max={0} windowMs={10_000} />
       {n && (
         <div className="flex items-center gap-3">

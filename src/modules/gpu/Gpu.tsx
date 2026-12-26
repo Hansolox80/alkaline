@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Badge, Button, Card, Empty, KV, Meter, Note, Page, Resolve, Segmented, SensorText, Term, toneFor, type Row } from '@/components/ui'
+import { Badge, Button, Card, Column, Empty, KV, Meter, Note, Page, Resolve, Segmented, SensorText, Term, toneFor, type Row } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
 import { setConfig } from '@/lib/app'
 import { driverDate, mem, num, pct, watts } from '@/lib/format'
@@ -92,8 +92,8 @@ function Content({ s, g }: { s: GpuSheet; g: GpuLive | undefined }) {
     [t('gpu.shutdownTemp'), s.tempShutdown && `${num(s.tempShutdown)} °C`],
   ]
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[1fr_340px]">
-      <div className="flex min-w-0 flex-col gap-5">
+    <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
+      <Column>
         <section className="card-surface flex items-center gap-4 p-5">
           <div className="min-w-0 flex-1">
             <h2 className="text-[19px] leading-6 font-semibold text-balance">{s.name}</h2>
@@ -101,7 +101,7 @@ function Content({ s, g }: { s: GpuSheet; g: GpuLive | undefined }) {
           </div>
           <Badge>{s.integrated ? t('gpu.integrated') : t('gpu.dedicated')}</Badge>
         </section>
-        <div className="grid items-start gap-5 xl:grid-cols-2">
+        <div className="grid gap-5 xl:grid-cols-2">
           <Card title={t('gpu.chip')}>
             <KV rows={chip} />
           </Card>
@@ -118,7 +118,7 @@ function Content({ s, g }: { s: GpuSheet; g: GpuLive | undefined }) {
         <Card title={t('gpu.busAndLimits')}>
           <KV rows={board} />
         </Card>
-      </div>
+      </Column>
       <Live g={g} s={s} />
     </div>
   )
@@ -140,7 +140,7 @@ function Live({ g, s }: { g: GpuLive | undefined; s: GpuSheet }) {
   const { t } = useI18n()
   if (g?.asleep) {
     return (
-      <Card title={t('gpu.live')} className="lg:sticky lg:top-5">
+      <Card title={t('gpu.live')}>
         <Empty title={t('panel.asleep')} action={<Button size="sm" onClick={() => void setConfig({ wakeDgpu: true })}>{t('gpu.wake')}</Button>}>
           {t('gpu.asleepHint')}
         </Empty>
@@ -153,47 +153,50 @@ function Live({ g, s }: { g: GpuLive | undefined; s: GpuSheet }) {
   const mhz = (v: number) => `${num(v)} MHz`
   const thin = 'h-1.5'
   return (
-    <Card title={t('gpu.live')} className="lg:sticky lg:top-5">
-      <Row2 name={t('sensors.temperature')} v={g?.temp} format={deg} />
-      <Row2 name={<Term k="Hotspot" />} v={g?.hotspot} format={deg} />
-      <Row2 name={t('gpu.memory')} v={g?.memTemp} format={deg} />
-      <Row2 name={t('gpu.coreLoad')} v={g?.load} format={(v) => pct(v)} meter={<Meter className={thin} value={val(g?.load)} label={t('gpu.coreLoad')} />} />
-      <Row2
-        name={<Term k="VRAM">{t('gpu.vramUsed')}</Term>}
-        v={g?.vramUsed}
-        format={(v) => (total ? `${num(v / 1024 ** 3, 1)} / ${num(total / 1024 ** 3, 1)} GB` : mem(v))}
-        meter={total > 0 && <Meter className={thin} value={used === null ? null : (used / total) * 100} tone={toneFor(used === null ? null : (used / total) * 100, 95, 99)} label={t('gpu.vramUsed')} />}
-      />
-      <Row2 name={t('gpu.coreClock')} v={g?.coreMhz} format={mhz} />
-      <Row2 name={t('gpu.memClock')} v={g?.memMhz} format={mhz} />
-      <Row2
-        name={t('sensors.power')}
-        v={g?.powerW}
-        format={(v) => {
-          const l = val(g?.powerLimitW)
-          return l ? t('gpu.wattsOf', { w: watts(v), max: num(l) }) : watts(v)
-        }}
-      />
-      <Row2 name={t('common.voltage')} v={g?.voltage} format={(v) => `${num(v, 3)} V`} />
-      <Row2 name={t('sensors.fan')} v={g?.fanPct.state === 'available' ? g.fanPct : g?.fanRpm} format={(v) => (g?.fanPct.state === 'available' ? pct(v) : `${num(v)} RPM`)} />
-      <Row2 name={t('gpu.video')} v={g?.videoLoad} format={(v) => pct(v)} />
-      <div className="pt-3">
-        <div className="mb-1.5 text-mute">{t('gpu.limitReason')}</div>
-        {!g?.limitsKnown ? (
-          <span className="text-[13px] text-mute">{t('gpu.noReason')}</span>
-        ) : g.limits.length === 0 ? (
-          <span>{g.idle ? t('gpu.idleNone') : t('limit.none')}</span>
-        ) : (
-          <div className="flex flex-wrap gap-1.5">
-            {g.limits.map((l) => (
-              <Badge key={l} tone={l === 'thermal' || l === 'vrm' || l === 'current' ? 'warn' : 'neutral'} tip={t(LIMIT_TEXT[l].about)}>
-                {t(LIMIT_TEXT[l].name)}
-              </Badge>
-            ))}
-          </div>
-        )}
+    // The card is as tall as the sheet beside it, and the readings follow the scrolling.
+    <Card title={t('gpu.live')}>
+      <div className="lg:sticky lg:top-5">
+        <Row2 name={t('sensors.temperature')} v={g?.temp} format={deg} />
+        <Row2 name={<Term k="Hotspot" />} v={g?.hotspot} format={deg} />
+        <Row2 name={t('gpu.memory')} v={g?.memTemp} format={deg} />
+        <Row2 name={t('gpu.coreLoad')} v={g?.load} format={(v) => pct(v)} meter={<Meter className={thin} value={val(g?.load)} label={t('gpu.coreLoad')} />} />
+        <Row2
+          name={<Term k="VRAM">{t('gpu.vramUsed')}</Term>}
+          v={g?.vramUsed}
+          format={(v) => (total ? `${num(v / 1024 ** 3, 1)} / ${num(total / 1024 ** 3, 1)} GB` : mem(v))}
+          meter={total > 0 && <Meter className={thin} value={used === null ? null : (used / total) * 100} tone={toneFor(used === null ? null : (used / total) * 100, 95, 99)} label={t('gpu.vramUsed')} />}
+        />
+        <Row2 name={t('gpu.coreClock')} v={g?.coreMhz} format={mhz} />
+        <Row2 name={t('gpu.memClock')} v={g?.memMhz} format={mhz} />
+        <Row2
+          name={t('sensors.power')}
+          v={g?.powerW}
+          format={(v) => {
+            const l = val(g?.powerLimitW)
+            return l ? t('gpu.wattsOf', { w: watts(v), max: num(l) }) : watts(v)
+          }}
+        />
+        <Row2 name={t('common.voltage')} v={g?.voltage} format={(v) => `${num(v, 3)} V`} />
+        <Row2 name={t('sensors.fan')} v={g?.fanPct.state === 'available' ? g.fanPct : g?.fanRpm} format={(v) => (g?.fanPct.state === 'available' ? pct(v) : `${num(v)} RPM`)} />
+        <Row2 name={t('gpu.video')} v={g?.videoLoad} format={(v) => pct(v)} />
+        <div className="pt-3">
+          <div className="mb-1.5 text-mute">{t('gpu.limitReason')}</div>
+          {!g?.limitsKnown ? (
+            <span className="text-[13px] text-mute">{t('gpu.noReason')}</span>
+          ) : g.limits.length === 0 ? (
+            <span>{g.idle ? t('gpu.idleNone') : t('limit.none')}</span>
+          ) : (
+            <div className="flex flex-wrap gap-x-1.5 gap-y-2.5">
+              {g.limits.map((l) => (
+                <Badge key={l} tone={l === 'thermal' || l === 'vrm' || l === 'current' ? 'warn' : 'neutral'} tip={t(LIMIT_TEXT[l].about)}>
+                  {t(LIMIT_TEXT[l].name)}
+                </Badge>
+              ))}
+            </div>
+          )}
+        </div>
+        {s.integrated && <Note>{t('gpu.integratedNote')}</Note>}
       </div>
-      {s.integrated && <Note>{t('gpu.integratedNote')}</Note>}
     </Card>
   )
 }

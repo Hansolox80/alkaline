@@ -15,7 +15,7 @@ export function Diff({ lines, most = Infinity, className }: { lines: (ChangeLine
   const cut = !all && lines.length > most + 1
   return (
     <div className={cn('min-w-0 text-[12.5px] leading-5', className)}>
-      <dl className="num">
+      <dl className="num" data-raw>
         {(cut ? lines.slice(0, most) : lines).map((l, i) => (
           <div key={i} className="flex min-w-0 items-baseline justify-between gap-4">
             <dt className="min-w-0 flex-1 truncate text-mute" data-tip={l.place ? `${l.place}\\${l.what}` : undefined}>

@@ -7,6 +7,8 @@ import { cn } from './cn'
 interface Tip {
   text: string
   rect: DOMRect
+  /** Where there is no room above, such as in the collapsed sidebar. */
+  beside: boolean
 }
 
 /** A list doesn't tell whether its choice fits: its text is measured, and comes back when it was cut. */
@@ -28,7 +30,8 @@ function said(el: HTMLElement): string | null {
 
 /**
  * A single tooltip for the whole app. Any element with `data-tip` gets an explanation when hovered or focused with
- * the keyboard, at no cost per component. Text cut off for lack of space shows its full version.
+ * the keyboard, at no cost per component. Text cut off for lack of space shows its full version. With
+ * `data-tip-side="right"` it shows up beside the element. It is a popover: only so it stays on top of an open dialog.
  */
 export function TooltipHost() {
   const [tip, setTip] = useState<Tip | null>(null)
@@ -49,7 +52,7 @@ export function TooltipHost() {
         setTip(null)
         return
       }
-      timer = setTimeout(() => el.isConnected && setTip({ text, rect: el.getBoundingClientRect() }), e.type === 'focusin' ? 0 : 280)
+      timer = setTimeout(() => el.isConnected && setTip({ text, rect: el.getBoundingClientRect(), beside: el.dataset.tipSide === 'right' }), e.type === 'focusin' ? 0 : 280)
     }
     const hide = () => {
       current = null
@@ -73,7 +76,12 @@ export function TooltipHost() {
 
   useLayoutEffect(() => {
     if (!tip || !box.current) return
+    onTop(box.current)
     const b = box.current.getBoundingClientRect()
+    if (tip.beside) {
+      setPos({ x: tip.rect.right + 10, y: tip.rect.top + tip.rect.height / 2 - b.height / 2 })
+      return
+    }
     const x = Math.min(Math.max(8, tip.rect.left + tip.rect.width / 2 - b.width / 2), innerWidth - b.width - 8)
     const above = tip.rect.top - b.height - 8
     setPos({ x, y: above > 8 ? above : tip.rect.bottom + 8 })
@@ -83,14 +91,21 @@ export function TooltipHost() {
   return createPortal(
     <div
       ref={box}
+      popover="manual"
       role="tooltip"
       style={{ left: pos.x, top: pos.y }}
-      className="animate-fade pointer-events-none fixed z-[90] max-w-80 rounded-lg whitespace-pre-line border border-line-strong bg-raised px-3 py-2 text-[12.5px] leading-snug text-ink shadow-pop"
+      className="animate-fade pointer-events-none inset-auto w-max max-w-80 overflow-visible rounded-lg border border-line-strong bg-raised px-3 py-2 text-[12.5px] leading-snug wrap-anywhere whitespace-pre-line text-ink shadow-pop"
     >
       {tip.text}
     </div>,
     document.body,
   )
+}
+
+/** Puts a popover above everything, also above a dialog that opened after it. */
+export function onTop(el: HTMLElement) {
+  if (el.matches(':popover-open')) el.hidePopover()
+  el.showPopover()
 }
 
 /** Acronym or technical term with an explanation. */

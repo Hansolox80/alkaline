@@ -22,13 +22,17 @@ Steps: [{\"cmd\": \"app.live\", \"args\": {}, \"wait\": 1000}, ...]; `wait` is t
 `--warm s` lets the telemetry collect for s seconds before running (default: 0 for one command, 2 for steps).
 In PowerShell, end the line with `| Out-Host`: without it, it doesn't wait for the answer.";
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct Step {
     cmd: String,
     #[serde(default)]
     args: Value,
     #[serde(default)]
     wait: u64,
+    /// Only for the development bridge: the hardware of the example PC that asks.
+    #[cfg(debug_assertions)]
+    #[serde(default)]
+    pc: Option<modules::ai::hardware::example::Pc>,
 }
 
 /// Full context, without a window, using the user's normal data folder.
@@ -90,7 +94,7 @@ pub fn run(mut args: Vec<String>) -> i32 {
                 eprintln!("The arguments aren't valid JSON: {json}");
                 return 2;
             };
-            vec![Step { cmd, args: a, wait: 0 }]
+            vec![Step { cmd, args: a, ..Default::default() }]
         }
     };
     let ctx = context();
@@ -195,7 +199,8 @@ pub fn devbridge(port: u16) -> i32 {
         let Ok(s) = serde_json::from_slice::<Step>(&r.body) else {
             return cors(Response::text(400, "invalid json"));
         };
-        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| routes::dispatch(&ctx, &s.cmd, s.args)));
+        let answer = || modules::ai::hardware::example::with(s.pc, || routes::dispatch(&ctx, &s.cmd, s.args));
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(answer));
         cors(match out {
             Ok(Ok(j)) => Response::json(j),
             Ok(Err(e)) => Response { status: 400, ..Response::json(serde_json::to_string(&e).unwrap_or_default()) },

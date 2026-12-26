@@ -1,6 +1,6 @@
 import { BrushCleaning, FolderOpen, RefreshCw, Square } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { ask, Badge, Button, Card, Checkbox, cn, Empty, ErrorNote, IconButton, Loading, Note, Page, Stat } from '@/components/ui'
+import { ask, Badge, Button, Card, Checkbox, cn, Empty, ErrorNote, IconButton, Loading, Note, Page, Stat, Stats } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { fail } from '@/lib/fail'
 import { num, size } from '@/lib/format'
@@ -157,12 +157,12 @@ function Result({ r }: { r: NonNullable<CleanerStatus['result']> }) {
   const { t } = useI18n()
   return (
     <Card title={t('cleaner.last')}>
-      <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">
+      <Stats className="grid-cols-2 lg:grid-cols-4">
         <Stat label={t('cleaner.freed')} value={size(r.freed.bytes)} hint={t('cleaner.deleted', { n: r.freed.files })} />
         <Stat label={t('cleaner.kept')} value={t('common.files', { n: r.freed.kept })} hint={r.freed.kept ? t('cleaner.keptHint', { size: size(r.freed.keptBytes) }) : t('cleaner.nothingInUse')} />
         <Stat label={t('cleaner.freeNow')} value={size(r.freeAfter)} hint={t('cleaner.before', { size: size(r.freeBefore) })} />
         <Stat label={t('cleaner.biggest')} value={r.items.length ? size(Math.max(...r.items.map((i) => i.bytes))) : '—'} hint={[...r.items].sort((a, b) => b.bytes - a.bytes)[0]?.title} />
-      </div>
+      </Stats>
     </Card>
   )
 }

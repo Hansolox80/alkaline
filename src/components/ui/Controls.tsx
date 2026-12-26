@@ -25,7 +25,7 @@ export function Toggle({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        'relative h-[22px] w-10 shrink-0 rounded-full border transition-colors duration-150 disabled:opacity-45',
+        'boxed relative h-[22px] w-10 shrink-0 rounded-full border transition-colors duration-150 disabled:opacity-45',
         checked ? 'border-transparent bg-fill-2' : 'border-line-strong bg-track',
       )}
     >
@@ -73,7 +73,7 @@ export function Segmented<T extends string | number>({
   className?: string
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className={cn('inline-flex rounded-lg border border-line bg-track p-0.5', className)}>
+    <div role="radiogroup" aria-label={label} className={cn('inline-flex w-fit rounded-lg border border-line bg-track p-0.5', className)}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -84,7 +84,8 @@ export function Segmented<T extends string | number>({
           data-tip={o.tip}
           onClick={() => onChange(o.value)}
           className={cn(
-            'num h-7 rounded-md px-3 text-[13px] whitespace-nowrap transition-colors disabled:opacity-40',
+            // With the frame, 36 px: the same height as buttons, inputs and lists.
+            'num h-[30px] rounded-md px-3 text-[13px] whitespace-nowrap transition-colors disabled:opacity-40',
             o.value === value ? 'bg-chosen font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,.12)]' : 'text-mute hover:text-ink',
           )}
         >
@@ -261,7 +262,8 @@ export function NumberInput({
           if (e.key === 'Enter') e.currentTarget.blur()
           if (e.key === 'Escape') setText(show(value))
         }}
-        className={cn('num w-full disabled:opacity-45', unit && 'pr-12')}
+        className="num w-full disabled:opacity-45"
+        style={unit ? { paddingRight: `calc(${unit.length}ch + 1.375rem)` } : undefined}
       />
       {unit && <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[12.5px] text-mute">{unit}</span>}
     </span>
@@ -339,7 +341,8 @@ export function Checkbox({
         if (el) el.indeterminate = Boolean(indeterminate && !checked)
       }}
       onChange={(e) => onChange(e.target.checked)}
-      className="size-4 shrink-0 accent-fill-2 disabled:opacity-40"
+      // As a block, it doesn't sit on the baseline of a line of text, which would leave it above the middle of a table row.
+      className="block size-4 shrink-0 accent-fill-2 disabled:opacity-40"
     />
   )
 }

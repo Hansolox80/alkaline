@@ -72,7 +72,26 @@ function asksEarly(node: unknown): boolean {
   return !type.includes('Function') && ((type === 'CallExpression' && callee?.name === 't') || Object.values(node).some(asksEarly))
 }
 
+const SHOWN = new Set(['label', 'title', 'text', 'hint', 'subtitle', 'placeholder', 'tip'])
+
+/** Keys given to the screen as if they were texts, without going through `t`. The fixed lists of a file are translated later. */
+function loose(node: unknown, inFunction = false): string[] {
+  if (Array.isArray(node)) return node.flatMap((n) => loose(n, inFunction))
+  if (!node || typeof node !== 'object') return []
+  const { type = '', key, value } = node as { type?: string; key?: { name?: string }; value?: { value?: unknown } }
+  const text = value?.value
+  if (inFunction && type === 'Property' && SHOWN.has(key?.name ?? '') && typeof text === 'string' && ALL_KEYS.has(text)) return [text]
+  return Object.values(node).flatMap((n) => loose(n, inFunction || type.includes('Function')))
+}
+
+const ALL_KEYS = new Set(DICTIONARIES.flatMap((d) => Object.keys(d.english)))
+
 describe('texts of the screens', () => {
+  it('always go through the dictionary', () => {
+    const wrong = Object.entries(sources).flatMap(([path, code]) => (path.endsWith('.test.ts') ? [] : loose(parseAst(code, { lang: path.endsWith('x') ? 'tsx' : 'ts' })).map((key) => `${path}: ${key}`)))
+    expect(wrong).toEqual([])
+  })
+
   it('are chosen when the screen is drawn, never when its file loads', () => {
     // Chosen too early, a text stays in the language of that moment.
     const early = Object.entries(sources).filter(([path, code]) => asksEarly(parseAst(code, { lang: path.endsWith('x') ? 'tsx' : 'ts' })))

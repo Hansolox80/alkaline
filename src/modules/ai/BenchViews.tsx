@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { DeltaText, KV, Legend, LineChart, Note, Stat, Table, Td, Th, Tr, type ChartSeries } from '@/components/ui'
+import { DeltaText, KV, Legend, LineChart, Note, Stat, Stats, Table, Td, Th, Tr, type ChartSeries } from '@/components/ui'
 import { useI18n, type I18n } from '@/i18n'
 import { delta } from '@/lib/compare'
 import { ago, mem, money, num, pct, temp, watts } from '@/lib/format'
@@ -52,7 +52,7 @@ export function SpeedView({ r, running }: { r: AiRun; running: boolean }) {
   const missing = (id: string) => (!running && (id === 'tg512' || id === 'pp2048') ? <span className="text-mute">{t('ai.m.long')}</span> : '—')
   return (
     <>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-5 xl:grid-cols-4">
+      <Stats className="grid-cols-2 xl:grid-cols-4">
         {MAIN.map((id) => (
           <Stat
             key={id}
@@ -60,7 +60,7 @@ export function SpeedView({ r, running }: { r: AiRun; running: boolean }) {
             value={value(id) ?? '—'}
           />
         ))}
-      </div>
+      </Stats>
       <KV
         cols={2}
         rows={REST.map((id) => [
@@ -183,7 +183,7 @@ export function HeatView({ r, running }: { r: AiRun; running: boolean }) {
   const chart = { times, xAxis: 'elapsed' as const, maxGap: 120_000 }
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-2 gap-x-6 gap-y-5 xl:grid-cols-4">
+      <Stats className="grid-cols-2 xl:grid-cols-4">
         <Stat label={t('ai.m.first')} value={tokens(h.first)} />
         <Stat
           label={t('ai.m.last')}
@@ -196,7 +196,7 @@ export function HeatView({ r, running }: { r: AiRun; running: boolean }) {
         />
         <Stat label={t('ai.heat.thermal')} value={h.thermal === null ? '—' : pct(h.thermal)} hint={t('ai.heat.ofTime')} tone={end === 'throttled' ? 'crit' : 'neutral'} />
         <Stat label={t('ai.heat.power')} value={h.power === null ? '—' : pct(h.power)} hint={t('ai.heat.ofTime')} tone={end === 'powered' ? 'crit' : 'neutral'} />
-      </div>
+      </Stats>
       {!running && (
         <Note tone={h.verdict === 'throttled' || h.verdict === 'stopped' ? 'warn' : 'neutral'}>
           {t(`ai.heat.${end}`, { pct: fell, n: num(held, held < 1 ? 1 : 0), s: num(h.seconds) })}

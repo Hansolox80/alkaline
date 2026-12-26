@@ -74,16 +74,15 @@ function Pcie({ list, find }: { list: PciDevice[]; find: string }) {
             <tbody>
               {shown.map((d) => (
                 <Tr key={d.instanceId}>
-                  <Td className="font-medium">
+                  <Td grow sub={d.location}>
                     {d.name}
-                    {d.location && <div className="num text-[12px] font-normal text-mute">{d.location}</div>}
                   </Td>
-                  <Td className="text-mute">{d.class}</Td>
-                  <Td className="num">{linkText(d.link)}</Td>
-                  <Td className="num text-mute">
+                  <Td className="whitespace-nowrap text-mute">{d.class}</Td>
+                  <Td className="num whitespace-nowrap">{linkText(d.link)}</Td>
+                  <Td className="num whitespace-nowrap text-mute">
                     {d.link.maxGen}.0 x{d.link.maxWidth}
                   </Td>
-                  <Td>
+                  <Td className="whitespace-nowrap">
                     <PcieState state={d.state} />
                   </Td>
                 </Tr>
@@ -157,8 +156,10 @@ function Usb({ list, find }: { list: UsbDevice[]; find: string }) {
             <tbody>
               {shown.map((d) => (
                 <Tr key={`${d.hub}${d.port}${d.instanceId}`}>
-                  <Td className="font-medium">{d.name}</Td>
-                  <Td className="text-mute">{d.class}</Td>
+                  <Td grow className="font-medium">
+                    {d.name}
+                  </Td>
+                  <Td className="whitespace-nowrap text-mute">{d.class}</Td>
                   <Td className="num text-mute" data-tip={d.hub}>
                     {d.port}
                   </Td>
@@ -169,7 +170,7 @@ function Usb({ list, find }: { list: UsbDevice[]; find: string }) {
                     {d.speedMbps === null ? '—' : usbSpeed(d.speedMbps)}
                     <div className="text-[12px] text-mute">USB {d.version}</div>
                   </Td>
-                  <Td>{d.belowCapability ? <Badge tone="warn">{t('buses.below')}</Badge> : <span className="text-mute">{t('buses.normal')}</span>}</Td>
+                  <Td className="whitespace-nowrap">{d.belowCapability ? <Badge tone="warn">{t('buses.below')}</Badge> : <span className="text-mute">{t('buses.normal')}</span>}</Td>
                 </Tr>
               ))}
             </tbody>

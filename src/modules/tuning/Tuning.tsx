@@ -71,6 +71,28 @@ const Reading = ({ label, children }: { label: string; children: ReactNode }) =>
   </div>
 )
 
+/** The ends of the slider and where the default is. Beside an end, the default keeps far enough to be read. */
+function Scale({ l }: { l: Limit }) {
+  const { t } = useI18n()
+  const factory = t('tuning.default', { v: show(l, l.default) })
+  const near = (v: number) => Math.abs(l.default - v) < l.step / 2
+  const [low, high] = [near(l.min) ? factory : show(l, l.min), near(l.max) ? factory : show(l, l.max)]
+  // 8 px for each letter, and 12 of space.
+  const room = (end: string) => 8 * end.length + 4 * factory.length + 12
+  const at = ((l.default - l.min) / (l.max - l.min || 1)) * 100
+  return (
+    <div className="num relative mt-2 flex justify-between text-[12.5px] whitespace-nowrap text-mute">
+      <span>{low}</span>
+      {!near(l.min) && !near(l.max) && (
+        <span className="absolute -translate-x-1/2" style={{ left: `clamp(${room(low)}px, ${at}%, calc(100% - ${room(high)}px))` }}>
+          {factory}
+        </span>
+      )}
+      <span>{high}</span>
+    </div>
+  )
+}
+
 function Limiter({ r, l, refresh }: { r: GpuTuning; l: Limit; refresh: () => Promise<void> }) {
   const { t } = useI18n()
   const elevated = useApp()?.elevated ?? false
@@ -80,7 +102,6 @@ function Limiter({ r, l, refresh }: { r: GpuTuning; l: Limit; refresh: () => Pro
   const preset = r.levels.find((x) => Math.abs(x.value - v) < l.step / 2)?.id
   const touched = Math.abs(v - l.current) >= l.step / 2 || (keep !== r.keep && r.changed)
   const locked = r.heldBy !== null || !elevated
-  const at = ((l.default - l.min) / (l.max - l.min || 1)) * 100
 
   const send = async (value: number | null) => {
     setBusy(true)
@@ -111,15 +132,7 @@ function Limiter({ r, l, refresh }: { r: GpuTuning; l: Limit; refresh: () => Pro
         />
       </div>
       <Slider className="mt-5" label={l.unit === 'mhz' ? t('tuning.maxClock') : t('tuning.powerLimit')} min={l.min} max={l.max} step={l.step} value={v} disabled={locked} onChange={setV} />
-      <div className="num relative mt-2 h-5 text-[12.5px] text-mute">
-        <span className="absolute left-0">{show(l, l.min)}</span>
-        {at > 12 && at < 88 && (
-          <span className="absolute -translate-x-1/2" style={{ left: `${at}%` }}>
-            {t('tuning.default', { v: show(l, l.default) })}
-          </span>
-        )}
-        <span className="absolute right-0">{show(l, l.max)}</span>
-      </div>
+      <Scale l={l} />
       {l.unit === 'mhz' && <p className="mt-3 text-[13px] text-mute">{t('tuning.clockOnly')}</p>}
       {r.heldBy && (
         <div className="mt-4">

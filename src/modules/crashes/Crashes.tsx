@@ -1,6 +1,6 @@
 import { ChevronDown, Copy, FileSearch, Lock, ShieldCheck } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Badge, Button, Card, Empty, KV, Note, Page, Resolve, Segmented, SeverityIcon, Table, Td, Term, Th, Tr, cn } from '@/components/ui'
+import { Advice, Badge, Button, Card, Empty, KV, Note, Page, Resolve, Segmented, SeverityIcon, Table, Td, Term, Th, Tr, cn } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
 import { copy } from '@/lib/copy'
 import { ago, dateTime, num } from '@/lib/format'
@@ -164,6 +164,8 @@ function Apps({ apps }: { apps: AppCrash[] }) {
   const { t, rich } = useI18n()
   const [all, setAll] = useState(false)
   const shown = all ? apps : apps.slice(0, 8)
+  // The advice is about the part of the program that failed, and the same part can bring several programs down.
+  const advice = [...new Map(shown.flatMap((a) => (a.module && a.hint ? [[a.module, { name: a.module, text: a.hint }] as const] : []))).values()]
   return (
     <Card title={t('crashes.apps')} subtitle={apps.length ? t('crashes.appsHint') : undefined}>
       {apps.length === 0 ? (
@@ -174,7 +176,6 @@ function Apps({ apps }: { apps: AppCrash[] }) {
             <thead>
               <tr>
                 <Th>{t('common.program')}</Th>
-                <Th>{t('crashes.what')}</Th>
                 <Th>{t('crashes.module')}</Th>
                 <Th right>{t('crashes.times')}</Th>
                 <Th right>{t('crashes.last')}</Th>
@@ -183,14 +184,11 @@ function Apps({ apps }: { apps: AppCrash[] }) {
             <tbody>
               {shown.map((a) => (
                 <Tr key={`${a.app}${a.module}${a.code}${a.hang}`}>
-                  <Td className="selectable font-medium">{a.app}</Td>
-                  <Td>
-                    {a.what}
-                    {a.hint && <span className="block text-[12.5px] text-mute">{a.hint}</span>}
+                  <Td grow sub={a.what} className="selectable">
+                    {a.app}
                   </Td>
-                  <Td className="selectable text-mute">
+                  <Td sub={a.code ?? ''} className="num selectable">
                     {a.module ?? '—'}
-                    {a.code && <span className="num block text-[12px]">{a.code}</span>}
                   </Td>
                   <Td right>{num(a.count)}</Td>
                   <Td right className="whitespace-nowrap text-mute">
@@ -200,6 +198,7 @@ function Apps({ apps }: { apps: AppCrash[] }) {
               ))}
             </tbody>
           </Table>
+          <Advice items={advice} />
           {apps.length > shown.length && (
             <div className="mt-3">
               <Button size="sm" variant="ghost" onClick={() => setAll(true)}>

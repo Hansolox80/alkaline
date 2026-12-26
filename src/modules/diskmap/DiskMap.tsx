@@ -7,7 +7,7 @@ import { date, num, pct, size, timer } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { go } from '@/lib/nav'
 import type { DiskBlock, DiskInner, DiskMapStatus, DiskView, Volume } from '@/types/ipc'
-import { squarify, type Rect } from './treemap'
+import { fitsBeside, readable, squarify, type Rect } from './treemap'
 
 const reveal = (target: string) => void api('app.reveal', { target }).catch(fail)
 
@@ -63,13 +63,16 @@ export default function DiskMapPage() {
   )
 }
 
+/** As many columns as leave no card alone in the last row. */
+const COLUMNS: Record<number, string> = { 1: '', 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-2 xl:grid-cols-4' }
+
 function Volumes({ current, onPick }: { current: string | null; onPick: (root: string) => void }) {
   const { t } = useI18n()
   const q = useApi('diskmap.volumes')
   return (
     <Resolve q={q} loading={t('diskmap.loading')}>
       {(list) => (
-        <div className={cn('grid gap-4', list.length > 2 ? 'md:grid-cols-3' : 'md:grid-cols-2')}>
+        <div className={cn('grid gap-5', COLUMNS[list.length] ?? 'grid-cols-3')}>
           {list.map((v) => (
             <VolumeCard key={v.letter} v={v} active={current?.toLowerCase() === `${v.letter}\\`.toLowerCase()} onPick={() => onPick(`${v.letter}\\`)} />
           ))}
@@ -171,7 +174,7 @@ function Map({ s }: { s: DiskMapStatus }) {
         </div>
         {view.blocks.length ? <Treemap key={view.id} v={view} onOpen={(id) => void open(id)} /> : <Empty icon={Folder} title={t('diskmap.emptyFolder')} />}
       </Card>
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid gap-5 xl:grid-cols-2">
         <Folders v={view} onOpen={(id) => void open(id)} />
         <BigFiles v={view} />
       </div>
@@ -219,7 +222,7 @@ const place = (r: Rect) => ({ left: r.x, top: r.y, width: Math.max(0, r.w - GAP)
 function BlockView({ b, r, total, onOpen }: { b: DiskBlock; r: Rect; total: number; onOpen: (id: number) => void }) {
   const { t } = useI18n()
   if (r.w < 3 || r.h < 3) return null
-  const named = r.w > 52 && r.h > 22
+  const named = r.h > 22 && readable(b.name, r.w, 12.5)
   const nested = b.inner.length > 0 && r.w > 90 && r.h > 80
   const share = pct((b.size / total) * 100, 1)
   const tip = `${b.name}\n${size(b.size)} (${share}), ${t('common.files', { n: b.files })}`
@@ -243,7 +246,7 @@ function BlockView({ b, r, total, onOpen }: { b: DiskBlock; r: Rect; total: numb
       {named && (
         <div className="flex h-6 items-center gap-2 px-1.5 text-[12.5px] leading-6">
           <span className="min-w-0 flex-1 truncate font-medium">{b.name}</span>
-          {r.w > 130 && <span className="num shrink-0 text-mute">{size(b.size)}</span>}
+          {fitsBeside(b.name, r.w, 12.5) && <span className="num shrink-0 text-mute">{size(b.size)}</span>}
         </div>
       )}
       {nested && <Inside list={b.inner} path={b.name} box={{ x: 4, y: HEAD, w: r.w - GAP - 10, h: r.h - GAP - HEAD - 6 }} onOpen={onOpen} />}
@@ -261,7 +264,7 @@ function Inside({ list, path, box, onOpen }: { list: DiskInner[]; path: string; 
         if (q.w < 4 || q.h < 4) return null
         const { id } = x
         const full = `${path}\\${x.name}`
-        const named = q.w > 46 && q.h > 19
+        const named = q.h > 19 && readable(x.name, q.w, 11.5)
         const deep = x.inner && q.w > 110 && q.h > 74
         return (
           <div
@@ -278,7 +281,7 @@ function Inside({ list, path, box, onOpen }: { list: DiskInner[]; path: string; 
             {named && (
               <div className="flex items-baseline gap-2 px-1.5 text-[11.5px] leading-5">
                 <span className={cn('min-w-0 flex-1 truncate', id === null && 'text-mute')}>{x.name}</span>
-                {q.w > 124 && <span className="num shrink-0 text-mute">{size(x.size)}</span>}
+                {fitsBeside(x.name, q.w, 11.5) && <span className={cn('num shrink-0', id === null ? 'text-mute' : 'text-fill-2')}>{size(x.size)}</span>}
               </div>
             )}
             {deep && <Inside list={x.inner!} path={full} box={{ x: 3, y: 20, w: q.w - GAP - 6, h: q.h - GAP - 23 }} onOpen={onOpen} />}

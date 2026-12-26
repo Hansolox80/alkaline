@@ -62,7 +62,7 @@ export function AppList({ d, by, limit = 12, query = '' }: { d: ActivityStatus; 
   return (
     <ul className="flex flex-col">
       {rows.map((a) => (
-        <li key={a.name} className="grid grid-cols-[minmax(0,1fr)_minmax(80px,220px)_110px] items-center gap-5 border-b border-line-soft py-2.5 last:border-0">
+        <li key={a.name} className="grid grid-cols-[minmax(0,1fr)_minmax(80px,220px)_110px] h-[60px] items-center gap-5 border-b border-line-soft last:border-0">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="truncate font-medium">{a.title ?? a.name}</span>

@@ -53,3 +53,16 @@ function ratio(a: number, sum: number, side: number): number {
   const len = a / thick
   return Math.max(thick / len, len / thick)
 }
+
+/** Room for the padding and the border of a block, in px. */
+const FRAME = 14
+const wide = (letters: number, font: number) => letters * font * 0.6
+
+/** Whether a name in this block can be recognized. The tooltip always has the whole name. */
+export function readable(name: string, width: number, font: number): boolean {
+  const n = name.length
+  return width > 46 && width - FRAME >= wide(Math.max(n * 0.42, Math.min(n * 0.65, 12)), font)
+}
+
+/** Whether the size also fits, without taking room from the name. */
+export const fitsBeside = (name: string, width: number, font: number) => width - FRAME >= wide(name.length, font) + 8 + 5.2 * font

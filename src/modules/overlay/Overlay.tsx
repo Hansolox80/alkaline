@@ -1,6 +1,6 @@
 import { Layers, Power, PowerOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Badge, Button, Card, Checkbox, cn, Note, Page, Segmented, sensorReason, SettingRow, Slider, Term, Toggle } from '@/components/ui'
+import { Badge, Button, Card, Checkbox, cn, Column, Note, Page, Segmented, sensorReason, SettingRow, Slider, Term, Toggle } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { setConfig, useConfig } from '@/lib/app'
 import { num, pct } from '@/lib/format'
@@ -81,8 +81,8 @@ export default function OverlayPage() {
           {t('overlay.noFps', { why: s.fpsError.message })}
         </Note>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
-        <div className="flex min-w-0 flex-col gap-5">
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+        <Column>
           <Card title={t('palette.themeHint')}>
             <SettingRow title={t('overlay.position')} hint={t(CORNERS.find((x) => x.id === c.corner)!.label)}>
               <Corners value={c.corner} onChange={(corner) => set({ corner })} />
@@ -115,7 +115,7 @@ export default function OverlayPage() {
             </div>
             {cpuTemp && cpuTemp.state !== 'available' && c.metrics.includes('cpu') && c.fields.includes('temp') && <p className="mt-4 text-[13px] text-mute">{t('overlay.noCpuTemp', { why: sensorReason(cpuTemp).replace(/\.?$/, '.') })}</p>}
           </Card>
-        </div>
+        </Column>
         <div className="flex min-w-0 flex-col gap-5">
           <Preview c={c} />
           <Card title={t('overlay.shortcut')} action={s?.hotkeyTaken && <Badge tone="warn">{t('overlay.taken')}</Badge>}>
@@ -213,10 +213,10 @@ function Preview({ c }: { c: OverlayConfig }) {
   const at = { tl: 'items-start justify-start', tr: 'items-start justify-end', bl: 'items-end justify-start', br: 'items-end justify-end' }[c.corner]
   const real = (window.devicePixelRatio || 1) / SHARP
   return (
-    <Card title={t('common.preview')} subtitle={dims ? t('overlay.realSize', { w: num(dims.w * real), h: num(dims.h * real) }) : undefined}>
-      <div className={cn('overlay-scene flex h-[300px] overflow-hidden rounded-lg p-4', at)}>
+    <Card className="grow" title={t('common.preview')} subtitle={dims ? t('overlay.realSize', { w: num(dims.w * real), h: num(dims.h * real) }) : undefined}>
+      <div className={cn('overlay-scene flex min-h-[300px] flex-1 overflow-hidden rounded-lg p-4', at)}>
         <canvas ref={canvas} role="img" aria-label={t('overlay.previewLabel')} className={cn('max-w-none', !dims && 'invisible')} style={dims ? { width: dims.w / SHARP, height: dims.h / SHARP } : undefined} />
-        {!dims && <span className="absolute self-center text-[13px] text-mute">{t('overlay.pickOne')}</span>}
+        {!dims && <span className="absolute self-center rounded-md bg-black/60 px-3 py-1.5 text-[13px] text-white">{t('overlay.pickOne')}</span>}
       </div>
     </Card>
   )

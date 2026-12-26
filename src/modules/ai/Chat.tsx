@@ -67,11 +67,11 @@ export function ChatView() {
             <TargetSelect all={all} label={t('ai.to.label')} value={to} onChange={target.set} disabled={busy} className="w-72 2xl:w-96" />
             {s.turns.length > 0 && (
               <>
-                <IconButton icon={MessageSquarePlus} label={t('ai.chat.new')} disabled={busy} onClick={() => fresh()} />
+                <IconButton size="md" icon={MessageSquarePlus} label={t('ai.chat.new')} disabled={busy} onClick={() => fresh()} />
                 <Export disabled={busy} onMd={saveMd} onJson={saveJson} />
               </>
             )}
-            <IconButton icon={SlidersHorizontal} label={t('ai.sample.show')} aria-pressed={panel} className={cn(panel && 'bg-pill text-ink')} onClick={() => prefs.set((p) => ({ ...p, panel: !p.panel }))} />
+            <IconButton size="md" icon={SlidersHorizontal} label={t('ai.sample.show')} aria-pressed={panel} className={cn(panel && 'bg-pill text-ink')} onClick={() => prefs.set((p) => ({ ...p, panel: !p.panel }))} />
           </>
         }
       >
@@ -190,8 +190,8 @@ function Answer({ x, live, phase, reading, onAgain }: { x: Turn; live: boolean; 
         <span className="num mr-1" data-tip={s?.approx ? t('ai.chat.approx') : undefined}>
           {[...numbers(t, s, x.context, x.vram), !live && s?.end === 'stopped' && t('ai.chat.stopped')].filter(Boolean).join(' · ')}
         </span>
-        {!live && x.content && <IconButton icon={Copy} size={14} label={t('ai.common.copy')} onClick={() => void copy(x.content, t('ai.common.copied'))} />}
-        {onAgain && <IconButton icon={RotateCcw} size={14} label={t('ai.chat.again')} onClick={onAgain} />}
+        {!live && x.content && <IconButton icon={Copy} label={t('ai.common.copy')} onClick={() => void copy(x.content, t('ai.common.copied'))} />}
+        {onAgain && <IconButton icon={RotateCcw} label={t('ai.chat.again')} onClick={onAgain} />}
       </div>
     </div>
   )

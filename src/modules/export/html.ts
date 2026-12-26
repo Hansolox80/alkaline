@@ -7,8 +7,8 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const cell = (v: string | null | undefined) => (v ? esc(v) : `<i>${esc(t('common.notReported'))}</i>`)
 
 const CSS = `
-:root{color-scheme:dark;--bg:#1a1d20;--card:#23272c;--line:rgba(255,255,255,.08);--ink:#f3f5f7;--mute:#949ca5;--ok:#a5c0b2;--warn:#c9b48c;--crit:#c98a8f}
-@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#f4f5f7;--card:#fff;--line:#e2e5e9;--ink:#181b1f;--mute:#5b636d;--ok:#3f6b57;--warn:#78643a;--crit:#9c4b52}}
+:root{color-scheme:dark;--bg:#1a1d20;--card:#23272c;--line:rgba(255,255,255,.08);--ink:#f3f5f7;--mute:#98a0a9;--ok:#a5c0b2;--warn:#c9b48c;--crit:#cc8f94}
+@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#f4f5f7;--card:#fff;--line:#e2e5e9;--ink:#181b1f;--mute:#5b636d;--ok:#3f6b57;--warn:#735f36;--crit:#9c4b52}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
 main{max-width:1040px;margin:0 auto;padding:40px 24px 64px}
@@ -50,7 +50,7 @@ function block(b: Block): string {
 /** Single page, without scripts or external resources. Every text that comes from the system goes through `esc`. */
 export function toHtml(r: Report): string {
   const audit = ok(r.audit)
-  const score = audit ? `<div class="score"><b>${audit.score}</b>${esc(scoreLabel(audit.score))}</div>` : ''
+  const score = audit ? `<div class="score"><b>${audit.partial ? '—' : audit.score}</b>${esc(audit.partial ? t('audit.partial') : scoreLabel(audit.score))}</div>` : ''
   const findings = audit
     ? `<section><h2>${esc(t('audit.title'))}</h2><ul>${bySeverity(audit.findings)
         .map((f) => `<li class="${f.severity}"><b>${esc(f.title)}</b><span>${esc(f.summary)}</span></li>`)

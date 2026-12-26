@@ -28,7 +28,7 @@ export default function MemoryPage() {
       {q.error && <ErrorNote error={q.error} onRetry={q.refresh} />}
       {!m && q.loading && <Loading text={t('memory.loading')} />}
       {m && (
-        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
           <Programs m={m} />
           <Division m={m} />
         </div>
@@ -42,16 +42,17 @@ function Programs({ m }: { m: MemoryUse }) {
   const largest = m.programs[0]?.memory ?? 0
   return (
     <Card title={t('memory.programs')}>
-      <ul>
+      {/* The rows share the height of the card beside this one. */}
+      <ul className="flex flex-1 flex-col">
         {m.programs.map((p) => (
-          <li key={p.name} className="flex h-10 items-center gap-4 border-b border-line-soft last:border-0">
+          <li key={p.name} className="flex min-h-10 flex-1 items-center gap-4 border-b border-line-soft last:border-0">
             <div className="flex min-w-0 flex-1 items-baseline gap-2">
               <span className="truncate">{programName(p)}</span>
               <span className="num shrink-0 text-[12.5px] text-faint">
                 {[p.system && 'Windows', p.processes > 1 && t('memory.processes', { n: p.processes })].filter(Boolean).join(' · ')}
               </span>
             </div>
-            <span className="w-32 shrink-0">
+            <span className="w-20 shrink-0 min-[1340px]:w-32">
               <Meter className="h-1.5" value={p.memory} max={largest} label={programName(p)} />
             </span>
             <span className="num w-20 shrink-0 text-right">{mem(p.memory)}</span>

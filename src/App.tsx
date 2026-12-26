@@ -87,8 +87,12 @@ function Screens() {
         <div className="flex min-w-0 flex-1 flex-col">
           <TabBar brand={app?.brand} />
           <AdminBanner />
-          {/* The key recreates the screen on every tab change, which guarantees that timers and queries are cleaned up. */}
-          <main key={view.id} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          {/*
+           * The key recreates the screen on every tab change, which guarantees that timers and queries are cleaned up.
+           * `relative` keeps the texts for screen readers inside: from outside, the keyboard would scroll the whole window.
+           * The room of the scroll bar is always there, on both sides: nothing moves between a long screen and a short one.
+           */}
+          <main key={view.id} className="relative flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges]">
             <Guard resetKey={view.id}>
               <Suspense fallback={<Loading />}>
                 <view.view />

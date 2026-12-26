@@ -273,7 +273,10 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::hud::tests::flaws;
+    use crate::core::providers::cpu::CpuLive;
     use crate::core::providers::gpu::GpuLive;
+    use crate::i18n::{with, Lang, TempUnit};
 
     fn snap() -> Snapshot {
         let mut s = Snapshot::default();
@@ -326,6 +329,54 @@ mod tests {
                 "RAM: 78% 12.4GB",
             ]
         );
+    }
+
+    /// The longest values that a PC can give, and the ones that are missing.
+    fn extremes() -> [(Snapshot, Option<Fps>, bool); 3] {
+        let mut most = snap();
+        let of = SensorValue::of;
+        most.cpu = CpuLive { load: of(100.0), temp: of(105.0), power_w: of(1250.0), clock_mhz: of(6200.0), ..most.cpu };
+        (most.ram.used, most.ram.total) = (1023.9 * 1073741824.0, 1024.0 * 1073741824.0);
+        let g = &mut most.gpus[0];
+        (g.load, g.temp, g.power_w, g.core_mhz) = (of(100.0), of(110.0), of(1000.0), of(3500.0));
+        (g.vram_used, g.vram_total) = (of(191.9 * 1073741824.0), of(192.0 * 1073741824.0));
+        let fps = |fps, frametime_ms, low| Fps {
+            process: "game.exe".into(),
+            pid: 1,
+            fps,
+            frametime_ms,
+            low1: low,
+            low01: low,
+        };
+        [
+            (most, Some(fps(12_345.6, 9_999.9, Some(10_000.0))), true),
+            (snap(), Some(fps(59.9, 16.7, None)), true),
+            (Snapshot::default(), None, false),
+        ]
+    }
+
+    #[test]
+    fn nothing_is_out_of_place_in_any_size_language_or_choice() {
+        let all = ["fps", "frametime", "low1", "graph", "gpu", "cpu", "vram", "ram"];
+        let mut seen = 0;
+        for lang in [Lang::En, Lang::PtBr] {
+            for (s, fps, measured) in &extremes() {
+                // Everything, everything but one, and each one alone.
+                let without = |x: &str| all.iter().filter(|m| **m != x).map(|m| m.to_string()).collect::<Vec<_>>();
+                let choices =
+                    std::iter::once(without("")).chain(all.map(without)).chain(all.map(|m| vec![m.to_string()]));
+                for metrics in choices {
+                    let c = OverlayConfig { metrics, ..Default::default() };
+                    let i = with(lang, TempUnit::F, || items(&c, s, fps.as_ref(), *measured));
+                    // Each size of the letters, from 100% to 300% of Windows.
+                    for px in [11, 14, 18, 23, 28, 42, 54] {
+                        assert_eq!(flaws(&mut Painter::default(), &i, px), [""; 0], "{px} px, {:?}", show(&i));
+                        seen += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(seen, 2 * 3 * 17 * 7);
     }
 
     #[test]

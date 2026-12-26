@@ -64,7 +64,6 @@ export function RuntimeBar({ memory = true, locked = false }: { memory?: boolean
           {memory && r?.frees && r.loaded.length > 0 && (
             <IconButton
               icon={X}
-              size={14}
               label={r.loaded.length > 1 ? t('ai.rt.unloadAll') : t('ai.rt.unload', { name: r.loaded[0]!.name })}
               disabled={busy || locked}
               onClick={() => void run(() => api('ai.unload', { id: r.id }))}
@@ -184,10 +183,10 @@ function Connection({ r, onSave }: { r: AiRuntime; onSave: (args: { address?: st
       }}
     >
       <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
-        <Field label={t('ai.rt.address')} className="w-60">
+        <Field label={t('ai.rt.address')} className="max-w-80 min-w-52 flex-1">
           <TextInput aria-label={t('ai.rt.address')} className="num w-full" maxLength={200} placeholder={r.usual ?? '127.0.0.1:8080'} value={address} onChange={(e) => setAddress(e.target.value)} />
         </Field>
-        <Field label={t('ai.rt.key')} className="w-60">
+        <Field label={t('ai.rt.key')} className="max-w-80 min-w-52 flex-1">
           <TextInput type="password" autoComplete="off" aria-label={t('ai.rt.key')} className="w-full" maxLength={400} placeholder={r.hasKey ? t('ai.rt.keySaved') : t('ai.rt.keyHint')} value={key ?? ''} onChange={(e) => setKey(e.target.value || null)} />
         </Field>
         <Button type="submit" busy={busy}>

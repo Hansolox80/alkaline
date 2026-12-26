@@ -49,8 +49,6 @@ function Banner({ id, icon: Icon, action, children }: { id: string; icon: Lucide
       <IconButton
         icon={X}
         label={t('common.dismiss')}
-        size={14}
-        className="size-7"
         onClick={() => {
           sessionStorage.setItem(key, '1')
           setHidden(true)

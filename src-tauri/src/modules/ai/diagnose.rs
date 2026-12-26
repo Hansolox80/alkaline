@@ -57,7 +57,8 @@ pub fn status(ctx: &Arc<Ctx>, a: Args) -> Res<Diagnosis> {
     }
     if a.health {
         let audit = overview::run_audit(ctx, false)?;
-        all.push(section(msg::ai_diag_health(audit.score), findings(&audit.findings)));
+        let title = if audit.partial { msg::ai_diag_health_partial() } else { msg::ai_diag_health(audit.score) };
+        all.push(section(title, findings(&audit.findings)));
     }
     if a.crashes {
         // Without permission to read the log, the report goes without this part.

@@ -1,6 +1,6 @@
 import { Copy } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Button, Card, cn, ErrorNote, IconButton, Loading, Page, Segmented, Select, Stat, TextArea } from '@/components/ui'
+import { Button, Card, cn, ErrorNote, IconButton, Loading, Page, Segmented, Select, Stat, Stats, TextArea } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { copy } from '@/lib/copy'
 import { num } from '@/lib/format'
@@ -135,12 +135,12 @@ function TokensView() {
       <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_300px]">
         <TextArea aria-label={t('ai.tok.placeholder')} placeholder={t('ai.tok.placeholder')} className="h-[400px]" value={text} onChange={(e) => pasted.set(e.target.value)} />
         <div className="flex flex-col gap-5">
-          <div className="grid grid-cols-2 gap-x-4 gap-y-4">
+          <Stats className="grid-cols-2">
             <Stat label={t('ai.tok.tokens')} value={num(n)} size="lg" />
             <Stat label={t('ai.tok.perWord')} value={count && count.words > 0 ? num(n / count.words, 2) : '—'} size="lg" />
             <Stat label={t('ai.tok.words')} value={num(count?.words ?? 0)} />
             <Stat label={t('ai.tok.letters')} value={num(count?.letters ?? 0)} />
-          </div>
+          </Stats>
           <Field label={t('ai.tok.window')}>
             <Select label={t('ai.tok.window')} className="w-full" value={context} onChange={setOwn} options={[...new Set([...CONTEXTS, context])].sort((a, b) => a - b).map((v) => ({ value: v, label: kilo(v) }))} />
           </Field>

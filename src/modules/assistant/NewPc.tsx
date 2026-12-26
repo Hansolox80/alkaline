@@ -1,7 +1,7 @@
 import { Check, CircleHelp, Flame, Sparkles, Square, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ApplyDialog } from '@/components/ApplyDialog'
-import { Button, Card, Checkbox, Meter, Page, Resolve, SensorText, toneFor } from '@/components/ui'
+import { Button, Card, Checkbox, Column, Meter, Page, Resolve, SensorText, toneFor } from '@/components/ui'
 import { useI18n, type PlainKey } from '@/i18n'
 import { useApp } from '@/lib/app'
 import { fail } from '@/lib/fail'
@@ -112,9 +112,9 @@ function Body({ d, again }: { d: AssistantStatus; again: () => Promise<void> }) 
           </div>
         </div>
       </Card>
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid gap-5 xl:grid-cols-2">
         {COLUMNS.map((column) => (
-          <div key={column[0]} className="flex min-w-0 flex-col gap-5">
+          <Column key={column[0]}>
             {column.map((g) => {
               const steps = d.steps.filter((s) => s.group === g)
               if (!steps.length) return null
@@ -124,7 +124,7 @@ function Body({ d, again }: { d: AssistantStatus; again: () => Promise<void> }) 
                 </Card>
               )
             })}
-          </div>
+          </Column>
         ))}
       </div>
     </>

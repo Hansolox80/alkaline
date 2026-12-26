@@ -1,0 +1,118 @@
+// Proves that the rules of `measure.mjs` still see: each one gets a small page with its problem, which it has to find, and
+// the same page put right, where nothing may be found.
+//
+//   node scripts/visual/check.mjs
+import { launch } from './browser.mjs'
+import { measure, tooltips } from './measure.mjs'
+
+const STYLE = `
+  body { margin: 0; background: #1a1d20; color: #f3f5f7; font: 14px/20px sans-serif }
+  main { display: block; height: 600px; overflow-y: auto }
+  .card { border: 1px solid #444; background: #24282d; padding: 20px; box-sizing: border-box }
+  .row { display: flex; align-items: center; gap: 8px }
+  .badge { display: inline-flex; border: 1px solid #555; border-radius: 99px; padding: 0 8px }
+  .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  button { height: 36px; border: 1px solid #555; background: #30353b; color: #f3f5f7 }
+  h2 { font-size: 15px; margin: 0; line-height: 24px }
+  table { border-spacing: 0 }`
+
+const button = (text, more = '') => `<button style="${more}">${text}</button>`
+const two = (a, b) => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start"><div class="card" style="${a}"><h2>One</h2></div><div class="card" style="${b}"><h2>Two</h2></div></div>`
+const text = 'A long sentence that has no room in such a small place'
+
+/** rule: [wrong, right] */
+const CASES = {
+  'text outside its box': [`<div class="card" style="width:120px;white-space:nowrap">${text}</div>`, `<div class="card" style="width:120px">${text}</div>`],
+  'text cut without a tooltip': [`<div style="width:90px;overflow:hidden;white-space:nowrap">${text}</div>`, `<div class="truncate" style="width:90px">${text}</div>`],
+  'cut without "…"': [`<div class="truncate" data-tip="${text}" style="width:90px;display:flex">${text}</div>`, `<div class="truncate" data-tip="${text}" style="width:90px">${text}</div>`],
+  'cut without "…" / below': [`<div data-tip="${text}" style="width:120px;height:30px;overflow:hidden">${text}</div>`, `<div data-tip="${text}" style="width:120px;height:40px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2">${text}</div>`],
+  'horizontal scroll': [`<div style="width:200px;overflow-x:auto;white-space:nowrap">${text}</div>`, `<div style="width:200px;overflow-x:auto">${text}</div>`],
+  'the window scrolls': ['<div style="height:900px">Tall</div><button aria-label="Hidden" style="position:absolute;opacity:0"></button>', '<div style="position:relative"><div style="height:900px">Tall</div><button aria-label="Hidden" style="position:absolute;opacity:0"></button></div>'],
+  'scrolls for a few pixels': ['<div style="height:36px;overflow-y:auto">a<br>b</div>', '<div style="height:40px;overflow-y:auto">a<br>b</div>'],
+  'control cut': [`<div style="width:60px;overflow:hidden">${button('Cut', 'width:90px')}</div>`, `<div style="width:90px;overflow:hidden">${button('Whole', 'width:90px')}</div>`],
+  'control without a name': ['<button><svg width="16" height="16"></svg></button>', '<button aria-label="Close"><svg width="16" height="16"></svg></button>'],
+  'text over text': ['<div style="position:relative;height:40px">Some words<span style="position:absolute;left:10px;top:4px">other words</span></div>', '<div style="position:relative;height:40px">Some words<span style="position:absolute;left:200px;top:4px">other words</span></div>'],
+  'texts touch': ['<div style="display:grid;grid-template-columns:auto 1fr;width:300px"><span>Worst</span><span>18 ms</span></div>', '<div style="display:grid;grid-template-columns:auto 1fr;gap:8px;width:300px"><span>Worst</span><span>18 <b>ms</b></span></div>'],
+  'text over control': [`<div style="position:relative">${button('Save')}<span style="position:absolute;left:10px;top:8px">hint</span></div>`, '<div style="position:relative;width:120px"><input aria-label="Price" value="12" style="width:120px;padding-right:50px;box-sizing:border-box"><span style="position:absolute;right:8px;top:2px">kWh</span></div>'],
+  'control over control': [`<div style="position:relative">${button('Save')}${button('Undo', 'position:absolute;left:12px;top:0')}</div>`, `<div class="row">${button('Save')}${button('Undo')}</div>`],
+  'icon over text': ['<div style="position:relative">Words<span style="position:absolute;left:4px;top:2px"><svg class="lucide lucide-x" width="16" height="16"></svg></span></div>', '<div class="row"><svg class="lucide lucide-x" width="16" height="16"></svg>Words</div>'],
+  'off center in the row': [`<div class="row">${button('Save')}${button('Undo', 'margin-top:10px')}</div>`, `<div class="row">${button('Save')}${button('Undo')}</div>`],
+  'heights differ in the row': [`<div class="row">${button('Save')}${button('Undo', 'height:30px')}</div>`, `<div class="row">${button('Save')}${button('Undo')}</div>`],
+  'cut too short': ['<p class="truncate" style="width:60px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Devstral Small 2 24B</p>', '<p class="truncate" style="width:130px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Devstral Small 2 24B</p>'],
+  'cut too short / twins in a list': ['<ul><li class="truncate" style="width:80px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Llama 3.2 1B</li><li class="truncate" style="width:80px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Llama 3.2 3B</li></ul>', '<ul><li class="truncate" style="width:80px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Llama 3.2 1B</li><li class="truncate" style="width:80px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Gemma 4 E4B it</li></ul>'],
+  'something over a chart': [`<div><canvas width="200" height="100" style="display:block"></canvas></div>${button('5 min', 'display:block;margin-top:-20px')}`, `<div><canvas width="200" height="100" style="display:block"></canvas></div>${button('5 min', 'display:block;margin-top:8px')}`],
+  'options in a corner': ['<div style="display:flex;flex-direction:column;width:300px"><div role="radiogroup" class="inline-flex" style="display:inline-flex;border:1px solid #555;padding:2px"><button role="radio">One</button><button role="radio">Two</button></div></div>', '<div role="radiogroup" class="inline-flex" style="display:inline-flex;border:1px solid #555;padding:2px"><button role="radio">One</button><button role="radio">Two</button></div>'],
+  'cards out of line': [two('height:120px', 'height:140px'), two('height:120px', 'height:120px')],
+  'titles out of line': [two('height:120px;padding-top:24px', 'height:120px'), two('height:120px', 'height:120px')],
+  'numbers out of line': ['<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px"><div class="card">a<br>b<div style="font-size:28px;line-height:32px">1</div></div><div class="card">c<div style="font-size:28px;line-height:32px">2</div></div></div>', '<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px"><div class="card">a<div style="font-size:28px;line-height:32px">1</div></div><div class="card">c<div style="font-size:28px;line-height:32px">2</div></div></div>'],
+  'numbers out of line / without cards': ['<div style="display:grid;grid-template-columns:1fr 1fr"><div>a<br>b<div style="font-size:22px;line-height:28px">+1</div></div><div>c<div style="font-size:22px;line-height:28px">+4</div></div></div>', '<div style="display:grid;grid-template-columns:1fr 1fr"><div>a<div style="font-size:22px;line-height:28px">+1</div></div><div>c<div style="font-size:22px;line-height:28px">+4</div></div></div>'],
+  'off the edges of the page': ['<div class="max-w-[1480px]" style="padding:0 20px"><div class="card" style="height:80px">a</div><div class="card" style="height:80px;width:300px">b</div></div>', '<div class="max-w-[1480px]" style="padding:0 20px"><div class="card" style="height:80px">a</div><div><div class="card" style="height:80px">b</div></div></div>'],
+  'uneven rows in a table': ['<table><tbody><tr><td>a</td></tr><tr><td>b<br>c</td></tr></tbody></table>', '<table><tbody><tr><td>a</td></tr><tr><td>b</td></tr></tbody></table>'],
+  'off center in its cell': ['<table><tbody><tr><td style="height:40px"><div style="height:36px">C:</div></td><td>Windows</td></tr></tbody></table>', '<table><tbody><tr><td style="height:40px;padding:12px 8px 0 0">C:</td><td>Windows</td></tr></tbody></table>'],
+  'title twice': ['<h2>Same</h2><h2>Same</h2>', '<h2>Same</h2><h2>Other</h2>'],
+  'raw text': ['<p aria-label="common.save">Words</p>', '<p aria-label="Save">Words, and file.name</p>'],
+  'value in two lines': ['<div style="width:30px">~45 W</div>', '<div style="width:30px;white-space:nowrap">~45 W</div>'],
+  'unit twice': ['<p>72 °C °C</p>', '<p>72 °C, 80 °C</p>'],
+  'tooltip of another kind': ['<button title="Saves the file">Save</button>', '<button data-tip="Saves the file">Save</button>'],
+  'loose punctuation': ['<p>One, , two</p>', '<p>One, two… and version 1.2.</p>'],
+  'low contrast': ['<p style="color:#555">Dim words</p>', '<p>Clear words</p>'],
+}
+/** What the rules have to leave alone. A second text goes above the part that scrolls. */
+const FINE = {
+  'a menu over the page': `<div style="position:relative">${button('Save')}<div class="card" style="position:absolute;top:0;left:0;z-index:5">A menu</div></div>`,
+  'a button inside a field': `<div style="position:relative;width:300px"><textarea aria-label="Message" style="width:300px;height:80px;padding-bottom:44px;box-sizing:border-box"></textarea>${button('Send', 'position:absolute;right:6px;bottom:8px;height:30px')}</div>`,
+  'literal text': '<p data-raw>null;</p>',
+  'a switch beside two lines': `<div class="row"><div>Title <span class="badge">A</span><br>and more<br>${text}</div>${button('On')}</div>`,
+  'a screen that opened in the middle': ['<style>main { height: 664px }</style><p>First words</p><div style="height:900px"></div>', button('Tab', 'display:block')],
+}
+
+const chart = (left) => `<div style="position:relative;width:300px;height:80px;overflow:hidden"><canvas tabindex="0" aria-label="CPU" aria-describedby="now" width="300" height="80"></canvas><div id="now" style="position:absolute;left:${left}px;top:4px;white-space:nowrap">72 °C at noon</div></div>`
+/** Without the program there is no tooltip, and that is exactly what has to be noticed. */
+const TIPS = {
+  'a tooltip that never appears': ['<button data-tip="Hello">a</button>', '<p>No explanation</p>'],
+  'the label of a chart, cut by the box around it': [chart(260), chart(20)],
+}
+
+const browser = await launch()
+const wrong = []
+try {
+  const page = await browser.open('about:blank', 'window.__ALKALINE__ = {}; window.__KEYS__ = new Set(["common.save"])', wrong)
+  await page.size(1000, 700)
+  const see = (html, above = '') =>
+    page
+      .run(
+        (style, body, above) => {
+          document.documentElement.innerHTML = `<head><style>${style}</style></head><body>${above}<main>${body}</main></body>`
+          document.querySelector('main').scrollTop = 45
+        },
+        STYLE,
+        html,
+        above,
+      )
+      .then(() => page.run(measure))
+      .then((r) => r.problems)
+  for (const [name, [bad, good]] of Object.entries(CASES)) {
+    // The same rule can have more than one case.
+    const rule = name.split(' / ')[0]
+    const found = await see(bad)
+    if (!found.some((p) => p.rule === rule)) wrong.push(`"${name}" doesn't see its problem. It saw: ${JSON.stringify(found)}`)
+    const none = await see(good)
+    if (none.length) wrong.push(`"${name}" finds a problem where there is none: ${JSON.stringify(none)}`)
+  }
+  for (const [name, html] of Object.entries(FINE)) {
+    const none = await see(...[html].flat())
+    if (none.length) wrong.push(`${name} isn't a problem: ${JSON.stringify(none)}`)
+  }
+  for (const [name, [bad, good]] of Object.entries(TIPS)) {
+    await see(bad)
+    if (!(await page.run(tooltips)).problems.length) wrong.push(`${name} went unnoticed`)
+    await see(good)
+    const none = (await page.run(tooltips)).problems
+    if (none.length) wrong.push(`${name}: a problem where there is none: ${JSON.stringify(none)}`)
+  }
+} finally {
+  await browser.close()
+}
+for (const w of wrong) console.log(w)
+console.log(wrong.length ? `${wrong.length} wrong` : `${new Set(Object.keys(CASES).map((k) => k.split(' / ')[0])).size} rules see their problem and leave the rest alone`)
+process.exit(wrong.length ? 1 : 0)

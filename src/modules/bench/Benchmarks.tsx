@@ -62,14 +62,14 @@ export default function BenchmarksPage() {
         ))}
       </div>
       <Card>
-        <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className={cn('grid gap-7', wide(p.tab) ? 'xl:grid-cols-[minmax(0,1fr)_300px]' : 'lg:grid-cols-[minmax(0,1fr)_300px]')}>
           <div className="flex min-w-0 flex-col gap-4">
             <View id={p.tab} entry={entry} before={entry && previous(list, entry)} live={live} frame={s?.id === p.tab ? s.frame : 0} />
             {live && <Progress s={live} />}
             {!job.running && s?.id === p.tab && s.error && <Note tone="crit">{s.error}</Note>}
             {!job.running && s?.id === p.tab && s.stopped && <Note>{t('bench.stopped')}</Note>}
           </div>
-          <div className="flex flex-col gap-5">
+          <div className={cn('flex flex-col gap-5', wide(p.tab) && 'max-xl:order-first')}>
             <p className="text-[13px] leading-5 text-mute">{t(BENCHES[p.tab].about)}</p>
             <Options p={p} setup={setup.data} drive={drive} disabled={job.running} />
             {live ? (
@@ -90,6 +90,9 @@ export default function BenchmarksPage() {
   )
 }
 
+/** The table of the models and the one of the drive need the whole width of the smallest window. */
+const wide = (id: BenchId) => id === 'ai' || id === 'disk'
+
 const needsDrive = (id: BenchId) => id === 'memory' || id === 'disk'
 
 function Tile({ id, last, selected, running, onSelect }: { id: BenchId; last: BenchEntry | undefined; selected: boolean; running: boolean; onSelect: () => void }) {
@@ -108,7 +111,7 @@ function Tile({ id, last, selected, running, onSelect }: { id: BenchId; last: Be
         <Icon size={16} strokeWidth={1.75} aria-hidden />
         <span className={cn('truncate', selected && 'text-ink')}>{t(title)}</span>
       </span>
-      <span className={cn('num text-[17px] leading-6 font-semibold', !main && 'font-normal text-faint')}>{running ? t('bench.running') : main ? metricText(main) : '—'}</span>
+      <span className={cn('num text-[17px] leading-6 font-semibold', !main && 'font-normal text-mute')}>{running ? t('bench.running') : main ? metricText(main) : '—'}</span>
       <span className="text-[12px] text-mute">{running ? t('bench.inProgress') : last ? ago(last.ts) : t('bench.never')}</span>
     </button>
   )
@@ -334,7 +337,6 @@ function History({ id, list, shown, onPick, onRemove }: { id: BenchId; list: Ben
         <thead>
           <tr>
             <Th>{t('common.when')}</Th>
-            <Th>{t('bench.options')}</Th>
             {cols.map((c) => (
               <Th key={c} right>
                 {shortName(c)}
@@ -351,17 +353,18 @@ function History({ id, list, shown, onPick, onRemove }: { id: BenchId; list: Ben
             const was = main && old && metric(old.metrics, main.id)
             return (
               <Tr key={e.ts} selected={e.ts === shown} onClick={() => onPick(e.ts)}>
-                <Td className="num whitespace-nowrap">{dateTime(e.ts)}</Td>
-                <Td className="text-mute">{e.config}</Td>
+                <Td className="num" grow sub={e.config}>
+                  {dateTime(e.ts)}
+                </Td>
                 {cols.map((c) => {
                   const m = metric(e.metrics, c)
                   return (
-                    <Td key={c} right className={cn(!m && 'text-faint')}>
+                    <Td key={c} right className={cn(!m && 'text-mute')}>
                       {m ? metricText(m) : '—'}
                     </Td>
                   )
                 })}
-                <Td right>{main && was ? <DeltaText value={delta(main.value, was.value, main.lower)} tip={t('bench.metricBefore', { name: main.label, v: metricText(was) })} /> : <span className="text-faint">—</span>}</Td>
+                <Td right>{main && was ? <DeltaText value={delta(main.value, was.value, main.lower)} tip={t('bench.metricBefore', { name: main.label, v: metricText(was) })} /> : <span className="text-mute">—</span>}</Td>
                 <Td right className="w-10">
                   <IconButton
                     icon={Trash2}

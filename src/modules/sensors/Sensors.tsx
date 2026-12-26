@@ -179,7 +179,7 @@ export default function Sensors() {
                     )}
                     {g.rows.map((r) => (
                       <Tr key={r.id} selected={r.id === selected} onClick={() => setSelected(r.id === selected ? null : r.id)}>
-                        <Td className={cn(g.hw && 'first:pl-4')}>
+                        <Td grow className={cn(g.hw && 'first:pl-4')}>
                           <button type="button" className="text-left" aria-pressed={r.id === selected} data-tip={t('sensors.source', { name: r.source })}>
                             {r.name}
                           </button>

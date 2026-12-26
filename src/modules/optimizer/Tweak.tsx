@@ -33,7 +33,7 @@ export function Tweak({ x, onChange }: { x: TweakRow; onChange: () => Promise<vo
   return (
     <li className="flex items-center gap-5 border-b border-line-soft py-3.5 first:pt-0 last:border-0 last:pb-0">
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
           <span className="font-medium">{x.title}</span>
           <span tabIndex={0} role="note" aria-label={more} data-tip={more} className="shrink-0 text-faint hover:text-mute">
             <Info size={14} aria-hidden />

@@ -52,18 +52,22 @@ export function AuditCard({ className }: { className?: string }) {
         data && (
           <>
             <Badge
-              tone={tone(data.score)}
+              tone={data.partial ? 'neutral' : tone(data.score)}
               tip={[t('audit.scoreTip', { score: data.score }), unknown > 0 && t('audit.notChecked', { n: unknown })].filter(Boolean).join(' ')}
             >
-              <span className="num">
-                {data.score}
-                <span className="@max-[360px]:hidden"> · {scoreLabel(data.score)}</span>
-              </span>
+              {data.partial ? (
+                t('audit.partial')
+              ) : (
+                <span className="num">
+                  {data.score}
+                  <span className="@max-[360px]:hidden"> · {scoreLabel(data.score)}</span>
+                </span>
+              )}
             </Badge>
             <IconButton
               icon={RefreshCw}
               label={t('audit.again', { when: ago(data.ts) })}
-              className={cn('-mr-1 size-7', busy && '[&>svg]:animate-spin')}
+              className={cn('-mr-1', busy && '[&>svg]:animate-spin')}
               disabled={busy}
               onClick={() => void runAudit(true)}
             />
@@ -80,7 +84,6 @@ export function AuditCard({ className }: { className?: string }) {
               <li key={f.id} className="shrink-0">
                 <button
                   type="button"
-                  title={`${f.title}\n${f.summary}`}
                   onClick={() => setOpen(f.id)}
                   className="group flex w-full items-center gap-3 rounded-lg px-2 py-1 text-left hover:bg-pill-hover"
                 >
@@ -101,7 +104,7 @@ export function AuditCard({ className }: { className?: string }) {
           )}
         </>
       )}
-      {open !== null && data && <AuditDialog findings={list} focus={open} score={data.score} onClose={() => setOpen(null)} />}
+      {open !== null && data && <AuditDialog findings={list} focus={open} score={data.partial ? null : data.score} onClose={() => setOpen(null)} />}
     </Card>
   )
 }
@@ -133,14 +136,14 @@ function Before({ error, idle }: { error: unknown; idle: boolean }) {
   )
 }
 
-function AuditDialog({ findings, focus, score, onClose }: { findings: Finding[]; focus: string; score: number; onClose: () => void }) {
+function AuditDialog({ findings, focus, score, onClose }: { findings: Finding[]; focus: string; score: number | null; onClose: () => void }) {
   const { t } = useI18n()
   const [sel, setSel] = useState(focus)
   const issues = findings.filter(isIssue)
   const unknown = findings.filter(isUnknown)
   const good = findings.filter((f) => !isIssue(f) && !isUnknown(f))
   return (
-    <Modal title={t('audit.dialogTitle', { score })} onClose={onClose} width={640} footer={<Button onClick={onClose}>{t('common.close')}</Button>}>
+    <Modal title={score === null ? t('audit.title') : t('audit.dialogTitle', { score })} onClose={onClose} width={640} footer={<Button onClick={onClose}>{t('common.close')}</Button>}>
       {issues.length > 0 && <Group title={t('audit.toImprove', { n: issues.length })} list={issues} sel={sel} onSel={setSel} onClose={onClose} />}
       {unknown.length > 0 && <Group title={t('audit.unknown')} list={unknown} sel={sel} onSel={setSel} onClose={onClose} />}
       {good.length > 0 && <Group title={t('audit.allGood')} list={good} sel={sel} onSel={setSel} onClose={onClose} />}

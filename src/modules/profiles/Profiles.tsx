@@ -1,7 +1,7 @@
 import { FileSearch, Pencil, Plus, SlidersHorizontal, Trash2, Zap } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { ask, Badge, Button, Card, Checkbox, cn, Empty, IconButton, Loading, Modal, Note, Page, Resolve, SearchInput, Select, SettingRow, TextInput, Toggle } from '@/components/ui'
-import { t, useI18n } from '@/i18n'
+import { useI18n } from '@/i18n'
 import { byName, dateTime, fold, mem, time } from '@/lib/format'
 import { api, errorText, useApi } from '@/lib/ipc'
 import { intentStore } from '@/lib/nav'
@@ -9,6 +9,7 @@ import { useApp } from '@/lib/app'
 import { toast } from '@/lib/toast'
 import type { GameProfile, GpuPreset, ProfilesStatus, RunningApp } from '@/types/ipc'
 import { PRESETS } from '../tuning/presets'
+import { summary } from './summary'
 
 const BLANK: GameProfile = { id: 0, name: '', exe: '', enabled: true, power: null, close: [], reopen: true, overlay: false, gpu: null, fanCurve: null, rgb: null }
 
@@ -101,7 +102,7 @@ export default function ProfilesPage() {
                 <ul className="flex max-h-[260px] flex-col overflow-auto">
                   {d.log.map((e, i) => (
                     <li key={`${e.ts}-${i}`} className="flex gap-4 border-b border-line-soft py-2 text-[13px] last:border-0">
-                      <span className="num w-32 shrink-0 text-mute">{dateTime(e.ts)}</span>
+                      <span className="num w-36 shrink-0 whitespace-nowrap text-mute">{dateTime(e.ts)}</span>
                       <span className="w-44 shrink-0 truncate font-medium">{e.profile}</span>
                       <span className="min-w-0 text-mute">{e.text}</span>
                     </li>
@@ -125,15 +126,6 @@ function Active({ d }: { d: ProfilesStatus }) {
       {rich('profiles.active', { name: <span className="font-medium text-ink">{a.name}</span>, when: time(a.since) })}
     </Note>
   )
-}
-
-function summary(p: GameProfile, d: ProfilesStatus): string {
-  const plan = p.power && (d.plans.find((x) => x.guid === p.power)?.name ?? t('profiles.goneP'))
-  const curve = p.fanCurve !== null && (d.curves.find((x) => x.id === p.fanCurve)?.name ?? t('profiles.gone'))
-  const lights = p.rgb !== null && (d.lights.find((x) => x.id === p.rgb)?.name ?? t('profiles.gone'))
-  const parts = [plan && t('profiles.sumPlan', { name: plan }), p.gpu && t('profiles.sumGpu', { level: PRESETS[p.gpu].label.toLowerCase() }), curve && t('profiles.sumFans', { name: curve }), lights && t('profiles.sumLights', { name: lights }), p.overlay && t('profiles.sumOverlay'), p.close.length > 0 && t('profiles.sumClose', { list: p.close.map((x) => x.split('\\').pop()!.replace(/\.exe$/i, '')).join(', ') })].filter(Boolean)
-  const text = parts.join(', ')
-  return text ? text.charAt(0).toUpperCase() + text.slice(1) : t('profiles.sumNone')
 }
 
 function Editor({ initial, d, onClose, onSave }: { initial: GameProfile; d: ProfilesStatus; onClose: () => void; onSave: (p: GameProfile) => Promise<boolean> }) {

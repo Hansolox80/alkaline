@@ -1,6 +1,6 @@
 import { CircleCheck, CircleX, OctagonMinus, ShieldCheck } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { ask, Card, cn, Legend, LineChart, Meter, sensorReason, SensorText, SettingRow, TempInput, toneFor, type ChartSeries, type Tone } from '@/components/ui'
+import { ask, Card, cn, Legend, LineChart, Meter, sensorReason, SensorText, SettingRow, TempInput, toneFor, type ChartRef, type ChartSeries, type Tone } from '@/components/ui'
 import { t, useI18n, type PlainKey } from '@/i18n'
 import { clock, num, temp, timer, watts } from '@/lib/format'
 import { api, errorCode, errorText } from '@/lib/ipc'
@@ -157,7 +157,7 @@ export function limitText(s: StressStatus): string | null {
   return [part('CPU', s.cpuLimits), part('GPU', s.gpuLimits)].filter(Boolean).join('. ') || null
 }
 
-function Chart({ title, s, unit, a, b, refs }: { title: string; s: StressStatus; unit: string; a: keyof StressStatus['series']; b: keyof StressStatus['series']; refs?: { value: number; label: string }[] }) {
+function Chart({ title, s, unit, a, b, refs }: { title: string; s: StressStatus; unit: string; a: keyof StressStatus['series']; b: keyof StressStatus['series']; refs?: ChartRef[] }) {
   const { t } = useI18n()
   const series: ChartSeries[] = [
     { id: 'cpu', label: 'CPU', values: s.series[a] },
@@ -165,9 +165,9 @@ function Chart({ title, s, unit, a, b, refs }: { title: string; s: StressStatus;
   ]
   return (
     <div className="min-w-0">
-      <div className="mb-2 flex items-center justify-between">
+      <div className="mb-2 flex items-center justify-between gap-4">
         <span className="text-[13px] text-mute">{title}</span>
-        <Legend series={series} />
+        <Legend series={series} {...(refs && { refs })} />
       </div>
       <LineChart times={s.series.ts} series={series} label={title} height={refs ? 220 : 150} unit={unit} xAxis="elapsed" maxGap={60_000} {...(refs ? { refs } : { min: 0 })} empty={s.series.ts.length > 4 ? t('stress.noData') : t('stress.chartStarts')} />
     </div>
@@ -176,7 +176,10 @@ function Chart({ title, s, unit, a, b, refs }: { title: string; s: StressStatus;
 
 export function StressCharts({ s }: { s: StressStatus }) {
   const { t } = useI18n()
-  const refs = [...(s.cpu || !s.gpu ? [{ value: s.cpuLimit, label: t('stress.cpuCutoffAt', { t: temp(s.cpuLimit) }) }] : []), ...(s.gpu && s.gpuLimit !== s.cpuLimit ? [{ value: s.gpuLimit, label: t('stress.gpuCutoffAt', { t: temp(s.gpuLimit) }) }] : [])].filter((r) => r.value > 0)
+  const refs = [
+    ...(s.cpu || !s.gpu ? [{ value: s.cpuLimit, label: t('stress.cpuCutoffAt', { t: temp(s.cpuLimit) }), color: 'series-1' }] : []),
+    ...(s.gpu ? [{ value: s.gpuLimit, label: t('stress.gpuCutoffAt', { t: temp(s.gpuLimit) }), color: 'series-2' }] : []),
+  ].filter((r) => r.value > 0)
   return (
     <Card title={t('stress.during')} bodyClass="gap-6">
       <Chart title={t('sensors.temperature')} s={s} unit="°C" a="cpuTemp" b="gpuTemp" refs={refs} />
