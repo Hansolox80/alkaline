@@ -187,7 +187,10 @@ pub fn temp_dir(tag: &str) -> PathBuf {
     }
     static ALL: std::sync::LazyLock<PathBuf> = std::sync::LazyLock::new(|| {
         unsafe { atexit(clean) };
-        std::env::temp_dir().join(format!("alkaline-test-{}", std::process::id()))
+        // The folder of a long name of user comes in its short form (RUNNER~1), and the program works with the real one.
+        let all = std::env::temp_dir();
+        let real = all.canonicalize().unwrap_or(all).to_string_lossy().trim_start_matches(r"\\?\").to_string();
+        PathBuf::from(real).join(format!("alkaline-test-{}", std::process::id()))
     });
     let p = ALL.join(tag);
     let _ = std::fs::remove_dir_all(&p);

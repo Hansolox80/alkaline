@@ -230,14 +230,16 @@ mod tests {
         assert_eq!(look(601, [ms(2600), None, ms(127)]), None, "a card that stopped answering");
     }
 
-    /// On a real PC every card that is awake answers, without Administrator.
+    /// On a real PC every card that is awake answers, without Administrator. The one that Windows makes up when there is no
+    /// driver, as in a virtual machine, has nothing to count.
     #[test]
     fn windows_counts_the_work_of_every_card() {
-        for a in crate::core::providers::gpu::enumerate() {
+        const MICROSOFT: u32 = 0x1414;
+        for a in crate::core::providers::gpu::enumerate().into_iter().filter(|a| a.vendor_id != MICROSOFT) {
             let Some(mut m) = Meter::new(a.luid) else { continue };
             assert_eq!(m.load(), None);
             std::thread::sleep(Duration::from_millis(100));
-            let (load, video) = m.load().unwrap();
+            let (load, video) = m.load().unwrap_or_else(|| panic!("{a:?} doesn't answer"));
             assert!((0.0..=100.0).contains(&load) && (0.0..=load).contains(&video), "{}: {load} {video}", a.name);
             let (own, borrowed) = m.memory().unwrap();
             assert!(own + borrowed > 0.0 && own <= a.dedicated_bytes as f64, "{}: {own} {borrowed}", a.name);
