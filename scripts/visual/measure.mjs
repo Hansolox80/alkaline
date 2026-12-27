@@ -201,6 +201,11 @@ export function measure(part) {
     const low = [...document.querySelectorAll('main *')].filter((el) => ['absolute', 'fixed'].includes(css(el).position) && el.getBoundingClientRect().bottom + main.scrollTop > innerHeight && (!el.offsetParent || el.offsetParent === document.body))
     report('the window scrolls', `${sheet.scrollHeight} px in ${innerHeight}${low[0] ? `, because of ${name(low[0])}` : ''}`)
   }
+  // What takes the room that is left (`data-fills`, with the least that it takes) may only make the page scroll when that doesn't fit.
+  for (const el of main?.querySelectorAll('[data-fills]') ?? []) {
+    const extra = main.scrollHeight - main.clientHeight
+    if (extra > 1 && box(el).height - Number(el.dataset.fills) > 1) report('makes the page scroll', `${name(el)} could be ${px(Math.min(extra, box(el).height - Number(el.dataset.fills)))} px shorter`)
+  }
   if (document.documentElement.scrollWidth > innerWidth) report('horizontal scroll', `the window: ${document.documentElement.scrollWidth} px in ${innerWidth}`)
 
   // The tooltip of the browser is a white box with another letter, which also takes a second to come. The pages of the phone

@@ -390,6 +390,8 @@ Undoing and Restore
   plan. When the plan changes it also applies the difference between what the energy saver of each one leaves (70% in Balanced, 100% in High
   performance), even with the energy saver off, up to 1.5 s later. The copy that alkaline makes of a plan now takes both numbers from the plan
   in use, so nothing moves. With the plans of the person, alkaline waits for Windows and puts the brightness back. Measured on the Alienware.
+- In the window that opens first, the bottom of the message box of the chat was below the edge: the height was a sum that left out the margin
+  of the page and the notice of the Standard Mode. Now the conversation takes the room that is left, and the visual audit has a rule for it.
 - "Back to the Windows default" was said about settings that Windows brings turned on. Options of a network card appeared as numbers of the
   driver, one setting as two or three equal lines, and a list of settings was cut before the part that changed.
 - With alkaline opened again and the game still running, its profile wasn't applied.
@@ -456,11 +458,15 @@ What the screens say
 
 ### Last checks and packages
 
-- `scripts/build-release.ps1 -Check`: formatting, Clippy without warnings, 957 backend tests (12 more need a real PC or the internet), 277
+- `scripts/build-release.ps1 -Check`: formatting, Clippy without warnings, 958 backend tests (12 more need a real PC or the internet), 277
   interface tests, 7 of the sensors program with a fake board, and the two packages with their checksums.
-- On the Alienware, without Administrator, a build a few commits older: 953 backend tests, 60 screens in each language with nothing out of
-  place, 111 commands as the contract says, no growth after repeating every reading, and Windows the same before and after (2,182 lines).
-  What changed after it is the text of some counts, the tooltip after a click, the place of four things on the screen, and these files.
+- The packages themselves on the Alienware, on a Windows desktop of their own, so that nothing showed up on the screen of the person: 956
+  backend tests, 60 screens in each language with nothing out of place, 111 commands as the contract says, the engine of the AI installed,
+  the arena and three benchmarks, and the profile of a game, Eco Mode and the startup list changed and undone. Windows was the same before
+  and after.
+- As Administrator, with a build a few commits older: 24 settings, Eco Mode, the DNS, a service, the network card and hibernation applied and
+  undone, the deep sensors through PawnIO (65 of 65), the limit of the graphics card, the fans, the standby memory and TRIM. Everything came
+  back the same except the brightness, the fault above. It was corrected, and measured again with the final code.
 - The visual audit on the final interface: every screen, six PCs, six sizes, two themes and two languages, and once more using every
   control. The mouse and the keyboard went through every button. The pages of the phone, in six sizes, and the memory calculator, with 222
   pairs of its controls, had nothing out of place either, and eight laps around the 60 screens left nothing behind.
@@ -840,6 +846,7 @@ Not checked yet on the PC with the Gigabyte motherboard.
 
 ## Not validated on hardware yet
 
-- Of 1.1: the installation of the drivers of the components, and the dashboard and the AI chat on a real phone.
+- Of 1.1: the creation of a restore point, turning Fast Startup, memory compression and telemetry off and on again (the laptop of the tests
+  has the three locked), the installation of the drivers of the components, and the dashboard and the AI chat on a real phone.
 - AMD cards, iCUE and Chroma with hardware, an external display on a serial port and the installation of WebView2 on a Windows 10 without it.
 - Without a digital signature, SmartScreen warns on the first run.

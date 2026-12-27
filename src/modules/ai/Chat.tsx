@@ -19,8 +19,8 @@ import { nameOf, TargetSelect, useFirst, useIsOpen, useTargets } from './targets
 import { taken, toJson, toMarkdown, type Turn } from './transcript'
 
 const prefs = persisted('ai-chat', { panel: false })
-/** The height of the conversation in a wide window, which the settings beside it share: what doesn't fit scrolls inside. */
-const TALL = 'xl:h-[calc(100vh-366px)] xl:min-h-[460px]'
+/** The conversation takes the room that is left in the window, and never less than this: what doesn't fit scrolls inside. */
+const LEAST = 360
 /** What was being written, for when the person goes to another tab and comes back. */
 const draft = createStore('')
 
@@ -60,11 +60,11 @@ export function ChatView() {
   const saveJson = () => void saveFile('json', file().name, toJson('chat', { system: s.system ?? settings?.sampling.system ?? '', turns: s.turns }))
   const used = taken(s.turns.at(-1))
   return (
-    <div className={cn('grid items-start gap-5', panel && 'xl:grid-cols-[minmax(0,1fr)_320px]')}>
+    <div {...(!panel && { 'data-fills': LEAST })} style={{ gridTemplateRows: `minmax(${LEAST}px, 1fr)` }} className={cn('grid flex-1 gap-5', panel && 'xl:grid-cols-[minmax(0,1fr)_320px]')}>
       <Card
         title={t('ai.chat.title')}
         info={t('ai.chat.about')}
-        className={cn('h-[calc(100vh-410px)] min-h-[460px]', TALL)}
+        className="[contain:size]"
         action={
           <>
             <TargetSelect all={all} label={t('ai.to.label')} value={to} onChange={target.set} disabled={busy} className="w-72 2xl:w-96" />
@@ -88,7 +88,7 @@ export function ChatView() {
         )}
         <Composer busy={busy} ready={Boolean(to)} onSend={ask} />
       </Card>
-      {panel && settings && <SamplingPanel saved={settings.sampling} className={TALL} />}
+      {panel && settings && <SamplingPanel saved={settings.sampling} className="xl:[contain:size]" />}
     </div>
   )
 }
@@ -115,7 +115,7 @@ function Turns({ turns, phase, reading, ready, open, onAgain, onIdea }: { turns:
   const end = useFollow<HTMLDivElement>(true, turns.length)
   if (!turns.length)
     return (
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-y-auto text-center [scrollbar-gutter:stable_both-edges]">
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-4 overflow-y-auto text-center [scrollbar-gutter:stable_both-edges]">
         <div>
           <div className="font-medium">{t('ai.chat.empty')}</div>
           <div className="mt-1 text-[13px] text-mute">{t(open ? 'ai.chat.emptyReady' : 'ai.chat.emptyHint')}</div>

@@ -36,6 +36,7 @@ const CASES = {
   'cut without "…" / below': [`<div data-tip="${text}" style="width:120px;height:30px;overflow:hidden">${text}</div>`, `<div data-tip="${text}" style="width:120px;height:40px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2">${text}</div>`],
   'horizontal scroll': [`<div style="width:200px;overflow-x:auto;white-space:nowrap">${text}</div>`, `<div style="width:200px;overflow-x:auto">${text}</div>`],
   'the window scrolls': ['<div style="height:900px">Tall</div><button aria-label="Hidden" style="position:absolute;opacity:0"></button>', '<div style="position:relative"><div style="height:900px">Tall</div><button aria-label="Hidden" style="position:absolute;opacity:0"></button></div>'],
+  'makes the page scroll': ['<div style="height:200px">Above</div><div data-fills="300" style="height:460px">Chat</div>', '<div style="height:200px">Above</div><div data-fills="300" style="height:400px">Chat</div>'],
   'scrolls for a few pixels': ['<div style="height:36px;overflow-y:auto">a<br>b</div>', '<div style="height:40px;overflow-y:auto">a<br>b</div>'],
   'control cut': [`<div style="width:60px;overflow:hidden">${button('Cut', 'width:90px')}</div>`, `<div style="width:90px;overflow:hidden">${button('Whole', 'width:90px')}</div>`],
   'control without a name': ['<button><svg width="16" height="16"></svg></button>', '<button aria-label="Close"><svg width="16" height="16"></svg></button>'],

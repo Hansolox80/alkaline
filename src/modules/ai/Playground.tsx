@@ -23,7 +23,7 @@ export default function PlaygroundPage() {
   const v = useStore(playing)
   const talking = useTalking()
   return (
-    <Page title={t('ai.play.title')} subtitle={t('ai.play.subtitle')}>
+    <Page title={t('ai.play.title')} subtitle={t('ai.play.subtitle')} fill={v === 'chat'}>
       <RuntimeBar locked={talking} />
       <Segmented label={t('ai.play.views')} className="flex-wrap self-start" value={v} onChange={playing.set} options={PLAY.map((id) => ({ value: id, label: t(`ai.play.${id}`) }))} />
       {v === 'chat' && <ChatView />}
