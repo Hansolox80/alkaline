@@ -18,7 +18,7 @@ use crate::core::child::Child;
 use crate::core::runtime::{self, Backend, Build};
 use crate::core::win::now_ms;
 use crate::core::worker::{self, Worker};
-use crate::core::{signature, win, ApiError, Ctx, Res};
+use crate::core::{ai_programs, signature, win, ApiError, Ctx, Res};
 use crate::i18n::{msg, Text};
 use catalog::{Id, Item, Proof, ITEMS};
 use detect::{Found, State};
@@ -205,12 +205,14 @@ pub fn remove(ctx: &Arc<Ctx>, a: RemoveArgs) -> Res<Status> {
     }
     std::fs::remove_dir_all(&build.dir)?;
     ROWS.lock().take();
+    ai_programs::changed();
     status(ctx, ())
 }
 
 /// What was just installed starts to count right away, without opening the app again.
 fn reload(ctx: &Ctx, id: Id) {
     ROWS.lock().take();
+    ai_programs::changed();
     if matches!(id, Id::Pawnio | Id::Sensors) && ctx.elevated {
         ctx.hub.reload_sidecar();
     }
@@ -302,7 +304,6 @@ impl Hands for Windows<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::ai_programs;
     use crate::core::paths::{temp_dir, Paths};
 
     fn ctx(tag: &str) -> Arc<Ctx> {
@@ -390,5 +391,32 @@ mod tests {
         assert!(dir.exists());
         remove(&ctx, RemoveArgs { tag: "b1".into(), backend: Backend::Cpu }).unwrap();
         assert!(!dir.exists());
+    }
+
+    #[test]
+    fn the_programs_are_looked_for_again_after_an_engine_comes_or_goes() {
+        let ctx = ctx("components-recent");
+        let dir = runtime::llama_folder(&ctx.paths).join("b1-cpu");
+        let listed = || {
+            let ours = |p: &ai_programs::Program| p.path.as_deref().is_some_and(|p| Path::new(p).starts_with(&dir));
+            ai_programs::recent(&ctx).iter().any(ours)
+        };
+        // The list is one for the whole process, and other tests ask for it as well.
+        let put = || {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(runtime::SERVER), b"MZ").unwrap();
+            runtime::sign(&dir, "b1", Backend::Cpu, 2).unwrap();
+            assert!((0..50).any(|_| {
+                ai_programs::changed();
+                listed()
+            }));
+        };
+        put();
+        remove(&ctx, RemoveArgs { tag: "b1".into(), backend: Backend::Cpu }).unwrap();
+        assert!(!listed(), "still there after it was removed");
+        put();
+        std::fs::remove_dir_all(&dir).unwrap();
+        reload(&ctx, Id::Llama);
+        assert!(!listed(), "an old list after an installation");
     }
 }

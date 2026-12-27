@@ -393,6 +393,7 @@ Undoing and Restore
 - In the window that opens first, the bottom of the message box of the chat was below the edge: the height was a sum that left out the margin
   of the page and the notice of the Standard Mode. Now the conversation takes the room that is left, and the visual audit has a rule for it.
   In the smallest window the two lists of the Arena cut the names of the models: the button goes to the next line instead.
+- For up to 20 seconds after llama.cpp was installed, the bar of the engines still said that it wasn't, beside the model that it had open.
 - "Back to the Windows default" was said about settings that Windows brings turned on. Options of a network card appeared as numbers of the
   driver, one setting as two or three equal lines, and a list of settings was cut before the part that changed.
 - With alkaline opened again and the game still running, its profile wasn't applied.
@@ -459,9 +460,9 @@ What the screens say
 
 ### Last checks and packages
 
-- `scripts/build-release.ps1 -Check`: formatting, Clippy without warnings, 958 backend tests (12 more need a real PC or the internet), 277
+- `scripts/build-release.ps1 -Check`: formatting, Clippy without warnings, 959 backend tests (12 more need a real PC or the internet), 277
   interface tests, 7 of the sensors program with a fake board, and the two packages with their checksums.
-- The packages themselves on the Alienware, on a Windows desktop of their own, so that nothing showed up on the screen of the person: 956
+- The packages themselves on the Alienware, on a Windows desktop of their own, so that nothing showed up on the screen of the person: 957
   backend tests, 60 screens in each language with nothing out of place, 111 commands as the contract says, the engine of the AI installed,
   the arena and three benchmarks, and the profile of a game, Eco Mode and the startup list changed and undone. Windows was the same before
   and after.
