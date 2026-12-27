@@ -1,11 +1,12 @@
 // Full Mode: checks on the validation PC what only works as Administrator.
-//   node scripts/hw/admin.mjs <alkaline.exe> <frames.exe> [output folder] [--allow-changes] [--only=fps]     in an Administrator terminal
+//   node scripts/hw/admin.mjs <alkaline.exe> <frames.exe> [output folder] [--allow-changes] [--only=fps] [--skip=fps]     in an Administrator terminal
 // `frames.exe` comes from `cargo build --release --example frames`.
 // With --allow-changes and the go-ahead of the owner of the PC, it also changes Windows, undoes each change and checks that nothing was
 // left: the limit of each GPU, one fan at a time at 100% for 6 s, each setting of the Optimization tab, Eco Mode, and the tools: DNS, a
-// service, the savings of the network card, the standby memory and TRIM on the drive of Windows. Only hibernation stays out, because
-// it deletes a file of several GB and writes it again.
-// --only=<part> runs a single part: sensors, disks, history, events, fps, gpu, fans, changes or tools.
+// service, the savings of the network card, the standby memory and TRIM on the drive of Windows. Hibernation only goes in with
+// --hibernation, because it deletes a file of several GB and writes it again.
+// --only=<part> runs a single part: sensors, disks, history, events, fps, gpu, fans, changes, tools or hibernation. --skip=<parts>, with
+// commas, leaves some out: fps needs its window in front of the person.
 // It talks to the app through standard input and output: no port is open while the app runs as Admin.
 import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, rmSync, writeFileSync, writeSync } from 'node:fs'
@@ -16,6 +17,7 @@ const words = process.argv.slice(2)
 const [exe, frames, out = 'alkaline-admin'] = words.filter((w) => !w.startsWith('--'))
 const allowed = words.includes('--allow-changes')
 const only = words.find((w) => w.startsWith('--only='))?.slice(7)
+const skip = words.find((w) => w.startsWith('--skip='))?.slice(7).split(',') ?? []
 const dir = resolve(out)
 const DATA = join(dir, 'data')
 const REPORT = join(dir, 'report.txt')
@@ -338,14 +340,34 @@ async function tools() {
   }
 }
 
+async function hibernation() {
+  log('\n== Hibernation')
+  const row = (await read('optimizer.status'))?.tweaks.find((r) => r.id === 'hibernation')
+  const other = row?.choices.find((c) => c.id !== row.value)
+  if (!row || row.fixed || row.changed || !other) return log('nothing to change:', row)
+  const drive = process.env.SystemDrive ?? 'C:'
+  const free = Number(ps(`(Get-PSDrive ${drive[0]}).Free`))
+  if (free < 40e9) return log('skipped: only', mb(free), 'free, and Windows needs room to write the file again')
+  // `HiberFileSize` and the date of the file change by themselves. The size, the kind and what the PC can do have to come back.
+  const state = () =>
+    [
+      ...['HibernateEnabled', 'HiberFileSizePercent', 'HiberFileType'].map((v) => run('reg', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Power', '/v', v])),
+      run('reg', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power', '/v', 'HiberbootEnabled']),
+      ps(`(Get-Item -Force ${drive}\\hiberfil.sys -ErrorAction SilentlyContinue).Length`),
+      run('powercfg', ['/a']),
+    ].join('\n')
+  await trip('hibernation', state, ['optimizer.set', { items: [{ id: 'hibernation', value: other.id }] }], ['optimizer.undo', { tweak: 'hibernation' }])
+}
+
 console.log('Test of the Full Mode of alkaline. It takes about 3 minutes and puts everything back. Do not close this window.\n')
 try {
   const info = await read('app.info')
   if (!info?.elevated) throw new Error('open the terminal as Administrator')
   log('version', info.brand.version, '|', new Date().toISOString())
   if (!allowed) log('skipped: the GPU limit, the fans and the Windows tweaks change the PC (--allow-changes)')
-  for (const part of [sensors, disks, history, events, fps, ...(allowed ? [gpu, fans, changes, tools] : [])]) {
-    if (only && part.name !== only) continue
+  const deep = words.includes('--hibernation') ? [hibernation] : []
+  for (const part of [sensors, disks, history, events, fps, ...(allowed ? [gpu, fans, changes, tools, ...deep] : [])]) {
+    if ((only && part.name !== only) || skip.includes(part.name)) continue
     const t = performance.now()
     await part().catch((e) => fail(e.stack ?? String(e)))
     log(`(${((performance.now() - t) / 1000).toFixed(0)} s)`)
