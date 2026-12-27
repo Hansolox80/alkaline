@@ -59,7 +59,8 @@ impl From<&Entry> for Target {
 
 struct Opened {
     path: PathBuf,
-    changed: Option<SystemTime>,
+    /// Size and time of the last change. The time alone isn't enough: two writes can fall in the same tick of the clock.
+    stamp: Option<(u64, SystemTime)>,
     info: Arc<gguf::Info>,
 }
 
@@ -67,15 +68,15 @@ struct Opened {
 static LAST: Mutex<Option<Opened>> = Mutex::new(None);
 
 pub fn file_info(path: &Path) -> Res<Arc<gguf::Info>> {
-    let changed = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let stamp = std::fs::metadata(path).ok().and_then(|m| Some((m.len(), m.modified().ok()?)));
     if let Some(o) = LAST.lock().as_ref() {
-        if o.path == path && o.changed == changed && changed.is_some() {
+        if o.path == path && o.stamp == stamp && stamp.is_some() {
             return Ok(o.info.clone());
         }
     }
     let all = gguf::open_all(path)?;
     let info = Arc::new(gguf::info(&all).ok_or_else(|| ApiError::invalid(msg::gguf_not()))?);
-    *LAST.lock() = Some(Opened { path: path.to_path_buf(), changed, info: info.clone() });
+    *LAST.lock() = Some(Opened { path: path.to_path_buf(), stamp, info: info.clone() });
     Ok(info)
 }
 
@@ -578,7 +579,10 @@ mod tests {
         assert_eq!((a.quant, a.bytes, a.exact), (q, size, true));
         // The second question doesn't open the file again.
         assert!(Arc::ptr_eq(&file_info(&f).unwrap(), &file_info(&f).unwrap()));
+        // Another file in its place is noticed, even when both were written in the same tick of the clock.
+        let when = std::fs::metadata(&f).unwrap().modified().unwrap();
         std::fs::write(&f, b"not a model").unwrap();
+        std::fs::File::options().write(true).open(&f).unwrap().set_modified(when).unwrap();
         assert!(target(&Pick::File { path: f }).is_err());
     }
 
