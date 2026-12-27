@@ -386,6 +386,8 @@ Undoing and Restore
 - Undoing only the power plan made the dedicated AI mode look off while its other parts went on.
 - The preview of "Competitive" showed a raw error of Windows on a laptop that hides the High Performance plan, and would have left out the
   parking of the cores: it read the settings of a plan that only exists after it is turned on. Now it reads them where they will come from.
+- Another power plan also changed the brightness of the screen. Windows keeps one for each plan, and the copy that alkaline makes of a plan
+  that the laptop hides came with the 100% of the factory. Now the copy starts with the brightness in use. Found on the Alienware.
 - "Back to the Windows default" was said about settings that Windows brings turned on. Options of a network card appeared as numbers of the
   driver, one setting as two or three equal lines, and a list of settings was cut before the part that changed.
 - With alkaline opened again and the game still running, its profile wasn't applied.
@@ -836,8 +838,6 @@ Not checked yet on the PC with the Gigabyte motherboard.
 
 ## Not validated on hardware yet
 
-- The PawnIO driver (temperature of each core and RAM timings).
-- Of 1.1: the installer outside of Wine, everything that needs Administrator (component installation, "Always start as Administrator",
-  fans and limits with the AI modes), and the dashboard and the AI chat on a real phone.
+- Of 1.1: the installation of the drivers of the components, and the dashboard and the AI chat on a real phone.
 - AMD cards, iCUE and Chroma with hardware, an external display on a serial port and the installation of WebView2 on a Windows 10 without it.
 - Without a digital signature, SmartScreen warns on the first run.

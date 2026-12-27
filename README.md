@@ -132,9 +132,7 @@ RTX 3060. These paths **have not been tested on real hardware yet**:
 - AMD graphics cards
 - RGB through Corsair iCUE and Razer Chroma
 - External display on a serial port
-- The PawnIO driver (temperature of each CPU core and RAM timings)
-- New in 1.1, everything that needs Administrator: the drivers of the components, and the settings of the power plan, hibernation, memory
-  compression, TRIM, standby memory and DNS servers. They were tested in Wine, where a real driver isn't there to answer
+- New in 1.1: the installation of the drivers of the components. The drivers themselves were already on the laptop
 - New in 1.1: the AI chat shared with other devices on the network, and the engines other than Ollama and llama.cpp
 
 If you have one of these, a [bug report](https://github.com/Hansolox80/alkaline/issues/new/choose) or a note saying that
