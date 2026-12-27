@@ -85,8 +85,8 @@ export default async function run({ api, go, shot, sleep, log, save, fail }) {
   log('  predicted card', gb(on.launch.gpuLayers ? calc?.now.vram : 0), 'measured', gb(on.live.vram))
 
   log('CHAT')
-  const chat = async (server, content) => {
-    await read('ai.ask', { server, messages: [{ role: 'user', content }], sampling: { ...settings.sampling, maxTokens: 600, seed: 7, think: false } })
+  const chat = async (to, content) => {
+    await read('ai.ask', { to, messages: [{ role: 'user', content }], sampling: { ...settings.sampling, maxTokens: 600, seed: 7, think: false } })
     let have = [0, 0]
     let [text, thinking] = ['', '']
     for (const end = performance.now() + 120000; performance.now() < end; await sleep(100)) {
@@ -99,18 +99,19 @@ export default async function run({ api, go, shot, sleep, log, save, fail }) {
     }
     return fail('the answer did not end') ?? null
   }
-  const own = { port: on.launch.port, kind: 'llama', model: null }
+  const own = { runtime: 'llama' }
   const said = await chat(own, 'Say in one short sentence what a graphics card does.')
   log('  ', said?.text, said?.stats, 'context', said?.context, 'vram', gb(said?.vram), said?.error ?? '')
   // Some models reason even when asked not to.
   if (said?.thinking) log('   reasoned:', said.thinking.length, 'characters')
   if (!said?.text && !said?.thinking) fail('the chat came back empty')
   // Cutting an answer in the middle.
-  await read('ai.ask', { server: own, messages: [{ role: 'user', content: 'Count from one to five hundred, in words.' }], sampling: { ...settings.sampling, maxTokens: 400, think: false } })
+  await read('ai.ask', { to: own, messages: [{ role: 'user', content: 'Count from one to five hundred, in words.' }], sampling: { ...settings.sampling, maxTokens: 400, think: false } })
   await sleep(1500)
   await read('ai.stopAnswer', { text: 0, thinking: 0 })
   const cut = await until('ai.server', (s) => !s.live.active, 15)
   log('  stopped, server active:', cut?.live.active)
+  if (cut?.live.active !== false) fail('the answer went on after it was stopped')
   log('  tokens', await read('ai.tokens', { text: 'How many tokens are in this sentence?' }))
   log('  commands', await read('ai.commands'))
   const d = await read('ai.diagnosis', { health: true, crashes: true, temps: true, bottleneck: true })

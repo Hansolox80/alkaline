@@ -99,14 +99,12 @@ pub fn set_active(guid: &str) -> Res<()> {
             }
         }
     }
-    let share = |plan: &str| read_setting(plan, SUB_SAVER, SAVER_BRIGHTNESS).ok();
     let light = || read_setting(guid, SUB_VIDEO, BRIGHTNESS).ok();
-    let other_share = now.is_some_and(|now| share(&now) != share(guid)) && has_battery();
-    let chosen = other_share.then(light).flatten();
+    let chosen = light().filter(|light| now.is_some_and(|now| windows_moves(*light, &now, guid)));
     activate(guid)?;
     if let Some((ac, dc)) = chosen {
-        // Windows changes it up to 0.6 s later, and whatever is written before that is lost.
-        let late = Instant::now() + Duration::from_secs(1);
+        // It takes Windows from 0.2 to 1.5 s, more on a busy PC, and whatever is written before that is lost.
+        let late = Instant::now() + Duration::from_secs(6);
         while light() == chosen && Instant::now() < late {
             std::thread::sleep(Duration::from_millis(15));
         }
@@ -115,6 +113,21 @@ pub fn set_active(guid: &str) -> Res<()> {
         }
     }
     Ok(())
+}
+
+/// If Windows is going to change this brightness by itself when it goes from a plan to another.
+fn windows_moves(light: (u32, u32), from: &str, to: &str) -> bool {
+    let share = |plan: &str| read_setting(plan, SUB_SAVER, SAVER_BRIGHTNESS).ok();
+    share(from).zip(share(to)).is_some_and(|(old, new)| {
+        let on_battery = old != new && status().on_ac == Some(false);
+        let part = |(ac, dc): (u32, u32)| if on_battery { dc } else { ac };
+        old != new && has_battery() && scaled(part(light), part(old), part(new)) != part(light)
+    })
+}
+
+/// The brightness that Windows leaves after going from a plan to another, by what the energy saver leaves in each one.
+fn scaled(light: u32, old: u32, new: u32) -> u32 {
+    (light * new + old / 2).checked_div(old).unwrap_or(light).min(100)
 }
 
 fn has_battery() -> bool {
@@ -134,12 +147,18 @@ fn activate(guid: &str) -> Res<()> {
         }
         let before = active();
         if pretend::put("power:active", &guid) {
-            // What Windows does by itself to the brightness, as measured on a laptop.
+            // What Windows does by itself to the brightness, and later, as measured on a laptop.
             let read = |plan: &str, setting: &str| pretend::get::<(u32, u32)>(&format!("power:{plan}:{setting}"));
             let shares = before.ok().and_then(|b| read(&b, SAVER_BRIGHTNESS)).zip(read(guid, SAVER_BRIGHTNESS));
-            if let Some(((ac, dc), ((old, _), (new, _)))) = read(guid, BRIGHTNESS).zip(shares) {
-                let scaled = |v: u32| (v * new / old).min(100);
-                pretend::put(&format!("power:{guid}:{BRIGHTNESS}"), &(scaled(ac), scaled(dc)));
+            if let Some(((ac, dc), (old, new))) = read(guid, BRIGHTNESS).zip(shares) {
+                let after = (scaled(ac, old.0, new.0), scaled(dc, old.1, new.1));
+                let what = format!("power:{guid}:{BRIGHTNESS}");
+                if after != (ac, dc) {
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(1500));
+                        pretend::put(&what, &after);
+                    });
+                }
             }
             return Ok(());
         }
@@ -411,9 +430,11 @@ mod tests {
         let copy = copy_of(ULTIMATE).unwrap();
         pretend::put("power:plans", &[BALANCED, HIGH_PERFORMANCE]);
         pretend::put("power:battery", &true);
-        for (plan, light, saver) in
-            [(BALANCED, (60, 35), (70, 70)), (HIGH_PERFORMANCE, (90, 80), (100, 70)), (ULTIMATE, (100, 100), (100, 70))]
-        {
+        for (plan, light, saver) in [
+            (BALANCED, (60, 35), (70, 70)),
+            (HIGH_PERFORMANCE, (90, 80), (100, 100)),
+            (ULTIMATE, (100, 100), (100, 70)),
+        ] {
             pretend::put(&format!("power:{plan}:{BRIGHTNESS}"), &light);
             pretend::put(&format!("power:{plan}:{SAVER_BRIGHTNESS}"), &saver);
         }
@@ -431,8 +452,19 @@ mod tests {
         assert_eq!(brightness(&copy), (65, 65));
         for (plan, kept) in [(HIGH_PERFORMANCE, (90, 80)), (BALANCED, (45, 20))] {
             set_active(plan).unwrap();
+            std::thread::sleep(Duration::from_millis(1600));
             assert_eq!(brightness(plan), kept, "{plan}");
         }
+        // Nothing to wait for when Windows has nothing to change: 100% can't go up.
+        write_setting(HIGH_PERFORMANCE, SUB_VIDEO, BRIGHTNESS, 100, 100).unwrap();
+        let start = Instant::now();
+        set_active(HIGH_PERFORMANCE).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(1) && brightness(HIGH_PERFORMANCE) == (100, 100));
+        assert_eq!(
+            (scaled(97, 100, 70), scaled(98, 100, 97), scaled(100, 97, 70), scaled(80, 70, 100)),
+            (68, 95, 72, 100)
+        );
+        assert_eq!(scaled(80, 0, 70), 80);
         // A PC without a brightness to control.
         for of in [BALANCED, HIGH_PERFORMANCE, ULTIMATE, "battery"] {
             pretend::forget(&format!("power:{of}"));
