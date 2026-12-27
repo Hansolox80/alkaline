@@ -386,8 +386,10 @@ Undoing and Restore
 - Undoing only the power plan made the dedicated AI mode look off while its other parts went on.
 - The preview of "Competitive" showed a raw error of Windows on a laptop that hides the High Performance plan, and would have left out the
   parking of the cores: it read the settings of a plan that only exists after it is turned on. Now it reads them where they will come from.
-- Another power plan also changed the brightness of the screen. Windows keeps one for each plan, and the copy that alkaline makes of a plan
-  that the laptop hides came with the 100% of the factory. Now the copy starts with the brightness in use. Found on the Alienware.
+- Another power plan also changed the brightness of the screen, and undoing it left a laptop at 70%. Windows keeps a brightness for each
+  plan. When the plan changes it also applies the difference between what the energy saver of each one leaves (70% in Balanced, 100% in High
+  performance), even with the energy saver off, up to 0.6 s later. The copy that alkaline makes of a plan now takes both numbers from the plan
+  in use, so nothing moves. With the plans of the person, alkaline waits for Windows and puts the brightness back. Measured on the Alienware.
 - "Back to the Windows default" was said about settings that Windows brings turned on. Options of a network card appeared as numbers of the
   driver, one setting as two or three equal lines, and a list of settings was cut before the part that changed.
 - With alkaline opened again and the game still running, its profile wasn't applied.

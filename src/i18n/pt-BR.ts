@@ -1859,7 +1859,7 @@ export const ptBR: Dictionary = {
   'memory.reserved': 'Reservada para o hardware',
   'memory.reservedTip': 'Memória instalada que a BIOS separa para os dispositivos, principalmente para o vídeo integrado. O Windows e os programas não podem usar.',
 
-  'panel.title': 'Visão Geral',
+  'panel.title': 'Visão geral',
   'panel.subtitle': 'Auditoria e diagnóstico de saúde do sistema em tempo real',
   'panel.thermal': 'Fluxo Térmico & Temperaturas',
   'panel.asleepLower': 'em repouso',

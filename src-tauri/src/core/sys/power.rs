@@ -5,6 +5,7 @@ use crate::core::pretend;
 use crate::core::win::{from_wide, system_dll};
 use crate::i18n::{msg, Key, Text};
 use serde::Serialize;
+use std::time::{Duration, Instant};
 use windows::core::GUID;
 use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
 use windows::Win32::System::Power::*;
@@ -38,6 +39,11 @@ const SUB_VIDEO: &str = "7516b95f-f776-4464-8c53-06167f40cc99";
 /// Brightness of the screen, in %. Windows keeps one for each plan:
 /// https://learn.microsoft.com/previous-versions/windows/hardware/design/dn613907(v=vs.85)
 const BRIGHTNESS: &str = "aded5e82-b909-4619-9949-f5d71dac0bcb";
+
+const SUB_SAVER: &str = "de830923-a562-41af-a086-e3a2c6bad2da";
+/// How much of the brightness the energy saver leaves, in %. When the plan changes, Windows multiplies the brightness by the
+/// one of the new plan and divides it by the one of the old plan, also with the energy saver off: 100% can end as 70%.
+const SAVER_BRIGHTNESS: &str = "13d09884-f74e-474a-a852-b6bde8ad03a8";
 
 const NO_SUBGROUP: &str = "fea3413e-7e05-4911-9a71-700331f1c294";
 /// Kind of a plan: 0 power saver, 1 high performance, 2 balanced.
@@ -81,23 +87,60 @@ pub fn active() -> Res<String> {
 
 /// Switches to a plan. The copy that alkaline makes of a hidden template only starts to exist here.
 pub fn set_active(guid: &str) -> Res<()> {
-    let g = parse_guid(guid)?;
+    let now = active().ok().filter(|now| now != guid);
     if let Some(template) = template_of(guid) {
         if !list().iter().any(|s| s.guid == guid) {
-            copy(template, g)?;
+            copy(template, parse_guid(guid)?)?;
         }
         // The person chose how fast the PC works, not another brightness for the screen.
-        let now = active().ok().filter(|now| now != guid);
-        if let Some((ac, dc)) = now.and_then(|now| read_setting(&now, SUB_VIDEO, BRIGHTNESS).ok()) {
+        for (sub, setting) in [(SUB_VIDEO, BRIGHTNESS), (SUB_SAVER, SAVER_BRIGHTNESS)] {
+            if let Some((ac, dc)) = now.as_ref().and_then(|now| read_setting(now, sub, setting).ok()) {
+                let _ = write_setting(guid, sub, setting, ac, dc);
+            }
+        }
+    }
+    let share = |plan: &str| read_setting(plan, SUB_SAVER, SAVER_BRIGHTNESS).ok();
+    let light = || read_setting(guid, SUB_VIDEO, BRIGHTNESS).ok();
+    let other_share = now.is_some_and(|now| share(&now) != share(guid)) && has_battery();
+    let chosen = other_share.then(light).flatten();
+    activate(guid)?;
+    if let Some((ac, dc)) = chosen {
+        // Windows changes it up to 0.6 s later, and whatever is written before that is lost.
+        let late = Instant::now() + Duration::from_secs(1);
+        while light() == chosen && Instant::now() < late {
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        if light() != chosen {
             let _ = write_setting(guid, SUB_VIDEO, BRIGHTNESS, ac, dc);
         }
     }
+    Ok(())
+}
+
+fn has_battery() -> bool {
+    #[cfg(test)]
+    if let Some(has) = pretend::get("power:battery") {
+        return has;
+    }
+    status().has_battery
+}
+
+fn activate(guid: &str) -> Res<()> {
+    let g = parse_guid(guid)?;
     #[cfg(test)]
     {
         if pretend::get::<Vec<String>>("power:plans").is_some_and(|plans| !plans.iter().any(|p| p == guid)) {
             return Err(windows::core::Error::from(windows::Win32::Foundation::ERROR_FILE_NOT_FOUND).into());
         }
+        let before = active();
         if pretend::put("power:active", &guid) {
+            // What Windows does by itself to the brightness, as measured on a laptop.
+            let read = |plan: &str, setting: &str| pretend::get::<(u32, u32)>(&format!("power:{plan}:{setting}"));
+            let shares = before.ok().and_then(|b| read(&b, SAVER_BRIGHTNESS)).zip(read(guid, SAVER_BRIGHTNESS));
+            if let Some(((ac, dc), ((old, _), (new, _)))) = read(guid, BRIGHTNESS).zip(shares) {
+                let scaled = |v: u32| (v * new / old).min(100);
+                pretend::put(&format!("power:{guid}:{BRIGHTNESS}"), &(scaled(ac), scaled(dc)));
+            }
             return Ok(());
         }
     }
@@ -362,33 +405,41 @@ mod tests {
     /// Each plan has a brightness of its own, and the templates of Windows come with the one of the factory. A plan that the
     /// person already has keeps what the person chose for it.
     #[test]
-    fn the_screen_keeps_its_brightness_in_the_copy_of_a_plan() {
+    fn another_plan_leaves_the_brightness_of_the_screen_alone() {
         let _windows = crate::core::sys::tweaks::factory_windows();
-        let brightness = |plan: &str| format!("power:{plan}:{BRIGHTNESS}");
+        let brightness = |plan: &str| read_setting(plan, SUB_VIDEO, BRIGHTNESS).unwrap();
         let copy = copy_of(ULTIMATE).unwrap();
         pretend::put("power:plans", &[BALANCED, HIGH_PERFORMANCE]);
-        pretend::put("power:active", &BALANCED);
-        for (plan, value) in [(BALANCED, (60, 35)), (HIGH_PERFORMANCE, (90, 80)), (ULTIMATE, (100, 100))] {
-            pretend::put(&brightness(plan), &value);
+        pretend::put("power:battery", &true);
+        for (plan, light, saver) in
+            [(BALANCED, (60, 35), (70, 70)), (HIGH_PERFORMANCE, (90, 80), (100, 70)), (ULTIMATE, (100, 100), (100, 70))]
+        {
+            pretend::put(&format!("power:{plan}:{BRIGHTNESS}"), &light);
+            pretend::put(&format!("power:{plan}:{SAVER_BRIGHTNESS}"), &saver);
         }
         set_active(&copy).unwrap();
-        assert_eq!((active().unwrap(), read_setting(&copy, SUB_VIDEO, BRIGHTNESS).unwrap()), (copy.clone(), (60, 35)));
-        // Chosen again, with the copy already there and another brightness.
+        assert_eq!((active().unwrap(), brightness(&copy)), (copy.clone(), (60, 35)));
         set_active(BALANCED).unwrap();
-        pretend::put(&brightness(BALANCED), &(45, 20));
+        assert_eq!(brightness(BALANCED), (60, 35));
+        // Chosen again, with the copy already there and another brightness.
+        write_setting(BALANCED, SUB_VIDEO, BRIGHTNESS, 45, 20).unwrap();
         set_active(&copy).unwrap();
-        assert_eq!(read_setting(&copy, SUB_VIDEO, BRIGHTNESS).unwrap(), (45, 20));
+        assert_eq!(brightness(&copy), (45, 20));
         // Choosing the plan that is already in use changes nothing.
-        pretend::put(&brightness(&copy), &(70, 70));
+        write_setting(&copy, SUB_VIDEO, BRIGHTNESS, 65, 65).unwrap();
         set_active(&copy).unwrap();
-        assert_eq!(read_setting(&copy, SUB_VIDEO, BRIGHTNESS).unwrap(), (70, 70));
-        set_active(HIGH_PERFORMANCE).unwrap();
-        assert_eq!(read_setting(HIGH_PERFORMANCE, SUB_VIDEO, BRIGHTNESS).unwrap(), (90, 80));
+        assert_eq!(brightness(&copy), (65, 65));
+        for (plan, kept) in [(HIGH_PERFORMANCE, (90, 80)), (BALANCED, (45, 20))] {
+            set_active(plan).unwrap();
+            assert_eq!(brightness(plan), kept, "{plan}");
+        }
         // A PC without a brightness to control.
-        pretend::forget(&brightness(HIGH_PERFORMANCE));
+        for of in [BALANCED, HIGH_PERFORMANCE, ULTIMATE, "battery"] {
+            pretend::forget(&format!("power:{of}"));
+        }
         drop_copy(&copy);
         set_active(&copy).unwrap();
-        assert_eq!((active().unwrap(), read_setting(&copy, SUB_VIDEO, BRIGHTNESS).unwrap()), (copy, (100, 100)));
+        assert!(active().unwrap() == copy && read_setting(&copy, SUB_VIDEO, BRIGHTNESS).is_err());
     }
 
     #[test]
