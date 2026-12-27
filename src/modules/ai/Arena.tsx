@@ -60,10 +60,10 @@ export function ArenaView() {
           <TextArea aria-label={t('ai.arena.question')} rows={3} maxLength={20_000} placeholder={t('ai.arena.placeholder')} value={prompt} disabled={job.running} onChange={(e) => form.set((f) => ({ ...f, prompt: e.target.value }))} />
         </Field>
         <div className="flex flex-wrap items-end gap-4">
-          <Field label={t('ai.arena.sideA')} className="min-w-56 flex-1">
+          <Field label={t('ai.arena.sideA')} className="min-w-64 flex-1">
             <TargetSelect all={all} label={t('ai.arena.sideA')} value={a} onChange={target.set} disabled={job.running} className="w-full" />
           </Field>
-          <Field label={t('ai.arena.sideB')} className="min-w-56 flex-1">
+          <Field label={t('ai.arena.sideB')} className="min-w-64 flex-1">
             <TargetSelect all={all} label={t('ai.arena.sideB')} value={b} onChange={(b) => form.set((f) => ({ ...f, b }))} disabled={job.running} className="w-full" />
           </Field>
           {job.running ? (

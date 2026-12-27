@@ -20,7 +20,7 @@ import { taken, toJson, toMarkdown, type Turn } from './transcript'
 
 const prefs = persisted('ai-chat', { panel: false })
 /** The conversation takes the room that is left in the window, and never less than this: what doesn't fit scrolls inside. */
-const LEAST = 360
+const LEAST = 400
 /** What was being written, for when the person goes to another tab and comes back. */
 const draft = createStore('')
 

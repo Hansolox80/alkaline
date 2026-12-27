@@ -392,6 +392,7 @@ Undoing and Restore
   in use, so nothing moves. With the plans of the person, alkaline waits for Windows and puts the brightness back. Measured on the Alienware.
 - In the window that opens first, the bottom of the message box of the chat was below the edge: the height was a sum that left out the margin
   of the page and the notice of the Standard Mode. Now the conversation takes the room that is left, and the visual audit has a rule for it.
+  In the smallest window the two lists of the Arena cut the names of the models: the button goes to the next line instead.
 - "Back to the Windows default" was said about settings that Windows brings turned on. Options of a network card appeared as numbers of the
   driver, one setting as two or three equal lines, and a list of settings was cut before the part that changed.
 - With alkaline opened again and the game still running, its profile wasn't applied.

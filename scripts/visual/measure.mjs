@@ -528,7 +528,8 @@ export function measure(part) {
       }
       const [a, b] = [inner('paddingLeft') + (both ? bar / 2 : 0), inner('paddingRight') + (both ? bar / 2 : bar)]
       if (Math.abs(a - b) > slack && Math.abs(a - b) < bar + 4) report('narrower because of its scrollbar', `${name(el)} has ${px(a)} px on the left and ${px(b)} px on the right`)
-    } else if (card) {
+    // What is centered between two equal margins ends where it should.
+    } else if (card && !(s.textAlign === 'center' && s.scrollbarGutter.includes('both-edges'))) {
       const p = css(around)
       const end = box(around).right - parseFloat(p.borderRightWidth) - parseFloat(p.paddingRight)
       const here = box(el).left + edge + el.clientWidth - right
