@@ -4,14 +4,16 @@
   Installing creates shortcuts and an entry in the list of programs, so it takes -AllowChanges and the go-ahead of the owner of the PC.
   The data of the app stays in the output folder: the person's own data isn't touched, apart from
   the cache of the interface (%LOCALAPPDATA%\app.alkaline.desktop), which every copy of the app shares. With -Quiet, no window shows up.
+  With -From and the installer of an older version, it also tests the update from that version.
 #>
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Setup, [string]$Out = "$env:TEMP\alkaline-val\installer", [switch]$Quiet, [switch]$AllowChanges)
+param([Parameter(Mandatory)][string]$Setup, [string]$From, [string]$Out = "$env:TEMP\alkaline-val\installer", [switch]$Quiet, [switch]$AllowChanges)
 
 $ErrorActionPreference = 'Stop'
 if (-not $AllowChanges) { Write-Host 'Nothing done: installing changes Windows. Ask the owner of the PC and add -AllowChanges.'; exit 2 }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $Setup = (Resolve-Path $Setup).Path
+if ($From) { $From = (Resolve-Path $From).Path }
 New-Item $Out -ItemType Directory -Force | Out-Null
 $Out = (Resolve-Path $Out).Path
 $env:ALKALINE_DATA_DIR = Join-Path $Out 'data'
@@ -117,6 +119,13 @@ function Picture([IntPtr]$Window, [string]$Name) {
 # The dots stand for accented letters: PowerShell 5 only reads them right in files with a BOM.
 $titles = if ((Get-UICulture).Name -like 'pt*') { @{ install = 'Instala..o do alkaline'; remove = 'Desinstala..o do alkaline' } }
           else { @{ install = 'alkaline Setup'; remove = 'alkaline Uninstall' } }
+function Remove-Quietly {
+    $parts = (Get-ItemProperty $key).QuietUninstallString -split '" '
+    Write-Host "       exit code $(Run $parts[0].Trim('"') $parts[1])"
+    Check 'folder removed' (Until 20 { -not (Test-Path $dir) })
+    Start-Sleep 1
+    Check 'Windows the same as before' ((State) -eq $before)
+}
 function Window-Of([string]$Title) { $h = [Win]::Titled($Title, 0); if ($h -ne 0) { $h } }
 function Press([IntPtr]$Window) { [void][Win]::PostMessage($Window, 0x111, [IntPtr]1, [Win]::GetDlgItem($Window, 1)) }
 
@@ -126,6 +135,26 @@ if ((Test-Path $dir) -or (Test-Path $key) -or (Get-Process alkaline -ErrorAction
 $before = State
 # Straight to the dashboard: the Setup Wizard is checked at the end, on a fresh installation.
 Set-Content $config '{"onboarding_completed":true}' -Encoding ASCII
+
+if ($From) {
+    Write-Host '== Update from an older version'
+    Check 'older installer' ((Run $From '/S') -match '^0 ')
+    $older = (Get-ItemProperty $key).DisplayVersion
+    Write-Host "       $(Ask 'app.setAutostart {\"mode\":\"normal\"}')"
+    Write-Host "       $(Ask 'optimizer.set {\"tweaks\":[\"disable_game_dvr\"],\"on\":true}')"
+    $changed = State
+    Check 'the older version changed Windows' ($changed -match 'AppCaptureEnabled\s+REG_DWORD\s+0x0')
+    $r = Run $Setup '/S'
+    Check 'installer' ($r -match '^0 ') "exit code $r"
+    $newer = (Get-ItemProperty $key).DisplayVersion
+    Check 'updated' ($newer -ne $older -and (Ask 'app.info').Contains("`"$newer`"")) "$older -> $newer"
+    Check 'its changes are still in effect' ((State) -eq $changed)
+    Remove-Quietly
+    Check 'data preserved' (Test-Path "$env:ALKALINE_DATA_DIR\rollback_history.json")
+    # What comes next is a first installation.
+    Remove-Item "$env:ALKALINE_DATA_DIR\*" -Recurse
+    Set-Content $config '{"onboarding_completed":true}' -Encoding ASCII
+}
 
 Write-Host '== Silent installation'
 $r = Run $Setup '/S'
@@ -159,11 +188,7 @@ Check 'a deleted shortcut stays deleted' (-not (Test-Path $desktop))
 Check 'the changes are still in effect' ((Values 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run') -match 'alkaline')
 
 Write-Host '== Silent removal'
-$parts = $info.QuietUninstallString -split '" '
-Write-Host "       exit code $(Run $parts[0].Trim('"') $parts[1])"
-Check 'folder removed' (Until 20 { -not (Test-Path $dir) })
-Start-Sleep 1
-Check 'Windows the same as before' ((State) -eq $before)
+Remove-Quietly
 Check 'data preserved' (Test-Path "$env:ALKALINE_DATA_DIR\rollback_history.json")
 
 if (-not $Quiet) {

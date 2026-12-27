@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Tag of a release, or of the draft of one, to install, update and remove on a clean Windows
 
 permissions:
   contents: read
@@ -44,3 +47,37 @@ jobs:
       - name: Tests
         run: cargo test --locked
         working-directory: src-tauri
+
+  installer:
+    if: inputs.release
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      # Only who can write in the repository sees a draft.
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE: ${{ inputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Packages of the release
+        run: |
+          gh release download $env:RELEASE --dir new
+          gh release download --pattern *-setup.exe --dir old
+          foreach ($line in Get-Content new/SHA256SUMS.txt) {
+            $sum, $name = $line -split '  '
+            if ((Get-FileHash "new/$name").Hash -ne $sum) { throw "$name does not match SHA256SUMS.txt." }
+            "$name matches"
+          }
+      - name: Installation, update and removal
+        shell: powershell
+        run: |
+          $setup, $older = 'new', 'old' | ForEach-Object { (Get-Item "$_/*-setup.exe").FullName }
+          & scripts/hw/installer.ps1 -Setup $setup -From $older -Out installer -AllowChanges
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: installer
+          path: installer/*.png
+          if-no-files-found: ignore
