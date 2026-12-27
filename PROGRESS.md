@@ -472,6 +472,9 @@ What the screens say
 - The visual audit on the final interface: every screen, six PCs, six sizes, two themes and two languages, and once more using every
   control. The mouse and the keyboard went through every button. The pages of the phone, in six sizes, and the memory calculator, with 222
   pairs of its controls, had nothing out of place either, and eight laps around the 60 screens left nothing behind.
+- The installer of the release on a clean Windows of GitHub (`ci.yml` with the tag of the release or of its draft): it updates 1.0.1 keeping the
+  data and the changes made in Windows, installs, installs over the open program and is removed, with Windows the same before and after. The
+  959 backend tests pass there as well.
 - The installer in Wine: it installs, installs over itself, opens in the right version and leaves the list of programs when removed. The
   portable, in a folder with accents and spaces: it opens in the Setup Wizard until it's finished or skipped, and never again by itself, and
   everything it writes is beside the program.
