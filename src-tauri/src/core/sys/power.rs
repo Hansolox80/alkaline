@@ -2,12 +2,14 @@ use crate::core::cpuinfo;
 use crate::core::error::{ApiError, Res};
 #[cfg(test)]
 use crate::core::pretend;
-use crate::core::win::{from_wide, system_dll};
+use crate::core::sys::devices;
+use crate::core::win::{from_wide, ioctl, read_pod, system_dll};
 use crate::i18n::{msg, Key, Text};
 use serde::Serialize;
 use std::time::{Duration, Instant};
 use windows::core::GUID;
-use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
+use windows::Win32::Devices::Display::{DISPLAY_BRIGHTNESS, IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS};
+use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, GENERIC_READ, GENERIC_WRITE, HLOCAL};
 use windows::Win32::System::Power::*;
 
 pub const HIGH_PERFORMANCE: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
@@ -88,6 +90,14 @@ pub fn active() -> Res<String> {
 /// Switches to a plan. The copy that alkaline makes of a hidden template only starts to exist here.
 pub fn set_active(guid: &str) -> Res<()> {
     let now = active().ok().filter(|now| now != guid);
+    // The brightness that was chosen a moment ago is on the screen, and Windows only writes it in the plan a second later.
+    if let Some((now, screen)) = now.as_ref().zip(screen_brightness()) {
+        let late = Instant::now() + Duration::from_secs(2);
+        let missing = || read_setting(now, SUB_VIDEO, BRIGHTNESS).is_ok_and(|plan| in_use(plan) != in_use(screen));
+        while missing() && Instant::now() < late {
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    }
     if let Some(template) = template_of(guid) {
         if !list().iter().any(|s| s.guid == guid) {
             copy(template, parse_guid(guid)?)?;
@@ -119,10 +129,30 @@ pub fn set_active(guid: &str) -> Res<()> {
 fn windows_moves(light: (u32, u32), from: &str, to: &str) -> bool {
     let share = |plan: &str| read_setting(plan, SUB_SAVER, SAVER_BRIGHTNESS).ok();
     share(from).zip(share(to)).is_some_and(|(old, new)| {
-        let on_battery = old != new && status().on_ac == Some(false);
-        let part = |(ac, dc): (u32, u32)| if on_battery { dc } else { ac };
-        old != new && has_battery() && scaled(part(light), part(old), part(new)) != part(light)
+        old != new && has_battery() && scaled(in_use(light), in_use(old), in_use(new)) != in_use(light)
     })
+}
+
+/// The part of a setting that counts now: plugged in or on battery.
+fn in_use((ac, dc): (u32, u32)) -> u32 {
+    if status().on_ac == Some(false) {
+        dc
+    } else {
+        ac
+    }
+}
+
+/// Brightness of the screen of a laptop as it is now, in %: (plugged in, battery).
+fn screen_brightness() -> Option<(u32, u32)> {
+    #[cfg(test)]
+    if pretend::get::<Vec<String>>("power:plans").is_some() {
+        return pretend::get("power:screen");
+    }
+    let screen = devices::open(r"\\.\LCD", GENERIC_READ.0 | GENERIC_WRITE.0).ok()?;
+    let mut out = [0; std::mem::size_of::<DISPLAY_BRIGHTNESS>()];
+    ioctl(&screen, IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS, &[], &mut out).ok()?;
+    let light: DISPLAY_BRIGHTNESS = read_pod(&out, 0)?;
+    Some((light.ucACBrightness.into(), light.ucDCBrightness.into()))
 }
 
 /// The brightness that Windows leaves after going from a plan to another, by what the energy saver leaves in each one.
@@ -455,6 +485,22 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1600));
             assert_eq!(brightness(plan), kept, "{plan}");
         }
+        // Chosen a moment ago: the screen already has it, and the plan not yet.
+        pretend::put("power:screen", &(80, 80));
+        let plan = std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(1300));
+            write_setting(BALANCED, SUB_VIDEO, BRIGHTNESS, 80, 80)
+        });
+        set_active(&copy).unwrap();
+        plan.join().unwrap().unwrap();
+        assert_eq!(brightness(&copy), (80, 80));
+        // A sensor of the light of the room moves the screen, and the plan keeps what the person chose.
+        set_active(BALANCED).unwrap();
+        pretend::put("power:screen", &(95, 95));
+        set_active(&copy).unwrap();
+        assert_eq!((brightness(BALANCED), brightness(&copy)), ((80, 80), (80, 80)));
+        pretend::forget("power:screen");
+        set_active(BALANCED).unwrap();
         // Nothing to wait for when Windows has nothing to change: 100% can't go up.
         write_setting(HIGH_PERFORMANCE, SUB_VIDEO, BRIGHTNESS, 100, 100).unwrap();
         let start = Instant::now();
