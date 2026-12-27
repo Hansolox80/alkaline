@@ -272,8 +272,12 @@ async function trip(name, state, on, off) {
   if (during === before) fail(`${name}: nothing changed in Windows`)
   await read(...(typeof off === 'function' ? await off() : off))
   await sleep(1000)
-  if (state() !== before) fail(`${name}: the state did not go back to the original`)
-  else log(name, 'undone, state identical to the original')
+  const after = state()
+  if (after === before) return log(name, 'undone, state identical to the original')
+  fail(`${name}: the state did not go back to the original`)
+  const [a, b] = [before, after].map((t) => t.split(/\r?\n/))
+  for (let i = 0; i < Math.max(a.length, b.length); i++) if (a[i] !== b[i]) log(`  line ${i + 1}: ${a[i] ?? '(none)'} -> ${b[i] ?? '(none)'}`)
+  save(`${name}.json`, { before, during, after })
 }
 
 async function changes() {
@@ -289,7 +293,8 @@ async function changes() {
     log(r.id, plan.lines.map((l) => `${l.what}: ${l.before} -> ${l.after}`))
     // Asked to Windows itself, not to the app.
     const keys = plan.lines.filter((l) => l.place).map((l) => ['query', l.place, '/v', l.what])
-    const state = () => (keys.length ? keys.map((k) => run('reg', k)).join('\n') : [power(), ...['Mouse', 'Accessibility'].map((k) => run('reg', ['query', `HKCU\\Control Panel\\${k}`, '/s']))].join('\n'))
+    // Some settings are a part of the text of a value with another name: there, the whole key.
+    const state = () => (keys.length ? keys.map((k) => run('reg', k) || run('reg', k.slice(0, 2))).join('\n') : [power(), ...['Mouse', 'Accessibility'].map((k) => run('reg', ['query', `HKCU\\Control Panel\\${k}`, '/s']))].join('\n'))
     // Memory compression only changes when Windows restarts, and only this command knows what was chosen.
     if (r.id === 'memory_compression') await trip(r.id, () => ps('(Get-MMAgent).MemoryCompression'), ['optimizer.set', { items }], ['optimizer.undo', { tweak: r.id }])
     else await trip(r.id, state, ['optimizer.set', { items }], ['optimizer.undo', { tweak: r.id }])

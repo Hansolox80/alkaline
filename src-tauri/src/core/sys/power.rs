@@ -34,6 +34,11 @@ pub const SUB_PCIE: &str = "501a4d13-42af-4429-9fd1-a8218c268e20";
 /// Link State Power Management: 0 off, 1 moderate, 2 maximum savings.
 pub const PCIE_ASPM: &str = "ee12f906-d277-404b-b6da-e5fa1a576df5";
 
+const SUB_VIDEO: &str = "7516b95f-f776-4464-8c53-06167f40cc99";
+/// Brightness of the screen, in %. Windows keeps one for each plan:
+/// https://learn.microsoft.com/previous-versions/windows/hardware/design/dn613907(v=vs.85)
+const BRIGHTNESS: &str = "aded5e82-b909-4619-9949-f5d71dac0bcb";
+
 const NO_SUBGROUP: &str = "fea3413e-7e05-4911-9a71-700331f1c294";
 /// Kind of a plan: 0 power saver, 1 high performance, 2 balanced.
 const PERSONALITY: &str = "245d8541-3943-4422-b025-13a784f679b7";
@@ -77,31 +82,46 @@ pub fn active() -> Res<String> {
 /// Switches to a plan. The copy that alkaline makes of a hidden template only starts to exist here.
 pub fn set_active(guid: &str) -> Res<()> {
     let g = parse_guid(guid)?;
-    let template = template_of(guid);
+    if let Some(template) = template_of(guid) {
+        if !list().iter().any(|s| s.guid == guid) {
+            copy(template, g)?;
+        }
+        // The person chose how fast the PC works, not another brightness for the screen.
+        let now = active().ok().filter(|now| now != guid);
+        if let Some((ac, dc)) = now.and_then(|now| read_setting(&now, SUB_VIDEO, BRIGHTNESS).ok()) {
+            let _ = write_setting(guid, SUB_VIDEO, BRIGHTNESS, ac, dc);
+        }
+    }
     #[cfg(test)]
     {
-        let plans = pretend::get::<Vec<String>>("power:plans").unwrap_or_default();
-        let there = plans.is_empty() || plans.iter().any(|p| p == guid);
-        if !there && template.is_none() {
+        if pretend::get::<Vec<String>>("power:plans").is_some_and(|plans| !plans.iter().any(|p| p == guid)) {
             return Err(windows::core::Error::from(windows::Win32::Foundation::ERROR_FILE_NOT_FOUND).into());
-        }
-        if let (false, Some(t)) = (there, template) {
-            pretend::put("power:plans", &[plans, vec![guid.to_string()]].concat());
-            for setting in pretend::under(&format!("power:{t}:")) {
-                let value: Option<(u32, u32)> = pretend::get(&format!("power:{t}:{setting}"));
-                pretend::put(&format!("power:{guid}:{setting}"), &value);
-            }
         }
         if pretend::put("power:active", &guid) {
             return Ok(());
         }
     }
-    if let Some(t) = template.filter(|_| !list().iter().any(|s| s.guid == guid)) {
-        let (src, mut own) = (parse_guid(t)?, g);
-        let mut dest: *mut GUID = &mut own;
-        unsafe { PowerDuplicateScheme(None, &src, &mut dest).ok()? };
-    }
     unsafe { PowerSetActiveScheme(None, Some(&g)).ok()? };
+    Ok(())
+}
+
+fn copy(template: &str, mut own: GUID) -> Res<()> {
+    #[cfg(test)]
+    {
+        let guid = fmt_guid(&own);
+        if let Some(plans) = pretend::get::<Vec<String>>("power:plans") {
+            pretend::put("power:plans", &[plans, vec![guid.clone()]].concat());
+            for setting in pretend::under(&format!("power:{template}:")) {
+                let value: Option<(u32, u32)> = pretend::get(&format!("power:{template}:{setting}"));
+                pretend::put(&format!("power:{guid}:{setting}"), &value);
+            }
+            return Ok(());
+        }
+        pretend::stop("a power plan");
+    }
+    let src = parse_guid(template)?;
+    let mut dest: *mut GUID = &mut own;
+    unsafe { PowerDuplicateScheme(None, &src, &mut dest).ok()? };
     Ok(())
 }
 
@@ -337,6 +357,38 @@ mod tests {
             let name = name_of(plan).to_string();
             assert!(!name.is_empty() && parse_guid(&name).is_err(), "{plan}: {name}");
         }
+    }
+
+    /// Each plan has a brightness of its own, and the templates of Windows come with the one of the factory. A plan that the
+    /// person already has keeps what the person chose for it.
+    #[test]
+    fn the_screen_keeps_its_brightness_in_the_copy_of_a_plan() {
+        let _windows = crate::core::sys::tweaks::factory_windows();
+        let brightness = |plan: &str| format!("power:{plan}:{BRIGHTNESS}");
+        let copy = copy_of(ULTIMATE).unwrap();
+        pretend::put("power:plans", &[BALANCED, HIGH_PERFORMANCE]);
+        pretend::put("power:active", &BALANCED);
+        for (plan, value) in [(BALANCED, (60, 35)), (HIGH_PERFORMANCE, (90, 80)), (ULTIMATE, (100, 100))] {
+            pretend::put(&brightness(plan), &value);
+        }
+        set_active(&copy).unwrap();
+        assert_eq!((active().unwrap(), read_setting(&copy, SUB_VIDEO, BRIGHTNESS).unwrap()), (copy.clone(), (60, 35)));
+        // Chosen again, with the copy already there and another brightness.
+        set_active(BALANCED).unwrap();
+        pretend::put(&brightness(BALANCED), &(45, 20));
+        set_active(&copy).unwrap();
+        assert_eq!(read_setting(&copy, SUB_VIDEO, BRIGHTNESS).unwrap(), (45, 20));
+        // Choosing the plan that is already in use changes nothing.
+        pretend::put(&brightness(&copy), &(70, 70));
+        set_active(&copy).unwrap();
+        assert_eq!(read_setting(&copy, SUB_VIDEO, BRIGHTNESS).unwrap(), (70, 70));
+        set_active(HIGH_PERFORMANCE).unwrap();
+        assert_eq!(read_setting(HIGH_PERFORMANCE, SUB_VIDEO, BRIGHTNESS).unwrap(), (90, 80));
+        // A PC without a brightness to control.
+        pretend::forget(&brightness(HIGH_PERFORMANCE));
+        drop_copy(&copy);
+        set_active(&copy).unwrap();
+        assert_eq!((active().unwrap(), read_setting(&copy, SUB_VIDEO, BRIGHTNESS).unwrap()), (copy, (100, 100)));
     }
 
     #[test]
